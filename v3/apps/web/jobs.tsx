@@ -1,3 +1,5 @@
+import { TimeReport } from './time-report.tsx'
+import { hours, JobClock } from './job-clock.tsx'
 import { JobDocuments } from './sales.tsx'
 import { useState } from 'react'
 import {
@@ -47,7 +49,6 @@ type Screen = {
 }
 type Dialog = 'new' | 'edit' | 'time' | 'bill' | 'cost' | 'remove' | Mode
 const address = (j: Job) => (j.site ? [j.site.street, j.site.zip + ' ' + j.site.city].join(', ') : '')
-const hours = (n: number) => Math.floor(n / 60) + ' Std. ' + String(n % 60).padStart(2, '0') + ' Min.'
 const kind = (r: Item) => (r.line.labor ? 'Arbeit' : r.line.travel ? 'Anfahrt' : 'Material')
 function exportJob(s: State, j: Job) {
   const rows = j.items.map((r) => {
@@ -209,6 +210,7 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
   }
   const props = { s, save, close: () => show() }
   const j = s.jobs.find((j) => j.id === selected)
+  const [report, toggle] = useState(false)
   const [only, limit] = useState('Alle')
   const all = s.jobs
     .slice()
@@ -237,6 +239,14 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
             </Button>
           )}
         </div>
+        {!!s.jobs.length && (
+          <>
+            <Button aria-expanded={report} onClick={() => toggle(!report)}>
+              Stundenübersicht {report ? 'schließen' : 'öffnen'}
+            </Button>
+            {report && <TimeReport s={s} />}
+          </>
+        )}
         {mode === 'new' && (
           <JobEditor
             {...props}
@@ -297,6 +307,7 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
               </div>
               <div>
                 <span className={done ? 'pill' : 'badge'}>{done ? 'Abgerechnet' : p.status}</span>
+                {!!p.timers?.length && <small>Stempelzeiten offen · {p.timers.length}</small>}
                 {p.target && (
                   <small className={!done && p.status !== 'Fertig' && p.target < today() ? 'late' : ''}>
                     Ziel {day(p.target)}
@@ -390,13 +401,15 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
         />
       </section>
       <div className="segments job-tabs">
-        {['Leistungen', 'Dokumente', 'Abrechnung', 'Nachkalkulation'].map((k) => (
+        {['Leistungen', 'Stunden', 'Dokumente', 'Abrechnung', 'Nachkalkulation'].map((k) => (
           <Button aria-pressed={tab === k} key={k} onClick={() => view(k)}>
             {k}
           </Button>
         ))}
       </div>
-      {tab === 'Dokumente' ? (
+      {tab === 'Stunden' ? (
+        <TimeReport s={s} j={j} />
+      ) : tab === 'Dokumente' ? (
         <JobDocuments j={j} s={s} save={save} approve={approve} />
       ) : tab === 'Nachkalkulation' ? (
         <Analysis s={s} j={j} />
@@ -456,6 +469,7 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
         </section>
       ) : (
         <section className="stack">
+          {available && <JobClock j={j} s={s} save={save} />}
           {available && (
             <div className="tools job-actions">
               <Button className="primary" onClick={() => show('time')}>

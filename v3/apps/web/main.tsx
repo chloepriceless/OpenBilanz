@@ -1,3 +1,4 @@
+import { ClockLink } from './job-clock.tsx'
 import { version } from '../../packages/core/version.ts'
 import { Business } from './business.tsx'
 import { Portal } from './connections.tsx'
@@ -547,6 +548,9 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
                 {editing ? titles[editing.kind] : page === 'Übersicht' ? 'Finanzübersicht' : page}
               </h1>
             </div>
+            {approve && !editing && page !== 'Aufträge' && (
+              <ClockLink s={s} open={(id) => go('Aufträge', 0, id)} />
+            )}
             {editing && (
               <div className="tools document-actions">
                 {desk.drafts.some((d) => d.id === editing.id) && (

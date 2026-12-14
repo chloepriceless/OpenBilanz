@@ -6,8 +6,33 @@ export type Job = State['jobs'][number]
 export type Item = Job['items'][number]
 export type Bill = Job['bills'][number]
 export type Shift = NonNullable<Item['shift']>
-type Command = Extract<Action, { type: 'job' | 'recordJob' | 'costJob' | 'removeJobItem' | 'billJob' }>
+export type Timer = NonNullable<Job['timers']>[number]
+type Command = Extract<
+  Action,
+  {
+    type:
+      | 'startTimer'
+      | 'tickTimer'
+      | 'discardTimer'
+      | 'job'
+      | 'recordJob'
+      | 'costJob'
+      | 'removeJobItem'
+      | 'billJob'
+  }
+>
 const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
+export function timerMinutes(t: Timer, date: string, at: string) {
+  const end =
+    t.status === 'running'
+      ? date > t.date
+        ? '24:00'
+        : date === t.date && at > t.last
+          ? at
+          : t.last
+      : t.last
+  return minute(end) - minute(t.from) - t.pause
+}
 export const duration = (v: Shift) => minute(v.to) - minute(v.from) - v.pause
 export const shiftHours = (v: Shift) => Math.round((duration(v) * 1000) / 60) / 1000
 export const lockedItems = (j: Job) => new Set(j.bills.flatMap((b) => b.items))
@@ -53,6 +78,14 @@ function validJobs(s: State) {
     quotes = new Set<string>(),
     bills = new Set<string>()
   const shifts = new Map<string, Shift[]>()
+  const running = new Set<string>(),
+    timerIds = new Set<string>()
+  function addShift(date: string, shift: Shift) {
+    const key = date + '|' + shift.worker.toLowerCase()
+    const list = shifts.get(key) ?? []
+    list.push(shift)
+    shifts.set(key, list)
+  }
   for (const j of s.jobs) {
     check(!ids.has(j.id) && !names.has(j.number.toLowerCase()), 'Auftragsnummer bereits vergeben.')
     ids.add(j.id)
@@ -75,6 +108,28 @@ function validJobs(s: State) {
         'Angebot ist bereits vergeben oder gehört zu einem anderen Kunden.'
       )
       quotes.add(j.quoteId)
+    }
+    check(
+      !j.timers?.length || (!settled(j) && j.status === 'In Arbeit' && j.timers.length <= 100),
+      'Vor Abschluss alle Stempelzeiten übernehmen oder verwerfen.'
+    )
+    for (const t of j.timers ?? []) {
+      check(
+        !timerIds.has(t.id) &&
+          t.date.startsWith(s.year + '-') &&
+          t.last >= t.from &&
+          minute(t.last) - minute(t.from) >= t.pause &&
+          (t.last !== '24:00' || t.status === 'stopped'),
+        'Stempelzeit prüfen.'
+      )
+      timerIds.add(t.id)
+      if (t.status !== 'stopped') {
+        const worker = t.worker.toLowerCase()
+        check(!running.has(worker), 'Für diese Person läuft bereits eine Stempeluhr.')
+        running.add(worker)
+      }
+      const to = t.status === 'stopped' ? t.last : '24:00'
+      if (to > t.from) addShift(t.date, { worker: t.worker, from: t.from, to, pause: t.pause })
     }
     const rows = new Map(j.items.map((r) => [r.id, r]))
     check(
@@ -101,10 +156,7 @@ function validJobs(s: State) {
           r.line.labor && duration(r.shift) > 0 && shiftHours(r.shift) === r.line.quantity,
           'Arbeitszeit und Pause prüfen.'
         )
-        const key = r.date + '|' + r.shift.worker.toLowerCase()
-        const list = shifts.get(key) ?? []
-        list.push(r.shift)
-        shifts.set(key, list)
+        addShift(r.date, r.shift)
       }
       check((itemCost(r) ?? 0) <= 100_000_000_000, 'Kosten zu hoch.')
     }
@@ -189,6 +241,7 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
       s.jobs[s.jobs.indexOf(old)] = {
         ...a.payload,
         id: old.id,
+        timers: old.timers,
         items: old.items,
         bills: old.bills,
         papers: old.papers,
@@ -221,7 +274,62 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
       'Bereits auf einem Lieferschein enthalten.'
     )
     check(a.type === 'costJob' || !settled(j), 'Schlussabrechnung bereits erstellt.')
-    if (a.type === 'recordJob') {
+    if (a.type === 'startTimer') {
+      check(j.status !== 'Fertig', 'Auftrag vor dem Start wieder öffnen.')
+      j.status = 'In Arbeit'
+      ;(j.timers ??= []).push({
+        id: id(),
+        date: a.date,
+        worker: a.worker,
+        task: a.task,
+        from: a.from,
+        last: a.from,
+        status: 'running',
+        pause: 0,
+      })
+      action = 'Stempeluhr gestartet'
+    } else if (a.type === 'tickTimer' || a.type === 'discardTimer') {
+      const t = j.timers?.find((t) => t.id === a.timer)
+      check(t, 'Stempelzeit fehlt oder wurde bereits übernommen.')
+      if (a.type === 'discardTimer') {
+        j.timers = j.timers!.filter((row) => row !== t)
+        action = 'Stempelzeit verworfen'
+      } else {
+        check(
+          t.status !== 'stopped' &&
+            (a.command === 'stop' ||
+              (a.command === 'pause' ? t.status === 'running' : t.status === 'paused')),
+          'Status der Stempeluhr prüfen.'
+        )
+        check(
+          a.date === t.date || (a.date > t.date && a.command === 'stop'),
+          'Nach Mitternacht zuerst die Stempeluhr des Vortags stoppen.'
+        )
+        const at = a.date > t.date ? '24:00' : a.at
+        check(at >= t.last, 'Uhrzeit liegt vor der letzten Änderung.')
+        if (t.status === 'paused') t.pause += minute(at) - minute(t.last)
+        t.last = at
+        t.status = a.command === 'pause' ? 'paused' : a.command === 'resume' ? 'running' : 'stopped'
+        action = {
+          pause: 'Stempeluhr pausiert',
+          resume: 'Stempeluhr fortgesetzt',
+          stop: 'Stempeluhr gestoppt',
+        }[a.command]
+      }
+    } else if (a.type === 'recordJob') {
+      if (a.timer) {
+        const t = j.timers?.find((t) => t.id === a.timer)
+        const r = a.payload[0]
+        check(
+          t?.status === 'stopped' &&
+            !a.replace &&
+            a.payload.length === 1 &&
+            r.date === t.date &&
+            r.shift?.worker === t.worker,
+          'Gestoppte Stempelzeit und Person prüfen.'
+        )
+        j.timers = j.timers!.filter((row) => row !== t)
+      }
       if (s.business?.small)
         check(
           a.payload.every((x) => !x.line.rate),

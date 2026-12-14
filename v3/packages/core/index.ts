@@ -149,6 +149,9 @@ export function change(state: State, input: Action, actor: Actor) {
         description = salesChange(s, a)
         break
       case 'job':
+      case 'startTimer':
+      case 'tickTimer':
+      case 'discardTimer':
       case 'recordJob':
       case 'removeJobItem':
       case 'costJob':

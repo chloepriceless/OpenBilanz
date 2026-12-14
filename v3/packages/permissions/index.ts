@@ -41,6 +41,9 @@ export function needed(a: Action): Role {
     case 'quoteStatus':
     case 'dispatch':
     case 'job':
+    case 'startTimer':
+    case 'tickTimer':
+    case 'discardTimer':
     case 'recordJob':
     case 'costJob':
     case 'removeJobItem':

@@ -202,3 +202,69 @@ it('bills once per delivery, handles partial payments, and leaves employee and c
   const carry = nextYear(final, 'Lena')
   expect(jobReport(carry, carry.jobs[0]).outstanding).toBe(17850)
 })
+
+it('saves pauses and consumes a stopped timer with its reviewed shift exactly once', () => {
+  let s = setup()
+  const id = s.jobs[0].id
+  const cmd = {
+    type: 'startTimer',
+    id,
+    worker: 'Max',
+    task: 'Montage',
+    date: start,
+    from: '08:00',
+  } as const
+  expect(() => change(s, cmd, { ...owner, role: 'draft' })).toThrow('Berechtigung')
+  s = run(s, cmd)
+  expect(() => run(s, { ...cmd, worker: 'max' })).toThrow('bereits')
+  expect(() => nextYear(s, 'Lena')).toThrow('Stempelzeiten')
+  expect(() => record(s)).toThrow('überschneiden')
+  const timer = s.jobs[0].timers![0].id
+  const tick = (command: 'pause' | 'resume' | 'stop', at: string) =>
+    run(s, { type: 'tickTimer', id, timer, command, date: start, at })
+  s = tick('pause', '09:00')
+  expect(() => tick('pause', '09:01')).toThrow()
+  expect(() => tick('resume', '08:59')).toThrow()
+  s = tick('resume', '09:20')
+  s = tick('pause', '10:50')
+  s = tick('stop', '11:00')
+  expect(s.jobs[0].timers![0].pause).toBe(30)
+  const complete = { type: 'recordJob' as const, id, timer, payload: [work] }
+  expect(() => run(s, { ...complete, payload: [stock] })).toThrow()
+  s = run(s, complete)
+  expect(s.jobs[0].timers).toHaveLength(0)
+  expect(() => run(s, complete)).toThrow()
+  expect(jobReport(s, s.jobs[0]).minutes).toBe(150)
+})
+it('caps an overnight clock at midnight and blocks final billing with open times', () => {
+  let s = record(setup(), [stock])
+  const id = s.jobs[0].id
+  s = run(s, { type: 'startTimer', id, worker: 'Max', task: 'Montage', date: start, from: '23:55' })
+  expect(() => bill(s, [0], true)).toThrow('Stempelzeiten')
+  const timer = s.jobs[0].timers![0].id
+  s = run(s, { type: 'tickTimer', command: 'stop', id, timer, date: due, at: '02:10' })
+  expect(s.jobs[0].timers![0].last).toEqual('24:00')
+  const end = { ...shift, from: '23:55', to: '24:00', pause: 0 }
+  s = run(s, {
+    type: 'recordJob',
+    id,
+    timer,
+    payload: [{ ...work, shift: end, line: { ...work.line, quantity: shiftHours(end) } }],
+  })
+  expect(jobReport(s, s.jobs[0]).minutes).toBe(5)
+})
+it('keeps the filtered customer proof separate from internal shifts, reports, staff names and prices', async () => {
+  const { timeRows, timeCSV, customerTime } = await import('../packages/invoices/timesheet.ts')
+  const s = record(setup(), [
+    { ...work, report: 'Vertraulich' },
+    { ...work, shift: { ...shift, worker: '=Intern' }, billable: false },
+  ])
+  const j = s.jobs[0]
+  expect(timeRows([j], { worker: 'max', from: start, to: start })).toHaveLength(1)
+  expect(timeRows([j], { from: due })).toHaveLength(0)
+  expect(timeCSV(timeRows([j]))).toContain("'=Intern")
+  expect(customerTime(j)).toEqual([
+    { date: start, task: 'Montage', from: '08:00', to: '11:00', pause: 30, minutes: 150 },
+  ])
+  expect(customerTime(j, { status: 'Intern' })).toEqual([])
+})

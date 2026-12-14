@@ -7,6 +7,7 @@ import {
   lockedItems,
   shiftHours,
   type Job,
+  type Timer,
   type Item,
 } from '../../packages/invoices/jobs.ts'
 import { totals, lineLabel, lineNet, lineUnit } from '../../packages/invoices/ledger.ts'
@@ -295,9 +296,16 @@ function Internal({ item }: { item?: Item }) {
     </label>
   )
 }
-export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }) {
-  const prior = item?.shift
-  const [workDate, workDay] = useState(item?.date ?? dateOf(s))
+export function TimeEditor({
+  s,
+  j,
+  save,
+  close,
+  item,
+  timer,
+}: ForJob & { item?: Item; timer?: Timer }) {
+  const prior = timer ? { ...timer, to: timer.last } : item?.shift
+  const [workDate, workDay] = useState(timer?.date ?? item?.date ?? dateOf(s))
   const [stamp, mark] = useState<number>()
   const localClock = (d: Date) =>
     String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
@@ -349,6 +357,7 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
           type: 'recordJob',
           id: j.id,
           replace: item?.id,
+          timer: timer?.id,
           payload: [
             {
               line: parsed.items[0],
@@ -365,7 +374,7 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
       <div className="note">
         {j.number} · {j.title}
       </div>
-      {!item && s.year === new Date().getFullYear() && (
+      {!item && !timer && s.year === new Date().getFullYear() && (
         <div className="tools">
           <Button
             onClick={() => {
@@ -392,7 +401,14 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
       )}
       <label>
         Person oder Kürzel
-        <input required name="worker" list="workers" maxLength={120} defaultValue={prior?.worker} />
+        <input
+          required
+          name="worker"
+          list="workers"
+          readOnly={!!timer}
+          maxLength={120}
+          defaultValue={prior?.worker}
+        />
       </label>
       <datalist id="workers">
         {[
@@ -408,6 +424,7 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
           required
           name="date"
           value={workDate}
+          readOnly={!!timer}
           onChange={(e) => workDay(e.target.value)}
         />
       </label>
@@ -418,9 +435,23 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
         </label>
         <label>
           Bis
-          <input type="time" required value={to} onChange={(e) => end(e.target.value)} />
+          <input
+            type="time"
+            disabled={to === '24:00'}
+            required
+            value={to === '24:00' ? '' : to}
+            onChange={(e) => end(e.target.value)}
+          />
         </label>
       </div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={to === '24:00'}
+          onChange={(e) => end(e.target.checked ? '24:00' : '')}
+        />
+        Bis Mitternacht (24:00)
+      </label>
       <label>
         Pause (Minuten)
         <input
@@ -448,7 +479,7 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
           required
           name="task"
           maxLength={400}
-          defaultValue={item?.line.text}
+          defaultValue={timer?.task ?? item?.line.text}
           placeholder="z. B. Heizkreis montiert"
         />
       </label>

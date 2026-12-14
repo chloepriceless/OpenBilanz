@@ -2652,3 +2652,32 @@ nav .draft-jump {
 .audit-export .handover strong {
   display: block;
 }
+.job-clock {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--base);
+  border-left: 4px solid var(--green);
+  overflow-wrap: anywhere;
+}
+.job-clock strong {
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+.job-clock .tools {
+  margin-top: 10px;
+}
+.clock-start {
+  justify-self: start;
+}
+.time-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+.time-filters label,
+.time-filters input,
+.time-filters select {
+  min-width: 0;
+  width: 100%;
+}

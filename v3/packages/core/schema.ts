@@ -199,7 +199,23 @@ export const job = z.strictObject({
   status: z.enum(['Geplant', 'In Arbeit', 'Fertig']),
 })
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-const shift = z.strictObject({ worker: short, from: clock, to: clock, pause: z.int().min(0).max(1439) })
+const dayEnd = z.union([clock, z.literal('24:00')])
+const timer = z.strictObject({
+  id: key,
+  worker: short,
+  task: label,
+  date,
+  from: clock,
+  last: dayEnd,
+  pause: z.int().min(0).max(1440),
+  status: z.enum(['running', 'paused', 'stopped']),
+})
+const shift = z.strictObject({
+  worker: short,
+  from: clock,
+  to: dayEnd,
+  pause: z.int().min(0).max(1439),
+})
 export const jobItem = z.strictObject({
   source: z.int().min(0).max(99).optional(),
   date,
@@ -466,9 +482,27 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('numbering'), payload: numbering }),
   z.strictObject({ type: z.literal('quoteStatus'), id: key, payload: touch }),
   z.strictObject({ type: z.literal('dispatch'), id: key, payload: dispatch }),
+  z.strictObject({
+    type: z.literal('startTimer'),
+    id: key,
+    worker: short,
+    task: label,
+    date,
+    from: clock,
+  }),
+  z.strictObject({
+    type: z.literal('tickTimer'),
+    id: key,
+    timer: key,
+    command: z.enum(['pause', 'resume', 'stop']),
+    date,
+    at: clock,
+  }),
+  z.strictObject({ type: z.literal('discardTimer'), id: key, timer: key }),
   z.strictObject({ type: z.literal('job'), id: key.optional(), payload: job }),
   z.strictObject({
     type: z.literal('recordJob'),
+    timer: key.optional(),
     id: key,
     replace: key.optional(),
     payload: z.array(jobItem).min(1).max(100),
@@ -568,6 +602,7 @@ const snapshot = z.strictObject({
     .array(
       job.extend({
         id: key,
+        timers: z.array(timer).max(100).optional(),
         items: z.array(jobItem.extend({ id: key })).max(5000),
         bills: z.array(jobBill),
         papers: z.array(dispatched).optional(),

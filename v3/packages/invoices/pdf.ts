@@ -403,3 +403,88 @@ export async function makePDF(
   })
   return doc.save()
 }
+
+export async function timePDF(
+  company: string,
+  j: import('./jobs.ts').Job,
+  filter: Parameters<typeof import('./timesheet.ts').customerTime>[1],
+  fonts?: Uint8Array[]
+) {
+  const { customerTime } = await import('./timesheet.ts')
+  const rows = customerTime(j, filter)
+  check(rows.length > 0 && rows.length <= 500, 'Für das PDF 1 bis 500 berechenbare Zeiten auswählen.')
+  const doc = await PDFDocument.create()
+  doc.registerFontkit(fontkit)
+  const [normal, bold] = await Promise.all(
+    (fonts ?? (await loadFonts())).map((f) => doc.embedFont(f, { subset: true }))
+  )
+  doc.setTitle('Stundennachweis ' + j.number)
+  const supported = new Set(normal.getCharacterSet())
+  function wrap(text: string, width: number) {
+    const lines: string[] = []
+    let line = ''
+    for (const char of text.replace(/\s+/gu, ' ').trim()) {
+      check(supported.has(char.codePointAt(0)!), 'Schriftzeichen im Stundennachweis prüfen.')
+      if (normal.widthOfTextAtSize(line + char, 10) > width) {
+        lines.push(line)
+        line = ''
+      }
+      line += char
+    }
+    if (line) lines.push(line)
+    return lines
+  }
+  const durationLabel = (n: number) => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0')
+  let p: PDFPage,
+    y = 0
+  function draw(value: string, x: number, dy = 0, size = 10, font = normal, color = ink) {
+    p.drawText(value, { x, y: y - dy, font, size, color })
+  }
+  function start() {
+    p = doc.addPage([595, 842])
+    y = 790
+    draw('Stundennachweis', 44, 0, 20, bold)
+    draw('Seite ' + doc.getPageCount(), 494, 0, 10, normal, gray)
+    y -= 26
+    for (const value of [company, 'Kunde · ' + j.customer, 'Auftrag · ' + j.number + ' · ' + j.title]) {
+      for (const text of wrap(value, 500)) {
+        draw(text, 44)
+        y -= 14
+      }
+    }
+    y -= 20
+    p.drawRectangle({ x: 40, y: y - 8, width: 515, height: 25, color: pale })
+    for (const [x, t] of [
+      [44, 'Datum'],
+      [112, 'Von – Bis'],
+      [195, 'Pause'],
+      [252, 'Tätigkeit'],
+      [490, 'Std:Min'],
+    ] as const)
+      draw(t, x, 0, 10, bold)
+    y -= 27
+  }
+  start()
+  for (const r of rows) {
+    const lines = wrap(r.task, 225)
+    const height = lines.length * 14 + 12
+    if (y - height < 60) start()
+    draw(day(r.date), 44)
+    draw(r.from + ' – ' + r.to, 112)
+    draw(r.pause + ' min', 195)
+    lines.forEach((v, i) => draw(v, 252, i * 14))
+    draw(durationLabel(r.minutes), 490, 0, 10, bold)
+    y -= height
+  }
+  if (y < 148) start()
+  draw('Arbeitszeit gesamt', 44, 0, 12, bold)
+  draw(durationLabel(rows.reduce((n, r) => n + r.minutes, 0)), 490, 0, 12, bold)
+  for (const [x, t] of [
+    [44, 'Datum, Unterschrift Auftragnehmer'],
+    [314, 'Datum, Unterschrift Auftraggeber'],
+  ] as const) {
+    p!.drawRectangle({ x, y: y - 55, width: 230, height: 1, color: gray })
+    draw(t, x, 70, 10, normal, gray)
+  }
+  return doc.save()
+}

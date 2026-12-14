@@ -43,6 +43,8 @@ export function openingPlan(s: State) {
   )
   if (openMonths.size)
     warnings.push(openMonths.size + ' Monate mit Buchungen sind noch nicht festgeschrieben.')
+  if (s.jobs.some((j) => j.timers?.length))
+    issues.push('Vor dem Jahreswechsel alle Stempelzeiten übernehmen oder verwerfen.')
   if (s.drafts.length || s.bank.some((r) => !r.entry))
     warnings.push('Offene Entwürfe und Bankumsätze bleiben im Vorjahr.')
   const assets = assetRegister(s)
