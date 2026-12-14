@@ -1,10 +1,11 @@
+import { sqliteDirectory, pgDirectory, teamDDL, type Directory } from './team.ts'
 import { DatabaseSync } from 'node:sqlite'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { sql } from 'drizzle-orm'
 import { schema, check } from '../core/schema.ts'
 import type { Store } from '../core/index.ts'
-export type ServerStore = Store & { close(): Promise<void> }
+export type ServerStore = Store & { directory: Directory; close(): Promise<void> }
 const ddl =
   'CREATE TABLE IF NOT EXISTS ob_workspaces(tenant TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)'
 const conflict = 'Daten geändert – bitte aktualisieren'
@@ -12,6 +13,7 @@ export function sqlite(file: string): ServerStore {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;' + ddl)
   return {
+    directory: sqliteDirectory(db),
     async read(tenant) {
       const r = db.prepare('SELECT body FROM ob_workspaces WHERE tenant=?').get(tenant)
       return r ? schema.parse(JSON.parse(String(r.body))) : null
@@ -48,12 +50,14 @@ export async function database(): Promise<ServerStore> {
       // Concurrent CREATE IF NOT EXISTS statements can race on pg_type at first startup.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('openbilanz.v3.ob_workspaces'))`)
       await tx.execute(sql.raw(ddl))
+      await tx.execute(sql.raw(teamDDL))
     })
   } catch (error) {
     await client.end()
     throw error
   }
   return {
+    directory: pgDirectory(client),
     async read(tenant) {
       const [row] = await db.execute(sql`SELECT body FROM ob_workspaces WHERE tenant=${tenant}`)
       return row ? schema.parse(JSON.parse(String(row.body))) : null

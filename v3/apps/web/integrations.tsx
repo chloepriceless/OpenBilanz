@@ -30,6 +30,7 @@ export function Integrations({
   month,
   select,
   open,
+  team,
   closing,
 }: {
   s: State
@@ -37,6 +38,7 @@ export function Integrations({
   month: number
   select: (m: number) => void
   open: () => void
+  team: () => void
   closing: () => void
 }) {
   const report = closingReport(s, month),
@@ -116,6 +118,15 @@ export function Integrations({
               </p>
               <small>MCP-Endpunkt für deinen Client</small>
               <pre>{location.origin + '/mcp'}</pre>
+              <div className="tools">
+                <Copy text={location.origin + '/mcp'} />
+                {actor.role === 'owner' && (
+                  <Button onClick={team}>
+                    Zugänge verwalten
+                    <ArrowRight />
+                  </Button>
+                )}
+              </div>
               <p>
                 Für den Client einen eigenen MCP-Schlüssel oder den eingerichteten OAuth-Zugang für{' '}
                 <b>{actor.tenant}</b> verwenden. Ein Firmenwechsel im Browser ändert die Zuordnung des
@@ -152,7 +163,7 @@ export function Integrations({
           </div>
           <h3>Lesen</h3>
           <p>
-            19 Werkzeuge für Berichte, Journal und offene Aufgaben. Je nach Client können Geschäftsdaten
+            21 Werkzeuge für Berichte, Journal und offene Aufgaben. Je nach Client können Geschäftsdaten
             an den KI-Anbieter gelangen.
           </p>
           <details>
@@ -163,6 +174,8 @@ export function Integrations({
               'Welche Belege kann ich laut suggest_documents direkt zuordnen?',
               'Zeige mit get_annual_review die nächsten Schritte für den Jahresabschluss.',
               'Prüfe mit suggest_bank_matches, welche Umsätze eindeutig passen und welche Konten sich aus früheren Buchungen ergeben.',
+              'Vergleiche mit list_scenarios die Planbestände und nenne Monate unter dem Mindestbestand.',
+              'Zeige mir mit list_contacts die aktiven Lieferanten.',
               'Liste mit list_assets die geplanten und gebuchten Abschreibungen auf.',
             ].map((t) => (
               <div key={t} className="block">

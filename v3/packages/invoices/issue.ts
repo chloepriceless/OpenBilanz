@@ -1,0 +1,56 @@
+import { check, type Action, type State } from '../core/schema.ts'
+import { reference, totals, type Invoice, type Line } from './ledger.ts'
+export type Letter = State['letters'][number]
+export type Issue = Extract<Action, { type: 'issue' }>
+export function linesFor(i: Invoice, rate?: number): Line[] {
+  if (i.lines) return i.lines
+  check(rate !== undefined, 'Steuersatz auswählen')
+  const lines = [
+    { quantity: 1, text: i.description, rate, unitCents: Math.round((i.cents * 100) / (100 + rate)) },
+  ]
+  check(
+    totals(lines)?.gross === i.cents,
+    'Bruttobetrag und Steuersatz passen nicht centgenau zusammen.'
+  )
+  return lines
+}
+export function prepareLetter(s: State, a: Issue): Letter {
+  const i = s.invoices.find((x) => x.id === a.id)
+  check(
+    i && i.direction === 'out' && !s.letters.some((x) => x.invoice === a.id),
+    'Ausgangsrechnung prüfen'
+  )
+  check(
+    !i.paidBy && !i.priorPaid && !i.instalments?.length,
+    'Für diesen Posten sind bereits Zahlungen erfasst.'
+  )
+  check(s.stationery, 'Bitte zuerst das Briefpapier einrichten.')
+  check(
+    a.date.startsWith(s.year + '-') && a.date <= i.due,
+    'Rechnungsdatum muss im Geschäftsjahr und spätestens am Fälligkeitstag liegen.'
+  )
+  check(!i.number || i.number === a.number, 'Rechnungsnummer nicht veränderbar')
+  const ref = reference({ ...i, number: a.number })
+  check(
+    !s.invoices.some((x) => x.id !== i.id && reference(x) === ref) &&
+      !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref),
+    'Rechnungsnummer bereits vergeben'
+  )
+  linesFor(i, a.rate)
+  return {
+    invoice: i.id,
+    number: a.number,
+    date: a.date,
+    service: a.service,
+    company: s.company,
+    recipient: i.customer,
+    address: a.address,
+    stationery: structuredClone(s.stationery),
+    rate: i.lines ? undefined : a.rate,
+  }
+}
+export function issue(s: State, a: Issue) {
+  const item = prepareLetter(s, a)
+  s.invoices.find((i) => i.id === a.id)!.number = item.number
+  s.letters.push(item)
+}

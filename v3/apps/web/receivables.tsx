@@ -4,11 +4,13 @@ import { sum, today, type State, type Action } from '../../packages/core/schema.
 import { availablePayments, directionFits, remaining, reminder } from '../../packages/invoices/index.ts'
 import { payments, type Invoice } from '../../packages/invoices/ledger.ts'
 import { Button, money, day, download } from '../../packages/ui/index.tsx'
+import { Stationery, PrintInvoice } from './letters.tsx'
+import type { Save } from './forms.tsx'
 import { InvoiceExport } from './invoice.tsx'
 import { LineSummary } from './invoice-lines.tsx'
 
-type Props = { s: State; approve: boolean; doIt: (a: Action) => void }
-function Account({ s, i, approve, doIt }: { i: Invoice } & Props) {
+type Props = { save: Save; s: State; approve: boolean; doIt: (a: Action) => void }
+function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () => void } & Props) {
   const [entry, pick] = useState('')
   const last = payments(i).at(-1)
   const due = remaining(s, i),
@@ -92,7 +94,16 @@ function Account({ s, i, approve, doIt }: { i: Invoice } & Props) {
           )}
         </details>
       )}
-      {i.direction === 'out' && approve && !last && !i.priorPaid && <InvoiceExport s={s} i={i} />}
+      {i.direction === 'out' && (
+        <PrintInvoice s={s} i={i} save={save} approve={approve} setup={setup} />
+      )}
+      {i.direction === 'out' && approve && !last && !i.priorPaid && (
+        <InvoiceExport
+          key={JSON.stringify([i.number, s.letters.length, s.stationery?.address])}
+          s={s}
+          i={i}
+        />
+      )}
       {i.direction === 'out' && late && (
         <details>
           <summary>Zahlungserinnerung {i.reminded && ' · Vermerkt am ' + day(i.reminded)}</summary>
@@ -110,7 +121,8 @@ function Account({ s, i, approve, doIt }: { i: Invoice } & Props) {
     </div>
   )
 }
-export function Receivables({ s, approve, doIt, add }: Props & { add?: () => void }) {
+export function Receivables({ save, s, approve, doIt, add }: Props & { add?: () => void }) {
+  const [paper, setup] = useState(false)
   const [filter, set] = useState('Offen'),
     [query, search] = useState('')
   const rows = s.invoices.map((i) => ({ i, due: remaining(s, i), late: !i.paidBy && i.due < today() }))
@@ -160,6 +172,8 @@ export function Receivables({ s, approve, doIt, add }: Props & { add?: () => voi
       <section>
         <div className="row">
           <h2>Rechnungen und Zahlungen</h2>
+          {approve && <Button onClick={() => setup(true)}>Briefpapier</Button>}
+          {paper && <Stationery s={s} save={save} close={() => setup(false)} />}
           {add && (
             <Button className="primary" onClick={add}>
               <Plus />
@@ -182,7 +196,15 @@ export function Receivables({ s, approve, doIt, add }: Props & { add?: () => voi
           </select>
         </div>
         {visible.map(({ i }) => (
-          <Account key={i.id} s={s} i={i} approve={approve} doIt={doIt} />
+          <Account
+            save={save}
+            setup={() => setup(true)}
+            key={i.id}
+            s={s}
+            i={i}
+            approve={approve}
+            doIt={doIt}
+          />
         ))}
         {!visible.length && <p>Keine Rechnungen für diese Auswahl.</p>}
       </section>

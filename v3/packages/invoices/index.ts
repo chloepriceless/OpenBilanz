@@ -7,6 +7,16 @@ export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
     !i.lines || totals(i.lines)?.gross === i.cents,
     'Rechnungspositionen und Bruttobetrag stimmen nicht überein'
   )
+  if (i.contactId) {
+    const c = s.contacts.find((c) => c.id === i.contactId)
+    check(
+      c &&
+        !c.archived &&
+        c.name === i.customer &&
+        (c.kind === 'Beides' || c.kind === (i.direction === 'out' ? 'Kunde' : 'Lieferant')),
+      'Kontakt und Zahlungsrichtung prüfen'
+    )
+  }
   const ref = reference(i)
   if (ref)
     check(

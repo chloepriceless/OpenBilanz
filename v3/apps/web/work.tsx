@@ -224,6 +224,7 @@ export function Work({
   if (page === 'Rechnungen')
     return (
       <Receivables
+        save={save}
         s={s}
         doIt={doIt}
         approve={approve}

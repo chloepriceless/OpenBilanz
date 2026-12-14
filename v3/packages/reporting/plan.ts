@@ -47,3 +47,24 @@ export function valuations(s: State) {
     interest: sum(s.items.map(annualInterest)),
   }
 }
+
+export type Scenario = Omit<State['scenarios'][number], 'id'>
+export function projection(s: State, asOf: string, scenario: Scenario) {
+  const base = planning(s, asOf)
+  let balance = dashboard(s).cash
+  return base.map((row, index) => {
+    const received = Number(
+      (BigInt(base[index - scenario.delay]?.income ?? 0) * BigInt(scenario.percent) + 50n) / 100n
+    )
+    const extraCost = scenario.expense + (index === scenario.offset ? scenario.once : 0)
+    balance = sum([balance, received, scenario.income, -row.expense, -row.recurring, -extraCost])
+    return {
+      month: row.month,
+      base: row.balance,
+      received,
+      extraCost,
+      balance,
+      headroom: balance - scenario.reserve,
+    }
+  })
+}

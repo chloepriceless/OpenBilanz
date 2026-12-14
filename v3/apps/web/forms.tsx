@@ -16,6 +16,7 @@ export function Form({
   save,
   row,
   doc,
+  partner,
   initialMode,
 }: {
   kind: string
@@ -23,11 +24,15 @@ export function Form({
   save: Save
   row?: Row
   doc?: string
+  partner?: State['contacts'][number]
   initialMode: boolean
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [expert, setExpert] = useState(initialMode)
+  const [selected, setSelected] = useState(partner?.id ?? '')
+  const active = s.contacts.filter((c) => !c.archived)
+  const chosen = active.find((c) => c.id === selected)
   const [lines, setLines] = useState<ReturnType<typeof newLine>[]>([])
   const [income, setIncome] = useState(row?.incoming ?? false)
   const [files, setFiles] = useState<File[]>([]),
@@ -104,7 +109,8 @@ export function Form({
             type: 'invoice',
             payload: {
               direction: f.direction === 'in' ? 'in' : 'out',
-              customer: f.customer,
+              customer: chosen?.name ?? f.customer,
+              contactId: chosen?.id,
               description: f.text,
               number: f.number?.trim() || undefined,
               lines: result?.items,
@@ -245,11 +251,37 @@ export function Form({
       )}
       {kind === 'Rechnung' && (
         <>
-          {select('direction', 'Offener Posten', [
-            ['out', 'Forderung'],
-            ['in', 'Verbindlichkeit'],
-          ])}
-          {input('customer', 'Geschäftspartner')}
+          {!!active.length && (
+            <label>
+              Kontakt auswählen
+              <select
+                value={selected}
+                onChange={(e) => {
+                  setSelected(e.target.value)
+                  const c = active.find((c) => c.id === e.target.value)
+                  if (c && c.kind !== 'Beides')
+                    setValue('direction', c.kind === 'Lieferant' ? 'in' : 'out')
+                }}
+              >
+                <option value="">Manuell eingeben</option>
+                {active.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.kind}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {select(
+            'direction',
+            'Offener Posten',
+            [
+              ['out', 'Forderung'],
+              ['in', 'Verbindlichkeit'],
+            ],
+            partner?.kind === 'Lieferant' ? 'in' : 'out'
+          )}
+          {!chosen && input('customer', 'Geschäftspartner')}
           {input('number', 'Rechnungsnummer (optional)', '', 'text', false)}
           {input('text', 'Leistung oder Referenz')}
           <LineEditor lines={lines} change={setLines} />

@@ -6,6 +6,9 @@ import { readFileSync } from 'node:fs'
 import { buildSync } from 'esbuild'
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const assets = {
+  'fonts/regular.ttf': '../../../public/vendor/LiberationSans-Regular.ttf',
+  'fonts/bold.ttf': '../../../public/vendor/LiberationSans-Bold.ttf',
+  'fonts/LICENSE.txt': '../../../public/vendor/LiberationSans-LICENSE.txt',
   'ocr/pdf.worker.min.js': '../../node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
   'ocr/worker.min.js': '../../node_modules/tesseract.js/dist/worker.min.js',
   'ocr/tesseract-core-lstm.wasm.js': '../../node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',

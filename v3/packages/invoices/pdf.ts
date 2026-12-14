@@ -1,0 +1,242 @@
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import fontkit from '@pdf-lib/fontkit'
+import { linesFor, type Letter } from './issue.ts'
+import { type Invoice, totals } from './ledger.ts'
+import { check } from '../core/schema.ts'
+
+const day = (d: string) => d.split('-').reverse().join('.')
+const money = (n: number) =>
+  new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
+    n / 100
+  ) + ' €'
+const ink = rgb(0.08, 0.17, 0.24),
+  gray = rgb(0.28, 0.36, 0.43),
+  line = rgb(0.86, 0.9, 0.92),
+  pale = rgb(0.94, 0.96, 0.97)
+async function load(path: string) {
+  const response = await fetch('./fonts/' + path + '.ttf')
+  check(response.ok, 'Schrift nicht verfügbar')
+  return new Uint8Array(await response.arrayBuffer())
+}
+export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
+  const doc = await PDFDocument.create()
+  doc.registerFontkit(fontkit)
+  const [normal, bold] = await Promise.all(
+    (fonts ?? (await Promise.all([load('regular'), load('bold')]))).map((data) =>
+      doc.embedFont(data, { subset: true })
+    )
+  )
+  const chars = new Set(normal.getCharacterSet())
+  const paper = l.stationery
+  doc.setTitle('Rechnung ' + l.number)
+  doc.setAuthor(l.company)
+  doc.setCreator('OpenBilanz')
+  const accent = rgb(
+    ...([1, 3, 5].map((k) => parseInt(paper.accent.slice(k, k + 2), 16) / 255) as [
+      number,
+      number,
+      number,
+    ])
+  )
+  const logo = paper.logo ? await doc.embedPng(paper.logo) : undefined
+  let p: PDFPage,
+    y = 0
+  function text(
+    value: string,
+    x: number,
+    top: number,
+    size = 10,
+    font = normal,
+    color = ink,
+    right = false
+  ) {
+    const clean = value.replace(/\s+/gu, ' ').trim()
+    check(
+      [...clean].every((c) => chars.has(c.codePointAt(0)!)),
+      'Nicht unterstütztes Schriftzeichen im Rechnungstext'
+    )
+    p.drawText(clean, {
+      x: right ? x - font.widthOfTextAtSize(clean, size) : x,
+      y: 842 - top,
+      size,
+      font,
+      color,
+    })
+  }
+  function wrap(value: string, width: number, size = 10, font: PDFFont = normal) {
+    const lines: string[] = []
+    let part = ''
+    for (const word of value.trim().split(/\s+/)) {
+      const trial = part ? part + ' ' + word : word
+      if (font.widthOfTextAtSize(trial, size) <= width) {
+        part = trial
+        continue
+      }
+      if (part) lines.push(part)
+      part = ''
+      for (const ch of word) {
+        if (font.widthOfTextAtSize(part + ch, size) > width) {
+          lines.push(part)
+          part = ''
+        }
+        part += ch
+      }
+    }
+    if (part) lines.push(part)
+    return lines
+  }
+  function bar(top: number, height: number, color = line, x = 44, width = 507) {
+    p.drawRectangle({ x, y: 842 - top - height, width, height, color })
+  }
+  const contact = [
+    paper.address.street,
+    paper.address.zip + ' ' + paper.address.city,
+    paper.phone,
+    paper.email,
+  ]
+    .filter(Boolean)
+    .join('  ·  ')
+  const legal = [...wrap('Steuernummer ' + paper.tax, 448, 8), ...wrap(paper.footer, 448, 8)]
+  const end = 765 - legal.length * 11
+  function page(first = false) {
+    p = doc.addPage([595, 842])
+    bar(0, 6, accent, 0, 595)
+    const title = wrap(l.company, logo ? 365 : 507, 18, bold)
+    check(title.length <= 3, 'Firmenname zu lang für das Briefpapier')
+    title.forEach((v, k) => text(v, 44, 55 + k * 21, 18, bold))
+    if (logo) {
+      const dims = logo.scaleToFit(115, 45)
+      p.drawImage(logo, { x: 551 - dims.width, y: 842 - 30 - dims.height, ...dims })
+    }
+    y = 68 + 21 * (title.length - 1)
+    const address = wrap(contact, logo ? 368 : 507, 8.5)
+    for (const v of address) {
+      y += 12
+      text(v, 44, y, 8.5, normal, gray)
+    }
+    y += 28
+    bar(y, 1)
+    y += 26
+    if (first) {
+      text('RECHNUNG AN', 44, y, 8, bold, gray)
+      text('RECHNUNG', 354, y, 8, bold, gray)
+      let left = y + 20,
+        right = y + 20
+      for (const value of wrap(l.recipient, 277, 12, bold)) {
+        text(value, 44, left, 12, bold)
+        left += 15
+      }
+      for (const value of [l.address.street, l.address.zip + ' ' + l.address.city])
+        for (const v of wrap(value, 277)) {
+          text(v, 44, left)
+          left += 14
+        }
+      for (const num of wrap(l.number, 197, 13, bold)) {
+        text(num, 354, right, 13, bold)
+        right += 16
+      }
+      right += 6
+      for (const [name, value] of [
+        ['Rechnungsdatum', l.date],
+        ['Leistungsdatum', l.service],
+        ['Fällig am', i.due],
+      ]) {
+        text(name, 354, right, 9, normal, gray)
+        text(day(value), 551, right, 9, bold, ink, true)
+        right += 15
+      }
+      y = Math.max(left, right) + 28
+      if (i.lines)
+        for (const v of wrap(i.description, 507, 12, bold)) {
+          text(v, 44, y, 12, bold)
+          y += 16
+        }
+      y += 14
+      check(y < end - 55, 'Anschrift oder Beschreibung zu lang für den Rechnungskopf')
+    } else {
+      const ref = wrap('Rechnung ' + l.number, 500, 11, bold)
+      for (const v of ref) {
+        text(v, 44, y, 11, bold)
+        y += 14
+      }
+      y += 12
+    }
+  }
+  function header() {
+    bar(y, 26, pale)
+    text('LEISTUNG', 52, y + 17, 8, bold)
+    for (const [label, x] of [
+      ['MENGE', 309],
+      ['EINZELPREIS', 400],
+      ['UST', 445],
+      ['NETTO', 543],
+    ] as const)
+      text(label, x, y + 17, 8, bold, ink, true)
+    y += 26
+  }
+  page(true)
+  header()
+  const lines = linesFor(i, l.rate),
+    summary = totals(lines)!
+  check(
+    i.direction === 'out' && l.invoice === i.id && summary.gross === i.cents,
+    'Rechnungsdaten prüfen'
+  )
+  const rates = new Map<number, number>()
+  for (const row of lines) {
+    const desc = wrap(row.text, 212, 9.5)
+    const height = desc.length * 13 + 18
+    if (y + height > end) {
+      page()
+      header()
+    }
+    const net = row.unitCents * row.quantity
+    rates.set(row.rate, (rates.get(row.rate) ?? 0) + net)
+    desc.forEach((v, k) => text(v, 52, y + 19 + k * 13, 9.5))
+    for (const [value, x] of [
+      [String(row.quantity), 309],
+      [money(row.unitCents), 400],
+      [row.rate + ' %', 445],
+      [money(net), 543],
+    ] as const)
+      text(value, x, y + 19, 9, normal, ink, true)
+    y += height
+    bar(y, 0.6)
+  }
+  const detail = [
+    ['Nettosumme', money(summary.net)],
+    ...[...rates].map(([rate, base]) => [
+      'USt ' + rate + ' % auf ' + money(base),
+      money(Math.round((base * rate) / 100)),
+    ]),
+  ]
+  if (y + 120 + detail.length * 18 > end) page()
+  y += 24
+  for (const [key, value] of detail) {
+    if (y + 18 > end) page()
+    text(key, 284, y, 9, normal, gray)
+    text(value, 543, y, 10, normal, ink, true)
+    y += 18
+  }
+  if (y + 95 > end) page()
+  bar(y - 4, 33, pale, 275, 276)
+  bar(y - 4, 33, accent, 275, 3)
+  text('Gesamtbetrag', 286, y + 17, 11, bold)
+  text(money(summary.gross), 543, y + 17, 13, bold, ink, true)
+  y += 56
+  text('Zahlung bis ' + day(i.due), 44, y, 10, bold)
+  y += 17
+  text('IBAN  ' + paper.iban, 44, y, 10)
+  for (const part of wrap('Verwendungszweck  ' + l.number, 507, 9)) {
+    y += 14
+    text(part, 44, y, 9, normal, gray)
+  }
+  const pages = doc.getPages()
+  pages.forEach((page, index) => {
+    p = page
+    bar(end + 24, 1)
+    legal.forEach((v, n) => text(v, 44, end + 44 + n * 11, 8, normal, gray))
+    text(index + 1 + ' / ' + pages.length, 551, end + 44, 9, bold, gray, true)
+  })
+  return doc.save()
+}

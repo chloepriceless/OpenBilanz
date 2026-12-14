@@ -1,3 +1,4 @@
+import { projection } from '../../packages/reporting/plan.ts'
 import { answer, askSchema } from '../../packages/reporting/assistant.ts'
 import { workload } from '../../packages/reporting/tasks.ts'
 import { occurrences } from '../../packages/automation/recurring.ts'
@@ -11,6 +12,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { execute, type Store } from '../../packages/core/index.ts'
 import {
+  today,
   booking,
   bankRow,
   invoice,
@@ -110,6 +112,23 @@ export function tools(store: Store, actor: Actor) {
     annualReview
   )
   const slice = page.pick({ offset: true, limit: true })
+  query('list_contacts', 'Aktive Kontakte ohne Anschriften, Kontaktdaten oder Notizen', slice, (s, p) =>
+    s.contacts
+      .filter((c) => !c.archived)
+      .slice(p.offset, p.offset + p.limit)
+      .map(({ id, name, kind }) => ({ id, name, kind }))
+  )
+  query(
+    'list_scenarios',
+    'Gespeicherte Finanzpläne über sechs Monate. Basis, Szenario und Abstand zum Mindestbestand in EUR-Cent.',
+    slice,
+    (s, p) =>
+      s.scenarios.slice(p.offset, p.offset + p.limit).map((x) => ({
+        id: x.id,
+        name: x.name,
+        months: projection(s, today().startsWith(s.year + '-') ? today() : s.year + '-12-31', x),
+      }))
+  )
   query(
     'list_assets',
     'Anlagen und lineare Pläne in EUR-Cent, einschließlich AfA-Entwürfen',

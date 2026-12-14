@@ -1,3 +1,4 @@
+import type { TeamView, TeamAction } from '../permissions/team.ts'
 import { schema, type Action, type State, check } from '../core/schema.ts'
 import type { Actor } from '../permissions/index.ts'
 import type { WorkspaceSummary } from '../reporting/index.ts'
@@ -11,6 +12,8 @@ export interface Client {
     preview: string,
     model: string
   ): Promise<string>
+  team(): Promise<TeamView>
+  modify(input: TeamAction): Promise<{ token?: string }>
   list(): Promise<WorkspaceSummary[]>
   select(tenant: string): Client
 }
@@ -46,6 +49,8 @@ export const api = (token: string, base = '/api', tenant?: string): Client => {
         })
       ).text
     },
+    team: () => request('/team'),
+    modify: (input) => request('/team', input),
     list: () => request('/workspaces'),
     select: (key) => api(token, base, key),
     async load(): Promise<{ actor: Actor; state: State; model?: string }> {

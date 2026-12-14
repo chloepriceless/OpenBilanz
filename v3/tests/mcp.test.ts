@@ -21,7 +21,28 @@ const invoice = {
 }
 it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => {
   const db = sqlite(':memory:')
-  await db.save('a', null, demo(2026))
+  const state = demo(2026)
+  const company = {
+    id: 'kontor',
+    name: 'Kontor',
+    kind: 'Kunde' as const,
+    email: 'private@example.org',
+    phone: '123',
+    notes: 'intern',
+  }
+  state.contacts.push(company, { ...company, id: 'alt', name: 'Archiv', archived: true })
+  state.scenarios.push({
+    id: 'winter',
+    name: 'Winterplanung',
+    income: 0,
+    expense: 0,
+    delay: 0,
+    percent: 100,
+    once: 0,
+    offset: 0,
+    reserve: 100,
+  })
+  await db.save('a', null, state)
   const app = await createServer(
     db,
     [
@@ -47,17 +68,27 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
       new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers } })
     )
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).toHaveLength(23)
+    expect(names).toHaveLength(25)
     expect(names).toEqual(
       expect.arrayContaining([
         'get_tasks',
         'list_recurring',
         'suggest_documents',
+        'list_contacts',
+        'list_scenarios',
         'list_assets',
         'get_annual_review',
         'suggest_bank_matches',
       ])
     )
+    const query = async (name: string) => {
+      const result = await client.callTool({ name, arguments: {} })
+      return JSON.parse((result.content as { text: string }[])[0].text)
+    }
+    expect(await query('list_contacts')).toEqual([{ id: 'kontor', name: 'Kontor', kind: 'Kunde' }])
+    const [plan] = await query('list_scenarios')
+    expect(plan.months).toHaveLength(6)
+    expect(plan.months[0].headroom).toBe(plan.months[0].base - 100)
     expect(names).not.toContain('approve')
     expect(names).not.toContain('finalizeMonth')
     expect(names).not.toContain('reverseEntry')
@@ -123,7 +154,7 @@ it('stdio startet ohne Schreibwerkzeuge und bleibt im festgelegten Mandanten', a
         env: { OB_DB: path, OB_TENANT: 'b' },
       })
     )
-    expect((await client.listTools()).tools).toHaveLength(19)
+    expect((await client.listTools()).tools).toHaveLength(21)
     const r = await client.callTool({ name: 'get_company', arguments: {} })
     expect(JSON.stringify(r)).toContain('Lokale Firma')
   } finally {

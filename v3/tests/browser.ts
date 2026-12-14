@@ -169,6 +169,54 @@ try {
   const xml = await file('Entwurf herunterladen')
   assert.equal(xml.match(/<cac:InvoiceLine>/g)?.length, 2)
   assert.ok(xml.includes('R-377') && xml.includes('238.00'))
+  await click('Briefpapier')
+  const panelField = (name: string) => page.locator('.panel').getByLabel(name, { exact: true })
+  const addressFields = async (street: string) => {
+    await panelField('Straße und Hausnummer').fill(street)
+    await panelField('Postleitzahl').fill('12345')
+    await panelField('Stadt').fill('Berlin')
+  }
+  await addressFields('Allee 12')
+  await panelField('Kontakt-E-Mail').fill('team@example.org')
+  await panelField('Steuernummer der Firma').fill('123')
+  await panelField('Zahlungskonto (IBAN)').fill('DE89370400440532013000')
+  await click('Briefpapier speichern')
+  await click('Rechnungs-PDF erstellen')
+  await addressFields('Weg 21')
+  await click('PDF-Vorschau')
+  await page.locator('.invoice-preview canvas').waitFor({ timeout: 20000 })
+  const pdfDown = page.waitForEvent('download')
+  await click('Ausstellen und PDF laden')
+  assert.equal((await readFile(await (await pdfDown).path())).subarray(0, 5).toString(), '%PDF-')
+  await page.getByText('Rechnungs-PDF laden').waitFor()
+  await click('Kontakte')
+  await click('Kontakt anlegen')
+  await panelField('Name oder Firma').fill('Elbwerft GmbH')
+  await page
+    .locator('.panel')
+    .getByRole('combobox', { name: 'Kontaktart', exact: true })
+    .selectOption({ label: 'Lieferant' })
+  await click('Kontakt speichern')
+  await click('Posten erfassen')
+  assert.equal(
+    await page
+      .locator('.panel')
+      .getByRole('combobox', { name: 'Offener Posten', exact: true })
+      .inputValue(),
+    'in'
+  )
+  await click('Schließen')
+  await click('Finanzplanung')
+  await click('Investition')
+  await click('Szenario speichern')
+  await page.locator('.planner [aria-pressed=true]').filter({ hasText: 'Investition' }).waitFor()
+  await click('Als Kopie speichern')
+  await page
+    .locator('.planner [aria-pressed=true]')
+    .filter({ hasText: 'Investition · Kopie' })
+    .waitFor()
+  await page.locator('.planner [aria-pressed=false]').filter({ hasText: 'Investition' }).click()
+  assert.equal(await field('Einmalige Ausgabe in EUR').inputValue(), '5000')
   await click('Belege')
   await click('Hochladen')
   const img = await page.evaluate(() => {
@@ -379,6 +427,9 @@ try {
     'Journal',
     'Belege',
     'Rechnungen',
+    'Kontakte',
+    'Finanzplanung',
+    'Benutzer',
     'Anlagen',
     'Verzeichnis',
     'Auswertungen',
@@ -410,6 +461,20 @@ try {
   } else {
     await page.goto(base + '/?server#token=' + token)
     await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    await click('Benutzer')
+    await click('Zugang anlegen')
+    await panelField('Benutzername').fill('Testzugang')
+    await page
+      .locator('.panel')
+      .getByRole('combobox', { name: 'Zugangsart', exact: true })
+      .selectOption('MCP')
+    await click('Schlüssel erzeugen')
+    await page.locator('.secret').waitFor()
+    await click('Fertig')
+    await click('Verwalten')
+    await page.getByText('Zugang widerrufen').click()
+    await click('Widerruf bestätigen')
+    await page.getByText('Widerrufen', { exact: true }).waitFor()
     await click('Firmen')
     await click('Öffnen')
     await page.locator('.firm').filter({ hasText: 'Zweite GmbH' }).waitFor()
@@ -442,7 +507,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, KI-Assistent, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
+    'Kontakte, Szenarien, Rechnungs-PDF, Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, KI-Assistent, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
   )
 } finally {
   await browser.close()

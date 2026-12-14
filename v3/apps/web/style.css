@@ -1386,3 +1386,96 @@ th:last-child {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.panel textarea,
+.panel input[type='color'] {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px;
+  background: var(--base);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.panel input[type='color'] {
+  height: 42px;
+  padding: 4px;
+}
+.paper-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  background: var(--soft);
+  border-top: 5px solid;
+  border-radius: 8px;
+  font-size: 18px;
+}
+.paper-brand img {
+  max-width: 38%;
+  max-height: 62px;
+}
+.invoice-preview canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+  box-shadow: 0 1px 9px #19344a26;
+}
+.secret {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: all;
+}
+.compare {
+  display: grid;
+  grid-template-columns: 65px minmax(0, 1fr) minmax(100px, auto);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.compare > span:last-child {
+  text-align: right;
+}
+.compare > div {
+  position: relative;
+  padding: 5px 0;
+}
+.compare .zero {
+  position: absolute;
+  width: 1px;
+  background: var(--line);
+  top: 0;
+  bottom: 0;
+}
+.compare > div > div {
+  position: relative;
+  height: 10px;
+}
+.compare i {
+  position: absolute;
+  height: 8px;
+  border-radius: 3px;
+  background: #139780;
+}
+.compare > div > div + div i {
+  background: #aabbe9;
+}
+.planner h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.planner [aria-pressed='true'] {
+  background: var(--pale);
+  color: var(--green);
+}
+@media (max-width: 600px) {
+  .compare {
+    font-size: 12px;
+    gap: 5px;
+    grid-template-columns: 53px minmax(0, 1fr) minmax(92px, auto);
+  }
+}

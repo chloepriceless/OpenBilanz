@@ -22,7 +22,55 @@ export const invoiceLine = z.strictObject({
   unitCents: amount,
   rate: z.int().min(0).max(100),
 })
+const short = label.max(120)
+const email = z.union([z.email().max(120), z.literal('')])
+export const address = z.strictObject({ street: short, zip: label.max(16), city: short })
+export const contact = z.strictObject({
+  name: short,
+  kind: z.enum(['Kunde', 'Lieferant', 'Beides']),
+  address: address.optional(),
+  email,
+  phone: z.string().max(60),
+  notes: z.string().max(600),
+})
+export const stationery = z.strictObject({
+  address,
+  email,
+  phone: z.string().max(60),
+  tax: short,
+  iban: label.max(46),
+  footer: z.string().max(260),
+  accent: z.string().regex(/^#[0-9a-f]{6}$/i),
+  logo: z
+    .string()
+    .max(160000)
+    .regex(/^iVBOR[A-Za-z0-9+/]+=*$/)
+    .optional(),
+})
+const letter = z.strictObject({
+  invoice: key,
+  company: label,
+  recipient: label,
+  number: label.max(60),
+  date,
+  service: date,
+  address,
+  stationery,
+  rate: invoiceLine.shape.rate.optional(),
+})
+const planAmount = z.int().min(0).max(100_000_000_000)
+export const scenario = z.strictObject({
+  name: label.max(60),
+  income: planAmount,
+  expense: planAmount,
+  delay: z.int().min(0).max(5),
+  percent: z.int().min(0).max(100),
+  once: planAmount,
+  offset: z.int().min(0).max(5),
+  reserve: planAmount,
+})
 export const invoice = z.strictObject({
+  contactId: key.optional(),
   number: label.max(60).optional(),
   lines: z.array(invoiceLine).min(1).max(100).optional(),
   customer: label,
@@ -95,6 +143,14 @@ export const series = booking
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('contact'), id: key.optional(), payload: contact }),
+  z.strictObject({ type: z.literal('archiveContact'), id: key, archived: z.boolean() }),
+  z.strictObject({ type: z.literal('stationery'), payload: stationery }),
+  letter
+    .pick({ number: true, date: true, service: true, address: true, rate: true })
+    .extend({ type: z.literal('issue'), id: key }),
+  z.strictObject({ type: z.literal('scenario'), id: key.optional(), payload: scenario }),
+  z.strictObject({ type: z.literal('removeScenario'), id: key }),
   z.strictObject({ type: z.literal('pauseRule'), id: key, paused: z.boolean() }),
   z.strictObject({ type: z.literal('moveRule'), id: key, up: z.boolean() }),
   z.strictObject({ type: z.literal('task'), payload: task }),
@@ -137,6 +193,10 @@ const source = z.record(z.string(), z.unknown())
 const record = { id: key }
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
+  contacts: z.array(contact.extend({ ...record, archived: z.boolean().optional() })).default([]),
+  stationery: stationery.optional(),
+  letters: z.array(letter).default([]),
+  scenarios: z.array(scenario.extend(record)).default([]),
   seals: z
     .array(
       z.strictObject({

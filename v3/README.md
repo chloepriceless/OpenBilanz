@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 6
+# OpenBilanz 3.0 · Alpha 7
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,16 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 7
+
+- **Kontakte** bündelt Kunden und Lieferanten, Adressen und offene Beträge pro Geschäftspartner. Über **Posten erfassen** übernimmst du den Kontakt in einen Entwurf. Die Beträge beruhen auf verknüpften Posten. Bestehende Namen werden nicht automatisch zugeordnet. Archivierte Kontakte bleiben mit früheren Posten verknüpft.
+- **Rechnungen → Briefpapier** speichert Firmendaten, Logo und Akzentfarbe. Bei einer freigegebenen, unbezahlten Forderung öffnet **Rechnungs-PDF erstellen** die Eingabe für Nummer, Anschrift und Leistungsdatum. Bei einem Pauschalbetrag ist der Steuersatz erforderlich. Prüfe die Vorschau vor **Ausstellen und PDF laden**. Die Ausstellung fixiert die Rechnungsdaten. Bei erneutem Download wird das PDF aus diesen Angaben neu erzeugt. Bewahre die ausgegebene Datei separat auf. Der Vorgang verschickt keine E-Mail und löst keine Buchung aus. Der UBL-Export bleibt ein separat zu prüfender Entwurf.
+- **Finanzplanung** vergleicht sechs Monate mit der Basisplanung. Quote und Verzug betreffen offene Forderungen. Zusatzeinnahmen, Mehrkosten, eine Einmalausgabe und ein Mindestbestand lassen sich je Szenario festlegen. Beim Öffnen berechnet die Anwendung die Werte mit den aktuellen Daten neu. Beim Jahreswechsel werden Kontakte, Briefpapier und die Ausstellungsdaten offener Rechnungen übernommen. Szenarien bleiben im Ursprungsjahr.
+- **Benutzer** erlaubt Inhabern auf dem privaten Server, pro Arbeitsbereich weitere Web- oder MCP-Schlüssel anzulegen, zeitlich zu begrenzen, Rollen zu ändern und Zugänge zu widerrufen. Den Schlüssel einmalig kopieren und geschützt aufbewahren. Web-Zugänge erlauben Lesen einschließlich Sicherungen, Entwürfe oder Freigabe. Für MCP stehen Lesen und Entwürfe zur Auswahl. Bei externer OAuth-Konfiguration werden MCP-Zugänge dort verwaltet. Inhaber und statisch konfigurierte Konten bleiben in der Serverkonfiguration.
+- **Integrationen** zeigt nach dem Verbinden mit dem privaten Server den MCP-Endpunkt und verlinkt für Inhaber die Benutzerverwaltung. Verwende für deinen Client den Endpunkt mit einem eigenen MCP-Schlüssel als Bearer-Token. Über `list_contacts` erhältst du ID, Name und Art aktiver Kontakte. Verwende ID als `contactId` und Name als `customer` bei `create_invoice_draft`. Mit `list_scenarios` vergleichst du die gespeicherten Varianten. Beide Listen unterstützen `offset` und `limit`.
+
+Die Serverdatenbank speichert für zusätzliche Zugänge nur Schlüsselprüfwerte und Zugangsangaben. Diese Tabelle ist von den Firmensicherungen getrennt. Eine Wiederherstellung in einen bestehenden Arbeitsbereich lässt dessen Zugänge bestehen. Ein Widerruf greift bei der nächsten Anfrage. Bereits heruntergeladene Daten bleiben beim Empfänger. Vor dem Update sichern. Für neue Firmensicherungen wird mindestens Alpha 7 benötigt.
 
 ## Neu in Alpha 6
 
@@ -140,11 +150,11 @@ OB_DB = "/absoluter/pfad/v3/alpha.sqlite"
 OB_MCP_WRITE = "draft"
 ```
 
-Ohne `OB_MCP_WRITE` stehen 19 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
+Ohne `OB_MCP_WRITE` stehen 21 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
 
 | Zugriff | Werkzeuge |
 | --- | --- |
-| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents |
+| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents, list_contacts, list_scenarios |
 | Entwürfe | propose_booking, create_invoice_draft, propose_rule, import_bank_statement |
 
 Mit `get_tasks` die offenen Aufgaben abrufen, mit `list_recurring` die Serientermine prüfen und mit `suggest_documents` erkannte Werte und Zuordnungsvorschläge ohne vollständigen OCR-Text anzeigen. Weitere Werkzeuge liefern die Jahresprüfung (`get_annual_review`), Anlagepläne (`list_assets`) und Bankvorschläge (`suggest_bank_matches`). Die Listen für Anlagen, Bankabgleich, Serien und Belege nehmen `offset` und `limit` entgegen. `list_open_invoices` liefert die volle Summe als `cents` und den offenen Betrag als `outstanding`. Der folgende Beispielaufruf für `create_invoice_draft` nutzt zwei Positionen.

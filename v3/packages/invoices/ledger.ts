@@ -31,6 +31,37 @@ export const reference = (i: Pick<Invoice, 'number' | 'customer' | 'direction'>)
 export const payments = (i: Invoice) => [...(i.instalments ?? []), ...(i.paidBy ? [i.paidBy] : [])]
 
 export function consistent(s: State) {
+  if (
+    new Set(s.contacts.map((c) => c.id)).size !== s.contacts.length ||
+    new Set(s.letters.map((x) => x.invoice)).size !== s.letters.length
+  )
+    return false
+  for (const item of s.letters) {
+    const i = s.invoices.find((x) => x.id === item.invoice)
+    if (
+      !i ||
+      i.direction !== 'out' ||
+      item.number !== i.number ||
+      i.customer !== item.recipient ||
+      item.date > i.due ||
+      item.company !== s.company
+    )
+      return false
+    if (!i.lines) {
+      if (
+        item.rate === undefined ||
+        totals([
+          {
+            quantity: 1,
+            text: i.description,
+            rate: item.rate,
+            unitCents: Math.round((i.cents * 100) / (100 + item.rate)),
+          },
+        ])?.gross !== i.cents
+      )
+        return false
+    }
+  }
   const seen = new Set<string>(),
     numbers = new Set<string>(),
     ignore = corrections(s)
@@ -44,6 +75,7 @@ export function consistent(s: State) {
       return false
   }
   for (const i of s.invoices) {
+    if (i.contactId && !s.contacts.some((c) => c.id === i.contactId)) return false
     const ref = reference(i)
     if (ref && numbers.has(ref)) return false
     if (ref) numbers.add(ref)

@@ -1,3 +1,6 @@
+import { managed, team, modifyTeam } from './team.ts'
+import { teamAction } from '../../packages/permissions/team.ts'
+import type { Directory } from '../../packages/database/team.ts'
 import { modelConfig, explain } from './assistant.ts'
 import { answer, askSchema } from '../../packages/reporting/assistant.ts'
 import { version } from '../../packages/core/version.ts'
@@ -20,7 +23,7 @@ const tenantHeader = {
   schema: { type: 'string' },
 }
 const body = z.strictObject({ revision: z.int().nonnegative(), action, tenant: key.optional() })
-export async function createServer(db: Store, accounts: Users, web = true) {
+export async function createServer(db: Store & { directory?: Directory }, accounts: Users, web = true) {
   const auth = users.parse(accounts)
   check(new Set(auth.map((a) => a.token)).size === auth.length, 'Doppelte Zugangsschlüssel')
   const app = Fastify({ bodyLimit: 9_000_000 })
@@ -99,6 +102,20 @@ export async function createServer(db: Store, accounts: Users, web = true) {
           },
         },
       },
+      '/api/team': {
+        parameters: [tenantHeader],
+        get: { responses: { 200: { description: 'Zugänge der aktiven Firma für Inhaber' } } },
+        post: {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: z.toJSONSchema(teamAction) } },
+          },
+          responses: {
+            200: { description: 'Zugang geändert oder einmaliger Schlüssel' },
+            403: { description: 'Keine Berechtigung' },
+          },
+        },
+      },
       '/api/state': {
         parameters: [tenantHeader],
         get: {
@@ -151,12 +168,22 @@ export async function createServer(db: Store, accounts: Users, web = true) {
     method: ['GET', 'POST'],
     url: '/api/:route',
     handler: async (req, reply) => {
-      const access = grants(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || '', auth)
+      const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || ''
+      const configured = grants(token, auth)
+      const access = configured.length ? configured : await managed(db.directory, token)
       if (!access.length) return reply.code(401).send({ error: 'Zugang verweigert' })
       const tenant = req.headers['x-openbilanz-tenant']
       const actor = tenant === undefined ? access[0] : access.find((a) => a.tenant === tenant)
       if (!actor) return reply.code(403).send({ error: 'Zugang verweigert' })
       const { route } = req.params as { route: string }
+      if (route === 'team') {
+        if (!db.directory || actor.role !== 'owner' || !(await db.read(actor.tenant)))
+          return reply.code(403).send({ error: 'Nur für Inhaber' })
+        if (req.method === 'GET') return team(db.directory, actor.tenant, auth, !!external)
+        const input = teamAction.parse(req.body)
+        if (input.tenant !== actor.tenant) return reply.code(403).send({ error: 'Firma prüfen' })
+        return modifyTeam(db.directory, input, !!external)
+      }
       if (route === 'workspaces' && req.method === 'GET') {
         const results = []
         for (const a of access) {
@@ -211,7 +238,7 @@ export async function createServer(db: Store, accounts: Users, web = true) {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || ''
     const actor = external
       ? await external.verify(token).catch(() => undefined)
-      : grants(token, auth, true)[0]
+      : (grants(token, auth, true)[0] ?? (await managed(db.directory, token, true))[0])
     if (!actor) {
       const meta = external
         ? new URL('/.well-known/oauth-protected-resource/mcp', external.audience)
@@ -246,6 +273,7 @@ export async function createServer(db: Store, accounts: Users, web = true) {
       '.css': 'text/css',
       '.js': 'text/javascript',
       '.png': 'image/png',
+      '.ttf': 'font/ttf',
       '.gz': 'application/gzip',
       '.txt': 'text/plain; charset=utf-8',
     }

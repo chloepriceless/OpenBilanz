@@ -1,3 +1,4 @@
+import { issue } from '../invoices/issue.ts'
 import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
 import { acquisitions, assetRegister } from '../accounting/assets.ts'
 import { applyPayment, validateInvoice } from '../invoices/index.ts'
@@ -18,7 +19,7 @@ export function change(state: State, input: Action, actor: Actor) {
   authorize(actor, needed(a))
   const s = structuredClone(state)
   const at = new Date().toISOString()
-  const ref = 'id' in a ? a.id : id()
+  const ref = ('id' in a ? a.id : undefined) ?? id()
   let description: string = a.type
   const draft = proposal.safeParse(a)
   if (draft.success) {
@@ -94,6 +95,40 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'contact': {
+        check(
+          !s.contacts.some(
+            (c) => c.id !== a.id && c.name.toLowerCase() === a.payload.name.toLowerCase()
+          ),
+          'Kontaktname bereits vergeben'
+        )
+        if (a.id) Object.assign(get(s.contacts, a.id), a.payload, { address: a.payload.address })
+        else s.contacts.push({ id: ref, ...a.payload })
+        description = (a.id ? 'Kontakt geändert · ' : 'Kontakt angelegt · ') + a.payload.name
+        break
+      }
+      case 'archiveContact':
+        get(s.contacts, a.id).archived = a.archived
+        description = a.archived ? 'Kontakt archiviert' : 'Kontakt aktiviert'
+        break
+      case 'stationery':
+        s.stationery = a.payload
+        description = 'Briefpapier aktualisiert'
+        break
+      case 'issue':
+        issue(s, a)
+        description = 'Rechnung ausgestellt · ' + a.number
+        break
+      case 'scenario':
+        if (a.id) Object.assign(get(s.scenarios, a.id), a.payload)
+        else s.scenarios.push({ id: ref, ...a.payload })
+        description = 'Planung gespeichert · ' + a.payload.name
+        break
+      case 'removeScenario':
+        get(s.scenarios, a.id)
+        s.scenarios = s.scenarios.filter((x) => x.id !== a.id)
+        description = 'Planung entfernt'
+        break
       case 'pauseRule':
         get(s.rules, a.id).paused = a.paused
         description = a.paused ? 'Regel pausiert' : 'Regel aktiviert'

@@ -155,7 +155,7 @@ export function Dashboard({
               </Suspense>
             </section>
           )}
-          {widgets.includes('Liquidität') && <Projection s={s} more={() => go('Auswertungen')} />}
+          {widgets.includes('Liquidität') && <Projection s={s} more={() => go('Finanzplanung')} />}
           {widgets.includes('Journal') && (
             <section>
               <div className="row">

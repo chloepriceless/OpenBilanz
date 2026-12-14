@@ -42,7 +42,13 @@ import {
   ArrowRight,
   Building2,
   ShieldCheck,
+  ContactRound,
+  UsersRound,
+  ChartNoAxesCombined,
 } from 'lucide-react'
+import { Contacts } from './contacts.tsx'
+import { Team } from './team.tsx'
+import { Scenarios } from './scenarios.tsx'
 import { EntryDetails } from './entry.tsx'
 import { Closing } from './closing.tsx'
 import { Button, Panel, money } from '../../packages/ui/index.tsx'
@@ -70,12 +76,15 @@ const pages = [
   ['Journal', BookOpen, ''],
   ['Belege', Paperclip, ''],
   ['Rechnungen', ReceiptText, ''],
+  ['Kontakte', ContactRound, ''],
   ['Anlagen', Monitor, ''],
   ['Verzeichnis', BriefcaseBusiness, ''],
   ['Auswertungen', BarChart3, 'Abschluss'],
+  ['Finanzplanung', ChartNoAxesCombined, ''],
   ['Abschluss', PanelsTopLeft, ''],
   ['Kanzlei', FileArchive, ''],
   ['Firmen', Building2, 'Verwaltung'],
+  ['Benutzer', UsersRound, ''],
   ['Automationen', Workflow, ''],
   ['Integrationen', Plug, ''],
   ['Protokoll', History, ''],
@@ -105,6 +114,7 @@ function App() {
     [panel, setPanel] = useState(''),
     [entry, details] = useState<Entry>(),
     [bank, bankRow] = useState<Row>(),
+    [partner, setPartner] = useState<State['contacts'][number]>(),
     [doc, setDoc] = useState<string>()
   const [error, setError] = useState(''),
     [notice, tell] = useState(''),
@@ -145,6 +155,7 @@ function App() {
   function show(kind: string, row?: Row, document?: string) {
     setError('')
     bankRow(row)
+    setPartner(undefined)
     setDoc(document)
     query('')
     menu(false)
@@ -260,8 +271,8 @@ function App() {
     const id = setTimeout(() => tell(''), 3200)
     return () => clearTimeout(id)
   }, [notice])
-  async function save(a: Action) {
-    if (saving.current) return
+  async function save(a: Action, onSaved?: (next: State) => void) {
+    if (saving.current) throw Error('Eine Änderung wird noch gespeichert. Bitte erneut versuchen.')
     const request = epoch.current
     saving.current = true
     try {
@@ -270,8 +281,9 @@ function App() {
         : isDemo
           ? change(s, a, actor)
           : await execute(db, actor, s.revision, a)
-      if (request !== epoch.current) return
+      if (request !== epoch.current) throw Error('Arbeitsbereich gewechselt. Bitte Stand prüfen.')
       set(next)
+      onSaved?.(next)
       setPanel('')
       setError('')
       tell('Änderung übernommen')
@@ -324,7 +336,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 6</small>
+              <small>OpenBilanz 3.0 · Alpha 7</small>
             </span>
           </button>
           <small>
@@ -483,6 +495,25 @@ function App() {
               inspect={inspect}
               doIt={doIt}
             />
+          ) : page === 'Kontakte' ? (
+            <Contacts
+              key={scope}
+              s={s}
+              save={save}
+              approve={approve}
+              start={
+                actor.role !== 'read'
+                  ? (c) => {
+                      show('Rechnung')
+                      setPartner(c)
+                    }
+                  : undefined
+              }
+            />
+          ) : page === 'Benutzer' ? (
+            <Team key={scope} client={remote} actor={actor} open={() => show('Arbeitsbereich')} />
+          ) : page === 'Finanzplanung' ? (
+            <Scenarios key={scope} s={s} approve={approve} save={save} />
           ) : page === 'Journal' ? (
             <Journal key={JSON.stringify(filters)} s={s} {...filters} choose={inspect} />
           ) : page === 'Anlagen' ? (
@@ -512,6 +543,7 @@ function App() {
               month={month}
               select={selectMonth}
               open={() => show('Arbeitsbereich')}
+              team={() => go('Benutzer')}
               closing={() => {
                 toggleAnnual(false)
                 go('Abschluss')
@@ -550,7 +582,15 @@ function App() {
             ))}
           {panel === 'Regel' && <RuleForm s={s} save={save} />}
           {panel !== 'Regel' && kinds.includes(panel) && (
-            <Form s={s} row={bank} doc={doc} kind={panel} save={save} initialMode={expert} />
+            <Form
+              partner={partner}
+              s={s}
+              row={bank}
+              doc={doc}
+              kind={panel}
+              save={save}
+              initialMode={expert}
+            />
           )}
           {panel === 'Darstellung' && (
             <>

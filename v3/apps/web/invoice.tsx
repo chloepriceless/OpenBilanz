@@ -1,15 +1,41 @@
 import { useState } from 'react'
 import { Button, download } from '../../packages/ui/index.tsx'
 import { today, cents, check, type State } from '../../packages/core/schema.ts'
+import { linesFor } from '../../packages/invoices/issue.ts'
 import legacy from '../../packages/accounting/legacy.cjs'
 export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number] }) {
+  const letter = s.letters.find((l) => l.invoice === i.id)
+  const paper = letter?.stationery ?? s.stationery
+  const contact = s.contacts.find((c) => c.id === i.contactId)
+  const address = letter?.address ?? contact?.address
+  const defaults: Record<string, string | number | undefined> = {
+    number: i.number,
+    date: letter?.date ?? today(),
+    service: letter?.service,
+    street: paper?.address.street,
+    zip: paper?.address.zip,
+    city: paper?.address.city,
+    phone: paper?.phone,
+    email: paper?.email,
+    iban: paper?.iban,
+    tax: paper?.tax,
+    clientStreet: address?.street,
+    clientZip: address?.zip,
+    clientCity: address?.city,
+    clientEmail: contact?.email,
+    rate: letter?.rate,
+    net:
+      letter && !i.lines
+        ? String(linesFor(i, letter.rate)[0].unitCents / 100).replace('.', ',')
+        : undefined,
+  }
   const [error, warn] = useState('')
   return (
     <details>
       <summary>Rechnungsentwurf als UBL-XML</summary>
       <p>
-        Beträge in EUR. Bitte prüfe den Entwurf vor der Weiterverwendung. Die Anschriften werden nur in
-        die Datei übernommen.
+        Beträge in EUR. Bitte prüfe den Entwurf vor der Weiterverwendung. Änderungen in diesem Formular
+        gelten nur für die XML-Datei.
       </p>
       <form
         onSubmit={(e) => {
@@ -113,7 +139,7 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
                   min={key === 'rate' ? 0 : undefined}
                   max={key === 'rate' ? 100 : undefined}
                   readOnly={key === 'number' && !!i.number}
-                  defaultValue={key === 'number' ? i.number : key === 'date' ? today() : ''}
+                  defaultValue={defaults[key] ?? ''}
                 />
               </label>
             ))}

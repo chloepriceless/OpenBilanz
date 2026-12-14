@@ -1,0 +1,399 @@
+import { useState, useEffect, useRef } from 'react'
+import { FileDown, FileText, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Button, Panel, download, money, day } from '../../packages/ui/index.tsx'
+import { action, check, today, type State } from '../../packages/core/schema.ts'
+import type { Invoice } from '../../packages/invoices/ledger.ts'
+import { prepareLetter, type Issue } from '../../packages/invoices/issue.ts'
+import type { Save } from './forms.tsx'
+
+type Paper = NonNullable<State['stationery']>
+type Props = { s: State; save: Save }
+export const readForm = (f: HTMLFormElement) =>
+  Object.fromEntries(new FormData(f)) as Record<string, string>
+export const errorText = (e: unknown) =>
+  e instanceof Error && e.name !== 'ZodError' ? e.message : 'Bitte Eingaben und Feldlängen prüfen.'
+export function Address({ value, optional = false }: { value?: Paper['address']; optional?: boolean }) {
+  return (
+    <>
+      <label>
+        Straße und Hausnummer
+        <input name="street" maxLength={120} required={!optional} defaultValue={value?.street} />
+      </label>
+      <div className="pair">
+        <label>
+          Postleitzahl
+          <input name="zip" required={!optional} maxLength={16} defaultValue={value?.zip} />
+        </label>
+        <label>
+          Stadt
+          <input name="city" required={!optional} maxLength={120} defaultValue={value?.city} />
+        </label>
+      </div>
+    </>
+  )
+}
+async function reduceLogo(file: File) {
+  check(
+    ['image/png', 'image/jpeg'].includes(file.type) && file.size <= 2000000,
+    'PNG oder JPEG mit bis zu 2 MB auswählen.'
+  )
+  const image = await createImageBitmap(file)
+  try {
+    const c = document.createElement('canvas'),
+      scale = Math.min(1, 370 / image.width, 150 / image.height)
+    c.width = Math.max(1, Math.round(image.width * scale))
+    c.height = Math.max(1, Math.round(image.height * scale))
+    c.getContext('2d')!.drawImage(image, 0, 0, c.width, c.height)
+    const data = c.toDataURL('image/png').split(',')[1]
+    check(data.length <= 160000, 'Bitte ein kleineres Logo wählen.')
+    return data
+  } finally {
+    image.close()
+  }
+}
+export function Stationery({ s, save, close }: Props & { close: () => void }) {
+  const base = s.stationery
+  const [error, warn] = useState(''),
+    [busy, wait] = useState(false),
+    [logo, setLogo] = useState(base?.logo),
+    [accent, tint] = useState(base?.accent ?? '#007565')
+  return (
+    <Panel title="Briefpapier" onClose={close}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const { street, zip, city, email, phone, tax, iban, footer } = readForm(e.currentTarget)
+          wait(true)
+          warn('')
+          try {
+            await save({
+              type: 'stationery',
+              payload: {
+                address: { street, zip, city },
+                email,
+                phone,
+                tax,
+                iban,
+                footer,
+                logo,
+                accent,
+              },
+            })
+            close()
+          } catch (e) {
+            warn(errorText(e))
+          } finally {
+            wait(false)
+          }
+        }}
+      >
+        <div className="paper-brand" style={{ borderTopColor: accent }}>
+          <b>{s.company}</b>
+          {logo ? <img alt="Firmenlogo" src={'data:image/png;base64,' + logo} /> : <ImageIcon />}
+        </div>
+        <div className="pair">
+          <label>
+            Akzentfarbe
+            <input type="color" value={accent} onChange={(e) => tint(e.target.value)} />
+          </label>
+          <label>
+            Logo (optional)
+            <input
+              type="file"
+              accept="image/png,image/jpeg"
+              disabled={busy}
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                warn('')
+                wait(true)
+                try {
+                  setLogo(await reduceLogo(file))
+                } catch (e) {
+                  warn(errorText(e))
+                } finally {
+                  wait(false)
+                }
+              }}
+            />
+          </label>
+        </div>
+        {logo && <Button onClick={() => setLogo(undefined)}>Logo entfernen</Button>}
+        <Address value={base?.address} />
+        <label>
+          Kontakt-E-Mail
+          <input type="email" name="email" required maxLength={120} defaultValue={base?.email} />
+        </label>
+        <label>
+          Telefon (optional)
+          <input name="phone" maxLength={60} defaultValue={base?.phone} />
+        </label>
+        <label>
+          Steuernummer der Firma
+          <input required name="tax" maxLength={120} defaultValue={base?.tax} />
+        </label>
+        <label>
+          Zahlungskonto (IBAN)
+          <input name="iban" maxLength={46} required defaultValue={base?.iban} />
+        </label>
+        <label>
+          Fußzeile
+          <textarea
+            name="footer"
+            rows={3}
+            maxLength={260}
+            placeholder="Sitz, Registergericht, Registernummer, Geschäftsführung"
+            defaultValue={base?.footer}
+          />
+        </label>
+        <small>
+          Gilt für neue Rechnungen dieser Firma. Stelle die Angaben vor der Ausstellung vollständig
+          zusammen.
+        </small>
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" className="primary" disabled={busy}>
+          Briefpapier speichern
+        </Button>
+      </form>
+    </Panel>
+  )
+}
+function PDFPreview({ data, ready }: { data: Uint8Array; ready: (ok: boolean) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [number, turn] = useState(1),
+    [pages, count] = useState(0),
+    [failed, fail] = useState(false)
+  useEffect(() => {
+    let live = true
+    ready(false)
+    ref.current?.replaceChildren()
+    import('../../packages/documents/pdf.ts')
+      .then((m) => m.renderPage(data.slice(), number))
+      .then((r) => {
+        if (live) {
+          ref.current?.replaceChildren(r.canvas)
+          count(r.pages)
+          ready(true)
+        }
+      })
+      .catch(() => {
+        if (live) fail(true)
+      })
+    return () => {
+      live = false
+    }
+  }, [data, number, ready])
+  return (
+    <div>
+      {failed ? (
+        <p role="alert">Vorschau konnte nicht geladen werden.</p>
+      ) : (
+        <div className="invoice-preview" ref={ref} />
+      )}
+      {pages > 1 && (
+        <div className="row">
+          <Button aria-label="Zurückblättern" disabled={number === 1} onClick={() => turn(number - 1)}>
+            <ChevronLeft />
+          </Button>
+          <span>
+            {number} / {pages}
+          </span>
+          <Button
+            aria-label="Weiterblättern"
+            disabled={number === pages}
+            onClick={() => turn(number + 1)}
+          >
+            <ChevronRight />
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+export function PrintInvoice({
+  s,
+  i,
+  save,
+  setup,
+  approve,
+}: Props & { i: Invoice; setup: () => void; approve: boolean }) {
+  const existing = s.letters.find((l) => l.invoice === i.id)
+  const c = s.contacts.find((x) => x.id === i.contactId)
+  const [open, show] = useState(false),
+    [busy, wait] = useState(false),
+    [error, warn] = useState(''),
+    [rendered, ready] = useState(false),
+    [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>()
+  const latest = i.due < s.year + '-12-31' ? i.due : s.year + '-12-31'
+  const date = today() <= latest && today().startsWith(s.year + '-') ? today() : latest
+  function close() {
+    show(false)
+    set(undefined)
+    warn('')
+  }
+  function file(data: Uint8Array, number: string) {
+    download(
+      data.slice(),
+      'Rechnung-' + number.replace(/[^\p{L}\p{N}_.-]+/gu, '-') + '.pdf',
+      'application/pdf'
+    )
+  }
+  if (existing)
+    return (
+      <div className="tools">
+        <span className="pill">Ausgestellt · {day(existing.date)}</span>
+        <Button
+          disabled={busy}
+          onClick={async () => {
+            wait(true)
+            warn('')
+            try {
+              file(
+                await (await import('../../packages/invoices/pdf.ts')).makePDF(i, existing),
+                existing.number
+              )
+            } catch (e) {
+              warn(errorText(e))
+            } finally {
+              wait(false)
+            }
+          }}
+        >
+          <FileDown />
+          Rechnungs-PDF laden
+        </Button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    )
+  if (!approve || i.priorPaid || i.paidBy || i.instalments?.length || i.due < s.year + '-01-01')
+    return null
+  return (
+    <>
+      <Button onClick={() => (s.stationery ? show(true) : setup())}>
+        <FileText />
+        {s.stationery ? 'Rechnungs-PDF erstellen' : 'Briefpapier einrichten'}
+      </Button>
+      {open && (
+        <Panel
+          title="Rechnung ausstellen"
+          onClose={() => {
+            if (!busy) close()
+          }}
+        >
+          <div className="row">
+            <b>{i.customer}</b>
+            <b>{money(i.cents)}</b>
+          </div>
+          <small>
+            {i.description} · Fällig am {day(i.due)}
+          </small>
+          <form
+            hidden={!!preview}
+            style={preview ? { display: 'none' } : undefined}
+            onSubmit={async (e) => {
+              e.preventDefault()
+              const { street, zip, city, date, service, number, rate } = readForm(e.currentTarget)
+              wait(true)
+              warn('')
+              try {
+                const issue = action.parse({
+                  type: 'issue',
+                  id: i.id,
+                  address: { street, zip, city },
+                  number,
+                  date,
+                  service,
+                  rate: rate ? Number(rate) : undefined,
+                }) as Issue
+                const letter = prepareLetter(s, issue)
+                const data = await (await import('../../packages/invoices/pdf.ts')).makePDF(i, letter)
+                set({ data, issue, revision: s.revision })
+              } catch (e) {
+                warn(errorText(e))
+              } finally {
+                wait(false)
+              }
+            }}
+          >
+            <label>
+              Rechnungsnummer
+              <input
+                required
+                maxLength={60}
+                name="number"
+                defaultValue={i.number}
+                readOnly={!!i.number}
+              />
+            </label>
+            <div className="pair">
+              <label>
+                Rechnungsdatum
+                <input
+                  type="date"
+                  name="date"
+                  required
+                  min={s.year + '-01-01'}
+                  max={latest}
+                  defaultValue={date}
+                />
+              </label>
+              <label>
+                Leistungsdatum
+                <input type="date" name="service" required defaultValue={date} />
+              </label>
+            </div>
+            {!i.lines && (
+              <label>
+                Umsatzsteuer in %<input type="number" min={0} max={100} name="rate" required />
+              </label>
+            )}
+            <h3>Empfängeranschrift</h3>
+            <Address value={c?.address} />
+            <Button type="submit" disabled={busy}>
+              PDF-Vorschau
+            </Button>
+          </form>
+          {preview && (
+            <>
+              <PDFPreview data={preview.data} ready={ready} />
+              <small>
+                Entwurf · Prüfe Anschrift, Positionen, Beträge und Zahlungsdaten. Die Ausstellung
+                speichert die Angaben im aktuellen Arbeitsbereich. Es wird keine E-Mail versendet.
+              </small>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  set(undefined)
+                  warn('')
+                }}
+              >
+                Angaben ändern
+              </Button>
+              <Button
+                disabled={busy || !rendered}
+                className="primary"
+                onClick={async () => {
+                  wait(true)
+                  warn('')
+                  try {
+                    check(preview.revision === s.revision, 'Stand geändert. Vorschau erneut erstellen.')
+                    await save(preview.issue)
+                    file(preview.data, preview.issue.number)
+                    close()
+                  } catch (e) {
+                    warn(errorText(e))
+                  } finally {
+                    wait(false)
+                  }
+                }}
+              >
+                Ausstellen und PDF laden
+              </Button>
+            </>
+          )}
+          {error && <p role="alert">{error}</p>}
+        </Panel>
+      )}
+    </>
+  )
+}
