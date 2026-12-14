@@ -1,108 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  FileText,
-  Image as ImageIcon,
-  Download,
-  Upload,
-  ChevronLeft,
-  ChevronRight,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react'
-import { Button, day, download, money } from '../../packages/ui/index.tsx'
+import { Preview } from './preview.tsx'
+import { ProofReview, ReceiptHint } from './pair-review.tsx'
+import { review } from '../../packages/automation/review.ts'
+import { useMemo, useRef, useState } from 'react'
+import { FileText, Image as ImageIcon, Upload, ChevronRight } from 'lucide-react'
+import { Button, day, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Entry } from '../../packages/core/schema.ts'
 import { missing } from '../../packages/accounting/index.ts'
 import { catalog, findDocuments, suggestion } from '../../packages/documents/suggestions.ts'
-type Doc = State['documents'][number]
 type Props = {
   s: State
   approve: boolean
   canDraft: boolean
-  show: (kind: string, row?: undefined, doc?: string) => void
+  show: (kind: string, row?: State['bank'][number], doc?: string) => void
   doIt: (a: Action) => void
   inspect: (e: Entry) => void
+  month?: number
   focus?: string
   target?: Entry
   cancel: () => void
-}
-const bytes = (d: Doc) => Uint8Array.from(atob(d.base64), (c) => c.charCodeAt(0))
-function Preview({ d }: { d: Doc }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const [page, turn] = useState(1),
-    [pages, total] = useState(1),
-    [zoom, scale] = useState(1),
-    [error, fail] = useState(false)
-  const pdf = d.mime === 'application/pdf'
-  useEffect(() => {
-    if (!pdf) return
-    let active = true
-    const el = ref.current
-    el?.replaceChildren()
-    import('../../packages/documents/pdf.ts')
-      .then((m) => m.renderPage(bytes(d), page))
-      .then((result) => {
-        if (active) {
-          el?.replaceChildren(result.canvas)
-          total(result.pages)
-        }
-      })
-      .catch(() => {
-        if (active) fail(true)
-      })
-    return () => {
-      active = false
-    }
-  }, [page, d, pdf])
-  return (
-    <div>
-      <div className="row">
-        <div className="tools">
-          {pages > 1 && (
-            <>
-              <Button aria-label="Vorige Seite" disabled={page === 1} onClick={() => turn(page - 1)}>
-                <ChevronLeft />
-              </Button>
-              <small>
-                {page} / {pages}
-              </small>
-              <Button
-                aria-label="Nächste Seite"
-                disabled={page === pages}
-                onClick={() => turn(page + 1)}
-              >
-                <ChevronRight />
-              </Button>
-            </>
-          )}
-          <Button aria-label="Verkleinern" disabled={zoom === 1} onClick={() => scale(zoom - 0.5)}>
-            <ZoomOut />
-          </Button>
-          <Button aria-label="Vergrößern" disabled={zoom === 3} onClick={() => scale(zoom + 0.5)}>
-            <ZoomIn />
-          </Button>
-        </div>
-        <Button onClick={() => download(bytes(d), d.name, d.mime)}>
-          <Download />
-          Datei laden
-        </Button>
-      </div>
-      {error ? (
-        <p>Vorschau nicht verfügbar. Du kannst die Originaldatei herunterladen.</p>
-      ) : (
-        <div className="preview-file" aria-label="Belegvorschau">
-          <div style={{ width: zoom * 100 + '%' }} ref={ref}>
-            {!pdf && (
-              <img
-                alt={d.name}
-                onError={() => fail(true)}
-                src={'data:' + d.mime + ';base64,' + d.base64}
-              />
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  )
 }
 function Receipt({
   s,
@@ -115,8 +30,14 @@ function Receipt({
   d,
   entries,
   state,
-}: Props & ReturnType<typeof catalog>[number]) {
-  const hint = suggestion(s, d)
+  index,
+  bank,
+}: Props &
+  ReturnType<typeof catalog>[number] & {
+    index: ReturnType<typeof review>['documents']
+    bank?: ReturnType<typeof review>['bank'][number]
+  }) {
+  const hint = suggestion(s, d, index)
   const match = s.entries.find((e) => e.id === hint.entry)
   const [selection, choose] = useState('')
   const available = s.entries.filter((e) => missing(e) && (!d.cents || d.cents === e.cents))
@@ -128,6 +49,7 @@ function Receipt({
           <span className="pill">{state}</span>
         </div>
         <div className="tools receipt-hints">
+          {hint.reference && <span>Rechnungsnr. {hint.reference}</span>}
           {hint.amount && <b>{money(hint.amount)}</b>}
           {hint.date && <span>{day(hint.date)}</span>}
           {hint.account && (
@@ -139,6 +61,17 @@ function Receipt({
         {hint.ambiguous && <p>Mehrere Werte erkannt. Bitte den Beleg prüfen.</p>}
         {hint.foreign && <p>Andere Währung erkannt. EUR-Betrag manuell prüfen.</p>}
       </div>
+      {!target && bank?.receipt && (
+        <div className="note">
+          <b>
+            Bank · {bank.text} · {money(bank.cents)}
+          </b>
+          <ReceiptHint receipt={bank.receipt} />
+          {canDraft && (
+            <Button onClick={() => show('Buchung', bank, d.id)}>Mit Bankumsatz vorbereiten</Button>
+          )}
+        </div>
+      )}
       <Preview d={d} />
       {entries.map((e) => (
         <button key={e.id} className="listline" onClick={() => inspect(e)}>
@@ -175,7 +108,9 @@ function Receipt({
           <p>
             {match.text} · {day(match.date)} · {money(match.cents)}
           </p>
-          <Button onClick={() => doIt({ type: 'link', document: d.id, id: match.id })}>
+          <Button
+            onClick={() => doIt({ type: 'linkProofs', rows: [{ document: d.id, entry: match.id }] })}
+          >
             Mit Treffer verknüpfen
           </Button>
         </div>
@@ -234,7 +169,9 @@ export function Archive(props: Props) {
     [format, restrict] = useState(''),
     [selected, select] = useState(focus)
   const rows = useMemo(() => catalog(s), [s])
+  const matches = useMemo(() => review(s), [s])
   const results = findDocuments(rows, search, state, format)
+  const visible = new Set(results.map((r) => r.d.id))
   const current = results.find((r) => r.d.id === selected) ?? results[0]
   const detail = useRef<HTMLDivElement>(null)
   return (
@@ -288,6 +225,16 @@ export function Archive(props: Props) {
           </select>
         </div>
       </section>
+      {approve && !props.target && (
+        <ProofReview
+          key={JSON.stringify([s.revision, props.month, search, state, format])}
+          s={s}
+          rows={matches.proofs.filter(
+            (p) => (!props.month || +p.date.slice(5, 7) === props.month) && visible.has(p.document)
+          )}
+          doIt={props.doIt}
+        />
+      )}
       {current ? (
         <div className="receipt-grid">
           <section className="file-list">
@@ -320,7 +267,13 @@ export function Archive(props: Props) {
             ))}
           </section>
           <div ref={detail}>
-            <Receipt key={current.d.id} {...props} {...current} />
+            <Receipt
+              index={matches.documents}
+              bank={matches.bank.find((r) => r.receipt?.document === current.d.id)}
+              key={current.d.id}
+              {...props}
+              {...current}
+            />
           </div>
         </div>
       ) : (

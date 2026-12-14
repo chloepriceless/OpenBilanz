@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 7
+# OpenBilanz 3.0 · Alpha 8
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,14 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 8
+
+- **Belege → Belege zum Journal zuordnen** zeigt freie Belege, für die genau eine Buchung mit gleichem Datum und Betrag gefunden wurde. Wähle die passenden Paare aus und öffne bei Bedarf die Originaldatei. Pro Durchlauf kannst du mit Freigaberecht bis zu 100 Nachweise ergänzen. Das ist auch nach Festschreibung möglich. Buchungswerte und Prüfsumme bleiben unverändert.
+- **Bank → Bankentwürfe mit Beleg** verbindet ausgehende Umsätze mit Belegen. Bei identischem Betrag, eindeutiger Rechnungsnummer im Verwendungszweck und Zahlung am Belegtag oder bis zu 30 Tage später im gleichen Geschäftsjahr kann die App die Daten zusammenführen. Für die Stapelauswahl muss zusätzlich ein Konto aus einer Regel oder früheren Buchungen vorliegen. Gleicher Tag und Betrag allein ergeben nur einen Hinweis für die Einzelprüfung. Die Suche prüft die Eindeutigkeit vor dem Filtern über alle Monate. Bei konkurrierenden Treffern bitte manuell abgleichen.
+- **Posteingang** zeigt den verknüpften Nachweis direkt beim Buchungsvorschlag. Die Freigabe erstellt die Buchung und verbindet sie mit Beleg und Bankumsatz. Die Ablehnung gibt die Zuordnung wieder frei. Kontrolliere besonders Steuern, Konten, Zahlungsrichtung und den erkannten Belegtext. Die Mustererkennung kann Angaben übersehen oder falsch lesen.
+- **Abschluss → Monate → Monatsanalyse** schlägt den nächsten Schritt vor und zeigt den Nettozahlungsfluss auf dem Bankkonto im Vergleich zum Vormonat. Gleiche Buchungen nach Datum, Betrag, Konten und normalisiertem Text werden gruppiert. Stornos und Eröffnungsbuchungen bleiben beim Dublettenvergleich außen vor. Diese Hinweise sperren den Monat nicht. Ein optionales Sprachmodell kann die Kennzahlen nach Vorschau und Bestätigung erklären. Die lokale Analyse funktioniert ohne Modell.
+- **MCP** liefert bei `check_closing` mit Monatsangabe unter `review` eine priorisierte Liste (`tasks`), mögliche Doppelbuchungen als Gruppen von IDs (`duplicates`) und die Kennzahlen (`facts`). `ask_finance` nutzt für die Abschlussfrage dieselbe Berechnung. `suggest_documents` liefert die erkannte Rechnungsnummer als `reference`. `suggest_bank_matches` enthält unter `receipt` Beleg-ID, Belegdatum, Tagesabstand und gegebenenfalls die passende Rechnungsnummer. Diese Werkzeuge lesen ausschließlich. Für die Stapelprüfung in der Oberfläche prüft der Server die Auswahl erneut.
 
 ## Neu in Alpha 7
 

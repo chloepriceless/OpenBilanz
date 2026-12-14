@@ -287,7 +287,9 @@ function App() {
       setPanel('')
       setError('')
       tell('Änderung übernommen')
-      if (['booking', 'bank', 'rule', 'invoice', 'depreciate', 'schedule'].includes(a.type))
+      if (
+        ['booking', 'prepareBank', 'bank', 'rule', 'invoice', 'depreciate', 'schedule'].includes(a.type)
+      )
         go('Posteingang')
       if (a.type === 'document' || a.type === 'documents') {
         go('Belege')
@@ -336,7 +338,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 7</small>
+              <small>OpenBilanz 3.0 · Alpha 8</small>
             </span>
           </button>
           <small>
@@ -483,6 +485,7 @@ function App() {
           ) : page === 'Belege' ? (
             <Archive
               key={focusedDoc ?? 'archive'}
+              month={filters.month}
               focus={focusedDoc}
               target={s.entries.find(
                 (e) => e.id === linkTarget && !e.document && !e.proof && !e.reversalOf
@@ -520,6 +523,8 @@ function App() {
             <Assets canDraft={actor.role !== 'read'} s={s} approve={approve} doIt={doIt} show={show} />
           ) : page === 'Abschluss' ? (
             <Closing
+              client={remote}
+              model={model}
               step={guide}
               move={move}
               transfer={actor.role === 'owner' ? transfer : undefined}

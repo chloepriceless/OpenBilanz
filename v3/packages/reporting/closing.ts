@@ -1,3 +1,4 @@
+import { monthReview } from './month-review.ts'
 import { monthStatus } from '../accounting/closing.ts'
 import { balance } from '../accounting/index.ts'
 import { dashboard } from './index.ts'
@@ -7,6 +8,7 @@ import type { State } from '../core/schema.ts'
 export function closingReport(s: State, month?: number) {
   return {
     ...dashboard(s),
+    review: month ? monthReview(s, month) : undefined,
     balanced: balance(s).bilanz.ausgeglichen,
     closed: s.closed,
     drafts: s.drafts.length,

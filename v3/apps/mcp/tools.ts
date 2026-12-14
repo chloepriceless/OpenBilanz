@@ -2,10 +2,10 @@ import { projection } from '../../packages/reporting/plan.ts'
 import { answer, askSchema } from '../../packages/reporting/assistant.ts'
 import { workload } from '../../packages/reporting/tasks.ts'
 import { occurrences } from '../../packages/automation/recurring.ts'
-import { suggestion } from '../../packages/documents/suggestions.ts'
+import { suggestion, documentMatches } from '../../packages/documents/suggestions.ts'
 import { annualReview } from '../../packages/reporting/annual.ts'
 import { assetRegister } from '../../packages/accounting/assets.ts'
-import { bankSuggestions } from '../../packages/automation/index.ts'
+import { review } from '../../packages/automation/review.ts'
 import { version } from '../../packages/core/version.ts'
 import { closingReport } from '../../packages/reporting/closing.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -88,7 +88,7 @@ export function tools(store: Store, actor: Actor) {
   )
   query(
     'check_closing',
-    'Monatsprüfung mit Sperren und Prüfsummen. Optional month 1–12, Jahressummen separat. Beträge in Cent.',
+    'Monatsprüfung mit Sperren und Prüfsummen. Optional month 1–12, Bei Monatsauswahl enthält review priorisierte Aufgaben, mögliche Doppelbuchungen und Zahlungsfluss im Vergleich zum Vormonat. Beträge in Cent.',
     filters.pick({ month: true }),
     (s, { month }) => closingReport(s, month)
   )
@@ -137,9 +137,9 @@ export function tools(store: Store, actor: Actor) {
   )
   query(
     'suggest_bank_matches',
-    'Unverbundene Bankumsätze mit Kandidaten. entry markiert eindeutige Treffer. proposal enthält die Kontierung aus einer Regel oder früheren Buchungen (history = Anzahl). Keine Übernahme.',
+    'Unverbundene Bankumsätze mit Kandidaten. entry markiert eindeutige Treffer. proposal enthält die Kontierung aus einer Regel oder früheren Buchungen (history = Anzahl). receipt enthält den Belegtreffer mit Datum und gegebenenfalls Rechnungsnummer. Keine Übernahme.',
     slice,
-    (s, p) => bankSuggestions(s).slice(p.offset, p.offset + p.limit)
+    (s, p) => review(s).bank.slice(p.offset, p.offset + p.limit)
   )
   view('get_tasks', 'Offene Aufgaben, Fälligkeiten und Arbeitsvorrat der Firma', (s) => workload(s))
   query('list_recurring', 'Serien mit Terminen und Entwurfsstatus', slice, (s, p) =>
@@ -149,7 +149,10 @@ export function tools(store: Store, actor: Actor) {
     'suggest_documents',
     'Erkannte Werte und Zuordnungsvorschläge ohne vollständigen Belegtext',
     slice,
-    (s, p) => s.documents.slice(p.offset, p.offset + p.limit).map((d) => suggestion(s, d))
+    (s, p) => {
+      const index = documentMatches(s)
+      return s.documents.slice(p.offset, p.offset + p.limit).map((d) => suggestion(s, d, index))
+    }
   )
   query(
     'ask_finance',

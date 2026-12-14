@@ -42,6 +42,21 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
     offset: 0,
     reserve: 100,
   })
+  state.documents.push({
+    id: 'doc',
+    name: 'Rechnung.pdf',
+    mime: 'application/pdf',
+    base64: 'YQ==',
+    hash: 'a'.repeat(64),
+    text: 'VERTRAULICHE NOTIZ\nRechnungsnummer HK-4435\nGesamtbetrag 33,33 EUR\nDatum 28.01.2026',
+  })
+  state.bank.push({
+    id: 'transfer',
+    date: '2026-02-13',
+    text: 'Hetzner HK-4435',
+    cents: 3333,
+    incoming: false,
+  })
   await db.save('a', null, state)
   const app = await createServer(
     db,
@@ -95,6 +110,12 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
     const result = await client.callTool({ name: 'check_closing', arguments: { month: 2 } })
     const data = result.content as { text: string }[]
     expect(JSON.parse(data[0].text).months).toMatchObject([{ period: '2026-02', month: 2 }])
+    expect(JSON.parse(data[0].text).review).toMatchObject({ scope: '2026-02', ready: 1 })
+    const bank = await query('suggest_bank_matches')
+    expect(bank.at(-1).receipt).toMatchObject({ document: 'doc', reference: 'HK-4435', days: 16 })
+    const documents = await query('suggest_documents')
+    expect(documents[0].reference).toBe('HK-4435')
+    expect(JSON.stringify([documents, bank, data])).not.toContain('VERTRAULICHE NOTIZ')
     const reply = await client.callTool({
       name: 'ask_finance',
       arguments: { question: 'Was fehlt für den Monatsabschluss?', month: 2 },

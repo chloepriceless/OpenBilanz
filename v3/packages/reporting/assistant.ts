@@ -1,3 +1,4 @@
+import { monthReview } from './month-review.ts'
 import { z } from 'zod'
 import { sum, today, type State } from '../core/schema.ts'
 import { missing } from '../accounting/index.ts'
@@ -279,24 +280,13 @@ export function answer(s: State, question: string, chosen?: number) {
       )
     }
     case 'closing': {
-      const x = monthStatus(s, month)
+      const x = monthReview(s, month)
       return result(
-        'Monatsabschluss',
-        x.hash
-          ? 'Der Monat ist festgeschrieben.'
-          : x.canFinalize
-            ? 'Die technischen Prüfungen sind erfüllt. Prüfe vor dem Abschluss noch die Inhalte.'
-            : x.invalid || x.unmatched || x.drafts
-              ? 'Klär die offenen Punkte im Monatsabschluss.'
-              : 'Für diesen Monat sind noch keine Buchungen vorhanden.',
-        'Monatsprüfung · Journal, Bank und Posteingang',
+        x.title,
+        x.note,
+        'Monatsprüfung · Journal, Bank, Belege und Posteingang',
         'Abschluss',
-        [
-          count('Bank offen', x.unmatched),
-          count('Entwürfe', x.drafts),
-          count('Ungültig', x.invalid),
-          count('Ohne Beleg', x.missing),
-        ]
+        x.facts
       )
     }
   }

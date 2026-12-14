@@ -162,6 +162,20 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('depreciate'), id: key }),
   z.strictObject({ type: z.literal('unregisterAsset'), id: key }),
   z.strictObject({ type: z.literal('undoPayment'), id: key, entry: key }),
+  z.strictObject({
+    type: z.literal('linkProofs'),
+    rows: z
+      .array(z.strictObject({ entry: key, document: key }))
+      .min(1)
+      .max(100),
+  }),
+  z.strictObject({
+    type: z.literal('prepareBank'),
+    rows: z
+      .array(z.strictObject({ bank: key, document: key, account }))
+      .min(1)
+      .max(100),
+  }),
   z.strictObject({ type: z.literal('undoMatch'), id: key, entry: key }),
   z.strictObject({ type: z.literal('partialPayment'), id: key, entry: key }),
   z.strictObject({

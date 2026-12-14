@@ -1,6 +1,7 @@
 import { it, expect, vi } from 'vitest'
 import Fastify from 'fastify'
 import { answer, classify, questions } from '../packages/reporting/assistant.ts'
+import { monthReview, closingQuestion } from '../packages/reporting/month-review.ts'
 import { monthStatus } from '../packages/accounting/closing.ts'
 import { steps } from '../apps/web/month-guide.tsx'
 import { demo } from '../packages/core/demo.ts'
@@ -95,6 +96,13 @@ it('sendet nur explizit bestätigte Kennzahlen an das konfigurierte Modell', asy
     expect(calls).toHaveLength(1)
     expect(calls[0]).not.toMatch(/Hafenblick|Nordwerk|Wer schuldet|Studio Elbe|Atelier/)
     expect(JSON.parse(calls[0]).messages[1].content).toBe(body.preview)
+    const month = monthReview(s, 2)
+    const preview = JSON.stringify({ title: month.title, scope: month.scope, facts: month.facts })
+    expect((await request({ question: closingQuestion, preview })).json()).toEqual({
+      text: 'Testantwort',
+    })
+    expect(JSON.parse(calls[1]).messages[1].content).toBe(preview)
+    expect(calls[1]).not.toMatch(/Hafenblick|Nordwerk|Bürobedarf|Studio Elbe|Atelier/)
     expect((await db.read('t'))?.revision).toBe(0)
     expect(() => modelConfig({ OB_AI_URL: 'http://example.org/chat' })).toThrow('Modell-URL')
   } finally {

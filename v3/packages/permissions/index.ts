@@ -10,6 +10,7 @@ export function authorize(actor: Actor, required: Role) {
 }
 export function needed(a: Action): Role {
   switch (a.type) {
+    case 'prepareBank':
     case 'booking':
     case 'invoice':
     case 'bank':

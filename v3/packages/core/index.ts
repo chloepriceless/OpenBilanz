@@ -1,3 +1,4 @@
+import { linkProofs, prepareBank } from '../automation/review.ts'
 import { issue } from '../invoices/issue.ts'
 import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
 import { acquisitions, assetRegister } from '../accounting/assets.ts'
@@ -24,7 +25,15 @@ export function change(state: State, input: Action, actor: Actor) {
   const draft = proposal.safeParse(a)
   if (draft.success) {
     const value = draft.data
-    if (value.type === 'booking') valid(s, value.payload)
+    if (value.type === 'booking') {
+      valid(s, value.payload)
+      const bank = value.payload.bank
+      if (bank)
+        check(
+          !s.drafts.some((d) => d.value.type === 'booking' && d.value.payload.bank === bank),
+          'Für diesen Umsatz liegt bereits ein Entwurf vor.'
+        )
+    }
     if (value.type === 'invoice') validateInvoice(s, value.payload)
     if (value.type === 'bank') validateBank(s, value.payload)
     if (value.type === 'rule' && value.replace) {
@@ -163,6 +172,14 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'schedule':
         generate(s, get(s.series, a.id), a.dates, actor.name)
         description = 'Serienentwürfe · ' + a.dates.join(', ')
+        break
+      case 'prepareBank':
+        prepareBank(s, a.rows, actor.name)
+        description = 'Bankentwürfe mit Beleg · ' + a.rows.length
+        break
+      case 'linkProofs':
+        linkProofs(s, a.rows)
+        description = 'Nachweise ergänzt · ' + a.rows.length
         break
       case 'reconcile':
         reconcile(s, a.rows)

@@ -1,6 +1,6 @@
 import { suggestion } from '../../packages/documents/suggestions.ts'
 import { LineEditor, newLine, parseLines } from './invoice-lines.tsx'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { accounts } from '../../packages/accounting/index.ts'
 import { suggest } from '../../packages/automation/index.ts'
@@ -39,7 +39,7 @@ export function Form({
     [format, setFormat] = useState<'csv' | 'mt940' | 'camt' | 'ibkr'>('csv')
   const file = files[0]
   const document = s.documents.find((d) => d.id === doc)
-  const hint = document ? suggestion(s, document) : undefined
+  const hint = useMemo(() => (document ? suggestion(s, document) : undefined), [s, document])
   const initial = row ? suggest(s, row) : undefined
   const { register, handleSubmit, setValue, watch } = useForm<Record<string, string>>({
     shouldUnregister: true,
@@ -214,8 +214,14 @@ export function Form({
           )}
           {hint && (
             <p className="note">
-              Belegvorschlag · Bitte Betrag, Datum und Konten prüfen.{' '}
-              {hint.rule ? 'Regel „' + hint.rule + '“' : 'Keine eindeutige Kontierungsregel.'}{' '}
+              {row
+                ? 'Bankdatum und Betrag übernommen. Gegenkonto und Nachweis prüfen.'
+                : 'Belegvorschlag · Bitte Betrag, Datum und Konten prüfen.'}{' '}
+              {row
+                ? ''
+                : hint.rule
+                  ? 'Regel „' + hint.rule + '“'
+                  : 'Keine eindeutige Kontierungsregel.'}{' '}
               {hint.date && !hint.date.startsWith(s.year + '-')
                 ? 'Datum liegt außerhalb dieses Geschäftsjahres.'
                 : ''}

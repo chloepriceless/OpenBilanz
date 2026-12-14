@@ -16,6 +16,31 @@ first.bank.push({
   date: '2024-12-15',
   cents: 170000,
 })
+const receipt = {
+  id: 'cloud',
+  name: 'Wolke.png',
+  text: 'Rechnungsnummer H-1928\nRechnungsdatum 30.11.2024\nGesamtbetrag 49,90 EUR',
+  mime: 'image/png' as const,
+  hash: 'a'.repeat(64),
+  base64: (await readFile('../public/assets/favicon.png')).toString('base64'),
+}
+first.bank.find((r) => r.text.includes('Hetzner'))!.text += ' H-1928'
+first.documents.push(receipt, {
+  ...receipt,
+  id: 'proof',
+  name: 'Werft.png',
+  hash: 'b'.repeat(64),
+  text: '14.12.2024\nGesamtbetrag 28,58 EUR',
+})
+first.entries.push({
+  id: 'repair',
+  text: 'Reparatur',
+  date: '2024-12-14',
+  cents: 2858,
+  debit: '6815',
+  credit: '1800',
+  locked: false,
+})
 await db.save('tests', null, { ...first, company: 'Server GmbH' })
 await db.save('second', null, { ...demo(), company: 'Zweite GmbH' })
 const app = await createServer(db, [
@@ -49,6 +74,7 @@ try {
   await page.locator('.answer-values').waitFor()
   await click('Abschluss öffnen')
   assert.match((await page.locator('.periods [aria-pressed=true]').textContent()) || '', /Feb/)
+  await page.getByText('Monatsanalyse', { exact: true }).waitFor()
   await click('Geführt prüfen')
   await click('Entwürfe prüfen')
   await title('Posteingang')
@@ -461,6 +487,28 @@ try {
   } else {
     await page.goto(base + '/?server#token=' + token)
     await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    await click('Abschluss')
+    await page.locator('.periods button').last().click()
+    await page.locator('.analysis-links button').filter({ hasText: 'Belegtreffer im Journal' }).click()
+    await page.getByText(/Belege zum Journal zuordnen/).click()
+    await page.locator('.review-item input').check()
+    await click('Belege zuordnen (1)')
+    await page.locator('.pair-review').waitFor({ state: 'hidden' })
+    assert.equal((await db.read('tests'))?.entries.find((e) => e.id === 'repair')?.document, 'proof')
+    await click('Bank')
+    await page.getByText(/Bankentwürfe mit Beleg · 1/).click()
+    await page.locator('.review-item input').check()
+    await click('Entwürfe vorbereiten (1)')
+    await title('Posteingang')
+    await click('Wolke.png')
+    await page.locator('.panel .preview-file img').waitFor()
+    await click('Schließen')
+    await page.locator('.block').filter({ hasText: 'H-1928' }).getByText('Freigeben').click()
+    await page.locator('.block').filter({ hasText: 'H-1928' }).waitFor({ state: 'hidden' })
+    const saved = await db.read('tests')
+    const entry = saved?.entries.find((e) => e.document === 'cloud')
+    assert.ok(entry?.bank)
+    assert.equal(saved?.bank.find((r) => r.id === entry.bank)?.entry, entry.id)
     await click('Benutzer')
     await click('Zugang anlegen')
     await panelField('Benutzername').fill('Testzugang')
@@ -507,7 +555,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Kontakte, Szenarien, Rechnungs-PDF, Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, KI-Assistent, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
+    'Monatsanalyse, Kontakte, Szenarien, Rechnungs-PDF, Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, KI-Assistent, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
   )
 } finally {
   await browser.close()

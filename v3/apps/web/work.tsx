@@ -6,7 +6,9 @@ import { LineSummary } from './invoice-lines.tsx'
 import { Receivables } from './receivables.tsx'
 import { useState } from 'react'
 import { valid } from '../../packages/accounting/index.ts'
-import { bankSuggestions } from '../../packages/automation/index.ts'
+import { review } from '../../packages/automation/review.ts'
+import { BankReview, ReceiptHint } from './pair-review.tsx'
+import { DocumentButton } from './preview.tsx'
 import { dashboard, cashflow } from '../../packages/reporting/index.ts'
 import { Button, day, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Row } from '../../packages/core/schema.ts'
@@ -86,7 +88,9 @@ export function Work({
                   </h3>
                   <p>
                     {day(v.payload.date)} · Soll {v.payload.debit} an Haben {v.payload.credit}
+                    {v.payload.bank && ' · Bankumsatz'}
                   </p>
+                  {v.payload.document && <DocumentButton s={s} id={v.payload.document} />}
                 </>
               )}
               {v.type === 'invoice' && (
@@ -149,7 +153,7 @@ export function Work({
       </section>
     )
   if (page === 'Bank') {
-    const results = bankSuggestions(s).filter((r) => !month || +r.date.slice(5, 7) === month)
+    const results = review(s).bank.filter((r) => !month || +r.date.slice(5, 7) === month)
     const byId = new Map(results.map((r) => [r.id, r]))
     return (
       <section>
@@ -159,6 +163,7 @@ export function Work({
         </div>
         <p>Kontosaldo aus dem Journal {money(k.cash)}</p>
         {filterLabel}
+        {canDraft && <BankReview key={s.revision} s={s} rows={results} doIt={doIt} />}
         <Matches s={s} rows={results} approve={approve} doIt={doIt} />
         {rows.map((r) => {
           const matched = r.entry ? s.entries.find((e) => e.id === r.entry) : undefined
@@ -189,6 +194,20 @@ export function Work({
                               : info.proposal.history + ' frühere Buchungen')
                           : 'Offen'}
               </small>
+              {info?.receipt && (
+                <div className="tools">
+                  <DocumentButton s={s} id={info.receipt.document} />
+                  <ReceiptHint receipt={info.receipt} />
+                  {canDraft && (
+                    <Button onClick={() => show('Buchung', r, info.receipt!.document)}>
+                      Mit Beleg vorbereiten
+                    </Button>
+                  )}
+                </div>
+              )}
+              {info?.ambiguous && !info.pending && (
+                <small>Mehrere mögliche Zuordnungen. Beleg manuell auswählen.</small>
+              )}
               {approve && matched && !matched.bank && !s.closed.includes(monthOf(r.date)) && (
                 <details>
                   <summary>Zuordnung korrigieren</summary>
@@ -211,7 +230,9 @@ export function Work({
                       </Button>
                     </>
                   )}
-                  {canDraft && <Button onClick={() => show('Buchung', r)}>Buchung vorschlagen</Button>}
+                  {canDraft && !s.closed.includes(monthOf(r.date)) && (
+                    <Button onClick={() => show('Buchung', r)}>Buchung vorschlagen</Button>
+                  )}
                 </div>
               )}
             </div>

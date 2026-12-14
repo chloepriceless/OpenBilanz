@@ -16,10 +16,6 @@ type Props = {
 }
 function Response({ s, request, go, client, model }: Omit<Props, 'month'> & { request: Request }) {
   const result = answer(s, request.question, request.month)
-  const [confirm, show] = useState(false),
-    [busy, wait] = useState(false),
-    [extra, set] = useState(''),
-    [error, warn] = useState('')
   if (result.topic === 'unknown')
     return (
       <section aria-live="polite">
@@ -28,20 +24,6 @@ function Response({ s, request, go, client, model }: Omit<Props, 'month'> & { re
       </section>
     )
   const { title, scope, facts } = result
-  const preview = JSON.stringify({ title, scope, facts })
-  async function explain() {
-    if (!client || !model) return
-    wait(true)
-    warn('')
-    show(false)
-    try {
-      set(await client.explain(request.question, request.month, s.revision, preview, model))
-    } catch (e) {
-      warn((e as Error).message)
-    } finally {
-      wait(false)
-    }
-  }
   return (
     <section className="stack" aria-live="polite">
       <div className="row">
@@ -86,13 +68,50 @@ function Response({ s, request, go, client, model }: Omit<Props, 'month'> & { re
           }
           onClick={() => go(result.page, result.month)}
         />
-        {client && model && !extra && (
-          <Button disabled={busy} onClick={() => show(true)}>
-            <Sparkles />
-            {busy ? 'Erklärung wird erstellt …' : 'Mit Sprachmodell erklären'}
-          </Button>
-        )}
       </div>
+      <Explanation s={s} request={request} client={client} model={model} report={result} />
+    </section>
+  )
+}
+
+export function Explanation({
+  s,
+  request,
+  client,
+  model,
+  report,
+}: Omit<Props, 'month' | 'go'> & {
+  request: Request
+  report: { title: string; scope: string; facts: { label: string; value: number; unit: string }[] }
+}) {
+  const [confirm, show] = useState(false),
+    [busy, wait] = useState(false),
+    [extra, set] = useState(''),
+    [error, warn] = useState('')
+  const { title, scope, facts } = report
+  const preview = JSON.stringify({ title, scope, facts })
+  async function explain() {
+    if (!client || !model) return
+    wait(true)
+    warn('')
+    show(false)
+    try {
+      set(await client.explain(request.question, request.month, s.revision, preview, model))
+    } catch (e) {
+      warn((e as Error).message)
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <>
+      {' '}
+      {client && model && !extra && (
+        <Button disabled={busy} onClick={() => show(true)}>
+          <Sparkles />
+          {busy ? 'Erklärung wird erstellt …' : 'Mit Sprachmodell erklären'}
+        </Button>
+      )}
       {error && <p role="alert">{error}</p>}
       {extra && (
         <div className="note">
@@ -116,7 +135,7 @@ function Response({ s, request, go, client, model }: Omit<Props, 'month'> & { re
           <Button onClick={() => show(false)}>Abbrechen</Button>
         </Panel>
       )}
-    </section>
+    </>
   )
 }
 

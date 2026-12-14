@@ -6,8 +6,19 @@ import { missing } from '../accounting/index.ts'
 const unique = <T>(values: T[]) => (new Set(values).size === 1 ? values[0] : undefined)
 export function extract(text: string) {
   const dates: string[] = [],
-    amounts: number[] = []
-  const foreign = /\b(USD|CHF|GBP|JPY|CAD|AUD)\b|[$£]/i.test(text)
+    amounts: number[] = [],
+    references: string[] = []
+  // Labelled invoice references only. Never infer an ID from a date, IBAN or amount.
+  for (const match of text.matchAll(
+    /\b(?:rechnungs(?:nummer|[- ]?nr\.?)|rechnung\s*(?:nr\.?|nummer)|rg[- ]?nr\.?|invoice\s*(?:no\.?|number|#))\s*[:#]?\s*([a-z0-9][a-z0-9\-\/_\.]{2,58}[a-z0-9])(?![a-z0-9\-\/_])/gi
+  )) {
+    const value = match[1].toUpperCase()
+    if (/\d/.test(value) && !/^\d{1,4}[.\/-]\d{1,2}[.\/-]\d{2,4}$/.test(value)) references.push(value)
+  }
+  const foreign =
+    /\b(USD|CHF|GBP|JPY|CAD|AUD|CNY|INR|PLN|SEK|NOK|DKK|HUF|CZK|TRY|RUB|BRL|NZD|HKD|AED|RON|ZAR)\b|[$£]/i.test(
+      text
+    )
   for (const line of text.split(/\r?\n/)) {
     if (!/fällig|zahlbar bis|lieferdatum|leistungsdatum/i.test(line)) {
       for (const m of line.matchAll(/\b(?:(\d{1,2})[./](\d{1,2})[./](\d{4})|\d{4}-\d\d-\d\d)\b/g)) {
@@ -28,36 +39,108 @@ export function extract(text: string) {
     }
   }
   return {
+    reference: unique(references),
     date: unique(dates),
     amount: unique(amounts),
     foreign,
-    ambiguous: new Set(amounts).size > 1 || new Set(dates).size > 1,
+    ambiguous: new Set(references).size > 1 || new Set(amounts).size > 1 || new Set(dates).size > 1,
   }
 }
 
-export function suggestion(s: State, d: State['documents'][number]) {
+type Doc = State['documents'][number]
+function add<T>(map: Map<string, T[]>, key: string, value: T) {
+  const group = map.get(key) ?? []
+  group.push(value)
+  map.set(key, group)
+}
+export const receiptKey = (date: string, amount: number) => date + '#' + amount
+function values(d: Doc) {
+  const fields = extract(d.text)
+  if (
+    fields.foreign ||
+    fields.ambiguous ||
+    !fields.date ||
+    (!fields.amount && !d.cents) ||
+    (fields.amount && d.cents && fields.amount !== d.cents) ||
+    /\b(gutschrift|stornorechnung|credit note)\b/i.test(d.text)
+  )
+    return
+  return {
+    document: d.id,
+    reference: fields.reference,
+    date: fields.date,
+    amount: d.cents ?? fields.amount!,
+  }
+}
+
+// Build the index before filtering by month, search term or MCP page.
+export function documentMatches(s: State, extra?: Doc) {
+  const ignore = corrections(s)
+  const taken = new Set<string>()
+  const journal = new Map<string, State['entries']>()
+  const reserved = new Set<string>()
+  for (const e of s.entries) {
+    if (e.document) taken.add(e.document)
+    if (!ignore.has(e.id)) add(journal, receiptKey(e.date, e.cents), e)
+  }
+  for (const { value } of s.drafts)
+    if (value.type === 'booking') {
+      const b = value.payload
+      if (b.document) taken.add(b.document)
+      reserved.add(receiptKey(b.date, b.cents))
+    }
+  const docs = new Map<string, NonNullable<ReturnType<typeof values>>[]>()
+  const assigned = new Set<string>()
+  const referenceKey = (v: NonNullable<ReturnType<typeof values>>) =>
+    JSON.stringify([v.reference, v.date, v.amount])
+  for (const d of extra && !s.documents.some((x) => x.id === extra.id)
+    ? [...s.documents, extra]
+    : s.documents) {
+    const info = values(d)
+    if (!info || !info.date.startsWith(s.year + '-')) continue
+    if (taken.has(d.id)) {
+      if (info.reference) assigned.add(referenceKey(info))
+      continue
+    }
+    add(docs, receiptKey(info.date, info.amount), info)
+  }
+  const proofs: { entry: string; document: string; date: string; cents: number }[] = []
+  const available: NonNullable<ReturnType<typeof values>>[] = []
+  for (const [k, group] of docs) {
+    const entries = journal.get(k) ?? []
+    if (reserved.has(k) || group.some((d) => d.reference && assigned.has(referenceKey(d)))) continue
+    if (
+      entries.length === 1 &&
+      group.length === 1 &&
+      missing(entries[0]) &&
+      entries[0].debit !== '9000' &&
+      entries[0].credit !== '9000'
+    ) {
+      const e = entries[0]
+      proofs.push({ entry: e.id, document: group[0].document, date: e.date, cents: e.cents })
+    }
+    if (!entries.length) available.push(...group)
+  }
+  return { proofs, available, reserved, taken }
+}
+
+export function suggestion(s: State, d: Doc, index = documentMatches(s, d)) {
   const fields = extract(d.text)
   const amount = d.cents ?? fields.amount
-  const when = fields.date
+  const ambiguous = fields.ambiguous || !!(d.cents && fields.amount && d.cents !== fields.amount)
   const matches = s.rules.filter(
     (r) => amount && inRange(r, amount) && applies(r, d.name + ' ' + d.text)
   )
   const account = unique(matches.map((x) => x.account))
-  const ignored = corrections(s)
-  const exact = s.entries.filter(
-    (e) => !ignored.has(e.id) && missing(e) && e.date === when && e.cents === amount
-  )
-  const used =
-    s.entries.some((e) => e.document === d.id) ||
-    s.drafts.some((x) => x.value.type === 'booking' && x.value.payload.document === d.id)
   return {
     id: d.id,
     ...fields,
+    ambiguous,
     amount,
     account,
     rule: account ? matches[0].contains : undefined,
-    entry: exact.length === 1 ? exact[0].id : undefined,
-    used,
+    entry: index.proofs.find((p) => p.document === d.id)?.entry,
+    used: index.taken.has(d.id),
   }
 }
 

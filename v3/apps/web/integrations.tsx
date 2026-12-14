@@ -172,6 +172,8 @@ export function Integrations({
               'Zeig mir mit get_tasks meine offenen Aufgaben und prüfe mit list_recurring die fälligen Serien.',
               'Nutze ask_finance für die Frage „Wie entwickelt sich unsere Liquidität?“',
               'Welche Belege kann ich laut suggest_documents direkt zuordnen?',
+              'Priorisiere mit check_closing für den ausgewählten Monat offene Schritte und zeige mögliche Doppelbuchungen.',
+              'Welche Bankumsätze haben laut suggest_bank_matches einen Beleg mit passender Rechnungsnummer und einen Kontovorschlag?',
               'Zeige mit get_annual_review die nächsten Schritte für den Jahresabschluss.',
               'Prüfe mit suggest_bank_matches, welche Umsätze eindeutig passen und welche Konten sich aus früheren Buchungen ergeben.',
               'Vergleiche mit list_scenarios die Planbestände und nenne Monate unter dem Mindestbestand.',

@@ -1479,3 +1479,120 @@ th:last-child {
     grid-template-columns: 53px minmax(0, 1fr) minmax(92px, auto);
   }
 }
+.pair-review {
+  margin: 14px 0;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.pair-review summary {
+  color: var(--green);
+  font-weight: 650;
+}
+.pair-review .row {
+  padding-top: 12px;
+}
+.review-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.review-item .check {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.review-item .check span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.btn.proof-button {
+  background: var(--soft);
+  border: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.review-item .btn.proof-button {
+  margin: 4px 0 0 32px;
+  max-width: calc(100% - 32px);
+}
+.month-analysis {
+  background: linear-gradient(112deg, var(--paper) 48%, var(--pale));
+  border-color: var(--line);
+}
+.month-analysis h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.month-analysis h2 svg,
+.analysis-links b {
+  color: var(--green);
+}
+.analysis-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(220px, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.analysis-grid p {
+  margin: 0 0 12px;
+}
+.analysis-grid strong {
+  font-size: clamp(20px, 2vw, 28px);
+  letter-spacing: -0.04em;
+}
+.analysis-grid > div + div {
+  padding-left: 22px;
+  border-left: 1px solid var(--line);
+}
+.analysis-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.analysis-links button {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--paper);
+  padding: 11px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  text-align: left;
+}
+.analysis-links button:disabled {
+  opacity: 1;
+  color: var(--muted);
+  cursor: default;
+}
+.analysis-links button:not(:disabled):hover {
+  border-color: var(--green);
+}
+.analysis-links b {
+  font-size: 17px;
+  background: var(--pale);
+  border-radius: 8px;
+  min-width: 30px;
+  text-align: center;
+  padding: 3px;
+}
+.analysis-links svg {
+  margin-left: auto;
+}
+@media (max-width: 850px) {
+  .analysis-grid,
+  .analysis-links {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .analysis-grid > div + div {
+    border: 0;
+    padding: 0;
+  }
+}

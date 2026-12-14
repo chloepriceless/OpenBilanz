@@ -1,3 +1,5 @@
+import type { Client } from '../../packages/sdk/index.ts'
+import { MonthAnalysis } from './month-analysis.tsx'
 import { MonthGuide } from './month-guide.tsx'
 import type { Transfer } from './rollover.tsx'
 import { Annual } from './annual.tsx'
@@ -172,6 +174,8 @@ function Batch({ s, info, close }: { s: State; info: Status; close: () => void }
 }
 
 export function Closing({
+  client,
+  model,
   step,
   move,
   annual,
@@ -185,6 +189,8 @@ export function Closing({
   select,
   transfer,
 }: {
+  client?: Client
+  model?: string
   step: number
   move: (i: number) => void
   transfer?: Transfer
@@ -290,6 +296,16 @@ export function Closing({
               })}
             </div>
           </section>
+          {step < 0 && (
+            <MonthAnalysis
+              key={JSON.stringify([month, s.revision, model])}
+              s={s}
+              month={month}
+              go={go}
+              client={client}
+              model={model}
+            />
+          )}
           {step >= 0 && <MonthGuide info={info} step={step} move={move} go={go} finish={owner} />}
           {(step < 0 || step === 4) && (
             <div className="closing-grid">
