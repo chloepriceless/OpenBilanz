@@ -20,3 +20,14 @@ less.addEventListener('click', () => update(-1))
 more.addEventListener('click', () => update(1))
 document.querySelector('.hint').hidden = false
 update(0)
+
+// Links in den Vergleichskarten führen direkt zur geöffneten Antwort.
+function openAnswer() {
+  const answer = document.getElementById(location.hash.slice(1))
+  if (answer instanceof HTMLDetailsElement) {
+    answer.open = true
+    answer.scrollIntoView()
+  }
+}
+window.addEventListener('hashchange', openAnswer)
+openAnswer()

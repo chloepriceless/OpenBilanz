@@ -125,3 +125,23 @@ footer small {flex-basis:100%;color:#bdd0db}
   .hint {max-width:270px}
   footer a {font-size:.8rem}
 }
+.workspace {border-top:1px solid var(--line);padding:72px 0 84px;display:grid;grid-template-columns:1fr 1.65fr;gap:6%}
+.workspace p {color:var(--text);margin-bottom:16px}
+.workspace .label {color:var(--teal)}
+.modes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.modes article {padding:24px;border:1px solid var(--line);border-radius:16px;font-size:.95rem}
+.modes span {font-size:.76rem;font-weight:700;color:var(--teal);background:var(--mist);padding:4px 10px;border-radius:20px}
+.modes h3 {margin-top:12px}
+.modes .hosted {grid-column:1/-1;background:var(--ink);color:white;border-color:var(--ink)}
+.hosted p {color:#ebf6f7}
+.hosted a {color:#8fefdb}
+.hosted span {background:#d4f9ef;color:#07584f}
+#hosting,details {scroll-margin-top:22px}
+@media(max-width:850px){
+  .workspace {grid-template-columns:1fr;gap:28px;padding:48px 0}
+}
+@media(max-width:550px){
+  .modes {grid-template-columns:1fr}
+  .modes article {padding:20px}
+  .note a {display:inline-block}
+}

@@ -3,20 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpenBilanz 3 – Angebote, Rechnungen und Buchhaltung im Browser</title>
-  <meta name="description" content="Importiere Warenkörbe, kalkuliere Material und Arbeitszeit und erstelle Rechnungen. OpenBilanz für Einzelunternehmen und GmbHs ist kostenlos und ohne Anmeldung nutzbar.">
+  <title>OpenBilanz 3.3 – Aufträge, Rechnungen und Buchhaltung</title>
+  <meta name="description" content="Vom Warenkorb über die Zeiterfassung bis zum Prüfungsexport mit Belegen. Open-Source-Buchhaltung für Einzelunternehmen und GmbHs. Lokal kostenlos starten.">
   <link rel="canonical" href="https://openbilanz.de/">
   <meta name="theme-color" content="#103346">
   <link rel="icon" href="/assets/favicon.png">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="/home.css">
-  <script defer src="/home.js"></script>
+  <link rel="stylesheet" href="/home.css?v=33">
+  <script defer src="/home.js?v=33"></script>
 </head>
 <body>
 <header>
   <nav class="wrap" aria-label="Hauptnavigation">
     <a class="brand" href="/" aria-label="OpenBilanz Startseite"><img src="/assets/wortmarke.png" alt="OpenBilanz"></a>
     <a class="wide" href="#funktionen">Funktionen</a>
+    <a class="wide" href="#hosting">Lokal &amp; Hosting</a>
     <a class="wide" href="#fragen">Fragen</a>
     <a href="/v2/">OpenBilanz 2</a>
     <a class="button" href="/app/">App öffnen <span aria-hidden="true">↗</span></a>
@@ -26,14 +27,14 @@
   <section class="hero">
     <div class="wrap split">
       <div>
-        <p class="label"><i></i> OpenBilanz 3 &nbsp;·&nbsp; Open Source</p>
+        <p class="label"><i></i> OpenBilanz 3.3 &nbsp;·&nbsp; Open Source</p>
         <h1>Vom Angebot<br><em>bis zur Zahlung.</em></h1>
         <p class="intro">Kalkuliere Material und Arbeitszeit, erstelle Rechnungen und behalte offene Zahlungen im Blick. Für Einzelunternehmen und kleine GmbHs.</p>
         <div class="actions">
           <a class="button" href="/app/">OpenBilanz starten <span aria-hidden="true">→</span></a>
           <a href="#funktionen">Funktionen ansehen ↓</a>
         </div>
-        <p class="note">Kostenlos · Ohne Anmeldung · Direkt im Browser</p>
+        <p class="note">Lokal kostenlos · Ohne Anmeldung · <a href="#hosting">Hosting im Pilotbetrieb</a></p>
       </div>
       <section class="example" aria-label="Interaktive Beispielrechnung">
         <div class="paper">
@@ -74,15 +75,44 @@
       </article>
       <article>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h10l6 6v12H4zM14 3v6h6M8 12h8m-8 4h5"/></svg>
-        <h3>Rechnung erstellen</h3>
-        <p>Wähle den Kunden und sein Angebot. Übernimm die Positionen, passe Mengen an und erstelle das PDF mit deinem eigenen Briefpapier.</p>
-        <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#vom-angebot-zur-rechnung">Zur ersten Rechnung →</a>
+        <h3>Vor Ort abrechnen</h3>
+        <p>Übernimm das Angebot als Auftrag. Erfasse Arbeitszeiten und Material vor Ort, halte interne Notizen fest und rechne in Abschlägen oder auf einmal ab.</p>
+        <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#aufträge">Auftrag anlegen →</a>
       </article>
       <article>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
         <h3>Zahlungen prüfen</h3>
-        <p>Ordne Bankumsätze deinen Rechnungen zu. Sieh, welche Beträge nach einer Teilzahlung noch offen sind und wann eine Mahnung fällig ist.</p>
+        <p>Prüfe Vorschläge für passende Bankumsätze und Belege. Nach einer Teilzahlung siehst du, wie viel noch offen ist und wann du nachfassen solltest.</p>
         <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#zahlungen-und-mahnwesen">Zahlungen zuordnen →</a>
+      </article>
+    </div>
+  </section>
+  <section class="wrap workspace" id="hosting">
+    <div>
+      <p class="label">Lokal &amp; Hosting</p>
+      <h2>Wo möchtest du arbeiten?</h2>
+      <p>Du kannst lokal anfangen und später mit einer verschlüsselten OB3-Sicherung wechseln. Beim Import entsteht eine eigenständige Kopie. Die beiden Stände bleiben getrennt.</p>
+      <a href="#wechsel">So wechselst du den Arbeitsbereich ↓</a>
+    </div>
+    <div class="modes">
+      <article>
+        <span>Ohne Konto</span>
+        <h3>Im Browser</h3>
+        <p>Probiere die Beispielfirma aus oder lege deine eigene Firma an. Die Daten bleiben im Browserprofil. Sichere sie regelmäßig außerhalb des Browsers.</p>
+        <a href="/app/">Lokal starten →</a>
+      </article>
+      <article>
+        <span>Testbetrieb</span>
+        <h3>Lokaler Tresor</h3>
+        <p>Teste mit Beispieldaten, wie du Arbeitsstände auf deinem Gerät verschlüsselst und frühere Versionen wieder öffnest. Bewahre den Wiederherstellungsschlüssel separat auf.</p>
+        <a href="/app/?tresor">Tresor ausprobieren →</a>
+      </article>
+      <article class="hosted">
+        <span>Pilot · Nur mit Einladung</span>
+        <h3>Hosting mit Passkey</h3>
+        <p>Über deine eigene Kundenadresse verwaltest du mehrere Firmen. Dein Gerät verschlüsselt die Arbeitsstände und Belege vor dem Hochladen. Du legst fest, aus welchen Netzen der Zugriff möglich ist.</p>
+        <p>Nutze bis zum Abschluss der unabhängigen Sicherheitsprüfung ausschließlich erfundene Daten.</p>
+        <a href="#zugang">So funktioniert der Zugang ↓</a>
       </article>
     </div>
   </section>
@@ -98,9 +128,12 @@
           <p>Beim ersten Start siehst du eine Beispielfirma. Änderungen daran gehen beim Neuladen verloren. Mit „Eigene Firma öffnen“ legst du einen lokalen Arbeitsbereich an. Er bleibt in diesem Browserprofil auf diesem Gerät.</p>
           <p>Speichere regelmäßig eine Sicherung außerhalb des Browsers. Das Löschen der Websitedaten betrifft beide Versionen. Wähle die verschlüsselte OB3-Datei und bewahre die Passphrase getrennt auf. Der optionale JSON-Export enthält Klartext.</p>
         </details>
-        <details><summary>Kann ich lokal verschlüsselt arbeiten?</summary>
-          <p>Der <a href="/app/?tresor">lokale Tresor</a> ist ein separater Testbereich. Er speichert Arbeitsstände verschlüsselt auf deinem Gerät. Verwende zunächst Beispieldaten. Bewahre den angezeigten Schlüssel sicher auf und erstelle zusätzlich eigene OB3-Sicherungen. Deine bisherigen Arbeitsbereiche bleiben unverändert.</p>
-          <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HOSTING.md">Tresor und Wiederherstellung →</a>
+        <details id="zugang"><summary>Wie melde ich mich im Hosting an?</summary>
+          <p>Öffne die persönliche Kundenadresse aus deiner Einladung und richte dort deinen Passkey ein. Eine bestätigte eigene Domain kann dich dorthin weiterleiten. Verwahre deinen Wiederherstellungsschlüssel getrennt vom Gerät.</p>
+          <p>Du kannst Teammitgliedern Leserechte erteilen oder Vorschläge erlauben. Die Inhaberin oder der Inhaber entscheidet über die Übernahme. Der Anbieter verwaltet Zugang und Abrechnung. Die Web-App wird vom Anbieter ausgeliefert, daher bleibt Vertrauen in den Betrieb erforderlich.</p>
+        </details>
+        <details id="wechsel"><summary>Wie wechsle ich zwischen Gerät und Hosting?</summary>
+          <p>Erstelle für das gewünschte Firmenjahr eine verschlüsselte OB3-Sicherung. Wähle im Tresor „Vorhandene Sicherung importieren“ oder öffne die Datei im lokalen Arbeitsbereich. Prüfe nach dem Import die Belege und Summen. Arbeite anschließend nur in der gewählten Kopie weiter.</p>
         </details>
         <details><summary>Wie wechsle ich von Version 2 auf 3?</summary>
           <p>Öffne <a href="/v2/">Version 2</a> im bisherigen Browserprofil und sichere deine Daten als OBZ-Datei. In Version 3 kannst du die Datei unter „Arbeitsbereich“ prüfen und einen Abschluss als separate Kopie importieren. Es gibt keine automatische Übernahme oder Synchronisierung.</p>
@@ -113,8 +146,9 @@
         <details><summary>Welche Version brauche ich für die E-Bilanz?</summary>
           <p>Nutze für Jahresabschluss, E-Bilanz und XBRL weiterhin <a href="/v2/">OpenBilanz 2</a>. Prüfe vor dem Wechsel die <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#funktionsgrenzen">Funktionsgrenzen von Version 3</a>. Lass deinen Abschluss vor der Abgabe fachlich prüfen.</p>
         </details>
-        <details><summary>Kann ich im Team arbeiten oder MCP nutzen?</summary>
-          <p>Mit einem eigenen Server kannst du mehrere Firmen verwalten und Zugriffsrechte vergeben. Für KI-Assistenten gibt es eine MCP-Schnittstelle mit eigenen Schlüsseln. Die lokale Browser-App stellt deine Daten dafür nicht bereit.</p>
+        <details><summary>Kann ein KI-Assistent mit meinen Daten arbeiten?</summary>
+          <p>Über MCP kann ein lokal eingerichteter Assistent eine ausgewählte OB3-Sicherung lesen. Die lokale Schnittstelle entschlüsselt die Kopie auf deinem Rechner. Sie hat keinen Live-Zugriff auf den Hosting-Tresor. Abfrageergebnisse können je nach Assistent an einen KI-Dienst gehen.</p>
+          <p>Auf einem eigenen Server kannst du zusätzlich Vorschläge über MCP erlauben. Du prüfst sie vor der Freigabe.</p>
           <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/BETRIEB.md#mcp-und-api">Server und MCP einrichten →</a>
         </details>
       </div>
@@ -123,7 +157,7 @@
 </main>
 <footer>
   <div class="wrap">
-    <div><strong>OpenBilanz</strong><a href="/app/">Version 3</a><a href="/v2/">Version 2</a><a href="https://github.com/chloepriceless/OpenBilanz">GitHub ↗</a></div>
+    <div><strong>OpenBilanz</strong><a href="#hosting">Hosting</a><a href="/app/">Version 3</a><a href="/v2/">Version 2</a><a href="https://github.com/chloepriceless/OpenBilanz">GitHub ↗</a></div>
     <div><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a><a href="/haftungsausschluss">Haftungsausschluss</a></div>
     <small>© 2026 Bikini Bottom Capital GmbH · Ohne Gewähr · Ersetzt keine Steuerberatung</small>
   </div>
