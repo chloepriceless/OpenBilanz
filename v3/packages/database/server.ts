@@ -43,7 +43,16 @@ export async function database(): Promise<ServerStore> {
   if (!process.env.DATABASE_URL) return sqlite(process.env.OB_DB || 'openbilanz.sqlite')
   const client = postgres(process.env.DATABASE_URL, { max: 5 })
   const db = drizzle(client)
-  await db.execute(sql.raw(ddl))
+  try {
+    await db.transaction(async (tx) => {
+      // Concurrent CREATE IF NOT EXISTS statements can race on pg_type at first startup.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('openbilanz.v3.ob_workspaces'))`)
+      await tx.execute(sql.raw(ddl))
+    })
+  } catch (error) {
+    await client.end()
+    throw error
+  }
   return {
     async read(tenant) {
       const [row] = await db.execute(sql`SELECT body FROM ob_workspaces WHERE tenant=${tenant}`)

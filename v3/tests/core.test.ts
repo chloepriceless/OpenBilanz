@@ -44,6 +44,19 @@ describe('Speicher', () => {
     }
   })
   it('IndexedDB', async () => contract(browserStore(randomUUID())))
+  it.skipIf(!process.env.DATABASE_URL)('PostgreSQL startet mehrere Instanzen parallel', async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, async () => {
+        const store = await database()
+        try {
+          return await store.read(randomUUID())
+        } finally {
+          await store.close()
+        }
+      })
+    )
+    for (const result of results) expect(result).toEqual({ status: 'fulfilled', value: null })
+  })
   it.skipIf(!process.env.DATABASE_URL)('PostgreSQL', async () => {
     const db = await database()
     try {
