@@ -430,17 +430,24 @@ function renderRechnungen(m) {
 }
 
 /* Inline-Editor für eine Rechnung. idx === -1 → neuer Entwurf. */
-function exportErlaubt(r, eigene, xml) {
+function exportErlaubt(r, eigene) {
   if (r.fest && !r.ausstellerSnapshot) {
     alert('Altbeleg ohne gespeicherte Ausstellerdaten. Bitte die archivierte Originaldatei verwenden.');
     return false;
   }
-  if (xml && (!eigene.ansprechpartner || !eigene.telefon)) {
+  if ((r.positionen || []).some(function(p){
+    var preis = Number(p.einzelpreis), menge = Number(p.menge);
+    return Math.round(preis*100)/100 !== preis || Math.round(menge*10000)/10000 !== menge;
+  })) {
+    alert('Einzelpreise mit höchstens zwei und Mengen mit höchstens vier Nachkommastellen angeben.');
+    return false;
+  }
+  if (!String(eigene.ansprechpartner||'').trim() || !String(eigene.telefon||'').trim()) {
     alert('Für XRechnung müssen Ansprechpartner und Telefonnummer des Ausstellers vorliegen.');
     return false;
   }
-  if (xml && (!XRechnungUBL.elektronischeAdresse(eigene.email) ||
-      !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email))) {
+  if (!XRechnungUBL.elektronischeAdresse(eigene.email) ||
+      !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email)) {
     alert('Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.');
     return false;
   }
@@ -730,7 +737,7 @@ function arEditor(m, idx) {
   function downloadXml(syntax) {
     lese();
     var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
-    if (!exportErlaubt(r,eigene,true)) return;
+    if (!exportErlaubt(r, eigene)) return;
     /* Für Entwurfs-Download trotzdem rendern — die Nummer kann (Entwurf) sein.
      * Wir setzen für den Download eine Platzhalter-Nummer, falls keine da. */
     var rExport = JSON.parse(JSON.stringify(r));
@@ -757,7 +764,7 @@ function arEditor(m, idx) {
       pdfBtn.onclick = function () {
         lese();
         var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
-        if (!exportErlaubt(r,eigene,false)) return;
+        if (!exportErlaubt(r, eigene)) return;
         var rExport = JSON.parse(JSON.stringify(r));
         if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
         var ciiXml = XRechnungCII.render(rExport, eigene);
@@ -820,7 +827,7 @@ function arXmlDownload(idx) {
   var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
   var rExport = JSON.parse(JSON.stringify(r));
   if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
-  if (!exportErlaubt(r,eigene,true)) return;
+  if (!exportErlaubt(r, eigene)) return;
   var xml = XRechnungUBL.render(rExport, eigene);
   var dateiname = 'xrechnung_' + (rExport.nummer || 'ENTWURF').replace(/[^A-Za-z0-9._-]/g, '_') + '.xml';
   ladeDatei(xml, dateiname, 'application/xml;charset=utf-8');

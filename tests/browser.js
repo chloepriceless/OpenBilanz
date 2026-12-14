@@ -215,6 +215,13 @@ async function pruefe(browser, website, url) {
   assert.ok(rechnung.nummer && rechnung.buchungId);
   assert.equal(rechnung.ausstellerSnapshot.name, 'Testbetrieb');
   assert.equal(rechnung.kundeSnapshot.name, 'Testkunde');
+  // Auch ohne installiertes PDF-Paket müssen fehlende Kontaktdaten vor dem Export auffallen.
+  await page.evaluate(() => { ZugferdPdf.istVerfuegbar = async () => true; });
+  await klick('[data-ar-edit]');
+  for (const selector of ['#arXml','#arXmlCii','#arPdf']) {
+    const [dialog] = await Promise.all([page.waitForEvent('dialog'),klick(selector)]);
+    assert.match(dialog.message(), /Ansprechpartner und Telefonnummer/);
+  }
   await page.reload();
   await klick('[data-journal]');
   await page.waitForFunction(() => window.S?.aktiv?.ausgangsrechnungen?.[0]?.fest);
