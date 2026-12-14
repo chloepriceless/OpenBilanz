@@ -1,3 +1,4 @@
+import { inspectDNS } from './customer-dns.ts'
 import { activateAlias, confirmed, requestedAlias } from './aliases.ts'
 import { DynamicDNS } from './dyndns.ts'
 import { changeRules, clientIP, enforce, type Edge } from './network.ts'
@@ -219,6 +220,12 @@ export async function hosting({
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
+    if (op === 'inspectDNS') {
+      requireThat(org.domain === admin && user.owner && !desktop)
+      throttle('dns-check:' + org.domain, 30)
+      const { domain } = z.strictObject({ domain: z.string().max(253) }).parse(args)
+      return inspectDNS(db, domain)
+    }
     if (['alias', 'requestAlias', 'verifyAlias', 'removeAlias'].includes(op)) {
       requireThat(org.domain !== admin && user.owner && !desktop && edge)
       if (op === 'alias') return { alias: org.alias ?? null }

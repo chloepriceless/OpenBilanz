@@ -311,3 +311,19 @@ Der [Tresor mit verschlüsselter Synchronisierung](HOSTING.md) ist ein getrennte
 - Den alten Abschluss unter **Sicherung** mit einem eigenen bestätigten Passwort als OBZ sichern. Im Jahrespaket Bearbeitungssperre, Herkunft und Festschreibung separat prüfen. Der Belegverlauf erfasst neue Zuordnungen ab 3.3. Für frühere Zuordnungen werden keine Zeitpunkte nachgetragen.
 - Bleibt der Versandstatus unklar, den Postausgang und die Zustellung prüfen. Erst danach die erneute Übergabe bestätigen. Ein erfolgreicher SMTP-Aufruf ist kein Zustellnachweis.
 - Die letzte Inventur ohne Folgebewegungen kann mit neuer Zählung und Begründung korrigiert werden. Frühere Werte bleiben im Verlauf erhalten.
+
+### MCP mit lokal entschlüsseltem OB3-Export
+
+Im Tresor unter **Verwalten → Verschlüsselte OB3-Datei sichern** ein Firmenjahr auswählen. Passwort getrennt außerhalb des Projekts in eine private Datei schreiben. Unter macOS und Linux muss sie dem aktuellen Nutzer gehören und darf für andere nicht lesbar sein, zum Beispiel mit Modus 0600. Unter Windows die Dateiberechtigungen selbst beschränken.
+
+```toml
+[mcp_servers.openbilanz_kopie]
+command = "node"
+args = ["/absoluter/Pfad/zu/v3/dist/mcp/index.mjs"]
+
+[mcp_servers.openbilanz_kopie.env]
+OB_MCP_OB3 = "/privat/Firma.ob3"
+OB_MCP_PASSWORD_FILE = "/privat/passwort"
+```
+
+Der lokale Prozess entschlüsselt beim Start eine ausgewählte Kopie bis 256 MiB. Bei gesetztem `OB_MCP_WRITE` verweigert er den Start. Für neue Daten die Datei ersetzen und MCP neu starten. Der Hostingdienst erhält weder das Dateipasswort noch einen Zugang zur MCP-Sitzung. Abfrageergebnisse gehen an den gewählten MCP-Client und gegebenenfalls seinen KI-Dienst. Nur für ausdrücklich freigegebene Daten einsetzen.

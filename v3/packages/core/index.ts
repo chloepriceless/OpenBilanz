@@ -5,6 +5,7 @@ import { updateJob } from '../invoices/jobs.ts'
 import { addQuote, convertQuote } from '../invoices/quotes.ts'
 import { addPlan, prepareInvoices, validateSlot } from '../invoices/plans.ts'
 import { markNotice } from '../invoices/notices.ts'
+import { automatic } from '../automation/auto.ts'
 import { linkProofs, prepareBank } from '../automation/review.ts'
 import { issue } from '../invoices/issue.ts'
 import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
@@ -323,6 +324,15 @@ export function change(state: State, input: Action, actor: Actor) {
         linkProofs(s, a.rows)
         description = 'Nachweise ergänzt · ' + a.rows.length
         break
+      case 'autoReconcile': {
+        check(s.revision === a.revision, 'Stand geändert. Treffer neu prüfen.')
+        const { matches: pairs, drafts } = automatic(s, a.month)
+        check(pairs.length + drafts.length > 0, 'Keine eindeutigen Treffer.')
+        if (drafts.length) prepareBank(s, drafts, actor.name)
+        if (pairs.length) reconcile(s, pairs)
+        description = 'Bankabgleich · ' + pairs.length + ' Zuordnungen · ' + drafts.length + ' Entwürfe'
+        break
+      }
       case 'reconcile':
         reconcile(s, a.rows)
         description = 'Bankabgleich · ' + a.rows.length + ' Zuordnungen'

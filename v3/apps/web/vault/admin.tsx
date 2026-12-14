@@ -1,3 +1,5 @@
+import { CustomerSetup } from './customer-setup.tsx'
+import { BillingDrafts } from './subscription.tsx'
 import { useEffect, useState } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
 import type { Customer, Plan, Ticket } from '../../../packages/vault/types.ts'
@@ -63,6 +65,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
       </div>
       <div className="vk-grid">
         <section>
+          <BillingDrafts customers={customers} />
           <h2>Organisationen</h2>
           <input
             placeholder="Subdomain suchen"
@@ -78,6 +81,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
             .map((c) => (
               <button className="vk-company" key={c.domain} onClick={() => edit(c)}>
                 <b>{c.domain}</b>
+                {c.request && <span>Tarifanfrage · {c.request.name}</span>}
                 <small>
                   {euros(c.cents)} / Monat · {(c.bytes / 1048576).toFixed(2)} MB
                 </small>
@@ -95,6 +99,27 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
           <section>
             <h2>{selected ? 'Vertrag bearbeiten' : 'Kunde anlegen'}</h2>
             {selected && <p>{selected.domain}</p>}
+            {selected?.request && (
+              <div className="vk-transfer">
+                <b>Anfrage · {selected.request.name}</b>
+                <p>Konditionen mit dem Kunden abstimmen und den Vertrag unten separat speichern.</p>
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await call('resolveRequest', {
+                        domain: selected.domain,
+                        requested: selected.request!.requested,
+                      })
+                      edit()
+                      await reload()
+                    })
+                  }
+                >
+                  Anfrage abschließen
+                </Button>
+              </div>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -222,6 +247,11 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                 clear={() => give(undefined)}
               />
             )}
+            <CustomerSetup
+              key={invite?.domain ?? selected?.domain}
+              customer={customers.find((c) => c.domain === (invite?.domain ?? selected?.domain))}
+              call={call}
+            />
             {error}
           </section>
           <Reports admin call={call} tickets={tickets} org={login.org} reload={reload} />

@@ -349,6 +349,14 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             ? change(s, a, actor)
             : await execute(db, actor, s.revision, a)
       if (request !== epoch.current) throw Error('Arbeitsbereich gewechselt. Bitte Stand prüfen.')
+      if (vault && actor.role === 'draft') {
+        setPanel('')
+        setError('')
+        tell(
+          'Vorschlag an den Inhaber übermittelt. Der Firmenstand bleibt bis zur Übernahme unverändert.'
+        )
+        return
+      }
       set(next)
       onSaved?.(next)
       setPanel('')
@@ -599,6 +607,12 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
                 </Button>
                 <Button onClick={() => move(-1)}>Beenden</Button>
               </div>
+            </div>
+          )}
+          {vault && actor.role === 'draft' && (
+            <div className="demo">
+              Entwurfszugriff · Vorschläge gehen zur Prüfung an den Inhaber. Du findest sie unter „Meine
+              Firmen“.
             </div>
           )}
           {error && <p role="alert">{error}</p>}

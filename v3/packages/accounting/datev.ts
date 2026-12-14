@@ -35,5 +35,21 @@ export function datevBatch(s: State, month: number, advisor: string, client: str
   const fields = header.split(';')
   fields[8] = '"OpenBilanz v' + version + '"'
   fields[14] = status.period.replace('-', '') + '01'
-  return [fields.join(';'), ...lines].join('\r\n')
+  const output = [fields.join(';'), ...lines].join('\r\n')
+  const parsed = legacy.datev.parse(output).buchungen
+  check(
+    parsed &&
+      parsed.length === rows.length &&
+      parsed.every((r, i) => {
+        const row = rows[i]
+        return (
+          r.soll === row.soll &&
+          r.haben === row.haben &&
+          r.datum === row.datum &&
+          Math.round(r.betrag * 100) === Math.round(row.betrag * 100)
+        )
+      }),
+    'DATEV-Kontrolllesung fehlgeschlagen. Konten, Betrag oder Datum weichen ab.'
+  )
+  return output
 }

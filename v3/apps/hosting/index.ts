@@ -5,6 +5,7 @@ import { randomBytes, generateKeyPairSync } from 'node:crypto'
 import { Storage, hash, organization, issue } from './storage.ts'
 import { aliasName, confirmed } from './aliases.ts'
 import { edgeConfig } from './network.ts'
+import { monthly } from './billing.ts'
 import { hosting } from './server.ts'
 
 process.umask(0o077)
@@ -12,6 +13,7 @@ const cmd = process.argv[2]
 if (
   cmd &&
   ![
+    'monthly',
     'domains',
     'verify',
     'support-fingerprint',
@@ -71,7 +73,11 @@ if (cmd === 'init') {
   if (!existsSync(keyfile)) write(keyfile, randomBytes(32))
 } else if (!existsSync(database)) throw Error('Zuerst init ausführen.')
 const db = new Storage(database, readFileSync(keyfile))
-if (cmd === 'domains') {
+if (cmd === 'monthly') {
+  if (!db.get(admin)) throw Error('Anbieter fehlt.')
+  console.log('Neue Monatsentwürfe', monthly(db, admin))
+  db.close()
+} else if (cmd === 'domains') {
   if (!db.get(admin)) throw Error('Anbieter fehlt.')
   for (const name of db.domains()) {
     if (name === admin) continue

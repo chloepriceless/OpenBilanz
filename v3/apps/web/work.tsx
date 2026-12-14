@@ -1,5 +1,6 @@
 import { Recurring } from './series.tsx'
 import { Rules, Route } from './rules.tsx'
+import { AutoBank } from './auto-bank.tsx'
 import { Matches } from './reconcile.tsx'
 import { Forecast, Holdings } from './holdings.tsx'
 import { LineSummary } from './invoice-lines.tsx'
@@ -175,6 +176,7 @@ export function Work({
         <p>Kontosaldo aus dem Journal {money(k.cash)}</p>
         {filterLabel}
         {canDraft && <BankReview key={s.revision} s={s} rows={results} doIt={doIt} />}
+        {approve && <AutoBank s={s} month={month} doIt={doIt} />}
         <Matches s={s} rows={results} approve={approve} doIt={doIt} />
         {rows.map((r) => {
           const matched = r.entry ? s.entries.find((e) => e.id === r.entry) : undefined

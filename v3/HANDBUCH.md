@@ -288,3 +288,13 @@ Bankabruf, Postfach und E-Mail-Versand benötigen einen [eigens konfigurierten S
 Eine unabhängige Sicherheitsprüfung, die fachliche Abnahme und Wiederherstellungstests unter realistischen Lasten stehen aus.
 
 [↑ Zum Inhaltsverzeichnis](#openbilanz-3--handbuch) · [Zurück zum Schnellstart](README.md)
+
+### Zeit und Baustellenbericht
+
+Bei einer neuen Arbeitszeit im aktuellen Jahr übernehmen **Beginn jetzt** und **Ende jetzt** die lokale Gerätezeit. Datum, Pause und Tätigkeit prüfen, den internen Baustellenbericht ergänzen und vor dem Schließen speichern. Der Bericht steht bei der Leistung und erscheint nicht auf der Kundenrechnung. Bei einem Tageswechsel getrennte Einträge anlegen.
+
+### Automatischer Abgleich
+
+Unter **Bank** zeigt der automatische Abgleich eindeutige Treffer für die aktuelle Auswahl. Für direkte Zuordnungen müssen zusätzlich zum Betrag die Richtung, das Datum und der normalisierte Buchungstext passen. Die zweite Gruppe setzt Beleg, Rechnungsnummer, Betrag und Kontierungsregel voraus. Daraus entstehen Entwürfe zur Prüfung. Es werden nur die angezeigten Treffer nach Bestätigung verarbeitet. Unklare Treffer bleiben offen.
+
+Der DATEV-Export liest den erzeugten Stapel zur Kontrolle von Anzahl, Konten, Betrag und Belegdatum wieder ein. Der Prüfungsexport öffnet sein ZIP und prüft das Manifest und die Dateiprüfsummen vor dem Download. Diese internen Kontrollen ersetzen keine fachliche Prüfung oder einen Importtest in der Zielsoftware.

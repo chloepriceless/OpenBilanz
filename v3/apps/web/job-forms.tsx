@@ -297,6 +297,17 @@ function Internal({ item }: { item?: Item }) {
 }
 export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }) {
   const prior = item?.shift
+  const [workDate, workDay] = useState(item?.date ?? dateOf(s))
+  const [stamp, mark] = useState<number>()
+  const localClock = (d: Date) =>
+    String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+  const localDay = (d: Date) =>
+    [
+      d.getFullYear(),
+      String(d.getMonth() + 1).padStart(2, '0'),
+      String(d.getDate()).padStart(2, '0'),
+    ].join('-')
+  const [report, setReport] = useState(item?.report ?? '')
   const [from, start] = useState(prior?.from ?? '08:00'),
     [to, end] = useState(prior?.to ?? '')
   const [pause, rest] = useState(String(prior?.pause ?? 0))
@@ -345,6 +356,7 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
               billable: !f.internal,
               cost: value(f.wage),
               shift: { ...shift, worker: f.worker },
+              report: report.trim() || undefined,
             },
           ],
         })
@@ -353,6 +365,31 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
       <div className="note">
         {j.number} · {j.title}
       </div>
+      {!item && s.year === new Date().getFullYear() && (
+        <div className="tools">
+          <Button
+            onClick={() => {
+              const now = new Date()
+              workDay(localDay(now))
+              start(localClock(now))
+              end('')
+              mark(now.getTime())
+            }}
+          >
+            Beginn jetzt
+          </Button>
+          <Button
+            disabled={workDate !== localDay(new Date())}
+            onClick={() => {
+              end(localClock(new Date()))
+              mark(undefined)
+            }}
+          >
+            Ende jetzt
+          </Button>
+          {stamp && <small role="status">Beginn um {from} Uhr · Vor dem Schließen speichern</small>}
+        </div>
+      )}
       <label>
         Person oder Kürzel
         <input required name="worker" list="workers" maxLength={120} defaultValue={prior?.worker} />
@@ -366,7 +403,13 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
       </datalist>
       <label>
         Arbeitstag
-        <input type="date" required name="date" defaultValue={item?.date ?? dateOf(s)} />
+        <input
+          type="date"
+          required
+          name="date"
+          value={workDate}
+          onChange={(e) => workDay(e.target.value)}
+        />
       </label>
       <div className="pair">
         <label>
@@ -408,6 +451,17 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
           defaultValue={item?.line.text}
           placeholder="z. B. Heizkreis montiert"
         />
+      </label>
+      <label>
+        Interner Baustellenbericht
+        <textarea
+          rows={4}
+          value={report}
+          maxLength={2000}
+          onChange={(e) => setReport(e.target.value)}
+          placeholder="Arbeiten, Besonderheiten, Restarbeiten oder Abnahme"
+        />
+        <small>Bleibt am Einsatz und erscheint nicht auf der Rechnung.</small>
       </label>
       <div className="pair">
         <Amount

@@ -1,7 +1,15 @@
-export type Access = 'read' | 'write'
+export type Access = 'read' | 'draft' | 'write'
+export type Suggestion = {
+  id: string
+  box: string
+  generation: string
+  seq: number
+  uid: string
+  data: string
+}
 export type Grant = { uid: string; access: Access; wrap: string; author?: string }
 export type Header = { box: string; generation: string; seq: number; prior: string }
-export type Snapshot = Header & { data: string }
+export type Snapshot = Header & { data: string; refs?: string[] }
 export type Link = Header & { digest: string; signature?: string; policy?: string }
 export type Pointer = Link & { grants: Grant[]; history?: Link[]; fromBox?: string }
 export const message = (org: string, h: Link) =>
@@ -11,7 +19,17 @@ export const policyText = (grants: Grant[]) =>
 export const registration = (org: string, uid: string, flow: string, id: string, x: string) =>
   JSON.stringify(['ob-register-1', org, uid, flow, id, x])
 export type Plan = { cents: number; paidThrough: string; status: 'active' | 'paused' }
-export type Customer = Plan & { domain: string; bytes: number; created: number }
+export type TierRequest = { name: string; requested: string }
+export type Charge = { month: string; cents: number }
+export type Customer = Plan & {
+  domain: string
+  bytes: number
+  created: number
+  dns?: { domain: string; ipv4: string; ipv6: string }
+  enrolled?: boolean
+  request?: TierRequest
+  charges?: Charge[]
+}
 export type User = { uid: string; owner: boolean; enrolled: boolean; blocked?: boolean }
 export type Identity = {
   uid: string
@@ -24,6 +42,7 @@ export type Identity = {
 }
 export type Index = {
   files: Pointer[]
+  suggestions?: Suggestion[]
   users: User[]
   devices: { id: string; created: number }[]
   tickets: Ticket[]

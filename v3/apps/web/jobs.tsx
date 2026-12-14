@@ -516,6 +516,12 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
                   <b>{lineLabel(x.line)}</b>
                   <b>{money(x.billable ? lineNet(x.line) : 0)} netto</b>
                 </div>
+                {x.report && (
+                  <details>
+                    <summary>Baustellenbericht · intern</summary>
+                    <p style={{ whiteSpace: 'pre-wrap' }}>{x.report}</p>
+                  </details>
+                )}
                 <small>
                   {x.shift
                     ? hours(duration(x.shift))

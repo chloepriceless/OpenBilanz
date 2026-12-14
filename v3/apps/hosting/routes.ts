@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { availableDomain, records } from './customer-dns.ts'
 import { networks } from './network.ts'
 import type { Account, Org, Storage } from './storage.ts'
 import { issue, organization, hash } from './storage.ts'
@@ -25,10 +26,15 @@ const file = z.strictObject({
   seq,
   prior: z.union([z.literal(''), opaque]),
   data: cipher,
+  refs: z
+    .array(opaque)
+    .max(5000)
+    .refine((rows) => new Set(rows).size === rows.length)
+    .optional(),
 })
 const grant = z.strictObject({
   uid: id,
-  access: z.literal('read'),
+  access: z.enum(['read', 'draft']),
   wrap: cipher.max(160),
   author: opaque.optional(),
 })
@@ -55,16 +61,33 @@ export function provider(
         .filter((d) => d !== admin.domain)
         .map((domain) => {
           const org = customer(domain)
-          return { domain, created: org.created, ...org.plan, bytes: db.bytes(domain) }
+          return {
+            domain,
+            created: org.created,
+            ...org.plan,
+            bytes: db.bytes(domain),
+            dns: records(domain),
+            enrolled: !!org.users[0].credentials.length,
+            request: org.request,
+            charges: org.charges,
+          }
         })
     case 'create': {
       const args = z.strictObject({ plan, rules: networks }).parse(input)
       const name = 'k-' + randomBytes(16).toString('hex') + '.' + suffix
-      requireThat(!db.get(name))
+      requireThat(availableDomain(db, name), 409)
       const { org, code } = organization(name, args.plan)
       org.network = { revision: 1, rules: args.rules }
       db.save(org)
       return { domain: name, code }
+    }
+    case 'resolveRequest': {
+      const args = z.strictObject({ domain, requested: z.string().datetime() }).parse(input)
+      const org = customer(args.domain)
+      requireThat(org.request?.requested === args.requested, 409)
+      delete org.request
+      db.save(org)
+      return {}
     }
     case 'billing': {
       const params = z.strictObject({ domain, plan }).parse(input)
@@ -120,8 +143,24 @@ export function tenant(
   const own = () => requireThat(user.owner)
   const persist = () => db.save(org)
   switch (op) {
+    case 'subscription':
+      own()
+      return { plan: org.plan, request: org.request }
+    case 'requestTier': {
+      own()
+      const { tier } = z
+        .strictObject({ tier: z.enum(['Solo', 'Business', 'Professional', 'cancel']) })
+        .parse(args)
+      if (tier === 'cancel') delete org.request
+      else org.request = { name: tier, requested: new Date().toISOString() }
+      persist()
+      return { plan: org.plan, request: org.request }
+    }
     case 'index':
       return {
+        suggestions: user.owner
+          ? (org.suggestions ?? [])
+          : (org.suggestions ?? []).filter((r) => r.uid === user.uid),
         files: org.files
           .filter((p) => allowed(p, user))
           .map((p) => ({ ...p, grants: p.grants.filter((g) => user.owner || g.uid === user.uid) })),
@@ -154,6 +193,7 @@ export function tenant(
       const member = org.users.find((u) => u.uid === uid && !u.owner)
       requireThat(member)
       if (op === 'block') {
+        org.suggestions = org.suggestions?.filter((r) => r.uid !== uid)
         member.blocked = true
         member.credentials = []
         delete member.invite
@@ -173,6 +213,46 @@ export function tenant(
       access.expire(name, uid)
       return {}
     }
+    case 'suggest': {
+      const data = z
+        .strictObject({ id, box: id, generation: id, seq, data: cipher.max(150000) })
+        .parse(args)
+      const current = org.files.find((f) => f.box === data.box)
+      requireThat(current && current.generation === data.generation && current.seq === data.seq, 409)
+      requireThat(
+        !user.owner &&
+          !user.blocked &&
+          current.grants.some((g) => g.uid === user.uid && g.access === 'draft')
+      )
+      const rows = (org.suggestions ??= [])
+      requireThat(rows.length < 50 && !rows.some((r) => r.id === data.id), 409)
+      rows.push({ ...data, uid: user.uid })
+      persist()
+      return {}
+    }
+    case 'discardSuggestion': {
+      const input = z.strictObject({ id }).parse(args)
+      requireThat(org.suggestions?.some((r) => r.id === input.id && (user.owner || r.uid === user.uid)))
+      org.suggestions = org.suggestions?.filter((r) => r.id !== input.id)
+      persist()
+      return {}
+    }
+    case 'uploadObject': {
+      own()
+      const { data } = z.strictObject({ data: cipher.max(9000000) }).parse(args)
+      const id = db.upload(name, data)
+      requireThat(db.bytes(name) <= 1024 ** 3, 413)
+      return { id }
+    }
+    case 'readObject': {
+      const { box, version, ref } = z.strictObject({ box: id, version: seq, ref: opaque }).parse(args)
+      const current = org.files.find((f) => f.box === box)
+      requireThat(current && allowed(current, user) && (user.owner || version === current.seq))
+      requireThat(db.read(name, box, version)?.refs?.includes(ref))
+      const data = db.object(name, ref)
+      requireThat(data, 404)
+      return { data }
+    }
     case 'read': {
       const { box, version } = z.strictObject({ box: id, version: seq.optional() }).parse(args)
       const p = org.files.find((f) => f.box === box)
@@ -186,6 +266,7 @@ export function tenant(
       const {
         snapshot: s,
         source,
+        consume,
         grants,
         sig,
       } = z
@@ -193,10 +274,22 @@ export function tenant(
           snapshot: file,
           source: z.strictObject({ box: id, seq, digest: opaque }).optional(),
           sig: signature,
+          consume: id.optional(),
           grants: z.array(grant).max(99).optional(),
         })
         .parse(args)
       const p = org.files.find((f) => f.box === s.box)
+      if (consume) {
+        requireThat(
+          p &&
+            !grants &&
+            org.suggestions?.some(
+              (r) => r.id === consume && r.box === p.box && r.generation === p.generation
+            ),
+          409
+        )
+        org.suggestions = org.suggestions?.filter((r) => r.id !== consume)
+      }
       if (source)
         requireThat(
           !p &&
@@ -209,6 +302,7 @@ export function tenant(
       requireThat(user.verifier)
       requireThat(s.seq === (p?.seq ?? 0) + 1 && s.prior === (p?.digest ?? ''), 409)
       if (grants) {
+        org.suggestions = org.suggestions?.filter((r) => r.box !== s.box)
         own()
         requireThat(
           p && s.generation !== p.generation && new Set(grants.map((g) => g.uid)).size === grants.length

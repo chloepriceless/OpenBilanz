@@ -207,6 +207,7 @@ export const jobItem = z.strictObject({
   cost: planAmount.optional(),
   billable: z.boolean(),
   shift: shift.optional(),
+  report: z.string().trim().min(1).max(2000).optional(),
 })
 const jobBill = z.strictObject({
   invoice: key,
@@ -411,6 +412,11 @@ const business = z.strictObject({
   ignored: z.array(key),
 })
 export const action = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('autoReconcile'),
+    month: z.int().min(0).max(12),
+    revision: z.int().nonnegative(),
+  }),
   ...proposal.options,
   z.strictObject({ type: z.literal('purchase'), payload: order }),
   z.strictObject({

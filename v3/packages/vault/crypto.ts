@@ -133,7 +133,8 @@ export async function snapshot(
   state: State,
   prev?: Pointer,
   rotate = false,
-  box = crypto.randomUUID() as string
+  box = crypto.randomUUID() as string,
+  objects?: { cache: Map<string, string>; put: (data: string) => Promise<string> }
 ): Promise<Snapshot> {
   const h: Header = {
     box: prev?.box ?? box,
@@ -144,14 +145,65 @@ export async function snapshot(
   if (!p.owner && prev?.grants.find((g) => g.uid === p.uid)?.access !== 'write')
     throw Error('Nur Lesezugriff.')
   const secret = await fileKey(p, h, prev?.grants ?? [])
-  return { ...h, data: await seal(secret, header(p.org, h), JSON.stringify(schema.parse(state))) }
+  const parsed = schema.parse(state)
+  if (objects && parsed.documents.length) {
+    const refs = new Set<string>()
+    for (const doc of parsed.documents) {
+      const ctx = ['receipt-v1', p.org, h.box, h.generation, doc.hash]
+      const key = JSON.stringify(ctx)
+      let ref = objects.cache.get(key)
+      if (!ref) {
+        const body = await seal(secret, ctx, doc.base64)
+        ref = await objects.put(body)
+        if (ref !== (await digest(body))) throw Error('Beleg wurde nicht bestätigt.')
+        objects.cache.set(key, ref)
+      }
+      doc.base64 = ref
+      refs.add(ref)
+    }
+    return {
+      ...h,
+      refs: [...refs],
+      data: await seal(
+        secret,
+        header(p.org, h),
+        JSON.stringify({ storage: 'objects-v1', state: parsed })
+      ),
+    }
+  }
+  return { ...h, data: await seal(secret, header(p.org, h), JSON.stringify(parsed)) }
 }
-export async function readSnapshot(p: Principal, file: Snapshot, access: Grant[]) {
+export async function readSnapshot(
+  p: Principal,
+  file: Snapshot,
+  access: Grant[],
+  objects?: { cache: Map<string, string>; get: (ref: string) => Promise<string> }
+) {
   const secret = await fileKey(p, file, access)
-  return schema.parse(JSON.parse(await unseal(secret, header(p.org, file), file.data)))
+  const raw = JSON.parse(await unseal(secret, header(p.org, file), file.data))
+  if (raw.storage !== 'objects-v1') {
+    if (file.refs?.length) throw Error('Unbekannte Belegverweise.')
+    return schema.parse(raw)
+  }
+  const state = raw.state as State
+  const refs = [...new Set(state.documents.map((d) => d.base64))]
+  if (!objects || JSON.stringify(file.refs) !== JSON.stringify(refs))
+    throw Error('Belegverweise prüfen.')
+  const remember = new Map<string, string>()
+  for (const doc of state.documents) {
+    const ref = doc.base64
+    const body = await objects.get(ref)
+    if ((await digest(body)) !== ref) throw Error('Beleg unvollständig.')
+    const ctx = ['receipt-v1', p.org, file.box, file.generation, doc.hash]
+    doc.base64 = await unseal(secret, ctx, body)
+    remember.set(JSON.stringify(ctx), ref)
+  }
+  const checked = schema.parse(state)
+  for (const [key, ref] of remember) objects.cache.set(key, ref)
+  return checked
 }
 export async function pointer(s: Snapshot, grants: Grant[]): Promise<Pointer> {
-  const { data, ...h } = s
+  const { data, refs: _, ...h } = s
   return { ...h, digest: await digest(data), grants }
 }
 export function checkHistory(previous: { seq: number; digest: string } | undefined, next: Pointer) {

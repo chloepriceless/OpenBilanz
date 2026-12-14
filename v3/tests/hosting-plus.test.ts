@@ -1,0 +1,153 @@
+import { it, expect, vi } from 'vitest'
+import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Storage, organization } from '../apps/hosting/storage.ts'
+import { Access } from '../apps/hosting/access.ts'
+import { availableDomain, records } from '../apps/hosting/customer-dns.ts'
+import { accrue } from '../apps/hosting/billing.ts'
+import { tenant } from '../apps/hosting/routes.ts'
+import { Vault } from '../apps/web/vault/client.ts'
+import { memberKey, randomKey, signer } from '../packages/vault/crypto.ts'
+import { empty } from '../packages/core/schema.ts'
+import { encryptBackup } from '../packages/database/encrypted-backup.ts'
+import { backupReader } from '../apps/mcp/backup.ts'
+import { receiptBytes } from './receipt.ts'
+import { automatic } from '../packages/automation/auto.ts'
+import { change } from '../packages/core/index.ts'
+
+const name = 'k-' + 'c'.repeat(20) + 'a1b2c3d4e5f6.kunden.example.org'
+const plan = { status: 'active', cents: 1490, paidThrough: '' } as const
+it('binds individual DNS records, reserves infrastructure addresses and rejects collisions', () => {
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    expect(availableDomain(db, name)).toBe(true)
+    expect(records(name, '192.0.2.22', '2001:db8:0:1:b13:')?.ipv6).toBe(
+      '2001:db8:0:1:b13:a1b2:c3d4:e5f6'
+    )
+    db.save(organization(name, plan).org)
+    expect(availableDomain(db, name.replace('k-c', 'k-d'))).toBe(false)
+    expect(availableDomain(db, name.replace('a1b2c3d4e5f6', '000000000001'))).toBe(false)
+  } finally {
+    db.close()
+  }
+})
+it('generates one draft per active enrolled customer per month without altering payment status', () => {
+  const { org } = organization(name, plan)
+  expect(accrue(org)).toBe(false)
+  org.users[0].credentials.push({ id: 'id', key: 'key', created: 1, counter: 0 })
+  const time = new Date('2026-03-15T10:00:00Z')
+  expect(accrue(org, time)).toBe(true)
+  org.plan = { ...org.plan, cents: 10000 }
+  expect(accrue(org, time)).toBe(false)
+  expect(org.charges).toEqual([{ month: '2026-03', cents: 1490 }])
+  expect(org.plan.paidThrough).toBe('')
+  org.plan.status = 'paused'
+  expect(accrue(org, new Date('2026-04-15'))).toBe(false)
+})
+it('restores encrypted receipt objects, isolates tenants and keeps proposals separate until owner approval', async () => {
+  const mem = new Map()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => mem.set(k, v),
+  })
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const access = new Access(db, 'admin.example.org')
+    const { org } = organization(name, plan)
+    const root = randomKey(),
+      owner = org.users[0]
+    owner.verifier = (await signer(root, name, owner.uid)).verifier
+    const member = { uid: crypto.randomUUID(), credentials: [], owner: false, proof: '' }
+    org.users.push(member)
+    db.save(org)
+    const make = (user: typeof owner, key: string) =>
+      new Vault(
+        { org: name, key, owner: user.owner, uid: user.uid, author: owner.verifier },
+        async <T>(op: string, args = {}) =>
+          db.atomic(
+            () => tenant(db, access, db.get(name)!, user, op, JSON.parse(JSON.stringify(args))) as T
+          )
+      )
+    const holder = make(owner, root)
+    const reader = make(member, await memberKey(root, name, member.uid))
+    const state = empty('Test', 2026)
+    state.documents.push({
+      id: 'd',
+      name: 'Test.pdf',
+      mime: 'application/pdf',
+      text: '',
+      ...receiptBytes('beleg'),
+    })
+    const f = await holder.commit(state)
+    const a = db.read(name, f.box, 1)!
+    const ref = a.refs![0]
+    expect(db.object(name, ref)).not.toContain(state.documents[0].base64)
+    expect(db.object('other', ref)).toBeUndefined()
+    expect(await holder.load(f)).toEqual(state)
+    const b = await holder.commit(state, f)
+    expect(db.read(name, f.box, 2)?.refs).toEqual([ref])
+    await expect(reader.call('readObject', { box: b.box, ref, version: 2 })).rejects.toThrow()
+    const d = await holder.commit(state, b, [{ uid: member.uid, access: 'draft' }])
+    expect(db.read(name, d.box, 3)?.refs).not.toEqual([ref])
+    const v = await reader.open(
+      (await reader.list()).files[0],
+      () => {},
+      () => {}
+    )
+    expect(v.actor.role).toBe('draft')
+    expect(v.initial).toEqual(state)
+    await v.save(v.initial, {
+      type: 'booking',
+      payload: { debit: '6310', credit: '1800', date: '2026-03-14', cents: 1030, text: 'Beispiel' },
+    })
+    expect((await holder.load(d)).drafts).toHaveLength(0)
+    const proposal = (await holder.list()).suggestions![0]
+    expect(proposal.data).not.toContain('Beispiel')
+    await expect(holder.proposal({ ...proposal, id: crypto.randomUUID() })).rejects.toThrow()
+    const after = await holder.accept(proposal, d)
+    expect((await holder.load(after)).drafts).toHaveLength(1)
+    expect((await holder.list()).suggestions).toHaveLength(0)
+    await expect(holder.accept(proposal, after)).rejects.toThrow()
+    await holder.commit(await holder.load(after), after, [])
+    await expect(reader.load(after)).rejects.toThrow()
+    db.verify()
+  } finally {
+    db.close()
+    vi.unstubAllGlobals()
+  }
+})
+it('opens one local encrypted OB3 snapshot read-only, with separate password file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ob-mcp-'))
+  try {
+    const path = join(dir, 'sample.ob3'),
+      file = join(dir, 'secret')
+    const pass = randomKey()
+    await writeFile(file, pass, { mode: 0o600 })
+    const state = empty('Beispiel', 2026)
+    await writeFile(path, await encryptBackup(state, pass))
+    const store = await backupReader(path, file)
+    expect(await store.read('backup')).toEqual(state)
+    expect(await store.read('else')).toBeNull()
+    await expect(store.save('backup', null, state)).rejects.toThrow()
+    if (process.platform !== 'win32') {
+      await chmod(file, 0o644)
+      await expect(backupReader(path, file)).rejects.toThrow()
+    }
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+})
+it('reconciles exact text and amount only with an unambiguous counterparty and fresh revision', () => {
+  const s = empty('Test', 2026)
+  const r = { date: '2026-01-03', text: 'Büromiete', cents: 2334 }
+  s.entries.push({ ...r, debit: '6310', credit: '1800', locked: false, id: 'e' })
+  s.bank.push({ ...r, incoming: false, id: 'b' })
+  const owner = { role: 'owner', tenant: 't', name: 'test' } as const
+  const action = { type: 'autoReconcile', month: 1, revision: s.revision } as const
+  expect(change(s, action, owner).bank[0].entry).toBe('e')
+  expect(() => change(s, { ...action, revision: s.revision + 1 }, owner)).toThrow()
+  s.bank.push({ ...s.bank[0], id: 'b2' })
+  expect(automatic(s, 1).matches).toHaveLength(0)
+})

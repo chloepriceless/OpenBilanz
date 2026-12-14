@@ -1,10 +1,14 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { key } from '../../packages/core/schema.ts'
 import { database } from '../../packages/database/server.ts'
+import { backupReader } from './backup.ts'
 import { tools } from './tools.ts'
 process.umask(0o077)
-const tenant = key.parse(process.env.OB_TENANT)
-const store = await database()
+const file = process.env.OB_MCP_OB3
+if (file && process.env.OB_MCP_WRITE) throw Error('OB3 erlaubt ausschließlich Lesezugriff.')
+const tenant = file ? 'backup' : key.parse(process.env.OB_TENANT)
+const live = file ? undefined : await database()
+const store = live ?? (await backupReader(file!, process.env.OB_MCP_PASSWORD_FILE))
 if (!(await store.read(tenant))) throw Error('Mandant fehlt')
 const server = tools(store, {
   tenant,
@@ -12,6 +16,6 @@ const server = tools(store, {
   name: 'MCP · stdio',
 })
 server.server.onclose = () => {
-  void store.close()
+  void live?.close()
 }
 await server.connect(new StdioServerTransport())

@@ -8,6 +8,7 @@ import {
   checkHistory,
   signer,
   migrationMac,
+  memberKey,
   decode,
   digest,
   encode,
@@ -22,6 +23,8 @@ import {
 } from '../../../packages/vault/crypto.ts'
 import { registration, message, policyText, type Link } from '../../../packages/vault/types.ts'
 import type { Call, Grant, Identity, Index, Pointer, Snapshot } from '../../../packages/vault/types.ts'
+import { action as parseAction } from '../../../packages/core/schema.ts'
+import type { Suggestion } from '../../../packages/vault/types.ts'
 import type { State, Action } from '../../../packages/core/schema.ts'
 import { change } from '../../../packages/core/index.ts'
 import type { Actor } from '../../../packages/permissions/index.ts'
@@ -172,7 +175,17 @@ export type Opened = {
   local: boolean
 }
 
+const proposalFields = (org: string, r: Omit<Suggestion, 'data'>) => [
+  'suggest-v1',
+  org,
+  r.uid,
+  r.box,
+  r.generation,
+  String(r.seq),
+  r.id,
+]
 export class Vault {
+  private objectCache = new Map<string, string>()
   constructor(
     public principal: Principal,
     public call: Call,
@@ -255,14 +268,65 @@ export class Vault {
         } else if (p.history?.some((h) => h.seq < version)) throw Error('Versionsnachweis fehlt.')
       }
     }
-    const state = await readSnapshot(this.principal, f, p.grants)
+    const state = await readSnapshot(
+      this.principal,
+      f,
+      p.grants,
+      this.local
+        ? undefined
+        : {
+            cache: this.objectCache,
+            get: async (ref) =>
+              (await this.call<{ data: string }>('readObject', { box: f.box, version: f.seq, ref }))
+                .data,
+          }
+    )
     if (version === undefined) await this.pin(p, true)
     return state
   }
-  async commit(s: State, prev?: Pointer, members?: Omit<Grant, 'wrap'>[], source?: Pointer) {
+  async proposal(row: Suggestion) {
+    const { org, key, owner } = this.principal
+    if (!owner) throw Error('Nur Inhaber.')
+    const secret = await memberKey(key, org, row.uid)
+    return parseAction.parse(JSON.parse(await unseal(secret, proposalFields(org, row), row.data)))
+  }
+  async accept(row: Suggestion, p: Pointer) {
+    if (
+      row.box !== p.box ||
+      row.generation !== p.generation ||
+      !p.grants.some((g) => g.uid === row.uid && g.access === 'draft')
+    )
+      throw Error('Freigabe prüfen.')
+    const next = change(await this.load(p), await this.proposal(row), {
+      name: 'Konto ' + row.uid.slice(0, 8),
+      tenant: p.box,
+      role: 'draft',
+    })
+    return this.commit(next, p, undefined, undefined, row.id)
+  }
+  async commit(
+    s: State,
+    prev?: Pointer,
+    members?: Omit<Grant, 'wrap'>[],
+    source?: Pointer,
+    consume?: string
+  ) {
     if (!this.principal.owner) throw Error('Nur der Inhaber darf speichern.')
     if (prev) await this.pin(prev)
-    const f = await snapshot(this.principal, s, prev, !!members)
+    const cache = new Map(this.objectCache)
+    const f = await snapshot(
+      this.principal,
+      s,
+      prev,
+      !!members,
+      undefined,
+      this.local
+        ? undefined
+        : {
+            cache,
+            put: async (data) => (await this.call<{ id: string }>('uploadObject', { data })).id,
+          }
+    )
     if (!this.local && f.data.length > 24000000)
       throw Error('Arbeitsstand zu groß für das Hosting. Die lokale Kopie bleibt erhalten.')
     const access = members ? await grants(this.principal, f, members) : undefined
@@ -274,17 +338,20 @@ export class Vault {
     }
     const result = await this.call<{ digest: string }>('write', {
       snapshot: f,
+      consume,
       grants: access,
       sig: next.signature,
       source: source ? { box: source.box, seq: source.seq, digest: source.digest } : undefined,
     })
     if (result.digest !== next.digest) throw Error('Speicherung nicht bestätigt.')
     await this.pin(next, true)
+    this.objectCache = cache
     return next
   }
   async open(p: Pointer, exit: () => void, lock: () => void): Promise<Opened> {
     const { uid, owner } = this.principal
-    const role = (_row: Pointer) => (owner ? 'owner' : 'read')
+    const role = (row: Pointer) =>
+      owner ? 'owner' : row.grants.some((g) => g.uid === uid && g.access === 'draft') ? 'draft' : 'read'
     const actor: Actor = { tenant: p.box, name: 'Konto ' + uid.slice(0, 8), role: role(p) }
     let head = p
     const initial = await this.load(head)
@@ -307,6 +374,29 @@ export class Vault {
       save: async (state, action) => {
         if (state !== loaded) throw Error('Stand geändert. Bitte neu öffnen.')
         const next = change(state, action, actor)
+        if (actor.role === 'draft') {
+          const row = {
+            box: head.box,
+            seq: head.seq,
+            generation: head.generation,
+            id: crypto.randomUUID(),
+            uid,
+          }
+          const data = await seal(
+            this.principal.key,
+            proposalFields(this.principal.org, row),
+            JSON.stringify(action)
+          )
+          if (data.length > 150000) throw Error('Vorschlag zu groß. Bitte aufteilen.')
+          await this.call('suggest', {
+            box: row.box,
+            seq: row.seq,
+            generation: row.generation,
+            id: row.id,
+            data,
+          })
+          return loaded
+        }
         head = await this.commit(next, head)
         loaded = next
         return next

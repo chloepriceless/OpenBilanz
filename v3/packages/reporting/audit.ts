@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from 'fflate'
+import { strToU8, strFromU8, zipSync, unzipSync } from 'fflate'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
 import { balance, lookup } from '../accounting/index.ts'
@@ -316,5 +316,20 @@ Manifest.json enthält SHA-256 aller übrigen Dateien. Keine digitale Signatur.
       2
     )
   )
-  return zipSync(files, { level: 1 })
+  const archive = zipSync(files, { level: 1 })
+  const unpacked = unzipSync(archive)
+  const manifest = JSON.parse(strFromU8(unpacked['Manifest.json']))
+  check(
+    manifest.counts.Journal === s.entries.length &&
+      Object.keys(unpacked).length === Object.keys(files).length,
+    'Prüfpaket unvollständig.'
+  )
+  for (const name of Object.keys(hashes))
+    check(
+      unpacked[name] &&
+        (await sha256(unpacked[name])) === hashes[name] &&
+        manifest.sha256[name] === hashes[name],
+      'Prüfsumme im Archiv weicht ab.'
+    )
+  return archive
 }

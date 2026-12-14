@@ -6,6 +6,8 @@ import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
 import { memberKey, signer } from '../../../packages/vault/crypto.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
 import { RetryLater, type Vault, type Login, type Opened } from './client.ts'
+import { Proposals } from './proposals.tsx'
+import { Subscription } from './subscription.tsx'
 import { OwnDomain } from './own-domain.tsx'
 import { Networks } from './networks.tsx'
 import { Devices, Secret, useTask } from './common.tsx'
@@ -42,7 +44,14 @@ export function Hub({
   const { call, local } = vault
   function edit(row?: FileInfo) {
     choose(row)
-    set(Object.fromEntries((row?.p.grants ?? []).map((g) => [g.uid, 'read' as const])))
+    set(
+      Object.fromEntries(
+        (row?.p.grants ?? []).map((g) => [
+          g.uid,
+          g.access === 'draft' ? ('draft' as const) : ('read' as const),
+        ])
+      )
+    )
     select(row?.p.seq ?? 0)
     protect('')
     confirm('')
@@ -167,7 +176,12 @@ export function Hub({
                 >
                   <b>{row.name}</b>
                   <small>
-                    Stand {row.p.seq} · {owner ? 'Inhaber' : 'Lesen'}
+                    Stand {row.p.seq} ·{' '}
+                    {owner
+                      ? 'Inhaber'
+                      : row.p.grants.some((g) => g.uid === uid && g.access === 'draft')
+                        ? 'Entwürfe'
+                        : 'Lesen'}
                   </small>
                 </button>
                 {owner && (
@@ -178,6 +192,9 @@ export function Hub({
               </div>
             ))}
           </section>
+          {!local && (
+            <Proposals rows={index?.suggestions ?? []} files={rows} vault={vault} reload={reload} />
+          )}
           {owner && !local && (
             <details>
               <summary>Team · {team.length} Zugänge</summary>
@@ -262,7 +279,12 @@ export function Hub({
               ))}
             </details>
           )}
-          {owner && !local && login.device && <Networks call={call} />}
+          {owner && !local && login.device && (
+            <>
+              <Networks call={call} />
+              <Subscription call={call} />
+            </>
+          )}
           {owner && !local && login.device && location.protocol === 'https:' && (
             <OwnDomain org={org} call={call} />
           )}
@@ -291,12 +313,13 @@ export function Hub({
                         >
                           <option value="">Kein Zugriff</option>
                           <option value="read">Lesen</option>
+                          <option value="draft">Lesen und Entwürfe vorschlagen</option>
                         </select>
                       </label>
                     ))}
                     <p>
-                      Jede Änderung erneuert den Firmenschlüssel. Bereits gelesene Daten bleiben beim
-                      Empfänger.
+                      Jede Änderung erneuert den Firmenschlüssel und verwirft offene Teamvorschläge
+                      dieser Firma. Bereits gelesene Daten bleiben beim Empfänger.
                     </p>
                     <Button
                       disabled={busy}

@@ -20,6 +20,9 @@ export type Org = {
   users: Account[]
   files: Pointer[]
   tickets: Ticket[]
+  suggestions?: import('../../packages/vault/types.ts').Suggestion[]
+  request?: import('../../packages/vault/types.ts').TierRequest
+  charges?: import('../../packages/vault/types.ts').Charge[]
   alias?: import('./aliases.ts').Alias
   network?: { revision: number; rules: string[] }
 }
@@ -46,6 +49,16 @@ export class Storage {
     this.db.exec(
       'PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS orgs(domain TEXT PRIMARY KEY, body BLOB NOT NULL); CREATE TABLE IF NOT EXISTS snapshots(domain TEXT REFERENCES orgs(domain) ON DELETE CASCADE,box TEXT,seq INTEGER,body BLOB NOT NULL, PRIMARY KEY(domain,box,seq))'
     )
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS objects(
+        domain TEXT REFERENCES orgs(domain) ON DELETE CASCADE,
+        id TEXT, body BLOB NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(domain,id));
+      CREATE TABLE IF NOT EXISTS object_links(
+        domain TEXT, box TEXT, seq INTEGER, id TEXT,
+        PRIMARY KEY(domain,box,seq,id),
+        FOREIGN KEY(domain,box,seq) REFERENCES snapshots(domain,box,seq) ON DELETE CASCADE,
+        FOREIGN KEY(domain,id) REFERENCES objects(domain,id));
+      CREATE INDEX IF NOT EXISTS objects_in_use ON object_links(domain,id)`)
     for (const name of this.domains()) this.get(name)
   }
   async backup(path: string) {
@@ -91,6 +104,10 @@ export class Storage {
     )
       throw Error('Datenbankprüfung fehlgeschlagen.')
     for (const domain of this.domains()) {
+      for (const row of this.db.prepare('SELECT id FROM objects WHERE domain=?').all(domain)) {
+        if (hash(this.object(domain, String(row.id)) ?? '') !== row.id)
+          throw Error('Belegspeicher beschädigt.')
+      }
       const org = this.get(domain)!
       let count = 0
       for (const h of org.files) {
@@ -106,6 +123,12 @@ export class Storage {
             (i === 1 && f.prior !== '')
           )
             throw Error('Versionskette unvollständig.')
+          const links = this.db
+            .prepare('SELECT id FROM object_links WHERE domain=? AND box=? AND seq=? ORDER BY id')
+            .all(domain, h.box, i)
+            .map((r) => r.id)
+          if (JSON.stringify(links) !== JSON.stringify([...(f.refs ?? [])].sort()))
+            throw Error('Belegverweis fehlt.')
           expected = f.prior
           count++
         }
@@ -136,14 +159,41 @@ export class Storage {
   bytes(domain: string) {
     return Number(
       this.db
-        .prepare('SELECT coalesce(sum(length(body)),0) AS size FROM snapshots WHERE domain=?')
-        .get(domain)?.size
+        .prepare(
+          'SELECT (SELECT coalesce(sum(length(body)),0) FROM snapshots WHERE domain=?)+(SELECT coalesce(sum(length(body)),0) FROM objects WHERE domain=?) AS size'
+        )
+        .get(domain, domain)?.size
+    )
+  }
+  upload(domain: string, data: string) {
+    const id = hash(data)
+    this.db
+      .prepare(
+        'INSERT INTO objects VALUES(?,?,?,?) ON CONFLICT(domain,id) DO UPDATE SET created=excluded.created'
+      )
+      .run(domain, id, this.encrypt([domain, 'object', id].join('/'), data), Date.now())
+    this.db
+      .prepare(
+        'DELETE FROM objects WHERE domain=? AND created<? AND NOT EXISTS(SELECT 1 FROM object_links l WHERE l.domain=objects.domain AND l.id=objects.id)'
+      )
+      .run(domain, Date.now() - 86400000)
+    return id
+  }
+  object(domain: string, id: string): string | undefined {
+    return this.decrypt(
+      [domain, 'object', id].join('/'),
+      this.db.prepare('SELECT body FROM objects WHERE domain=? AND id=?').get(domain, id)
     )
   }
   put(domain: string, s: Snapshot) {
     this.db
       .prepare('INSERT INTO snapshots VALUES (?,?,?,?)')
       .run(domain, s.box, s.seq, this.encrypt([domain, s.box, s.seq].join('/'), s))
+    for (const id of s.refs ?? []) {
+      if (!this.db.prepare('SELECT 1 FROM objects WHERE domain=? AND id=?').get(domain, id))
+        throw Error('Beleg fehlt')
+      this.db.prepare('INSERT INTO object_links VALUES(?,?,?,?)').run(domain, s.box, s.seq, id)
+    }
     this.db
       .prepare('DELETE FROM snapshots WHERE domain=? AND box=? AND seq<=?')
       .run(domain, s.box, s.seq - 20)
