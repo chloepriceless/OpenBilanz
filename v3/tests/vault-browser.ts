@@ -134,13 +134,8 @@ try {
   await click(owner, 'Sperren')
   await click(owner, 'Mit Passkey anmelden')
   await owner.getByText('Tresor entsperren').waitFor()
-  if (!(await owner.getByRole('checkbox').count()))
-    await owner.getByLabel('Wiederherstellungsschlüssel').fill(key!)
+  assert.equal(await owner.getByRole('checkbox').count(), 1)
   await click(owner, 'Entsperren')
-  if (await owner.getByRole('alert').count()) {
-    await owner.getByLabel('Wiederherstellungsschlüssel').fill(key!)
-    await click(owner, 'Entsperren')
-  }
   await owner.getByText('Stand 3 · Inhaber').waitFor()
   assert.ok(
     !requests.some((r) =>
@@ -150,6 +145,20 @@ try {
   assert.ok(
     !(await owner.evaluate((c) => JSON.stringify([localStorage, sessionStorage]).includes(c), company))
   )
+  console.log('Passkey PRF ohne erneute Schlüsseleingabe OK')
+  await provider.locator('.vk-company').click()
+  provider.once('dialog', (d) => d.accept())
+  await click(provider, 'Neuen Einmalcode ausstellen')
+  const reissue = await provider.locator('.vk-secret code').innerText()
+  const restored = await page(domain)
+  await enroll(restored, reissue, key!)
+  await restored.getByText('Stand 3 · Inhaber').waitFor()
+  await click(restored, 'Verwalten')
+  await restored.getByLabel('Arbeitsstand').selectOption({ label: 'Stand 1' })
+  await click(restored, 'Als neue Kopie wiederherstellen')
+  await restored.getByText('Stand 1 · Inhaber').waitFor()
+  assert.equal(await restored.locator('.vk-company').count(), 2)
+  console.log('Wiederherstellung mit neuem Passkey sowie separate Kopie aus Stand 1 OK')
   console.log(
     'Passkeys, Anbieter, Firmenzugriff, Widerruf, Anmeldung und verschlüsselte Übertragung OK'
   )

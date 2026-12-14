@@ -172,3 +172,39 @@ it('encrypts the support report solely for its recipient and binds it to the tic
   expect(await openReport(privateKey, ticket)).toBe('Testbericht')
   await expect(openReport(privateKey, { ...ticket, org: 'other' })).rejects.toThrow()
 })
+
+it('restores independent organizations and encrypted workspaces from a live SQLite backup', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ob-vault-backup-'))
+  const key = randomBytes(32)
+  const source = new Storage(join(root, 'source.sqlite'), key)
+  const rows = []
+  try {
+    for (let i = 0; i < 3; i++) {
+      const { org } = organization('test' + i + '.kunden.example', plan)
+      const principal = { owner: true, key: randomKey(), uid: org.users[0].uid, org: org.domain }
+      for (let n = 0; n < 2; n++) {
+        const current = empty('Beispielbetrieb ' + i, 2025 + n)
+        const file = await snapshot(principal, current)
+        org.files.push(await pointer(file, []))
+        source.save(org)
+        source.put(org.domain, file)
+        rows.push({ principal, current, box: file.box })
+      }
+    }
+    const path = join(root, 'other.sqlite')
+    await source.backup(path)
+    const copy = new Storage(path, key)
+    try {
+      for (const { principal, current, box } of rows) {
+        const file = copy.read(principal.org, box, 1)!
+        expect(await readSnapshot(principal, file, [])).toEqual(current)
+        expect(readFileSync(path).includes(current.company)).toBe(false)
+      }
+    } finally {
+      copy.close()
+    }
+  } finally {
+    source.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
