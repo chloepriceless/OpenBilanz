@@ -15,7 +15,8 @@ async function pruefe(browser, website, url) {
   page.setDefaultTimeout(6000);
   const fehler = [];
   page.on('pageerror', e => fehler.push(e.message));
-  page.on('dialog', d => d.accept());
+  let ohneExport = false;
+  page.on('dialog', d => !ohneExport && d.message().includes('dauerhaft gesperrt') ? d.dismiss() : d.accept());
   const klick = selector => page.locator(selector).click();
   const feld = (selector, wert) => page.locator(selector).fill(wert);
   const sichtbar = selector => page.locator(selector).waitFor({ state: 'visible' });
@@ -207,6 +208,10 @@ async function pruefe(browser, website, url) {
   assert.equal(await page.evaluate(() => JSON.stringify(S.unternehmen.rechnungsnummern)), vorher);
   assert.equal(await page.evaluate(() => S.aktiv.ausgangsrechnungen.length), 0);
   await feld('[data-pf=ustSatz]','19');
+  const [warnung] = await Promise.all([page.waitForEvent('dialog'), klick('#arSenden')]);
+  assert.match(warnung.message(), /dauerhaft gesperrt/);
+  assert.equal(await page.evaluate(() => JSON.stringify(S.unternehmen.rechnungsnummern)), vorher);
+  ohneExport = true;
   await klick('#arSenden');
   await sichtbar('[data-ar-edit]');
   const rechnung = await page.evaluate(() => S.aktiv.ausgangsrechnungen[0]);
@@ -217,11 +222,29 @@ async function pruefe(browser, website, url) {
   assert.equal(rechnung.kundeSnapshot.name, 'Testkunde');
   // Auch ohne installiertes PDF-Paket müssen fehlende Kontaktdaten vor dem Export auffallen.
   await page.evaluate(() => { ZugferdPdf.istVerfuegbar = async () => true; });
-  await klick('[data-ar-edit]');
-  for (const selector of ['#arXml','#arXmlCii','#arPdf']) {
-    const [dialog] = await Promise.all([page.waitForEvent('dialog'),klick(selector)]);
-    assert.match(dialog.message(), /Ansprechpartner und Telefonnummer/);
+  let downloads = 0;
+  page.on('download', () => { downloads++; });
+  async function pruefeSperre(meldung) {
+    await klick('[data-ar-edit]');
+    for (const selector of ['#arXml','#arXmlCii','#arPdf','[data-ar-xml]']) {
+      const [dialog] = await Promise.all([page.waitForEvent('dialog'),klick(selector)]);
+      assert.match(dialog.message(), meldung);
+    }
+    await klick('#arClose');
   }
+  await pruefeSperre(/Ansprechpartner und Telefonnummer/);
+  // Varianten nur als temporäre Anzeige des Testbelegs. Die Speicherung bleibt unverändert.
+  for (const fehlt of ['kunde','aussteller']) {
+    await page.evaluate(fehlt => {
+      const r = S.aktiv.ausgangsrechnungen[0];
+      r.ausstellerSnapshot.ansprechpartner = 'Kontakt';
+      r.ausstellerSnapshot.telefon = '030 123456';
+      r.ausstellerSnapshot.email = fehlt === 'aussteller' ? '' : 'firma@example.org';
+      r.kundeSnapshot.email = fehlt === 'kunde' ? '' : 'kunde@example.org';
+    }, fehlt);
+    await pruefeSperre(/E-Mail-Adressen/);
+  }
+  assert.equal(downloads, 0);
   await page.reload();
   await klick('[data-journal]');
   await page.waitForFunction(() => window.S?.aktiv?.ausgangsrechnungen?.[0]?.fest);

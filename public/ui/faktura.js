@@ -430,28 +430,29 @@ function renderRechnungen(m) {
 }
 
 /* Inline-Editor für eine Rechnung. idx === -1 → neuer Entwurf. */
-function exportErlaubt(r, eigene) {
+function exportProblem(r, eigene) {
   if (r.fest && !r.ausstellerSnapshot) {
-    alert('Altbeleg ohne gespeicherte Ausstellerdaten. Bitte die archivierte Originaldatei verwenden.');
-    return false;
+    return 'Altbeleg ohne gespeicherte Ausstellerdaten. Bitte die archivierte Originaldatei verwenden.';
   }
   if ((r.positionen || []).some(function(p){
     var preis = Number(p.einzelpreis), menge = Number(p.menge);
     return Math.round(preis*100)/100 !== preis || Math.round(menge*10000)/10000 !== menge;
   })) {
-    alert('Einzelpreise mit höchstens zwei und Mengen mit höchstens vier Nachkommastellen angeben.');
-    return false;
+    return 'Einzelpreise mit höchstens zwei und Mengen mit höchstens vier Nachkommastellen angeben.';
   }
   if (!String(eigene.ansprechpartner||'').trim() || !String(eigene.telefon||'').trim()) {
-    alert('Für XRechnung müssen Ansprechpartner und Telefonnummer des Ausstellers vorliegen.');
-    return false;
+    return 'Für XRechnung müssen Ansprechpartner und Telefonnummer des Ausstellers vorliegen.';
   }
   if (!XRechnungUBL.elektronischeAdresse(eigene.email) ||
       !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email)) {
-    alert('Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.');
-    return false;
+    return 'Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.';
   }
-  return true;
+  return '';
+}
+function exportErlaubt(r, eigene) {
+  var problem = exportProblem(r, eigene);
+  if (problem) alert(problem);
+  return !problem;
 }
 function arEditor(m, idx) {
   var a = S.aktiv;
@@ -687,7 +688,9 @@ function arEditor(m, idx) {
     }
     try { Ausgangsrechnung.pruefeRechnung(r,a); }
     catch (e) { alert(e.message); return; }
-    if (pr.hinweise.length && !confirm(pr.hinweise.join('\n')+'\nNach Festschreibung sind Änderungen gesperrt. Trotzdem fortfahren?')) return;
+    var problem = exportProblem(r, eigene);
+    if (problem && !confirm(problem+'\nNach Festschreibung sind XRechnung und ZUGFeRD für diese Rechnung dauerhaft gesperrt. Nur fortfahren, wenn du keine elektronische Ausgabe benötigst. Trotzdem ohne Export festschreiben?')) return;
+    if (!problem && pr.hinweise.length && !confirm(pr.hinweise.join('\n')+'\nNach Festschreibung sind Änderungen gesperrt. Trotzdem fortfahren?')) return;
     if (!confirm('Rechnung festschreiben und als versendet markieren?\n' +
                  'Es wird eine Rechnungsnummer vergeben, ' +
                  'der Buchungssatz wird der Buchhaltung hinzugefügt und beides gesperrt. Die Datei selbst versendest du separat.')) return;
