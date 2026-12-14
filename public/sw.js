@@ -15,7 +15,7 @@
  * ========================================================================= */
 'use strict';
 
-var CACHE = 'openbilanz-v10';
+var CACHE = 'openbilanz-v11';
 
 // Vollständiger Modulbestand von public/shared/ — sonst fehlen Module beim
 // Offline-Start (Network-First fällt offline auf den Cache zurück). Bei einem
@@ -47,7 +47,13 @@ var SHELL = [
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE)
-      .then(function (c) { return c.addAll(SHELL); })
+      // Ein normaler fetch darf wochenalte Dateien aus dem HTTP-Cache
+      // übernehmen. Die neue Shell immer komplett vom Server anfordern.
+      .then(function (c) {
+        return c.addAll(SHELL.map(function (pfad) {
+          return new Request(new URL(pfad, self.registration.scope), { cache: 'reload' });
+        }));
+      })
       .then(function () { return self.skipWaiting(); })
   );
 });
@@ -82,7 +88,9 @@ self.addEventListener('fetch', function (e) {
   if (istCode) {
     /* Network-first: aktuelle Version laden, Cache nur als Offline-Rueckfall. */
     e.respondWith(
-      fetch(e.request).then(function (resp) {
+      // Auch bei geänderten HTML-Dateien können JS und CSS im HTTP-Cache
+      // noch als frisch gelten. Vor der Verwendung per ETag revalidieren.
+      fetch(e.request, { cache: 'no-cache' }).then(function (resp) {
         return nachcachen(e.request, resp);
       }).catch(function () {
         return caches.match(e.request).then(function (t) {

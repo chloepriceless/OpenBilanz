@@ -188,11 +188,42 @@ async function pruefe(browser, website, url) {
   console.log(website ? 'Website und Offline-Start OK' : 'Selbsthosting und Speicherwiederholung OK');
 }
 
+/* Simuliert ein Update bei noch frischem HTTP-Cache. Während der Installation
+ * muss die zweite Version in die Offline-Shell gelangen. Beim Online-Start
+ * muss auch ein neuerer Stand auf dem Server erkannt werden. */
+async function pruefeUpdate(browser, url, wechsel) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(10000);
+  try {
+    wechsel('alt');
+    await page.goto(url + 'shared/version.js');
+    wechsel('installation');
+    await page.goto(url);
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const offlineVersion = await page.evaluate(async () =>
+      (await caches.match('./shared/version.js')).text());
+    assert.match(offlineVersion, /installation/);
+    wechsel('aktuell');
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById('appVersion').textContent.includes('aktuell'));
+    console.log('Update mit bestehendem HTTP-Cache OK');
+  } finally {
+    wechsel(null);
+    await page.close();
+  }
+}
+
 async function lauf() {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'openbilanz-test-'));
   const browser = await chromium.launch();
+  let testVersion;
   const statisch = http.createServer((req, res) => {
     const name = new URL(req.url, 'http://localhost').pathname;
+    if (testVersion && name === '/shared/version.js') {
+      res.writeHead(200, {'Content-Type':'text/javascript', 'Cache-Control':'public, max-age=86400'});
+      return res.end('var Version = {app:"' + testVersion + '",commit:"test"};');
+    }
     const datei = path.resolve(root, 'public', '.' + (name === '/' ? '/index.html' : name));
     if (!datei.startsWith(path.join(root, 'public') + path.sep)) return res.writeHead(404).end();
     fs.readFile(datei, (err, data) => {
@@ -207,6 +238,7 @@ async function lauf() {
     await new Promise(resolve => statisch.listen(0, '127.0.0.1', resolve));
     const port = statisch.address().port;
     const url = 'http://127.0.0.1:' + port + '/';
+    await pruefeUpdate(browser, url, wert => { testVersion = wert; });
     await pruefe(browser, true, url);
     await new Promise(resolve => statisch.close(resolve));
     server = spawn(process.execPath, ['-e',

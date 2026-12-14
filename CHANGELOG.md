@@ -11,6 +11,10 @@ nachvollziehbar, welcher Programmstand einen Abschluss erzeugt hat.
 
 ## [Unreleased]
 
+### Arbeitsstand 2.23.0-dev.2
+
+- Beim Aktualisieren lädt der Service Worker die Offline-Dateien neu und prüft beim Online-Start, ob im Browser gespeicherte Skripte und Styles noch aktuell sind.
+
 ### Arbeitsstand 2.23.0-dev.1
 
 - Die Startseite zeigt den Buchungsverlauf. Ein Monatsbalken führt direkt zum gefilterten Journal.
