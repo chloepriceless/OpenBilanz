@@ -1,3 +1,4 @@
+import { Requests } from './signup.tsx'
 import { CustomerSetup } from './customer-setup.tsx'
 import { BillingDrafts } from './subscription.tsx'
 import { useEffect, useState } from 'react'
@@ -60,9 +61,10 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
           Monatliche Tarife<b>{euros(active.reduce((sum, c) => sum + c.cents, 0))}</b>
         </div>
         <div>
-          Zahlung prüfen<b>{active.filter((c) => c.paidThrough < today).length}</b>
+          Zahlung prüfen<b>{active.filter((c) => c.cents > 0 && c.paidThrough < today).length}</b>
         </div>
       </div>
+      <Requests call={call} reload={reload} />
       <div className="vk-grid">
         <section>
           <BillingDrafts customers={customers} />
@@ -88,9 +90,11 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                 <span>
                   {c.status === 'paused'
                     ? 'Pausiert'
-                    : c.paidThrough < today
-                      ? 'Zahlung offen'
-                      : 'Bezahlt bis ' + c.paidThrough}
+                    : !c.cents
+                      ? 'Kostenfrei'
+                      : c.paidThrough < today
+                        ? 'Zahlung offen'
+                        : 'Bezahlt bis ' + c.paidThrough}
                 </span>
               </button>
             ))}

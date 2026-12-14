@@ -143,6 +143,15 @@ Das Skript prüft die Kopie durch erneutes Öffnen und Lesen der aktuellen versc
 Die Signatur belegt die Verwendung des Inhaberschlüssels. Daraus folgen weder eine persönliche Zuordnung zum Menschen noch eine unabhängige fachliche Zweitfreigabe. Vor dem Betrieb mit echten Kundendaten sind eine externe Sicherheitsabnahme, ein dokumentierter Wiederanlauf und eine Prüfung der tatsächlich eingesetzten Proxy- und Geräteumgebung erforderlich.
 
 
+## Selbstregistrierung im Pilotbetrieb
+
+Die Registrierung ist standardmäßig deaktiviert. Mit `OB_SIGNUP=1` und einer eigenen HTTPS-Route für `anmelden.<Kundenzone>` kann eine Person einen Pilotzugang anfragen. Der Proxy muss dieselbe geprüfte Quell-IP wie bei der Kundendomain übermitteln. Der Registrierungshost liefert keine Tresor-API. Die Portal-IP bleibt unverändert.
+
+1. Anfragenummer und geheimen Abholcode sicher aufbewahren. Nur die Nummer mit dem Betreiber über einen bekannten Kontaktweg abgleichen. Die Nummer allein bestätigt keine Identität.
+2. Im Anbieterportal **Registrierungen → Anfragen aktualisieren** wählen, die Nummer abgleichen und freigeben oder ablehnen. Freigaben lassen sich bis zur Abholung zurücknehmen. Eine Anfrage läuft nach sieben Tagen ab. Drei gleichzeitige Anfragen je Adresse und insgesamt 200 sind möglich.
+3. Am selben Anschluss mit derselben öffentlichen IP einmalig abholen. Jetzt entstehen Organisation, zufällige Subdomain und erste IP-Regel. Adresse und Einmalcode sofort sichern und binnen 24 Stunden den Passkey einrichten. Bei Netzwechsel vor Abholung erneut beantragen. Nach verlorener Abholung kann der Betreiber nach Identitätsprüfung einen neuen Einmalcode ausstellen.
+4. Eine Pilotorganisation startet mit 0 Euro. Tarife separat abstimmen. Es werden weder Kontaktdaten abgefragt noch Nachrichten verschickt. Wartelistendaten werden bei Abholung, Ablehnung oder Ablauf entfernt. Sicherungen können ältere Stände enthalten. Ausschließlich Beispieldaten verwenden.
+
 ## Einrichtung und Vertrag
 
 Nach **Kunde anlegen** erscheinen die Zugangsdaten und bei konfiguriertem Adresspool **Einrichtung · DNS und Zugang**. Derselbe Bereich steht über die gewählte Kundenzeile erneut bereit. Die Kunden registrieren ihren eigenen Passkey mit der Einladung und sichern den Wiederherstellungsschlüssel. Die Eröffnung einer Organisation erfordert weiterhin die Freigabe des Betreibers. Für die Kundenzone unterstützt das Portal einen festen IPv4-Wert und ein IPv6-Präfix aus fünf Gruppen einschließlich abschließendem Doppelpunkt. Die letzten zwölf Hex-Zeichen des Kundennamens bilden die letzten drei IPv6-Gruppen. Den A-Eintrag beim Anlegen des individuellen AAAA-Eintrags ebenfalls setzen. Ein exakter Name verdrängt die Wildcard für diesen Namen ([RFC 4592](https://www.rfc-editor.org/rfc/rfc4592.html)). Die Kundenadresse ersetzt keine Netzwerkfreigabe. Die DNS-Prüfung prüft die aufgelösten Ziele. Ob IPv4 durch einen Platzhalter oder einen Einzelrecord entsteht, lässt sich daraus nicht ablesen.

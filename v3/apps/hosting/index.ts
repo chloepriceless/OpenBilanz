@@ -133,6 +133,7 @@ if (cmd === 'monthly') {
   const app = await hosting({
     db,
     host: domain,
+    registration: process.env.OB_SIGNUP === '1',
     edge,
     testPort: loopbackPort,
     assets: fileURLToPath(new URL('../web/dist/', import.meta.url)),

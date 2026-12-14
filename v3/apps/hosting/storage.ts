@@ -1,3 +1,4 @@
+import type { Signup } from './signup.ts'
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
 import { DatabaseSync, backup } from 'node:sqlite'
 import type { Pointer, Plan, Snapshot, Ticket } from '../../packages/vault/types.ts'
@@ -50,6 +51,7 @@ export class Storage {
       'PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS orgs(domain TEXT PRIMARY KEY, body BLOB NOT NULL); CREATE TABLE IF NOT EXISTS snapshots(domain TEXT REFERENCES orgs(domain) ON DELETE CASCADE,box TEXT,seq INTEGER,body BLOB NOT NULL, PRIMARY KEY(domain,box,seq))'
     )
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS signups(digest TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL,body BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS objects(
         domain TEXT REFERENCES orgs(domain) ON DELETE CASCADE,
         id TEXT, body BLOB NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(domain,id));
@@ -98,6 +100,7 @@ export class Storage {
     return JSON.parse(Buffer.concat([cipher.update(body.slice(12, -16)), cipher.final()]).toString())
   }
   verify() {
+    this.signups()
     if (
       this.db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' ||
       this.db.prepare('PRAGMA foreign_key_check').get()
@@ -138,6 +141,36 @@ export class Storage {
       )
         throw Error('Versionsanzahl weicht ab.')
     }
+  }
+  storeSignup(digest: string, item: Signup) {
+    this.db
+      .prepare(
+        'INSERT INTO signups VALUES (?,?,?,?) ON CONFLICT(digest) DO UPDATE SET body=excluded.body'
+      )
+      .run(digest, item.id, item.expires, this.encrypt('signup:' + digest, item))
+  }
+  signup(digest: string): Signup | undefined {
+    return this.decrypt(
+      'signup:' + digest,
+      this.db.prepare('SELECT body FROM signups WHERE digest=?').get(digest)
+    )
+  }
+  findSignup(id: string) {
+    const row = this.db.prepare('SELECT digest,body FROM signups WHERE id=?').get(id)
+    if (row)
+      return { digest: String(row.digest), item: this.decrypt('signup:' + row.digest, row) as Signup }
+  }
+  signups(): Signup[] {
+    return this.db
+      .prepare('SELECT digest,body FROM signups ORDER BY expires')
+      .all()
+      .map((row) => this.decrypt('signup:' + row.digest, row))
+  }
+  removeSignup(digest: string) {
+    this.db.prepare('DELETE FROM signups WHERE digest=?').run(digest)
+  }
+  purgeSignups(now: number) {
+    this.db.prepare('DELETE FROM signups WHERE expires<=?').run(now)
   }
   domains() {
     return this.db

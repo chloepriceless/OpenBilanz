@@ -1,3 +1,4 @@
+import { signup, reviewSignups } from './signup.ts'
 import { inspectDNS } from './customer-dns.ts'
 import { activateAlias, confirmed, requestedAlias } from './aliases.ts'
 import { DynamicDNS } from './dyndns.ts'
@@ -19,6 +20,7 @@ type Options = {
   testPort?: number
   edge?: Edge
   dns?: DynamicDNS
+  registration?: boolean
   checkAlias?: typeof confirmed
 }
 export async function hosting({
@@ -29,11 +31,13 @@ export async function hosting({
   testPort,
   edge,
   dns = new DynamicDNS(),
+  registration = false,
   checkAlias = confirmed,
 }: Options) {
   const local = host === 'localhost' && !!testPort
   requireThat(local || (!testPort && /^(?:[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.)+[a-z]{2,24}$/.test(host)))
   requireThat(local ? !edge : !!edge && !edge.portal.endsWith('.' + host))
+  const signupHost = 'anmelden.' + host
   const admin = edge?.portal ?? 'verwaltung.' + host
   const ipOf = (req: import('fastify').FastifyRequest) =>
     clientIP(edge, req.ip, req.headers['x-openbilanz-ip'])
@@ -54,6 +58,7 @@ export async function hosting({
   }
   function cleanup() {
     attempts.clear()
+    if (registration) db.purgeSignups(Date.now())
     access.prune()
     for (const name of db.domains()) {
       const org = db.get(name)!
@@ -79,6 +84,7 @@ export async function hosting({
     'extra',
     'forget',
     'create',
+    'reviewSignups',
     'billing',
     'remove',
     'resetOwner',
@@ -119,6 +125,21 @@ export async function hosting({
     })
     const origin = (local ? 'http://' : 'https://') + req.headers.host
     const ip = ipOf(req)
+    if (registration && req.hostname === signupHost) {
+      requireThat(req.headers.host === signupHost + (local ? ':' + testPort : ''), 404)
+      if (req.method === 'GET') return
+      requireThat(
+        req.method === 'POST' &&
+          req.url === '/_signup' &&
+          req.headers.origin === origin &&
+          req.headers['content-type'] === 'application/json' &&
+          !req.headers.authorization,
+        403
+      )
+      throttle('signup:' + ip, 15)
+      throttle('signup:global', 200)
+      return
+    }
     const target = aliases.get(req.hostname)
     if (target && edge) {
       // The alias is a landing address only. Never serve JavaScript, API calls,
@@ -190,6 +211,10 @@ export async function hosting({
             : 500
     reply.code(status).send({ status })
   })
+  api.post('/_signup', { bodyLimit: 512 }, async (req) => {
+    requireThat(registration && req.hostname === signupHost, 404)
+    return db.atomic(() => signup(db, host, ipOf(req), req.body))
+  })
   api.options('/_vault', async (_, r) => r.code(204).send())
   api.post('/_vault', async (req, reply) => {
     requireThat(req.headers['content-type'] === 'application/json' && !req.url.includes('?'))
@@ -220,6 +245,11 @@ export async function hosting({
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
+    if (op === 'reviewSignups') {
+      requireThat(org.domain === admin && user.owner && !desktop)
+      if (!registration) return null
+      return db.atomic(() => reviewSignups(db, args))
+    }
     if (op === 'inspectDNS') {
       requireThat(org.domain === admin && user.owner && !desktop)
       throttle('dns-check:' + org.domain, 30)
@@ -356,7 +386,16 @@ export async function hosting({
           '<head>',
           '<head><meta name="ob-vault" content="hosted">'
         )
-        for (const url of ['/', '/index.html']) api.get(url, async (_, r) => r.type(type).send(html))
+        for (const url of ['/', '/index.html'])
+          api.get(url, async (req, r) =>
+            r
+              .type(type)
+              .send(
+                registration && req.hostname === signupHost
+                  ? html.replace('name="ob-vault" content="hosted"', 'name="ob-vault" content="signup"')
+                  : html
+              )
+          )
       } else
         api.get('/' + name.replaceAll('\\', '/'), async (_, r) =>
           r.type(type).send(await readFile(path))

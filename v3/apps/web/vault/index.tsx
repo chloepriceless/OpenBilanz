@@ -1,3 +1,4 @@
+import { Registration } from './signup.tsx'
 import { useState, useEffect, type ComponentType } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
 import { LoginForm, type Ready } from './login.tsx'
@@ -71,6 +72,7 @@ export default function Encrypted({
       window.removeEventListener('pageshow', page)
     }
   }, [ready, opened])
+  if (document.querySelector('meta[name="ob-vault"][content="signup"]')) return <Registration />
   if (opened) return <App vault={opened} />
   return (
     <div className="vk">

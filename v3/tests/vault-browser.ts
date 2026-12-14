@@ -20,6 +20,7 @@ const app = await hosting({
   db,
   host: 'localhost',
   testPort: port,
+  registration: true,
   assets: resolve('apps/web/dist'),
   supportKey,
 })
@@ -79,6 +80,24 @@ async function enroll(p: Page, code: string, key?: string) {
 try {
   const provider = await page(admin.org.domain)
   await enroll(provider, admin.code)
+  const applicant = await page('anmelden.localhost')
+  await applicant.getByRole('checkbox').check()
+  await click(applicant, 'Zugang beantragen')
+  const pickup = await applicant.locator('.vk-secret code').innerText()
+  await applicant.reload()
+  await applicant.getByLabel('Abholcode').fill(pickup)
+  await click(applicant, 'Zugang abholen')
+  await applicant.getByText('Die Freigabe steht noch aus.').waitFor()
+  await click(provider, 'Anfragen aktualisieren')
+  await click(provider, 'Pilotzugang freigeben')
+  await provider.getByText('Freigegeben · Abholung ausstehend').waitFor()
+  await click(applicant, 'Zugang abholen')
+  await applicant.getByText('Dein Zugang ist bereit').waitFor()
+  const self = await page(await applicant.locator('.vk-secret a').innerText())
+  await enroll(self, await applicant.locator('.vk-secret code').innerText())
+  await self.close()
+  await applicant.close()
+  console.log('Registrierung, Abholung und erster Passkey OK')
   await provider.getByLabel('Erlaubte IP-Adressen und Netze').fill('127.0.0.1')
   await click(provider, 'Kunde anlegen')
   const domain = await provider
@@ -195,7 +214,7 @@ try {
     !(await owner.evaluate((c) => JSON.stringify([localStorage, sessionStorage]).includes(c), company))
   )
   console.log('Passkey PRF ohne erneute Schlüsseleingabe OK')
-  await provider.locator('.vk-company').click()
+  await provider.locator('.vk-company').filter({ hasText: domain }).click()
   provider.once('dialog', (d) => d.accept())
   await click(provider, 'Neuen Einmalcode ausstellen')
   const reissue = await provider.locator('.vk-secret code').innerText()

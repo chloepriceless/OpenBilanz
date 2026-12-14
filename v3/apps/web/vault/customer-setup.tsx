@@ -12,8 +12,8 @@ export function CustomerSetup({ customer, call }: { customer?: Customer; call: C
     <details className="vk-net" open>
       <summary>Einrichtung · DNS und Zugang</summary>
       <p>
-        1. Beim DNS-Anbieter beide Einträge für <code>{domain.split('.')[0]}.kunden</code> anlegen. Ein
-        eigener Eintrag ersetzt den Platzhalter für diesen Namen.
+        1. Prüfe die Zieladressen für <code>{domain}</code>. Bei automatischer DNS-Verwaltung legt der
+        Server die Einträge an. Andernfalls beide Werte beim DNS-Anbieter eintragen.
       </p>
       <dl className="vk-records">
         <dt>A · IPv4</dt>
@@ -45,8 +45,8 @@ export function CustomerSetup({ customer, call }: { customer?: Customer; call: C
       )}
       <p>2. HTTPS aus dem freigegebenen Netz prüfen. Die DNS-Prüfung umfasst keine Anmeldung.</p>
       <p>
-        3. <code>https://{domain}/</code> und den Einmalcode getrennt übermitteln. Der Inhaber
-        registriert dort seinen Passkey und sichert seinen Schlüssel.
+        3. Bei Selbstregistrierung holt der Inhaber Adresse und Einmalcode selbst ab. Bei manueller
+        Anlage <code>https://{domain}/</code> und Einmalcode getrennt übermitteln.
       </p>
       <b>{customer.enrolled ? 'Inhaber registriert' : 'Erstanmeldung ausstehend'}</b>
     </details>

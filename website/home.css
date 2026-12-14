@@ -145,3 +145,6 @@ footer small {flex-basis:100%;color:#bdd0db}
   .modes article {padding:20px}
   .note a {display:inline-block}
 }
+
+.pilot-links {display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+.pilot-links a:first-child {background:#d4f9ef;color:#07584f;padding:10px 14px;border-radius:10px}
