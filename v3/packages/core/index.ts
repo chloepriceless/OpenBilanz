@@ -26,6 +26,13 @@ export function change(state: State, input: Action, actor: Actor) {
     if (value.type === 'booking') valid(s, value.payload)
     if (value.type === 'invoice') validateInvoice(s, value.payload)
     if (value.type === 'bank') validateBank(s, value.payload)
+    if (value.type === 'rule' && value.replace) {
+      get(s.rules, value.replace)
+      check(
+        !s.drafts.some((d) => d.value.type === 'rule' && d.value.replace === value.replace),
+        'Für diese Regel liegt bereits eine Änderung vor'
+      )
+    }
     if (value.type === 'rule')
       check(lookup(value.payload.account) && value.payload.account !== '1800', 'Gegenkonto prüfen')
     check(
@@ -61,7 +68,12 @@ export function change(state: State, input: Action, actor: Actor) {
             })
             break
           case 'rule':
-            s.rules.push({ id: ref, ...v.payload })
+            check(lookup(v.payload.account) && v.payload.account !== '1800', 'Gegenkonto prüfen')
+            if (v.replace) {
+              const prior = get(s.rules, v.replace)
+              s.rules[s.rules.indexOf(prior)] = { id: ref, ...v.payload, paused: prior.paused }
+              description = 'Regel ersetzt · ' + v.replace
+            } else s.rules.push({ id: ref, ...v.payload })
             break
           case 'invoice':
             validateInvoice(s, v.payload)
@@ -80,6 +92,20 @@ export function change(state: State, input: Action, actor: Actor) {
             description += ' ' + (s.bank.length - before) + '/' + v.payload.length
           }
         }
+        break
+      }
+      case 'pauseRule':
+        get(s.rules, a.id).paused = a.paused
+        description = a.paused ? 'Regel pausiert' : 'Regel aktiviert'
+        break
+      case 'moveRule': {
+        const r = get(s.rules, a.id),
+          i = s.rules.indexOf(r),
+          to = i + (a.up ? -1 : 1)
+        check(to >= 0 && to < s.rules.length, 'Position prüfen')
+        s.rules.splice(i, 1)
+        s.rules.splice(to, 0, r)
+        description = 'Regel verschoben · Position ' + (to + 1)
         break
       }
       case 'task':
@@ -193,6 +219,16 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'item':
         s.items.push({ id: ref, ...a.payload })
         break
+      case 'documents': {
+        const seen = new Set(s.documents.map((d) => d.hash))
+        for (const doc of a.payload) {
+          check(!seen.has(doc.hash), 'Datei existiert bereits · ' + doc.name)
+          seen.add(doc.hash)
+          s.documents.push({ id: id(), ...doc })
+        }
+        description = 'Belege gespeichert · ' + a.payload.length
+        break
+      }
       case 'document':
         check(!s.documents.some((d) => d.hash === a.payload.hash), 'Datei existiert bereits')
         s.documents.push({ id: ref, ...a.payload })

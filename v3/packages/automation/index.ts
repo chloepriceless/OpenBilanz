@@ -1,3 +1,4 @@
+import { applies, inRange } from './rules.ts'
 import { lookup } from '../accounting/index.ts'
 import { corrections } from '../accounting/seal.ts'
 import { reconciliation } from '../banking/index.ts'
@@ -38,8 +39,8 @@ export function suggestions(s: State) {
     history.set(key, list)
   }
   return (r: Row) => {
-    const candidates = s.rules.filter((q) => r.text.toLowerCase().includes(q.contains.toLowerCase()))
-    const rule = candidates.find((q) => q.maxCents >= r.cents)
+    const candidates = s.rules.filter((q) => applies(q, r.text, r.incoming))
+    const rule = candidates.find((q) => inRange(q, r.cents))
     // Never circumvent a user's rule limit with a historical suggestion.
     const prior = candidates.length
       ? []

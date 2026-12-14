@@ -31,7 +31,15 @@ export const invoice = z.strictObject({
   due: date,
   direction: z.enum(['in', 'out']),
 })
-export const rule = z.strictObject({ contains: label, account, maxCents: amount })
+export const rule = z
+  .strictObject({
+    contains: label,
+    account,
+    maxCents: amount,
+    minCents: amount.optional(),
+    incoming: z.boolean().optional(),
+  })
+  .refine((r) => !r.minCents || r.minCents <= r.maxCents, 'Betragsgrenzen prüfen')
 export const bankRow = z.strictObject({
   date,
   text: label,
@@ -76,7 +84,7 @@ export const attachment = z.strictObject({
 export const proposal = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('booking'), payload: booking }),
   z.strictObject({ type: z.literal('invoice'), payload: invoice }),
-  z.strictObject({ type: z.literal('rule'), payload: rule }),
+  z.strictObject({ type: z.literal('rule'), payload: rule, replace: key.optional() }),
   z.strictObject({ type: z.literal('bank'), payload: z.array(bankRow).min(1).max(2000) }),
 ])
 const asset = z.strictObject({ entry: key, name: label.max(120), life: z.int().min(1).max(1200) })
@@ -87,6 +95,8 @@ export const series = booking
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('pauseRule'), id: key, paused: z.boolean() }),
+  z.strictObject({ type: z.literal('moveRule'), id: key, up: z.boolean() }),
   z.strictObject({ type: z.literal('task'), payload: task }),
   z.strictObject({ type: z.literal('setDone'), id: key, done: z.boolean() }),
   z.strictObject({ type: z.literal('series'), payload: series }),
@@ -113,6 +123,7 @@ export const action = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('approve'), id: key }),
   z.strictObject({ type: z.literal('reject'), id: key }),
+  z.strictObject({ type: z.literal('documents'), payload: z.array(attachment).min(1).max(10) }),
   z.strictObject({ type: z.literal('document'), payload: attachment }),
   z.strictObject({ type: z.literal('item'), payload: other }),
   z.strictObject({ type: z.literal('link'), id: key, document: key }),
@@ -178,7 +189,7 @@ const snapshot = z.strictObject({
       reminded: date.optional(),
     })
   ),
-  rules: z.array(rule.extend(record)),
+  rules: z.array(rule.safeExtend({ ...record, paused: z.boolean().optional() })),
   closed: z.array(z.int().min(1).max(12)),
   drafts: z.array(
     z.strictObject({

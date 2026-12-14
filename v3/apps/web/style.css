@@ -1146,3 +1146,243 @@ th:last-child {
     gap: 5px;
   }
 }
+.ask-box {
+  background: linear-gradient(130deg, var(--paper) 22%, var(--pale));
+}
+.ask-box h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ask-box select {
+  width: auto;
+  max-width: 100%;
+}
+.ask-box textarea {
+  width: 100%;
+  padding: 14px 16px;
+  resize: vertical;
+  min-height: 84px;
+  max-height: 300px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.ask-box textarea:focus {
+  outline: 2px solid var(--green);
+}
+.answer-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 10px;
+}
+.answer-values > div,
+.rule-path > span {
+  padding: 14px;
+  border-radius: 11px;
+  background: var(--soft);
+  min-width: 0;
+}
+.answer-values strong {
+  font-size: clamp(17px, 1.4vw, 23px);
+  color: var(--green);
+}
+.rule-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr) 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.rule-path > span:last-child {
+  color: var(--green);
+  background: var(--pale);
+}
+.rule-steps {
+  display: grid;
+  gap: 16px;
+}
+.rule-steps > div {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--base);
+}
+.rule-steps > div + div:before {
+  content: '';
+  position: absolute;
+  top: -17px;
+  left: 28px;
+  height: 16px;
+  border-left: 2px dashed var(--green);
+}
+.rule-steps h3 {
+  margin: 0;
+}
+.rule-steps label,
+.rule-steps select {
+  min-width: 0;
+  max-width: 100%;
+}
+.receipt-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 1.45fr);
+  gap: 18px;
+  align-items: start;
+}
+.receipt-grid > div {
+  min-width: 0;
+  scroll-margin-top: 85px;
+}
+.archive-filters {
+  margin: 16px 0 12px;
+}
+.file-list {
+  max-height: 72vh;
+  overflow: auto;
+}
+.file-list h2 {
+  margin-bottom: 10px;
+}
+.file-list .listline {
+  padding: 12px 8px;
+  gap: 8px;
+}
+.file-list .listline[aria-pressed='true'] {
+  border-radius: 10px;
+  background: var(--pale);
+  color: var(--green);
+}
+.file-list .listline > span:nth-child(2) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex: 1;
+}
+.file-list .listline > b {
+  white-space: nowrap;
+}
+.preview-file {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+  max-height: 390px;
+  overflow: auto;
+  min-height: 100px;
+}
+.preview-file canvas,
+.preview-file img {
+  display: block;
+  width: 100%;
+  height: auto;
+  box-shadow: var(--shadow);
+  background: white;
+}
+.receipt > * {
+  min-width: 0;
+}
+.receipt pre,
+.panel pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.guide-back {
+  background: var(--pale);
+  border-radius: 12px;
+  padding: 12px 17px;
+  margin-bottom: 16px;
+}
+.guide-track {
+  display: flex;
+  gap: 8px;
+  margin: 20px 0;
+  align-items: stretch;
+}
+.guide-track button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 550;
+  padding: 12px 4px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.guide-track button[aria-current='step'] {
+  background: var(--green);
+  color: var(--paper);
+}
+.guide-track span {
+  display: grid;
+  place-items: center;
+  min-width: 23px;
+  background: var(--paper);
+  color: var(--green);
+  height: 23px;
+  border-radius: 50%;
+}
+.guide-track svg {
+  width: 14px;
+  height: 14px;
+}
+.guide-nav {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+@media (max-width: 800px) {
+  .guide-track button {
+    flex-direction: column;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .guide-track {
+    gap: 4px;
+  }
+  .receipt-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .file-list {
+    max-height: 250px;
+  }
+  .rule-path {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+  .rule-path > svg {
+    transform: rotate(90deg);
+    margin: auto;
+    height: 14px;
+  }
+  .receipt-grid .btn {
+    padding: 7px 10px;
+  }
+}
+
+.listline.example > svg {
+  flex: none;
+}
+@media (max-width: 520px) {
+  .guide-track {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .guide-track button {
+    padding: 10px 0;
+    font-size: clamp(9px, 2.65vw, 11px);
+    letter-spacing: -0.25px;
+  }
+  .archive-filters + .tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

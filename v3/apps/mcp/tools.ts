@@ -1,3 +1,4 @@
+import { answer, askSchema } from '../../packages/reporting/assistant.ts'
 import { workload } from '../../packages/reporting/tasks.ts'
 import { occurrences } from '../../packages/automation/recurring.ts'
 import { suggestion } from '../../packages/documents/suggestions.ts'
@@ -130,6 +131,12 @@ export function tools(store: Store, actor: Actor) {
     'Erkannte Werte und Zuordnungsvorschläge ohne vollständigen Belegtext',
     slice,
     (s, p) => s.documents.slice(p.offset, p.offset + p.limit).map((d) => suggestion(s, d))
+  )
+  query(
+    'ask_finance',
+    'Deutsche Finanzfrage zu Bank, Rechnungen, Liquidität, Ergebnis, Zahlungsfluss, Belegen oder Abschluss. Lokale Auswertung ohne externes Modell.',
+    askSchema,
+    (s, p) => answer(s, p.question, p.month)
   )
   if (actor.role !== 'read') {
     function propose<T extends z.ZodObject>(

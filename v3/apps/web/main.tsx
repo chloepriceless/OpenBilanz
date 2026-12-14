@@ -1,3 +1,7 @@
+import { months } from './months.ts'
+import { Archive } from './archive.tsx'
+import { RuleForm } from './rules.tsx'
+import { Assistant } from './assistant.tsx'
 import { Companies } from './companies.tsx'
 import { Advisor } from './advisor.tsx'
 import { Settings, useLayout } from './dashboard-settings.tsx'
@@ -12,6 +16,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   LayoutDashboard,
+  Sparkles,
   FileArchive,
   ListChecks,
   Monitor,
@@ -58,6 +63,7 @@ import './style.css'
 
 const pages = [
   ['Übersicht', LayoutDashboard, ''],
+  ['KI-Assistent', Sparkles, ''],
   ['Aufgaben', ListChecks, ''],
   ['Posteingang', Inbox, ''],
   ['Bank', Landmark, 'Finanzen'],
@@ -85,8 +91,16 @@ function App() {
   const [s, set] = useState<State>(demo),
     [actor, setActor] = useState(personal),
     [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [linkTarget, setTarget] = useState<string>()
+  const [focusedDoc, focusDoc] = useState<string>()
+  const [model, setModel] = useState<string>()
   const [annual, toggleAnnual] = useState(false)
-  const [month, selectMonth] = useState(new Date().getMonth() + 1)
+  const [guide, move] = useState(-1)
+  function selectMonth(m: number) {
+    if (m !== month) move(-1)
+    chooseMonth(m)
+  }
+  const [month, chooseMonth] = useState(new Date().getMonth() + 1)
   const [page, setPage] = useState('Übersicht'),
     [panel, setPanel] = useState(''),
     [entry, details] = useState<Entry>(),
@@ -120,6 +134,8 @@ function App() {
     const missing = target === 'Fehlende Belege'
     setPage(missing ? 'Journal' : target)
     filter({ search, month, onlyMissing: missing })
+    focusDoc(undefined)
+    setTarget(undefined)
     menu(false)
     setPanel('')
     setError('')
@@ -150,7 +166,9 @@ function App() {
     remember('active', key)
     tell('')
     toggleAnnual(false)
+    move(-1)
     setRemote(undefined)
+    setModel(undefined)
     set(current)
     setActor({ ...personal, tenant: key })
     go('Übersicht')
@@ -192,6 +210,8 @@ function App() {
     setActor(response.actor)
     set(response.state)
     toggleAnnual(false)
+    move(-1)
+    setModel(response.model)
     setRemote(client.select(response.actor.tenant))
     go('Übersicht')
   }
@@ -202,7 +222,10 @@ function App() {
       const response = await remote?.load()
       const result = response ? response.state : await db.read(actor.tenant)
       if (request === epoch.current && result) {
-        if (response) setActor(response.actor)
+        if (response) {
+          setActor(response.actor)
+          setModel(response.model)
+        }
         set(result)
         setError('')
         tell('Aktualisiert')
@@ -254,7 +277,11 @@ function App() {
       tell('Änderung übernommen')
       if (['booking', 'bank', 'rule', 'invoice', 'depreciate', 'schedule'].includes(a.type))
         go('Posteingang')
-      if (a.type === 'document') go('Belege')
+      if (a.type === 'document' || a.type === 'documents') {
+        go('Belege')
+        focusDoc(next.documents.at(-1)?.id)
+        setTarget(linkTarget)
+      }
       if (a.type === 'item') go('Verzeichnis')
     } finally {
       saving.current = false
@@ -297,7 +324,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 5</small>
+              <small>OpenBilanz 3.0 · Alpha 6</small>
             </span>
           </button>
           <small>
@@ -377,9 +404,41 @@ function App() {
               </div>
             )}
           </div>
+          {guide >= 0 && page !== 'Abschluss' && (
+            <div className="row guide-back">
+              <b>
+                Monatsabschluss · {months[month - 1]} {s.year} · Schritt {guide + 1} von 5
+              </b>
+              <div className="tools">
+                <Button
+                  onClick={() => {
+                    toggleAnnual(false)
+                    go('Abschluss')
+                  }}
+                >
+                  Prüfung fortsetzen
+                </Button>
+                <Button onClick={() => move(-1)}>Beenden</Button>
+              </div>
+            </div>
+          )}
           {error && <p role="alert">{error}</p>}
           {page === 'Übersicht' ? (
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} layout={config.layout} />
+          ) : page === 'KI-Assistent' ? (
+            <Assistant
+              s={s}
+              month={month}
+              model={model}
+              client={remote}
+              go={(target, m) => {
+                if (target === 'Abschluss') {
+                  if (m) selectMonth(m)
+                  toggleAnnual(false)
+                }
+                go(target, m)
+              }}
+            />
           ) : page === 'Firmen' ? (
             <Companies
               user={actor.name}
@@ -409,15 +468,35 @@ function App() {
                 go(target)
               }}
             />
+          ) : page === 'Belege' ? (
+            <Archive
+              key={focusedDoc ?? 'archive'}
+              focus={focusedDoc}
+              target={s.entries.find(
+                (e) => e.id === linkTarget && !e.document && !e.proof && !e.reversalOf
+              )}
+              cancel={() => setTarget(undefined)}
+              s={s}
+              show={show}
+              canDraft={actor.role !== 'read'}
+              approve={approve}
+              inspect={inspect}
+              doIt={doIt}
+            />
           ) : page === 'Journal' ? (
             <Journal key={JSON.stringify(filters)} s={s} {...filters} choose={inspect} />
           ) : page === 'Anlagen' ? (
             <Assets canDraft={actor.role !== 'read'} s={s} approve={approve} doIt={doIt} show={show} />
           ) : page === 'Abschluss' ? (
             <Closing
+              step={guide}
+              move={move}
               transfer={actor.role === 'owner' ? transfer : undefined}
               annual={annual}
-              toggle={toggleAnnual}
+              toggle={(value) => {
+                if (value) move(-1)
+                toggleAnnual(value)
+              }}
               s={s}
               approve={approve}
               owner={actor.role === 'owner'}
@@ -469,7 +548,8 @@ function App() {
                 <ArrowRight />
               </Button>
             ))}
-          {kinds.includes(panel) && (
+          {panel === 'Regel' && <RuleForm s={s} save={save} />}
+          {panel !== 'Regel' && kinds.includes(panel) && (
             <Form s={s} row={bank} doc={doc} kind={panel} save={save} initialMode={expert} />
           )}
           {panel === 'Darstellung' && (
@@ -497,7 +577,11 @@ function App() {
               approve={approve}
               save={save}
               inspect={inspect}
-              archive={() => go('Belege')}
+              archive={() => {
+                go('Belege')
+                focusDoc(entry.document)
+                if (approve) setTarget(entry.id)
+              }}
             />
           )}
           {panel === 'Suche' && (

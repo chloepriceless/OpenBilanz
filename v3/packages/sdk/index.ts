@@ -2,8 +2,15 @@ import { schema, type Action, type State, check } from '../core/schema.ts'
 import type { Actor } from '../permissions/index.ts'
 import type { WorkspaceSummary } from '../reporting/index.ts'
 export interface Client {
-  load(): Promise<{ actor: Actor; state: State }>
+  load(): Promise<{ actor: Actor; state: State; model?: string }>
   submit(revision: number, action: Action): Promise<State>
+  explain(
+    question: string,
+    month: number,
+    revision: number,
+    preview: string,
+    model: string
+  ): Promise<string>
   list(): Promise<WorkspaceSummary[]>
   select(tenant: string): Client
 }
@@ -26,12 +33,25 @@ export const api = (token: string, base = '/api', tenant?: string): Client => {
     return result
   }
   return {
+    async explain(question, month, revision, preview, model) {
+      return (
+        await request('/assistant', {
+          question,
+          month,
+          revision,
+          tenant,
+          confirm: true,
+          preview,
+          model,
+        })
+      ).text
+    },
     list: () => request('/workspaces'),
     select: (key) => api(token, base, key),
-    async load(): Promise<{ actor: Actor; state: State }> {
-      const { actor, state } = await request('/state')
+    async load(): Promise<{ actor: Actor; state: State; model?: string }> {
+      const { actor, state, model } = await request('/state')
       check(tenant === undefined || actor.tenant === tenant, 'Firma prüfen')
-      return { actor, state: schema.parse(state) }
+      return { actor, model, state: schema.parse(state) }
     },
     async submit(revision: number, action: Action) {
       return schema.parse(await request('/actions', { revision, action, tenant }))

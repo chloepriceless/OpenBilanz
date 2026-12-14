@@ -43,6 +43,43 @@ try {
   const field = (name: string) => page.getByLabel(name, { exact: true })
   const title = (name: string) => page.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
   await title('Finanzübersicht')
+  await click('KI-Assistent')
+  await field('Finanzfrage').fill('Was fehlt für den Monatsabschluss im Februar?')
+  await click('Auswerten')
+  await page.locator('.answer-values').waitFor()
+  await click('Abschluss öffnen')
+  assert.match((await page.locator('.periods [aria-pressed=true]').textContent()) || '', /Feb/)
+  await click('Geführt prüfen')
+  await click('Entwürfe prüfen')
+  await title('Posteingang')
+  await click('Prüfung fortsetzen')
+  await page.getByText(/Schritt 1 von 5/).waitFor()
+  await page.locator('.guide-track button').nth(3).click()
+  await click('Monatsjournal öffnen')
+  await title('Journal')
+  await click('Prüfung fortsetzen')
+  await click('Zur Zusammenfassung')
+  await page.getByText(/Schritt 5 von 5/).waitFor()
+  await click('Anleitung beenden')
+  await click('Automationen')
+  await click('Regel erstellen')
+  await page.getByRole('combobox', { name: 'Zahlungsrichtung' }).selectOption({ label: 'Ausgang' })
+  await field('Banktext enthält').fill('Cloud')
+  await field('Ab EUR (optional)').fill('10')
+  await field('Maximalbetrag in EUR').fill('50')
+  await page.getByText(/Probelauf · 1 Treffer/).waitFor()
+  await page.getByText(/1 mit vorrangiger Regel/).waitFor()
+  await click('Zur Prüfung vorlegen')
+  await page.locator('.block').filter({ hasText: 'Neue Regel' }).getByText('Freigeben').click()
+  await click('Automationen')
+  await click('Cloud nach oben')
+  await page.locator('.rule-path').first().filter({ hasText: 'Cloud' }).waitFor()
+  await click('Pausieren')
+  await page.getByText('Pausiert', { exact: true }).waitFor()
+  await click('Bearbeiten')
+  await field('Maximalbetrag in EUR').fill('55')
+  await click('Zur Prüfung vorlegen')
+  await page.locator('.block').filter({ hasText: 'Regel ändern' }).getByText('Freigeben').click()
   await click('Neu')
   await click('Buchung')
   await field('Buchungstext').fill('Testmaterial')
@@ -166,6 +203,14 @@ try {
     .setInputFiles({ name: 'Cloud.pdf', mimeType: 'application/pdf', buffer: data })
   await click('Speichern')
   await page.getByText('Regel „Hetzner“ · Konto 6805').waitFor({ timeout: 20000 })
+  await page.locator('.preview-file canvas').waitFor()
+  await click('Vergrößern')
+  await click('Verkleinern')
+  await field('Belege durchsuchen').fill('2468')
+  await page.locator('.receipt img').waitFor()
+  await field('Belege durchsuchen').fill('')
+  await field('Dateityp').selectOption('application/pdf')
+  await page.locator('.preview-file canvas').waitFor()
   await click('Vorschlag prüfen')
   assert.equal(await field('Betrag in EUR').inputValue(), '49,90')
   assert.equal(await field('Datum').inputValue(), currentYear + '-01-03')
@@ -234,6 +279,20 @@ try {
   await page.locator('.firm').filter({ hasText: 'Prüffirma' }).waitFor()
   await click('Protokoll')
   await page.getByText(/Datum in Kopie korrigiert/).waitFor()
+  await click('Journal')
+  await page.locator('tbody').getByRole('button', { name: 'Bank', exact: true }).click()
+  await click('Zum Belegarchiv')
+  await click('Hochladen')
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'PDF.pdf', mimeType: 'application/pdf', buffer: data },
+    { name: 'Foto.png', mimeType: 'image/png', buffer: Buffer.from(img, 'base64') },
+  ])
+  await page.locator('input[type=checkbox]').uncheck()
+  await click('Speichern')
+  await page.getByText('2 Dateien', { exact: true }).waitFor()
+  await click('Mit ausgewählter Buchung verknüpfen')
+  await click('Zugeordnet · 1')
+  await page.locator('.receipt .listline').filter({ hasText: 'Bank' }).waitFor()
   await click('Abschluss')
   await click('Feb · Bereit')
   await click('Vorläufig sperren')
@@ -315,6 +374,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   for (const name of [
     'Bank',
+    'KI-Assistent',
     'Aufgaben',
     'Journal',
     'Belege',
@@ -382,7 +442,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket und Speicherung OK'
+    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, KI-Assistent, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
   )
 } finally {
   await browser.close()

@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 5
+# OpenBilanz 3.0 · Alpha 6
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,29 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 6
+
+- **KI-Assistent** beantwortet Fragen zu Abschluss, Belegen, Bank, Rechnungen, Zahlungsfluss, Planung und Ergebnis. Die lokale Klassifikation vergleicht Zeichenfolgen aus drei Buchstaben mit deutschen Beispielfragen. Bei unsicherer Zuordnung bittet der Assistent um eine genauere Frage. Die Zahlen werden aus den Daten der geöffneten Firma berechnet. Zeitraum und Quelle stehen bei der Antwort. Ein ausgeschriebener Monat hat Vorrang vor der Monatsauswahl. Umsatz und Ergebnis gelten ohne Monatsnamen für das Geschäftsjahr. Die Planung nutzt sechs Monate ab dem aktuellen Monat oder dem Dezember des ausgewählten abweichenden Jahres. Der Frageverlauf wird beim Verlassen der Seite verworfen.
+- **MCP** stellt mit `ask_finance` dieselbe Auswertung bereit. Beispiel für die Argumente ist `{"question":"Was fehlt für den Monatsabschluss?","month":2}`. Die Antwort kann bis zu fünf Geschäftspartner oder Buchungstexte enthalten. Das Werkzeug darf nur lesen und ruft selbst kein Sprachmodell auf. Beachte die Datenverarbeitung durch deinen MCP-Client.
+- **Automationen → Regel erstellen** verbindet Zahlungsrichtung, Text, Betragsgrenzen und Gegenkonto. Der Probelauf zeigt Treffer und Überschneidungen im gesamten Bankimport. Neue oder bearbeitete Regeln gehen zur Freigabe in den Posteingang. Berechtigte Personen können die Priorität ändern und Regeln pausieren. Regeln für eine bestimmte Zahlungsrichtung gelten ausschließlich für Bankumsätze. Bestehende Buchungen bleiben unverändert.
+- **Belege** bietet Volltextsuche, Status- und Dateifilter, PDF-Seitennavigation, Zoom und Sprünge zur Buchung. Bis zu zehn Dateien mit insgesamt 5 MB lassen sich gemeinsam hochladen. Ein Fehler oder eine doppelte Datei stoppt die gesamte Auswahl. Über **Journal → Buchungsdetails → Zum Belegarchiv** kannst du einen Nachweis direkt für die gewählte Buchung hochladen und verknüpfen.
+- **Abschluss → Monate → Geführt prüfen** führt durch Entwürfe, Bank, Belege, Journal und Abschluss. Über **Prüfung fortsetzen** kommst du zum aktuellen Schritt zurück. Beim Wechsel der Firma oder des Monats endet die Führung. Die Prüfliste aktualisiert sich nach jeder Änderung. Die Anleitung selbst ändert keine Buchungen oder Sperren.
+
+### Optionales Sprachmodell für den privaten Server
+
+Ohne Konfiguration funktioniert die lokale Analyse auch offline. Für eine zusätzliche Erklärung kann die Administration einen eigenen Dienst für genau einen Mandanten konfigurieren. Die folgenden Variablen werden beim Serverstart gelesen und sind auch in Docker Compose vorgesehen.
+
+| Variable | Wert |
+| --- | --- |
+| `OB_AI_TENANT` | Kennung des freigegebenen Mandanten |
+| `OB_AI_URL` | Vollständiger HTTPS-Endpunkt für Chat Completions, lokal auch HTTP über Loopback |
+| `OB_AI_MODEL` | Modellbezeichnung des eigenen Dienstes |
+| `OB_AI_TOKEN` | Optionaler Bearer-Schlüssel, nur auf dem Server |
+
+Über **Mit Sprachmodell erklären** öffnest du die Vorschau. Erst nach Bestätigung sendet der Browser die Frage und die angezeigte Vorschau an den eigenen OpenBilanz-Server. Er prüft Mandant, Ziel, Revision und die aktuell berechneten Zahlen. An den konfigurierten Dienst gehen nur Modellname, Erklärungsanweisung, Berichtstitel, Zeitraum und aggregierte Kennzahlen. Fragetext, Einzeldaten, Belege und Firmennamen bleiben bei OpenBilanz. Der Dienst muss JSON mit `model` und `messages` annehmen und Klartext in `choices[0].message.content` liefern. Die Erklärung ist unverbindlich und hat keine Schreibrechte. Alle Webzugänge der freigegebenen Firma können den Dienst nach Bestätigung aufrufen. Vorab Kosten und Umgang des Anbieters mit den Daten klären.
+
+Sicherungen mit erweiterten Regeln benötigen mindestens Alpha 6. Vor dem Update eine Sicherung anlegen.
 
 ## Neu in Alpha 5
 
@@ -117,7 +140,7 @@ OB_DB = "/absoluter/pfad/v3/alpha.sqlite"
 OB_MCP_WRITE = "draft"
 ```
 
-Ohne `OB_MCP_WRITE` stehen 18 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
+Ohne `OB_MCP_WRITE` stehen 19 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
 
 | Zugriff | Werkzeuge |
 | --- | --- |
@@ -166,7 +189,7 @@ Bei verschlüsselten Dateien `OB_PASSWORD` aus einem Secret-Store bereitstellen 
 
 Für produktive Abschlüsse weiterhin die bisherige Anwendung verwenden. V3 bietet noch keine vollständige Übernahme aller V2-Funktionen. Das betrifft insbesondere abweichende Geschäftsjahre, steuerliche Sonderfälle, DATEV-Import, XBRL und Arelle sowie Anlagenabgänge. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
 
-Die Alpha enthält keine automatische Bankanbindung, keinen integrierten KI-Dienst, keine automatische Belegweiterleitung und keine Hintergrund-Synchronisation. Für eine verbindliche Nutzung stehen fachliche Prüfung, unabhängige Sicherheitsprüfung und Datenwiederherstellung unter realistischen Lasten aus.
+Die Alpha enthält keine automatische Bankanbindung, keine automatische Belegweiterleitung und keine Hintergrund-Synchronisation. Ein generatives Sprachmodell wird separat betrieben. Für eine verbindliche Nutzung stehen fachliche Prüfung, unabhängige Sicherheitsprüfung und Datenwiederherstellung unter realistischen Lasten aus.
 
 ## Tests
 

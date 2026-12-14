@@ -1,3 +1,5 @@
+import { modelConfig, explain } from './assistant.ts'
+import { answer, askSchema } from '../../packages/reporting/assistant.ts'
 import { version } from '../../packages/core/version.ts'
 import Fastify from 'fastify'
 import { readFile, readdir } from 'node:fs/promises'
@@ -23,6 +25,14 @@ export async function createServer(db: Store, accounts: Users, web = true) {
   check(new Set(auth.map((a) => a.token)).size === auth.length, 'Doppelte Zugangsschlüssel')
   const app = Fastify({ bodyLimit: 9_000_000 })
   const external = oauth()
+  const model = modelConfig()
+  const explainRequest = askSchema.extend({
+    tenant: key,
+    revision: z.int().nonnegative(),
+    confirm: z.literal(true),
+    model: z.string(),
+    preview: z.string().max(4096),
+  })
   app.addHook('onRequest', async (req, reply) => {
     reply.header(
       'Content-Security-Policy',
@@ -73,6 +83,19 @@ export async function createServer(db: Store, accounts: Users, web = true) {
           responses: {
             200: { description: 'Kanzlei-ZIP ohne Belegdateien', content: { 'application/zip': {} } },
             403: { description: 'Keine Monatsfreigabe' },
+          },
+        },
+      },
+      '/api/assistant': {
+        parameters: [tenantHeader],
+        post: {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: z.toJSONSchema(explainRequest) } },
+          },
+          responses: {
+            200: { description: 'Erklärung durch das konfigurierte Modell' },
+            403: { description: 'Kein Modell freigegeben' },
           },
         },
       },
@@ -142,9 +165,33 @@ export async function createServer(db: Store, accounts: Users, web = true) {
         }
         return results
       }
+      if (route === 'assistant' && req.method === 'POST') {
+        if (!model || model.tenant !== actor.tenant)
+          return reply.code(403).send({ error: 'Kein Modell freigegeben' })
+        const data = explainRequest.parse(req.body)
+        if (data.model !== model.label || data.tenant !== actor.tenant)
+          return reply.code(403).send({ error: 'Firma prüfen' })
+        const state = await db.read(actor.tenant)
+        if (!state || data.revision !== state.revision)
+          return reply.code(409).send({ error: 'Daten geändert. Bitte aktualisieren.' })
+        const report = answer(state, data.question, data.month)
+        if (
+          report.topic === 'unknown' ||
+          JSON.stringify({ title: report.title, scope: report.scope, facts: report.facts }) !==
+            data.preview
+        )
+          return reply.code(409).send({ error: 'Vorschau nicht mehr aktuell' })
+        try {
+          return { text: await explain(model, report) }
+        } catch {
+          return reply.code(502).send({ error: 'Modell nicht erreichbar oder Antwort ungültig.' })
+        }
+      }
       if (route === 'state' && req.method === 'GET') {
         const state = await db.read(actor.tenant)
-        return state ? { state, actor } : reply.code(404).send({ error: 'Mandant fehlt' })
+        return state
+          ? { state, actor, model: model?.tenant === actor.tenant ? model.label : undefined }
+          : reply.code(404).send({ error: 'Mandant fehlt' })
       }
       if (route === 'actions' && req.method === 'POST') {
         const data = body.parse(req.body)

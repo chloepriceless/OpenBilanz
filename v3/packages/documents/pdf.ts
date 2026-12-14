@@ -34,3 +34,28 @@ export async function readPDF(data: Uint8Array, ocr: (file: HTMLCanvasElement) =
     await task.destroy()
   }
 }
+
+export async function renderPage(data: Uint8Array, number: number) {
+  GlobalWorkerOptions.workerSrc = new URL('./ocr/pdf.worker.min.js', location.href).href
+  const task = getDocument({
+    data,
+    useWorkerFetch: false,
+    disableFontFace: true,
+    maxImageSize: 16_000_000,
+  })
+  try {
+    const pdf = await task.promise
+    const page = await pdf.getPage(number)
+    const native = page.getViewport({ scale: 1 })
+    const viewport = page.getViewport({
+      scale: Math.min(2, 1800 / Math.max(native.width, native.height)),
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.ceil(viewport.width)
+    canvas.height = Math.ceil(viewport.height)
+    await page.render({ canvas, viewport }).promise
+    return { canvas, pages: pdf.numPages }
+  } finally {
+    await task.destroy()
+  }
+}

@@ -4,6 +4,10 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
     environment:
+      OB_AI_URL: ${OB_AI_URL:-}
+      OB_AI_MODEL: ${OB_AI_MODEL:-}
+      OB_AI_TOKEN: ${OB_AI_TOKEN:-}
+      OB_AI_TENANT: ${OB_AI_TENANT:-}
       OB_USERS: ${OB_USERS:?Zugang konfigurieren}
       OB_DEMO: ${OB_DEMO:-0}
       OB_ORIGIN: ${OB_ORIGIN:-http://127.0.0.1:13330}

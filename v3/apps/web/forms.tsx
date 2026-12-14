@@ -30,8 +30,9 @@ export function Form({
     [expert, setExpert] = useState(initialMode)
   const [lines, setLines] = useState<ReturnType<typeof newLine>[]>([])
   const [income, setIncome] = useState(row?.incoming ?? false)
-  const [file, setFile] = useState<File>(),
+  const [files, setFiles] = useState<File[]>([]),
     [format, setFormat] = useState<'csv' | 'mt940' | 'camt' | 'ibkr'>('csv')
+  const file = files[0]
   const document = s.documents.find((d) => d.id === doc)
   const hint = document ? suggestion(s, document) : undefined
   const initial = row ? suggest(s, row) : undefined
@@ -113,12 +114,6 @@ export function Form({
           })
           break
         }
-        case 'Regel':
-          await save({
-            type: 'rule',
-            payload: { contains: f.text, maxCents: cents(f.price), account: f.counter },
-          })
-          break
         case 'Position':
           await save({
             type: 'item',
@@ -137,6 +132,16 @@ export function Form({
           break
         case 'Beleg':
           check(file, 'Datei auswählen')
+          if (files.length > 1) {
+            check(
+              files.length <= 10 && files.reduce((sum, x) => sum + x.size, 0) <= 5000000,
+              'Bis zu 10 Dateien und insgesamt 5 MB wählen.'
+            )
+            const docs = []
+            for (const f1 of files) docs.push(await scan(f1, f.ocr === 'yes'))
+            await save({ type: 'documents', payload: docs })
+            break
+          }
           await save({
             type: 'document',
             payload: {
@@ -289,14 +294,6 @@ export function Form({
           <p>Separates Verzeichnis ohne Auswirkung auf das Journal.</p>
         </>
       )}
-      {kind === 'Regel' && (
-        <>
-          {input('text', 'Banktext enthält')}
-          {select('counter', 'Gegenkonto', options, '6805')}
-          {input('price', 'Maximalbetrag in EUR')}
-          <p>Die Regel schlägt ein Konto vor. Du prüfst jeden Entwurf.</p>
-        </>
-      )}
       {kind === 'Bankimport' && (
         <>
           <label>
@@ -323,13 +320,19 @@ export function Form({
             accept={
               kind === 'Beleg' ? 'image/png,image/jpeg,application/pdf' : '.csv,.xml,.sta,.txt,.mt940'
             }
-            onChange={(e) => setFile(e.target.files?.[0])}
+            multiple={kind === 'Beleg'}
+            disabled={busy}
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
           />
         </label>
       )}
       {kind === 'Beleg' && (
         <>
-          {input('price', 'Betrag für Zuordnung (optional)', '', 'text', false)}
+          {files.length <= 1 && input('price', 'Betrag für Zuordnung (optional)', '', 'text', false)}
+          <small>
+            {files.length} ausgewählt · Bis zu 10 Dateien mit insgesamt 5 MB. Bei einem Fehler wird die
+            gesamte Auswahl verworfen.
+          </small>
           <label className="check">
             <input type="checkbox" value="yes" defaultChecked {...register('ocr')} />
             Betrag und Datum lokal erkennen (PDF, PNG, JPEG)

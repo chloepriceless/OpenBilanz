@@ -47,7 +47,7 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
       new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers } })
     )
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).toHaveLength(22)
+    expect(names).toHaveLength(23)
     expect(names).toEqual(
       expect.arrayContaining([
         'get_tasks',
@@ -64,7 +64,24 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
     const result = await client.callTool({ name: 'check_closing', arguments: { month: 2 } })
     const data = result.content as { text: string }[]
     expect(JSON.parse(data[0].text).months).toMatchObject([{ period: '2026-02', month: 2 }])
-    for (const name of names.slice(0, 18)) {
+    const reply = await client.callTool({
+      name: 'ask_finance',
+      arguments: { question: 'Was fehlt für den Monatsabschluss?', month: 2 },
+    })
+    expect(JSON.parse((reply.content as { text: string }[])[0].text)).toMatchObject({
+      topic: 'closing',
+      scope: '2026-02',
+    })
+    for (const name of names.filter(
+      (n) =>
+        ![
+          'ask_finance',
+          'propose_rule',
+          'propose_booking',
+          'create_invoice_draft',
+          'import_bank_statement',
+        ].includes(n)
+    )) {
       const r = await client.callTool({ name, arguments: {} })
       expect(r.isError, name).not.toBe(true)
     }
@@ -106,7 +123,7 @@ it('stdio startet ohne Schreibwerkzeuge und bleibt im festgelegten Mandanten', a
         env: { OB_DB: path, OB_TENANT: 'b' },
       })
     )
-    expect((await client.listTools()).tools).toHaveLength(18)
+    expect((await client.listTools()).tools).toHaveLength(19)
     const r = await client.callTool({ name: 'get_company', arguments: {} })
     expect(JSON.stringify(r)).toContain('Lokale Firma')
   } finally {

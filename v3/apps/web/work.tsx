@@ -1,14 +1,14 @@
 import { Recurring } from './series.tsx'
-import { suggestion } from '../../packages/documents/suggestions.ts'
+import { Rules, Route } from './rules.tsx'
 import { Matches } from './reconcile.tsx'
 import { Forecast, Holdings } from './holdings.tsx'
 import { LineSummary } from './invoice-lines.tsx'
 import { Receivables } from './receivables.tsx'
 import { useState } from 'react'
-import { missing, valid } from '../../packages/accounting/index.ts'
+import { valid } from '../../packages/accounting/index.ts'
 import { bankSuggestions } from '../../packages/automation/index.ts'
 import { dashboard, cashflow } from '../../packages/reporting/index.ts'
-import { Button, day, download, money } from '../../packages/ui/index.tsx'
+import { Button, day, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Row } from '../../packages/core/schema.ts'
 import { months } from './months.ts'
 import { monthOf } from '../../packages/accounting/seal.ts'
@@ -104,9 +104,20 @@ export function Work({
                 </>
               )}
               {v.type === 'rule' && (
-                <p>
-                  Regel „{v.payload.contains}“ bis {money(v.payload.maxCents)} auf {v.payload.account}
-                </p>
+                <div>
+                  <h3>{v.replace ? 'Regel ändern' : 'Neue Regel'}</h3>
+                  {v.replace &&
+                    s.rules
+                      .filter((r) => r.id === v.replace)
+                      .map((r) => (
+                        <div key={r.id}>
+                          <small>Bisher</small>
+                          <Route r={r} />
+                          <small>Vorgeschlagen</small>
+                        </div>
+                      ))}
+                  <Route r={v.payload} />
+                </div>
               )}
               {v.type === 'bank' && (
                 <details>
@@ -210,97 +221,6 @@ export function Work({
       </section>
     )
   }
-  if (page === 'Belege')
-    return (
-      <section>
-        <div className="row">
-          <h2>Belegarchiv</h2>
-          {approve && <Button onClick={() => show('Beleg')}>Hochladen</Button>}
-        </div>
-        {s.documents.map((d) => {
-          const hint = suggestion(s, d)
-          const match = s.entries.find((e) => e.id === hint.entry)
-          return (
-            <div className="block" key={d.id}>
-              <div className="row">
-                <h3>{d.name}</h3>
-                {hint.used && <span className="pill">Zugeordnet oder im Entwurf</span>}
-              </div>
-              {(hint.amount || hint.date || hint.account) && (
-                <div className="tools receipt-hints">
-                  {hint.amount && <b>{money(hint.amount)}</b>}
-                  {hint.date && <span>{day(hint.date)}</span>}
-                  {hint.account && (
-                    <span>
-                      Regel „{hint.rule}“ · Konto {hint.account}
-                    </span>
-                  )}
-                </div>
-              )}
-              {hint.ambiguous && <p>Mehrere Werte erkannt. Bitte den Beleg prüfen.</p>}
-              {hint.foreign && <p>Andere Währung erkannt. EUR-Betrag manuell prüfen.</p>}
-              {!hint.used && match && approve && (
-                <div className="month-volume">
-                  <div>
-                    <small>Passend nach Datum und Betrag</small>
-                    <b>{match.text}</b>
-                  </div>
-                  <Button onClick={() => doIt({ type: 'link', document: d.id, id: match.id })}>
-                    Mit Treffer verknüpfen
-                  </Button>
-                </div>
-              )}
-              <small>SHA-256 · {d.hash}</small>
-              {d.text && (
-                <details>
-                  <summary>Erkannter Text</summary>
-                  <pre>{d.text}</pre>
-                </details>
-              )}
-              <div className="tools">
-                <Button
-                  onClick={() =>
-                    download(
-                      Uint8Array.from(atob(d.base64), (c) => c.charCodeAt(0)),
-                      d.name,
-                      d.mime
-                    )
-                  }
-                >
-                  Datei laden
-                </Button>
-                {approve && (
-                  <>
-                    {pick(
-                      d.id,
-                      s.entries
-                        .filter((e) => missing(e) && (!d.cents || d.cents === e.cents))
-                        .map((e) => e.id)
-                    )}
-                    <Button
-                      disabled={!selection[d.id]}
-                      onClick={() => doIt({ type: 'link', document: d.id, id: selection[d.id] })}
-                    >
-                      Zuordnen
-                    </Button>
-                  </>
-                )}
-                {canDraft && (
-                  <Button onClick={() => show('Buchung', undefined, d.id)}>
-                    {hint.used
-                      ? 'Weitere Buchung'
-                      : hint.amount || hint.date
-                        ? 'Vorschlag prüfen'
-                        : 'Neue Buchung'}
-                  </Button>
-                )}
-              </div>
-            </div>
-          )
-        })}
-        {!s.documents.length && blank}
-      </section>
-    )
   if (page === 'Rechnungen')
     return (
       <Receivables
@@ -313,25 +233,8 @@ export function Work({
   if (page === 'Automationen')
     return (
       <>
-        {' '}
+        <Rules s={s} canDraft={canDraft} approve={approve} save={save} doIt={doIt} />
         <Recurring s={s} save={save} approve={approve} />
-        <section>
-          <div className="row">
-            <h2>Kontierungsregeln</h2>
-            {canDraft && <Button onClick={() => show('Regel')}>Regel erstellen</Button>}
-          </div>
-          <p>
-            Die erste passende Regel schlägt ein Gegenkonto vor. Ohne Regel vergleicht OpenBilanz den
-            Verwendungszweck und die Zahlungsrichtung mit früheren Buchungen dieser Firma. Das Konto
-            muss an mindestens zwei Tagen übereinstimmen. Jeder Vorschlag bleibt bearbeitbar.
-          </p>
-          {s.rules.map((r) => (
-            <div className="block" key={r.id}>
-              Enthält <b>{r.contains}</b> · bis {money(r.maxCents)} → Konto {r.account}
-            </div>
-          ))}
-          {!s.rules.length && blank}
-        </section>
       </>
     )
   if (page === 'Verzeichnis') return <Holdings s={s} canEdit={approve} add={() => show('Position')} />

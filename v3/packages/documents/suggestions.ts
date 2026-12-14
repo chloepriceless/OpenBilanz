@@ -1,3 +1,4 @@
+import { applies, inRange } from '../automation/rules.ts'
 import { cents, date, type State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
 import { missing } from '../accounting/index.ts'
@@ -39,10 +40,7 @@ export function suggestion(s: State, d: State['documents'][number]) {
   const amount = d.cents ?? fields.amount
   const when = fields.date
   const matches = s.rules.filter(
-    (r) =>
-      amount &&
-      amount <= r.maxCents &&
-      (d.name + ' ' + d.text).toLowerCase().includes(r.contains.toLowerCase())
+    (r) => amount && inRange(r, amount) && applies(r, d.name + ' ' + d.text)
   )
   const account = unique(matches.map((x) => x.account))
   const ignored = corrections(s)
@@ -61,4 +59,52 @@ export function suggestion(s: State, d: State['documents'][number]) {
     entry: exact.length === 1 ? exact[0].id : undefined,
     used,
   }
+}
+
+export function catalog(s: State) {
+  const linked = new Map<string, State['entries']>()
+  for (const e of s.entries)
+    if (e.document) {
+      const rows = linked.get(e.document) ?? []
+      rows.push(e)
+      linked.set(e.document, rows)
+    }
+  const pending = new Set(
+    s.drafts.flatMap((d) =>
+      d.value.type === 'booking' && d.value.payload.document ? [d.value.payload.document] : []
+    )
+  )
+  return s.documents
+    .slice()
+    .reverse()
+    .map((d) => {
+      const entries = linked.get(d.id) ?? []
+      const state = entries.length ? 'Zugeordnet' : pending.has(d.id) ? 'Im Entwurf' : 'Offen'
+      const fields = extract(d.text)
+      return { d, entries, state, date: fields.date, amount: d.cents ?? fields.amount }
+    })
+}
+export function findDocuments(
+  rows: ReturnType<typeof catalog>,
+  search: string,
+  state: string,
+  format: string
+) {
+  const q = search.toLowerCase().trim()
+  return rows.filter(
+    (x) =>
+      (!state || state === x.state) &&
+      (!format || x.d.mime === format) &&
+      (!q ||
+        [
+          x.d.name,
+          x.d.text,
+          x.date,
+          x.amount ? (x.amount / 100).toFixed(2).replace('.', ',') : '',
+          ...x.entries.map((e) => e.text),
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(q))
+  )
 }
