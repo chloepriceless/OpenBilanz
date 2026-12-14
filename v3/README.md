@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 9
+# OpenBilanz 3.0 · Alpha 10
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,24 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 10
+
+### Einzelunternehmen und Selbstständige
+
+Unter **Arbeitsbereich → Profil für neuen Arbeitsbereich** die Option **Einzelunternehmen / selbstständig** auswählen und den vollständigen Namen oder Geschäftsnamen eintragen. Im laufenden Arbeitsbereich können Inhaber das Profil über den Namen links oben ändern. Die Umstellung verändert weder Buchungen noch ausgestellte Dokumente. Der Jahreswechsel übernimmt das Profil.
+
+Bestehende Arbeitsbereiche starten mit dem bisherigen Profil für Kapitalgesellschaften. Im Einzelprofil werden Steuermodell und automatische Steuerfristen deaktiviert. Das gilt auch für MCP. Eigene Aufgaben, Zahlungstermine und Mahnungen bleiben verfügbar. Der Kontenrahmen und die Journalbilanz sind unverändert. Es gibt keine EÜR, persönliche Einkommensteuerberechnung oder Steuererklärung. Die Serververwaltung unterstützt beispielsweise `node dist/server/manage.mjs create werkstatt "Lena Muster" 2026 solo`.
+
+### Vom Warenkorb zum Angebot und zur Rechnung
+
+1. Im Webshop den gespeicherten Warenkorb öffnen, Preise aktualisieren und die Datei exportieren. Der Lieferant muss keinen direkten Zugang zu OpenBilanz haben.
+2. **Rechnungen → Angebote → Angebot erstellen** öffnen. Unter **Warenkorb oder Rechnung importieren** das Material auswählen. Dieselbe Auswahl gibt es direkt beim Erfassen einer Rechnung.
+3. CSV, TSV und einfache Excel-Dateien (.xlsx mit einem Tabellenblatt, Kopfzeile und festen Werten) erlauben die Zuordnung eigener Spalten. [Excel-Beispiel](examples/carts/material.xlsx). Enthält die Preisüberschrift keinen eindeutigen Hinweis auf netto, vor der Kalkulation die Nettopreise bestätigen. Bruttopreise werden nicht umgerechnet. Bei einem zweiten Export können bereits eingefügte Artikel mit **Nur Preise aktualisieren** neu kalkuliert werden. Lieferant selbst prüfen. Artikelnummer und Einheit müssen eindeutig übereinstimmen. Mengen, Steuersätze und Texte bleiben dabei erhalten.
+4. Über **Arbeitszeit hinzufügen** pro Tätigkeit die Stunden als Dezimalzahl, Stundensatz, Umsatzsteuer und optional den Arbeitstag eingeben. 2 Stunden 30 Minuten sind 2,5 Stunden. Bei zeitabhängiger Gerätemiete **Als Arbeitszeit ausweisen** abwählen. Die Zusammenfassung zeigt Stunden, Arbeitslohn netto und die übrigen Positionen netto. Das PDF führt die Tätigkeiten einzeln auf.
+5. Angebot speichern, Briefpapier einrichten und **Angebots-PDF laden**. Vor dem Versand prüfen. Für Änderungen lässt sich das Angebot mit neuer Nummer kopieren. **In Rechnung übernehmen** öffnet die Positionen zum Anpassen an den tatsächlichen Aufwand. Das Angebot bleibt erhalten. Der Rechnungsentwurf geht zur Prüfung und sperrt eine zweite Übernahme. Bei Ablehnung ist die Übernahme wieder möglich. Es gibt keinen automatischen Versand.
+
+Beim Jahreswechsel übernimmt der neue Arbeitsbereich die noch gültigen Angebote ohne verknüpfte Rechnung oder Entwurf. Bitte vor der Aktualisierung sichern. Sicherungen aus Alpha 10 erfordern mindestens diese Version.
 
 ## Neu in Alpha 9
 

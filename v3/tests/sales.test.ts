@@ -1,9 +1,10 @@
+import { estimate, deadlines } from '../packages/tax/index.ts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, invoiceLine } from '../packages/core/schema.ts'
 import { nextYear } from '../packages/accounting/rollover.ts'
 import { invoiceDates } from '../packages/invoices/plans.ts'
-import { lineNet, totals, type Invoice } from '../packages/invoices/ledger.ts'
+import { laborSummary, lineLabel, lineNet, totals, type Invoice } from '../packages/invoices/ledger.ts'
 import { noticeStatus } from '../packages/invoices/notices.ts'
 import { readCart, cartItems, paidCart } from '../packages/invoices/cart.ts'
 import { partnerReport } from '../packages/reporting/partners.ts'
@@ -178,4 +179,73 @@ it('keeps negative conditions binding for OR rules', () => {
   expect(applies(r, 'Kunde 1')).toBe(false)
   expect(applies({ ...r, mode: 'any' }, 'Kunde 1')).toBe(true)
   expect(applies({ ...r, mode: 'any' }, 'Kunde 1 Wartung Rückgabe')).toBe(false)
+})
+
+it('separates dated labor from materials and rejects hours with incompatible units', () => {
+  const labor = {
+    text: 'Montage',
+    quantity: 1.75,
+    measure: 'HUR',
+    labor: true,
+    workedOn: '2024-01-03',
+    rate: 19,
+    unitCents: 6000,
+  } as const
+  expect(laborSummary([line, labor, { ...labor, quantity: 0.25 }])).toEqual({ hours: 2, net: 12000 })
+  expect(lineLabel(labor)).toContain('03.01.2024')
+  expect(totals([{ ...labor, measure: 'MTR' }])).toBeNull()
+  expect(totals([{ ...labor, labor: false }])).toBeNull()
+  expect(totals([line, labor])?.net).toBe(11100)
+})
+it('keeps quotes out of receivables, supports revised quantities and blocks repeat conversions', () => {
+  const payload = {
+    number: 'AN-1',
+    description: 'Reparatur',
+    customer: 'Dorf',
+    date: '2024-12-01',
+    validUntil: '2025-01-15',
+    lines: [line],
+    address: { street: 'Ring 10', zip: '12345', city: 'Dorf' },
+  }
+  let s = change(empty('Lena', 2024, 'solo'), { type: 'quote', payload }, actor)
+  expect(s.invoices).toHaveLength(0)
+  expect(s.drafts).toHaveLength(0)
+  expect(nextYear(s, 'Lena').quotes).toHaveLength(1)
+  expect(() => change(s, { type: 'quote', payload }, actor)).toThrow()
+  const a = {
+    type: 'convertQuote',
+    id: s.quotes[0].id,
+    lines: [{ ...line, quantity: 5 }],
+    due: '2024-12-31',
+  } as const
+  const convert = () => change(s, { ...a, lines: [...a.lines] }, actor)
+  s = convert()
+  expect(convert).toThrow()
+  expect(s.quotes[0].lines[0].quantity).toBe(2.5)
+  s = change(s, { type: 'reject', id: s.drafts[0].id }, actor)
+  s = convert()
+  s = change(s, { type: 'approve', id: s.drafts[0].id }, actor)
+  expect(convert).toThrow()
+  expect(schema.parse(s).invoices[0].cents).toBe(1428)
+  expect(s.entries).toHaveLength(0)
+  expect(nextYear(s, 'Lena').quotes).toHaveLength(0)
+})
+it('restricts profile changes, keeps old data and suppresses corporate estimates for solo users', () => {
+  const { profile, quotes, ...old } = fixture()
+  const s = schema.parse(old)
+  expect(s.profile).toBe('capital')
+  expect(s.quotes).toEqual([])
+  const action = { type: 'profile', profile: 'solo' } as const
+  expect(() => change(s, action, actor)).toThrow()
+  const solo = change(s, action, { ...actor, role: 'owner' })
+  expect(estimate(solo)).toBeNull()
+  expect(deadlines(solo)).toEqual([])
+  expect(solo.invoices).toEqual(s.invoices)
+  expect(nextYear(solo, 'Lena').profile).toBe('solo')
+})
+it('rejects gross columns that were manually mapped as net', () => {
+  const sheet = readCart('Artikel;Menge;Brutto\nRohr;1;2,38')
+  expect(cartItems(sheet)[0].purchase).toBeUndefined()
+  sheet.mapping.price = 2
+  expect(() => cartItems(sheet)).toThrow(/Bruttopreis/)
 })

@@ -10,14 +10,23 @@ import { empty, id, type State } from '../../packages/core/schema.ts'
 export function Workspace({
   s,
   accounts,
+  changeProfile,
   open,
   connect,
 }: {
   s?: State
   accounts: string[]
+  changeProfile?: import('./forms.tsx').Save
   open: (key: string, s?: State) => Promise<void>
   connect: (token: string) => Promise<void>
 }) {
+  const [profile, selectProfile] = useState<State['profile']>('capital')
+  const options = (
+    <>
+      <option value="capital">Kapitalgesellschaft (GmbH, UG)</option>
+      <option value="solo">Einzelunternehmen / selbstständig</option>
+    </>
+  )
   const [name, setName] = useState(''),
     [year, setYear] = useState(new Date().getFullYear()),
     [password, setPassword] = useState(''),
@@ -31,6 +40,24 @@ export function Workspace({
   return (
     <>
       {message && <p role="alert">{message}</p>}
+      {s && changeProfile && (
+        <label>
+          Aktuelles Profil · {s.company}
+          <select
+            value={s.profile}
+            onChange={(e) => {
+              const profile = e.target.value as State['profile']
+              run(() => changeProfile({ type: 'profile', profile }))
+            }}
+          >
+            {options}
+          </select>
+          <small>
+            Das Profil steuert Steuervorschau und Fristen. Buchungen und ausgestellte Dokumente bleiben
+            unverändert.
+          </small>
+        </label>
+      )}
       <h3>Arbeitsbereich wechseln</h3>
       <Button onClick={() => run(() => open('demo'))}>Beispieldaten · Änderungen verwerfen</Button>
       {accounts.map((a) => (
@@ -41,12 +68,24 @@ export function Workspace({
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          run(() => open(id() + ' · ' + name + ' · ' + year, empty(name, year)))
+          run(() => open(id() + ' · ' + name + ' · ' + year, empty(name, year, profile)))
         }}
       >
         <h3>Lokale Firma anlegen</h3>
         <label>
-          Firmenname
+          Profil für neuen Arbeitsbereich
+          <select value={profile} onChange={(e) => selectProfile(e.target.value as State['profile'])}>
+            {options}
+          </select>
+        </label>
+        {profile === 'solo' && (
+          <small>
+            Für eigene Angebote, Rechnungen und Buchungen. Ohne EÜR, persönliche Steuerberechnung oder
+            automatische Steuerfristen.
+          </small>
+        )}
+        <label>
+          {profile === 'solo' ? 'Vollständiger Name oder Geschäftsname' : 'Firmenname'}
           <input required value={name} onChange={(e) => setName(e.target.value)} />
         </label>
         <label>

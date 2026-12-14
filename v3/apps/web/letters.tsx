@@ -129,7 +129,7 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
           <input name="phone" maxLength={60} defaultValue={base?.phone} />
         </label>
         <label>
-          Steuernummer der Firma
+          {s.profile === 'solo' ? 'Steuernummer' : 'Steuernummer der Firma'}
           <input required name="tax" maxLength={120} defaultValue={base?.tax} />
         </label>
         <label>
@@ -142,12 +142,16 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
             name="footer"
             rows={3}
             maxLength={260}
-            placeholder="Sitz, Registergericht, Registernummer, Geschäftsführung"
+            placeholder={
+              s.profile === 'solo'
+                ? 'Weitere Angaben zum Betrieb'
+                : 'Sitz, Registergericht, Registernummer, Geschäftsführung'
+            }
             defaultValue={base?.footer}
           />
         </label>
         <small>
-          Gilt für neue Rechnungen dieser Firma. Stelle die Angaben vor der Ausstellung vollständig
+          Gilt für neue Angebote und Rechnungen. Stelle die Angaben vor der Ausstellung vollständig
           zusammen.
         </small>
         {error && <p role="alert">{error}</p>}
@@ -352,7 +356,7 @@ export function PrintInvoice({
               </label>
             )}
             <h3>Empfängeranschrift</h3>
-            <Address value={c?.address} />
+            <Address value={s.quotes.find((q) => q.invoice === i.id)?.address ?? c?.address} />
             <Button type="submit" disabled={busy}>
               PDF-Vorschau
             </Button>

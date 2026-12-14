@@ -36,13 +36,29 @@ export function lineNet(line: Line) {
   return Number((BigInt(milli) * BigInt(line.unitCents) + 500n) / 1000n)
 }
 export function lineLabel(line: Line) {
-  return [line.sku, line.text].filter(Boolean).join(' · ')
+  return [
+    line.labor ? 'Arbeitszeit' : undefined,
+    line.workedOn?.split('-').reverse().join('.'),
+    line.sku,
+    line.text,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+export function laborSummary(lines: Line[]) {
+  const jobs = lines.filter((l) => l.labor)
+  return {
+    hours: jobs.reduce((sum, l) => sum + Math.round(l.quantity * 1000), 0) / 1000,
+    net: jobs.reduce((sum, l) => sum + lineNet(l), 0),
+  }
 }
 export function totals(lines: Line[]) {
   const rates = new Map<number, number>()
   for (const line of lines) {
     const value = lineNet(line)
     if (
+      (line.labor && line.measure !== 'HUR') ||
+      (line.workedOn && !line.labor) ||
       value <= 0 ||
       line.text.includes('{{') ||
       line.text.includes('}}') ||
@@ -72,6 +88,29 @@ export const reference = (i: Pick<Invoice, 'number' | 'customer' | 'direction'>)
 export const payments = (i: Invoice) => [...(i.instalments ?? []), ...(i.paidBy ? [i.paidBy] : [])]
 
 export function consistent(s: State) {
+  const quoteNumbers = new Set<string>(),
+    linked = new Set<string>()
+  if (new Set(s.quotes.map((q) => q.id)).size !== s.quotes.length) return false
+  for (const q of s.quotes) {
+    if (
+      q.validUntil < q.date ||
+      !totals(q.lines) ||
+      quoteNumbers.has(q.number.toLowerCase()) ||
+      (q.contactId && !s.contacts.some((c) => c.id === q.contactId))
+    )
+      return false
+    quoteNumbers.add(q.number.toLowerCase())
+    if (q.invoice) {
+      if (linked.has(q.invoice)) return false
+      const draft = s.drafts.find((d) => d.id === q.invoice)?.value
+      const i =
+        s.invoices.find((x) => x.id === q.invoice) ??
+        (draft?.type === 'invoice' ? draft.payload : undefined)
+      if (!i || i.direction !== 'out' || i.contactId !== q.contactId || i.description !== q.description)
+        return false
+      linked.add(q.invoice)
+    }
+  }
   if (
     new Set(s.contacts.map((c) => c.id)).size !== s.contacts.length ||
     new Set(s.letters.map((x) => x.invoice)).size !== s.letters.length

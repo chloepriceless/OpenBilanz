@@ -1,3 +1,4 @@
+import { addQuote, convertQuote } from '../invoices/quotes.ts'
 import { addPlan, prepareInvoices, validateSlot } from '../invoices/plans.ts'
 import { markNotice } from '../invoices/notices.ts'
 import { linkProofs, prepareBank } from '../automation/review.ts'
@@ -59,7 +60,11 @@ export function change(state: State, input: Action, actor: Actor) {
         const { value: v, depreciation, series, slot: invoiceSlot } = get(s.drafts, a.id)
         s.drafts = s.drafts.filter((d) => d.id !== a.id)
         description += ' ' + v.type
-        if (a.type === 'reject') break
+        if (a.type === 'reject') {
+          const quote = s.quotes.find((q) => q.invoice === a.id)
+          if (quote) delete quote.invoice
+          break
+        }
         switch (v.type) {
           case 'booking':
             valid(s, v.payload)
@@ -107,6 +112,18 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'profile':
+        s.profile = a.profile
+        description = 'Profil · ' + (a.profile === 'solo' ? 'Einzelunternehmen' : 'Kapitalgesellschaft')
+        break
+      case 'quote':
+        addQuote(s, a.payload, ref)
+        description = 'Angebot · ' + a.payload.number
+        break
+      case 'convertQuote':
+        convertQuote(s, get(s.quotes, a.id), a, actor.name)
+        description = 'Angebot als Rechnungsentwurf übernommen'
+        break
       case 'article': {
         check(
           !s.articles.some(

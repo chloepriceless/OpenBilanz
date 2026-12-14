@@ -1,3 +1,4 @@
+import { Quotes } from './quotes.tsx'
 import { Dunning, Notice } from './notices.tsx'
 import { InvoicePlans } from './invoice-plans.tsx'
 import { Articles } from './articles.tsx'
@@ -175,13 +176,15 @@ export function Receivables({
         ))}
       </div>
       <div className="segments invoice-tabs">
-        {['Posten', 'Artikel', 'Rechnungsserien', 'Mahnwesen'].map((k) => (
+        {['Posten', 'Angebote', 'Artikel', 'Rechnungsserien', 'Mahnwesen'].map((k) => (
           <Button key={k} aria-pressed={view === k} onClick={() => viewAs(k)}>
             {k}
           </Button>
         ))}
       </div>
-      {view === 'Artikel' ? (
+      {view === 'Angebote' ? (
+        <Quotes s={s} approve={approve} save={save} />
+      ) : view === 'Artikel' ? (
         <Articles s={s} approve={approve} save={save} />
       ) : view === 'Rechnungsserien' ? (
         <InvoicePlans s={s} approve={approve} save={save} />

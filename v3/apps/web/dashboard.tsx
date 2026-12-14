@@ -206,6 +206,12 @@ export function Dashboard({
                 <h2>Nächste Termine</h2>
                 <Clock3 />
               </div>
+              {s.profile === 'solo' && (
+                <small>
+                  Automatische Steuerfristen sind für Einzelunternehmen deaktiviert. Eigene Termine
+                  unter Aufgaben anlegen.
+                </small>
+              )}
               {deadlines(s)
                 .slice(0, 3)
                 .map((d, i) => (

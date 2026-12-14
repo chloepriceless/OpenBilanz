@@ -2,10 +2,10 @@ import { nextYear, openingPlan } from '../../packages/accounting/rollover.ts'
 import { readFile, writeFile } from 'node:fs/promises'
 import { database } from '../../packages/database/server.ts'
 import { preview, comparison } from '../../packages/database/migration.ts'
-import { empty, key, check } from '../../packages/core/schema.ts'
+import { empty, key, check, profile } from '../../packages/core/schema.ts'
 import { demo } from '../../packages/core/demo.ts'
 process.umask(0o077)
-const [cmd, tenantInput, arg, option] = process.argv.slice(2)
+const [cmd, tenantInput, arg, option, profileInput] = process.argv.slice(2)
 const tenant = key.parse(tenantInput)
 if (cmd === 'inspect' || cmd === 'restore') {
   const candidates = await preview(await readFile(arg), process.env.OB_PASSWORD)
@@ -68,7 +68,11 @@ if (cmd === 'inspect' || cmd === 'restore') {
         break
       }
       case 'create':
-        await db.save(tenant, null, empty(arg, Number(option)))
+        await db.save(
+          tenant,
+          null,
+          empty(arg, Number(option), profile.parse(profileInput ?? 'capital'))
+        )
         break
       case 'demo':
         await db.save(tenant, null, demo())

@@ -84,7 +84,7 @@ it('Trennung von Entwurf und Buchung, einmalige Freigabe und Sperre', () => {
   const closed = change(saved, { type: 'closeMonth', month: 1 }, owner)
   expect(() => change(closed, booking, draft)).toThrow()
   expect(balance(saved).bilanz.ausgeglichen).toBe(true)
-  expect(estimate(saved).gesamtsteuer).toBeGreaterThan(0)
+  expect(estimate(saved)?.gesamtsteuer).toBeGreaterThan(0)
 })
 it('Bankimport, Zuordnung und Schutz vor erneuter Zuordnung', () => {
   const rows = parseBank('Datum;Text;Betrag;Referenz\n2026-01-01;Miete;-100,00;ref', 'csv')

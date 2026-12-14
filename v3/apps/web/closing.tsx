@@ -49,26 +49,32 @@ function Year({ s }: { s: State }) {
             <b>{money(value * 100)}</b>
           </div>
         ))}
-        <details>
-          <summary>Steuermodell · unverbindliche Vorschau</summary>
-          <p>
-            Vereinfachte Berechnung mit Standardannahmen des bisherigen Rechenkerns und dem
-            Journalergebnis. Individuelle Anpassungen sind nicht berücksichtigt.
-          </p>
-          <p>
-            KSt {money(tax.kst.betrag * 100)} · Soli {money(tax.kst.soli * 100)} · GewSt{' '}
-            {money(tax.gewst.betrag * 100)}
-          </p>
-        </details>
+        {tax ? (
+          <details>
+            <summary>Steuermodell · unverbindliche Vorschau</summary>
+            <p>
+              Vereinfachte Berechnung mit Standardannahmen des bisherigen Rechenkerns und dem
+              Journalergebnis. Individuelle Anpassungen sind nicht berücksichtigt.
+            </p>
+            <p>
+              KSt {money(tax.kst.betrag * 100)} · Soli {money(tax.kst.soli * 100)} · GewSt{' '}
+              {money(tax.gewst.betrag * 100)}
+            </p>
+          </details>
+        ) : (
+          <p>Einzelunternehmen · Das Journal enthält keine EÜR oder persönliche Steuerberechnung.</p>
+        )}
       </section>
-      <section>
-        <h2>Fristen</h2>
-        {deadlines(s).map((f, i) => (
-          <p key={i}>
-            {day(f.frist)} · {f.titel}
-          </p>
-        ))}
-      </section>
+      {tax && (
+        <section>
+          <h2>Fristen</h2>
+          {deadlines(s).map((f, i) => (
+            <p key={i}>
+              {day(f.frist)} · {f.titel}
+            </p>
+          ))}
+        </section>
+      )}
     </div>
   )
 }

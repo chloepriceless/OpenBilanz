@@ -67,9 +67,10 @@ export function openingPlan(s: State) {
 export function nextYear(s: State, by: string) {
   const plan = openingPlan(s)
   check(!plan.issues.length, plan.issues.join(' · '))
-  const n = empty(s.company, plan.year)
+  const n = empty(s.company, plan.year, s.profile)
   n.previous = { year: s.year, revision: s.revision, hash: s.seals.at(-1)?.hash }
   n.entries = plan.rows.map((r) => ({ ...r, id: id(), locked: true, proof: 'Vortrag aus ' + s.year }))
+  n.quotes = structuredClone(s.quotes.filter((q) => !q.invoice && q.validUntil >= plan.year + '-01-01'))
   n.articles = structuredClone(s.articles)
   n.contacts = structuredClone(s.contacts)
   n.stationery = structuredClone(s.stationery)

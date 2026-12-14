@@ -1,7 +1,7 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { linesFor, type Letter } from './issue.ts'
-import { type Invoice, totals, lineNet, lineLabel, units } from './ledger.ts'
+import { type Invoice, totals, laborSummary, lineNet, lineLabel, units } from './ledger.ts'
 import { check } from '../core/schema.ts'
 
 const day = (d: string) => d.split('-').reverse().join('.')
@@ -18,7 +18,40 @@ async function load(path: string) {
   check(response.ok, 'Schrift nicht verfügbar')
   return new Uint8Array(await response.arrayBuffer())
 }
-export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
+export function quotePDF(
+  q: import('./quotes.ts').Quote,
+  s: import('../core/schema.ts').State,
+  fonts?: Uint8Array[]
+) {
+  const stationery = q.paper ?? s.stationery
+  check(stationery, 'Bitte zuerst das Briefpapier einrichten.')
+  const i: Invoice = {
+    id: q.id,
+    customer: q.customer,
+    description: q.description,
+    direction: 'out',
+    lines: q.lines,
+    cents: totals(q.lines)!.gross,
+    due: q.validUntil,
+  }
+  return makePDF(
+    i,
+    {
+      invoice: q.id,
+      date: q.date,
+      number: q.number,
+      address: q.address,
+      recipient: q.customer,
+      company: s.company,
+      stationery,
+      service: q.date,
+    },
+    fonts,
+    true
+  )
+}
+export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote = false) {
+  const titleText = quote ? 'Angebot' : 'Rechnung'
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
   const [normal, bold] = await Promise.all(
@@ -28,7 +61,7 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
   )
   const chars = new Set(normal.getCharacterSet())
   const paper = l.stationery
-  doc.setTitle('Rechnung ' + l.number)
+  doc.setTitle(titleText + ' ' + l.number)
   doc.setAuthor(l.company)
   doc.setCreator('OpenBilanz')
   const accent = rgb(
@@ -118,8 +151,8 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
     bar(y, 1)
     y += 26
     if (first) {
-      text('RECHNUNG AN', 44, y, 8, bold, gray)
-      text('RECHNUNG', 354, y, 8, bold, gray)
+      text(titleText.toUpperCase() + ' AN', 44, y, 8, bold, gray)
+      text(titleText.toUpperCase(), 354, y, 8, bold, gray)
       let left = y + 20,
         right = y + 20
       for (const value of wrap(l.recipient, 277, 12, bold)) {
@@ -136,11 +169,16 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
         right += 16
       }
       right += 6
-      for (const [name, value] of [
-        ['Rechnungsdatum', l.date],
-        ['Leistungsdatum', l.service],
-        ['Fällig am', i.due],
-      ]) {
+      for (const [name, value] of quote
+        ? [
+            ['Angebotsdatum', l.date],
+            ['Gültig bis', i.due],
+          ]
+        : [
+            ['Rechnungsdatum', l.date],
+            ['Leistungsdatum', l.service],
+            ['Fällig am', i.due],
+          ]) {
         text(name, 354, right, 9, normal, gray)
         text(day(value), 551, right, 9, bold, ink, true)
         right += 15
@@ -154,7 +192,7 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
       y += 14
       check(y < end - 55, 'Anschrift oder Beschreibung zu lang für den Rechnungskopf')
     } else {
-      const ref = wrap('Rechnung ' + l.number, 500, 11, bold)
+      const ref = wrap(titleText + ' ' + l.number, 500, 11, bold)
       for (const v of ref) {
         text(v, 44, y, 11, bold)
         y += 14
@@ -204,7 +242,14 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
     y += height
     bar(y, 0.6)
   }
+  const work = laborSummary(lines)
   const detail = [
+    ...(work.hours
+      ? [
+          ['Arbeitslohn (' + String(work.hours).replace('.', ',') + ' Std.)', money(work.net)],
+          ['Material und Sonstiges', money(summary.net - work.net)],
+        ]
+      : []),
     ['Nettosumme', money(summary.net)],
     ...[...rates].map(([rate, base]) => [
       'USt ' + rate + ' % auf ' + money(base),
@@ -225,12 +270,15 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
   text('Gesamtbetrag', 286, y + 17, 11, bold)
   text(money(summary.gross), 543, y + 17, 13, bold, ink, true)
   y += 56
-  text('Zahlung bis ' + day(i.due), 44, y, 10, bold)
-  y += 17
-  text('IBAN  ' + paper.iban, 44, y, 10)
-  for (const part of wrap('Verwendungszweck  ' + l.number, 507, 9)) {
-    y += 14
-    text(part, 44, y, 9, normal, gray)
+  if (quote) text('Angebot gültig bis ' + day(i.due), 44, y, 10, bold)
+  else {
+    text('Zahlung bis ' + day(i.due), 44, y, 10, bold)
+    y += 17
+    text('IBAN  ' + paper.iban, 44, y, 10)
+    for (const part of wrap('Verwendungszweck  ' + l.number, 507, 9)) {
+      y += 14
+      text(part, 44, y, 9, normal, gray)
+    }
   }
   const pages = doc.getPages()
   pages.forEach((page, index) => {

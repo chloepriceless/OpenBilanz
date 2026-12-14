@@ -3,7 +3,14 @@ import { CartImport } from './cart-import.tsx'
 import { measures, numberText } from './articles.tsx'
 import { Plus, Trash2, ArrowUp, ArrowDown, Copy, ShoppingCart } from 'lucide-react'
 import { cents, invoiceLine, type State } from '../../packages/core/schema.ts'
-import { totals, lineLabel, lineNet, units, type Line } from '../../packages/invoices/ledger.ts'
+import {
+  totals,
+  laborSummary,
+  lineLabel,
+  lineNet,
+  units,
+  type Line,
+} from '../../packages/invoices/ledger.ts'
 import { Button, money } from '../../packages/ui/index.tsx'
 export const newLine = () => ({
   text: '',
@@ -13,13 +20,39 @@ export const newLine = () => ({
   sku: '',
   measure: 'C62' as NonNullable<Line['measure']>,
 })
-export type Input = ReturnType<typeof newLine>
+export type Input = ReturnType<typeof newLine> & { labor?: boolean; workedOn?: string }
+export function inputLine(l: Line): Input {
+  return {
+    text: l.text,
+    quantity: numberText(l.quantity),
+    unit: numberText(l.unitCents / 100),
+    rate: String(l.rate),
+    sku: l.sku ?? '',
+    measure: l.measure ?? 'C62',
+    labor: l.labor,
+    workedOn: l.workedOn,
+  }
+}
+function Labor({ lines }: { lines: Line[] }) {
+  const work = laborSummary(lines)
+  if (!work.hours) return null
+  return (
+    <div className="note">
+      <b>
+        Arbeitszeit · {numberText(work.hours)} Std. · {money(work.net)} netto
+      </b>
+      <small>Material und Sonstiges · {money(totals(lines)!.net - work.net)} netto</small>
+    </div>
+  )
+}
 export function parseLines(lines: Input[]) {
   if (!lines.length) return null
   try {
     const items = lines.map((r) =>
       invoiceLine.parse({
         text: r.text,
+        labor: r.labor || undefined,
+        workedOn: r.workedOn || undefined,
         quantity: /^\d+([.,]\d{1,3})?$/.test(r.quantity.trim())
           ? Number(r.quantity.replace(',', '.'))
           : NaN,
@@ -56,6 +89,7 @@ export function LineEditor({
     [picker, pick] = useState(false)
   const blank =
     lines.length === 1 &&
+    !lines[0].labor &&
     !lines[0].text &&
     !lines[0].unit &&
     !lines[0].rate &&
@@ -81,6 +115,13 @@ export function LineEditor({
   return (
     <>
       <div className="tools line-tools">
+        <Button
+          disabled={!capacity}
+          onClick={() => append([{ ...newLine(), measure: 'HUR', labor: true }])}
+        >
+          <Plus />
+          Arbeitszeit hinzufügen
+        </Button>
         {!lines.length && (
           <Button onClick={() => change([newLine()])}>Einzelpositionen erfassen</Button>
         )}
@@ -96,7 +137,6 @@ export function LineEditor({
           Artikel oder Vorlage
         </Button>
         <Button
-          disabled={!capacity}
           aria-pressed={cart}
           onClick={() => {
             show(!cart)
@@ -135,6 +175,7 @@ export function LineEditor({
                     unit: a.unitCents ? numberText(a.unitCents / 100) : '',
                     rate: String(a.rate ?? ''),
                     measure: a.measure ?? 'C62',
+                    labor: a.measure === 'HUR',
                   },
                 ])
               }
@@ -156,12 +197,14 @@ export function LineEditor({
           s={s}
           outgoing={outgoing}
           capacity={capacity}
+          lines={lines}
+          update={change}
           insert={append}
           close={() => show(false)}
         />
       )}
       {lines.map((r, i) => {
-        function field(key: Exclude<keyof Input, 'measure' | 'sku'>, title: string) {
+        function field(key: 'text' | 'quantity' | 'unit' | 'rate', title: string) {
           return (
             <label>
               {title}
@@ -179,7 +222,9 @@ export function LineEditor({
         return (
           <div key={i} className="line-editor">
             <div className="row">
-              <b>Position {i + 1}</b>
+              <b>
+                {r.labor ? 'Arbeitszeit' : 'Position'} {i + 1}
+              </b>
               <div className="tools">
                 <Button
                   disabled={!i}
@@ -228,7 +273,14 @@ export function LineEditor({
                   onChange={(e) =>
                     change(
                       lines.map((x, j) =>
-                        j === i ? { ...r, measure: e.target.value as Input['measure'] } : x
+                        j === i
+                          ? {
+                              ...r,
+                              measure: e.target.value as Input['measure'],
+                              labor: e.target.value === 'HUR',
+                              workedOn: undefined,
+                            }
+                          : x
                       )
                     )
                   }
@@ -237,13 +289,41 @@ export function LineEditor({
                 </select>
               </label>
             </div>
-            {field('text', 'Bezeichnung')}
+            {r.measure === 'HUR' && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={!!r.labor}
+                  onChange={(e) =>
+                    change(
+                      lines.map((x, j) =>
+                        i === j ? { ...r, labor: e.target.checked, workedOn: undefined } : x
+                      )
+                    )
+                  }
+                />
+                Als Arbeitszeit ausweisen
+              </label>
+            )}
+            {r.labor && (
+              <label>
+                Arbeitstag (optional)
+                <input
+                  type="date"
+                  value={r.workedOn ?? ''}
+                  onChange={(e) =>
+                    change(lines.map((x, j) => (i === j ? { ...r, workedOn: e.target.value } : x)))
+                  }
+                />
+              </label>
+            )}
+            {field('text', r.labor ? 'Tätigkeit' : 'Bezeichnung')}
             {(r.text.includes('{{') || r.text.includes('}}')) && (
               <small>Platzhalter im Rechnungstext ersetzen.</small>
             )}
             <div className="line-inputs">
-              {field('quantity', 'Menge')}
-              {field('unit', 'Einzelpreis netto (€)')}
+              {field('quantity', r.labor ? 'Stunden' : 'Menge')}
+              {field('unit', r.labor ? 'Stundensatz netto (€)' : 'Einzelpreis netto (€)')}
               {field('rate', 'USt (%)')}
             </div>
           </div>
@@ -257,6 +337,7 @@ export function LineEditor({
           </Button>
           {result ? (
             <div aria-live="polite">
+              <Labor lines={result.items} />
               <small>
                 Netto {money(result.net)} · USt {money(result.tax)}
               </small>
@@ -294,6 +375,7 @@ export function LineSummary({ lines }: { lines: Line[] }) {
       <small>
         Netto {money(totals(lines)!.net)} · USt {money(totals(lines)!.tax)}
       </small>
+      <Labor lines={lines} />
     </details>
   )
 }

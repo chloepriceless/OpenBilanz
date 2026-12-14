@@ -14,7 +14,13 @@ export function addPlan(s: State, i: Invoice, options: Schedule, key: string) {
     'Beginn und Ende der Serie prüfen.'
   )
   const { contactId, customer, description, cents, lines } = i
-  const template = { contactId, customer, description, cents, lines: structuredClone(lines) }
+  const template = {
+    contactId,
+    customer,
+    description,
+    cents,
+    lines: lines?.map(({ workedOn, ...line }) => line),
+  }
   const plan = { ...options, id: key, template, paused: false }
   check(
     !s.invoicePlans.some((p) => p.name.toLowerCase() === options.name.toLowerCase()),

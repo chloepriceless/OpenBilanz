@@ -18,12 +18,16 @@ export function CartImport({
   s,
   outgoing,
   capacity,
+  lines,
+  update,
   insert,
   close,
 }: {
   s: State
   outgoing: boolean
   capacity: number
+  lines: Input[]
+  update: (lines: Input[]) => void
   insert: (items: Input[]) => void
   close: () => void
 }) {
@@ -32,7 +36,8 @@ export function CartImport({
     [skip, omit] = useState<number[]>([]),
     [markup, adjust] = useState(''),
     [rate, tax] = useState(''),
-    [busy, wait] = useState(false)
+    [busy, wait] = useState(false),
+    [confirmed, confirmPrice] = useState(false)
   const paid = outgoing
     ? s.invoices.filter((i) => i.direction === 'in' && i.paidBy && i.lines?.length)
     : []
@@ -41,6 +46,7 @@ export function CartImport({
   async function read(key: string, file?: File) {
     set(undefined)
     choose(key)
+    confirmPrice(false)
     warn('')
     omit([])
     adjust('')
@@ -63,6 +69,10 @@ export function CartImport({
         return set(invoice)
       }
       if (bytes.length > 1000000) throw Error('Textdatei ist größer als 1 MB.')
+      if (bytes[0] === 80 && bytes[1] === 75) {
+        const { workbook } = await import('../../packages/invoices/workbook.ts')
+        return set(workbook(bytes))
+      }
       let text: string
       try {
         text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
@@ -84,16 +94,32 @@ export function CartImport({
     } catch (e) {
       problem = errorText(e)
     }
+  const ambiguous =
+    sheet &&
+    ['CSV', 'XLSX'].includes(sheet.format) &&
+    sheet.mapping.price >= 0 &&
+    !/netto|net\s*price|net\s*unit|^ek$/i.test(sheet.headers[sheet.mapping.price])
   const validMarkup = /^\d{1,4}([.,]\d{1,2})?$/.test(markup)
   const price = (r: CartItem) =>
-    validMarkup && r.purchase
+    validMarkup && (!ambiguous || confirmed) && r.purchase
       ? Math.round(r.purchase * (100 + Number(markup.replace(',', '.'))) + 1e-8)
       : 0
   const selected = items.filter((_, idx) => !skip.includes(idx))
+  function match(item: CartItem) {
+    if (!item.sku || items.filter((r) => r.sku === item.sku).length !== 1) return
+    const matches = lines.filter((l) => l.sku.trim() === item.sku)
+    if (matches.length === 1 && matches[0].measure === item.measure && !matches[0].labor)
+      return matches[0]
+  }
+  const matches = selected.map(match)
+  const canUpdate =
+    selected.length > 0 &&
+    selected.every((r, i) => !!matches[i] && price(r) > 0 && price(r) <= 100000000000)
+  const overlaps = items.some((r) => r.sku && lines.some((l) => l.sku.trim() === r.sku))
   const ok =
     selected.length > 0 &&
     selected.length <= capacity &&
-    (!markup || validMarkup) &&
+    (!markup || (validMarkup && (!ambiguous || confirmed))) &&
     (!rate || (/^\d{1,3}$/.test(rate) && +rate <= 100))
   return (
     <div className="cart-import stack">
@@ -102,9 +128,10 @@ export function CartImport({
         <Button onClick={close}>Abbrechen</Button>
       </div>
       <small>
-        E-Rechnung als XML (UBL, CII) oder PDF mit Rechnungs-XML, CSV, TSV, OCI-Formulardaten, UBL
-        Order, Peppol Punch Out oder cXML PunchOut. Bis 100 Positionen, 1 MB (PDF 5 MB). Dateien werden
-        lokal gelesen. Der Import prüft und ändert keinen Zahlungsstatus.
+        E-Rechnung als XML (UBL, CII) oder PDF mit Rechnungs-XML, Excel (.xlsx mit einem Blatt ohne
+        Formeln), CSV, TSV, OCI-Formulardaten, UBL Order, Peppol Punch Out oder cXML PunchOut. Bis 100
+        Positionen, 1 MB (PDF 5 MB). Dateien werden lokal gelesen. Der Import prüft und ändert keinen
+        Zahlungsstatus.
       </small>
       {(!!paid.length || !!docs.length) && (
         <label>
@@ -137,7 +164,7 @@ export function CartImport({
         <input
           type="file"
           disabled={busy}
-          accept=".csv,.tsv,.txt,.oci,.xml,.cxml,.pdf"
+          accept=".xlsx,.csv,.tsv,.txt,.oci,.xml,.cxml,.pdf"
           onChange={(e) => {
             read('', e.target.files?.[0])
             e.target.value = ''
@@ -160,7 +187,7 @@ export function CartImport({
           <b>
             {sheet.format} · {sheet.rows.length} Positionen
           </b>
-          {sheet.format === 'CSV' && (
+          {['CSV', 'XLSX'].includes(sheet.format) && (
             <details open={!!problem}>
               <summary>Spalten zuordnen</summary>
               <div className="pair">
@@ -172,6 +199,7 @@ export function CartImport({
                       onChange={(e) => {
                         set({ ...sheet, mapping: { ...sheet.mapping, [k]: +e.target.value } })
                         omit([])
+                        confirmPrice(false)
                       }}
                     >
                       <option value={-1}>
@@ -194,11 +222,26 @@ export function CartImport({
                 Prüfe EUR-Nettopreise und Einheiten. Ohne Einheit gilt Stück, ohne Währung EUR. Versand
                 und Rabatte außerhalb der Positionen werden nicht übernommen.
               </small>
+              {ambiguous && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={confirmed}
+                    onChange={(e) => {
+                      confirmPrice(e.target.checked)
+                      adjust('')
+                    }}
+                  />
+                  Die Spalte „{sheet.headers[sheet.mapping.price]}“ enthält Nettopreise je Preiseinheit.
+                  Ohne Bestätigung bleiben Verkaufspreise offen.
+                </label>
+              )}
               <div className="pair">
                 <label>
                   Aufschlag in %
                   <input
                     inputMode="decimal"
+                    disabled={!!ambiguous && !confirmed}
                     placeholder="VK offen"
                     value={markup}
                     onChange={(e) => adjust(e.target.value)}
@@ -216,7 +259,7 @@ export function CartImport({
               </div>
               <small>
                 Leer lässt den Verkaufspreis offen. Mit 0 übernimmst du den Einkaufspreis.
-                Lieferanten-Artikelnummern werden auf der Rechnung sichtbar und können entfernt werden.
+                Lieferanten-Artikelnummern erscheinen auf dem Dokument und können entfernt werden.
               </small>
               {items.length > 1 && (
                 <div className="tools">
@@ -241,12 +284,40 @@ export function CartImport({
                         {r.purchase
                           ? r.purchase.toLocaleString('de-DE', { maximumFractionDigits: 6 }) + ' €'
                           : 'offen'}{' '}
-                        · VK {price(r) ? money(price(r)) : 'offen'}
+                        {match(r)?.unit && <>· Bisher {match(r)?.unit} € </>}· VK{' '}
+                        {price(r) ? money(price(r)) : 'offen'}
                       </small>
                     </span>
                   </label>
                 ))}
               </div>
+              {overlaps && (
+                <div className="note">
+                  <b>Artikelnummer bereits vorhanden</b>
+                  <p>
+                    Vergleiche Lieferant und Preise. Zum Aktualisieren nur eindeutige Treffer mit
+                    gleicher Einheit auswählen und Aufschlag eintragen. Texte, Mengen und Steuersätze
+                    bleiben erhalten.
+                  </p>
+                  <Button
+                    disabled={!canUpdate}
+                    onClick={() => {
+                      update(
+                        lines.map((l) => {
+                          const index = matches.indexOf(l)
+                          return index === -1
+                            ? l
+                            : { ...l, unit: numberText(price(selected[index]) / 100) }
+                        })
+                      )
+                      close()
+                    }}
+                  >
+                    Nur Preise aktualisieren ({matches.filter(Boolean).length})
+                  </Button>
+                  <small>„Auswahl übernehmen“ fügt zusätzliche Positionen hinzu.</small>
+                </div>
+              )}
               {selected.length > capacity && <p>Nur noch {capacity} Positionen frei.</p>}
               <Button
                 className="primary"

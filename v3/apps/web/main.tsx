@@ -292,6 +292,7 @@ function App() {
           'booking',
           'prepareBank',
           'prepareInvoices',
+          'convertQuote',
           'bank',
           'rule',
           'invoice',
@@ -347,7 +348,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 9</small>
+              <small>OpenBilanz 3.0 · Alpha 10</small>
             </span>
           </button>
           <small>
@@ -587,7 +588,13 @@ function App() {
       {panel && (
         <Panel title={panel} onClose={() => setPanel('')}>
           {panel === 'Arbeitsbereich' && (
-            <Workspace s={isDemo ? undefined : s} accounts={readKeys()} open={open} connect={connect} />
+            <Workspace
+              changeProfile={actor.role === 'owner' && !isDemo ? save : undefined}
+              s={isDemo ? undefined : s}
+              accounts={readKeys()}
+              open={open}
+              connect={connect}
+            />
           )}
           {panel === 'Neu' &&
             available.map((k) => (

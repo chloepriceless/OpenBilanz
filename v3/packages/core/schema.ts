@@ -42,6 +42,8 @@ const quantity = z
   .max(100000)
   .refine((n) => Number(n.toFixed(3)) === n, 'Maximal drei Nachkommastellen')
 export const invoiceLine = z.strictObject({
+  labor: z.boolean().optional(),
+  workedOn: date.optional(),
   sku: label.max(80).optional(),
   measure: measure.optional(),
   text: label,
@@ -50,6 +52,7 @@ export const invoiceLine = z.strictObject({
   rate: z.int().min(0).max(100),
 })
 export const article = invoiceLine
+  .omit({ labor: true, workedOn: true })
   .partial({ unitCents: true, rate: true })
   .extend({ kind: z.enum(['Artikel', 'Vorlage']), name: label.max(100) })
   .refine(
@@ -114,6 +117,17 @@ export const invoice = z.strictObject({
   cents: amount,
   due: date,
   direction: z.enum(['in', 'out']),
+})
+export const profile = z.enum(['capital', 'solo'])
+export const quote = z.strictObject({
+  number: label.max(60),
+  date,
+  validUntil: date,
+  address,
+  customer: label,
+  contactId: key.optional(),
+  description: label,
+  lines: z.array(invoiceLine).min(1).max(100),
 })
 const slot = z.strictObject({ plan: key, date })
 const notice = z.strictObject({
@@ -199,6 +213,9 @@ export const series = booking
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('profile'), profile }),
+  z.strictObject({ type: z.literal('quote'), payload: quote }),
+  z.strictObject({ type: z.literal('convertQuote'), id: key, due: date, lines: quote.shape.lines }),
   z.strictObject({ type: z.literal('article'), id: key.optional(), payload: article }),
   z.strictObject({ type: z.literal('archiveArticle'), id: key, archived: z.boolean() }),
   z.strictObject({ type: z.literal('invoicePlan'), invoice: key, payload: plan }),
@@ -268,6 +285,10 @@ const source = z.record(z.string(), z.unknown())
 const record = { id: key }
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
+  profile: profile.default('capital'),
+  quotes: z
+    .array(quote.extend({ id: key, invoice: key.optional(), paper: stationery.optional() }))
+    .default([]),
   contacts: z.array(contact.extend({ ...record, archived: z.boolean().optional() })).default([]),
   stationery: stationery.optional(),
   letters: z.array(letter).default([]),
@@ -369,9 +390,10 @@ export type Booking = z.infer<typeof booking>
 export type Entry = State['entries'][number]
 export type Row = State['bank'][number]
 export const id = () => crypto.randomUUID()
-export function empty(company: string, year: number): State {
+export function empty(company: string, year: number, profile: State['profile'] = 'capital'): State {
   return schema.parse({
     version: 3,
+    profile,
     company,
     year,
     revision: 0,

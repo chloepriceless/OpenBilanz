@@ -71,6 +71,7 @@ export function tools(store: Store, actor: Actor) {
   }
   view('get_company', 'Freigegebene Firma und Geschäftsjahr', (s) => ({
     name: s.company,
+    profile: s.profile,
     year: s.year,
     revision: s.revision,
   }))
@@ -82,7 +83,15 @@ export function tools(store: Store, actor: Actor) {
   })
   view('get_profit_loss', 'Vorläufige Journal-GuV in EUR', (s) => balance(s).guv)
   view('get_deadlines', 'Berechnete Fristen ohne Erledigungsstatus', deadlines)
-  view('get_tax_estimate', 'Unverbindliche Modellrechnung in EUR', estimate)
+  view(
+    'get_tax_estimate',
+    'Unverbindliche Modellrechnung für Kapitalgesellschaften in EUR',
+    (s) =>
+      estimate(s) ?? {
+        available: false,
+        reason: 'Keine persönliche Steuerberechnung für Einzelunternehmen.',
+      }
+  )
   view(
     'list_open_invoices',
     'Offene Posten in EUR-Cent. cents ist der Gesamtbetrag, outstanding der Restbetrag.',

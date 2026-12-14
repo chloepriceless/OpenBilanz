@@ -42,12 +42,12 @@ const unitAlias: Record<string, keyof typeof units> = {
   ML: 'MLT',
 }
 const aliases: Record<Field, RegExp> = {
-  name: /^(bezeichnung|artikelbezeichnung|artikelname|description|produkt|produktname|artikel|name|text|kurztext|itemname|beschreibung)$/,
-  sku: /^(artikelnummer|artikelnr|artnr|sku|itemnumber|supplierpartid|bestellnummer|materialnummer|materialnr|ean)$/,
-  qty: /^(anzahl|menge|qty|quantity|bestellmenge|stückzahl)$/,
+  name: /^(bezeichnung|artikelbezeichnung|artikelname|description|produkt|produktname|artikel|name|text|kurztext|itemname|beschreibung|productname|producttitle|lineitemname|title|itemdescription)$/,
+  sku: /^(artikelnummer|artikelnr|artnr|sku|itemnumber|supplierpartid|bestellnummer|materialnummer|materialnr|ean|lineitemsku|productsku|partnumber|productcode|artikelnrhersteller)$/,
+  qty: /^(anzahl|menge|qty|quantity|bestellmenge|stückzahl|lineitemquantity|orderedquantity|quantityordered)$/,
   unit: /^(einheit|mengeneinheit|me|unit|uom|unitcode)$/,
   price:
-    /^(preis|netto|preisnetto|einzelpreis|nettopreis|nettoeinzelpreis|einzelpreisnetto|ek|eknetto|unitprice|price|ep)$/,
+    /^(preis|netto|preisnetto|einzelpreis|nettopreis|nettoeinzelpreis|einzelpreisnetto|ek|eknetto|unitprice|price|ep|netunitprice|unitpricenet|netprice|lineitemprice)$/,
   base: /^(preiseinheit|priceunit|basequantity)$/,
   currency: /^(währung|waehrung|currency|iso4217)$/,
 }
@@ -85,10 +85,14 @@ function csv(text: string): Sheet {
   } catch {
     throw Error('CSV prüfen. Alle Zeilen müssen gleich viele Spalten enthalten.')
   }
+  return mappedSheet('CSV', rows)
+}
+export function mappedSheet(format: string, rows: string[][]): Sheet {
+  check(rows.length >= 2 && rows.length <= 101, 'Eine Kopfzeile und 1 bis 100 Positionen auswählen.')
   const headers = rows.shift() ?? []
   check(
     headers.length >= 2 && headers.length <= 100,
-    'CSV mit Kopfzeile und 2 bis 100 Spalten auswählen.'
+    'Tabelle mit Kopfzeile und 2 bis 100 Spalten auswählen.'
   )
   const keys = headers.map((h) =>
     h
@@ -99,7 +103,7 @@ function csv(text: string): Sheet {
   const mapping = Object.fromEntries(
     fields.map((k) => [k, keys.findIndex((h) => aliases[k].test(h))])
   ) as Mapping
-  return { format: 'CSV', headers, mapping, rows }
+  return { format, headers, mapping, rows }
 }
 function oci(text: string) {
   const grouped = new Map<number, Record<string, string>>()
@@ -307,6 +311,13 @@ export type CartItem = {
 }
 export function cartItems(sheet: Sheet): CartItem[] {
   const map = sheet.mapping
+  const assigned = Object.values(map).filter((n) => n >= 0)
+  check(new Set(assigned).size === assigned.length, 'Jede Spalte nur einmal zuordnen.')
+  if (map.price >= 0)
+    check(
+      !/brutto|gross|inkl\.?\s*(mwst|ust)|incl\.?\s*(vat|tax)/i.test(sheet.headers[map.price]),
+      'Bruttopreis erkannt. Bitte Nettopreis auswählen oder Preis nicht übernehmen.'
+    )
   check(map.name >= 0 && map.qty >= 0, 'Bezeichnung und Menge zuordnen.')
   return sheet.rows.map((row, index) => {
     try {
