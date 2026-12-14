@@ -4,6 +4,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
     environment:
+      OB_GRAPHHOPPER_KEY: ${OB_GRAPHHOPPER_KEY:-}
+      OB_GRAPHHOPPER_TENANT: ${OB_GRAPHHOPPER_TENANT:-}
       OB_AI_URL: ${OB_AI_URL:-}
       OB_AI_MODEL: ${OB_AI_MODEL:-}
       OB_AI_TOKEN: ${OB_AI_TOKEN:-}

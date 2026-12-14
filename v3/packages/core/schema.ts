@@ -42,7 +42,9 @@ const quantity = z
   .min(0.001)
   .max(100000)
   .refine((n) => Number(n.toFixed(3)) === n, 'Maximal drei Nachkommastellen')
+const discountBps = z.int().min(1).max(9999)
 export const invoiceLine = z.strictObject({
+  discount: z.strictObject({ listCents: amount, bps: discountBps }).optional(),
   travel: travel.optional(),
   labor: z.boolean().optional(),
   workedOn: date.optional(),
@@ -54,9 +56,9 @@ export const invoiceLine = z.strictObject({
   rate: z.int().min(0).max(100),
 })
 export const article = invoiceLine
-  .omit({ labor: true, workedOn: true, travel: true })
+  .omit({ labor: true, workedOn: true, travel: true, discount: true })
   .partial({ unitCents: true, rate: true })
-  .extend({ kind: z.enum(['Artikel', 'Vorlage']), name: label.max(100) })
+  .extend({ groupId: key.optional(), kind: z.enum(['Artikel', 'Vorlage']), name: label.max(100) })
   .refine(
     (v) =>
       v.kind === 'Vorlage' ||
@@ -67,6 +69,7 @@ const short = label.max(120)
 const email = z.union([z.email().max(120), z.literal('')])
 export const address = z.strictObject({ street: short, zip: label.max(16), city: short })
 export const contact = z.strictObject({
+  discount: z.strictObject({ bps: discountBps, labor: z.boolean() }).optional(),
   name: short,
   kind: z.enum(['Kunde', 'Lieferant', 'Beides']),
   address: address.optional(),

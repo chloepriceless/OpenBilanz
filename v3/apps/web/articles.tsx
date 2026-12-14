@@ -1,3 +1,4 @@
+import { matchGroup } from '../../packages/invoices/pricing.ts'
 import { MaterialCalculator } from './pricing.tsx'
 import { useState, useRef } from 'react'
 import { Plus, Package, TextCursorInput } from 'lucide-react'
@@ -15,6 +16,11 @@ export const measures = Object.entries(units).map(([v, label]) => (
   </option>
 ))
 export function Articles({ s, approve, save }: { s: State; approve: boolean; save: Save }) {
+  const groups = s.pricing?.groups ?? []
+  const [groupId, group] = useState('')
+  const [sku, setSku] = useState('')
+  const autoGroup = matchGroup(groups, sku, [])
+  const effective = groups.find((g) => g.id === groupId) ?? autoGroup
   const price = useRef<HTMLInputElement>(null)
   const [edit, show] = useState<Article | 'Artikel' | 'Vorlage'>(),
     [query, search] = useState(''),
@@ -30,6 +36,8 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
   )
   function open(value: typeof edit) {
     warn('')
+    group(typeof value === 'object' ? (value.groupId ?? '') : '')
+    setSku(typeof value === 'object' ? (value.sku ?? '') : '')
     show(value)
   }
   return (
@@ -77,7 +85,9 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
               {units[a.measure ?? 'C62']}
             </span>
           </div>
-          <small>{[a.sku, a.text].filter(Boolean).join(' · ')}</small>
+          <small>
+            {[groups.find((g) => g.id === a.groupId)?.name, a.sku, a.text].filter(Boolean).join(' · ')}
+          </small>
           {approve && (
             <div className="tools">
               <Button onClick={() => open(a)}>Bearbeiten</Button>
@@ -104,6 +114,7 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
                 const f = readForm(e.currentTarget)
                 const payload = article.parse({
                   kind,
+                  groupId: groupId || undefined,
                   sku: f.sku.trim() || undefined,
                   name: f.name,
                   text: f.text,
@@ -125,8 +136,28 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
             </label>
             <label>
               Artikelnummer{template ? ' (optional)' : ''}
-              <input name="sku" required={!template} maxLength={80} defaultValue={original?.sku} />
+              <input
+                name="sku"
+                required={!template}
+                maxLength={80}
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+              />
             </label>
+            {!!groups.length && (
+              <label>
+                Warengruppe
+                <select value={groupId} onChange={(e) => group(e.target.value)}>
+                  <option value="">Automatisch · {autoGroup?.name ?? 'Allgemeine Kalkulation'}</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name} · {g.rule.method === 'margin' ? 'Marge' : 'Aufschlag'}{' '}
+                      {numberText(g.rule.bps / 100)} %
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Rechnungstext
               <textarea
@@ -186,7 +217,13 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
               </label>
             </div>
             <MaterialCalculator
-              defaults={s.pricing}
+              key={effective?.id ?? 'standard'}
+              defaults={
+                s.pricing && {
+                  ...s.pricing,
+                  material: effective?.rule ?? s.pricing.material,
+                }
+              }
               apply={(v) => {
                 if (price.current) {
                   price.current.value = v

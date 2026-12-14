@@ -6,7 +6,8 @@ import {
   MaterialCalculator,
   type TravelInput,
 } from './pricing.tsx'
-import { tripCost } from '../../packages/invoices/pricing.ts'
+import { tripCost, discountRate, discountedCents, matchGroup } from '../../packages/invoices/pricing.ts'
+import { Distance } from './distance.tsx'
 import { CartImport } from './cart-import.tsx'
 import { measures, numberText } from './articles.tsx'
 import { Plus, Trash2, ArrowUp, ArrowDown, Copy, ShoppingCart } from 'lucide-react'
@@ -30,6 +31,7 @@ export const newLine = () => ({
   measure: 'C62' as NonNullable<Line['measure']>,
 })
 export type Input = ReturnType<typeof newLine> & {
+  rebate?: string
   labor?: boolean
   workedOn?: string
   travel?: TravelInput
@@ -38,7 +40,8 @@ export function inputLine(l: Line): Input {
   return {
     text: l.text,
     quantity: numberText(l.quantity),
-    unit: numberText(l.unitCents / 100),
+    rebate: numberText((l.discount?.bps ?? 0) / 100),
+    unit: numberText((l.discount?.listCents ?? l.unitCents) / 100),
     rate: String(l.rate),
     sku: l.sku ?? '',
     measure: l.measure ?? 'C62',
@@ -63,13 +66,21 @@ function Labor({ lines }: { lines: Line[] }) {
     </div>
   )
 }
-export function parseLines(lines: Input[]) {
+type Contact = State['contacts'][number]
+type Discount = Contact['discount']
+function rebate(r: Input, d: Discount) {
+  return r.rebate ?? numberText((d && (!r.labor || d.labor) ? d.bps : 0) / 100)
+}
+export function parseLines(lines: Input[], discount?: Discount, outgoing = true) {
   if (!lines.length) return null
   try {
     const items = lines.map((r) => {
       const travel = r.travel ? parseTravel(r.travel) : undefined
       if (r.travel && !travel) throw Error('Anfahrt prüfen')
+      const bps = outgoing && !travel ? discountRate(rebate(r, discount)) : 0
+      const listCents = travel ? tripCost(travel).total : cents(r.unit)
       return invoiceLine.parse({
+        discount: bps ? { bps, listCents } : undefined,
         travel,
         text: r.text,
         labor: r.labor || undefined,
@@ -79,7 +90,7 @@ export function parseLines(lines: Input[]) {
           : NaN,
         sku: r.sku.trim() || undefined,
         measure: r.measure,
-        unitCents: travel ? tripCost(travel).total : cents(r.unit),
+        unitCents: discountedCents(listCents, bps),
         rate: r.rate === '' ? NaN : Number(r.rate),
       })
     })
@@ -96,15 +107,21 @@ export function LineEditor({
   cart,
   show,
   outgoing,
+  customer,
+  destination,
 }: {
   s: State
   cart: boolean
   show: (v: boolean) => void
   outgoing: boolean
+  customer?: Contact
+  destination?: Contact['address']
   lines: Input[]
   change: (v: Input[]) => void
 }) {
-  const result = parseLines(lines)
+  const to = destination ?? customer?.address
+  const discount = outgoing ? customer?.discount : undefined
+  const result = parseLines(lines, discount, outgoing)
   const { articles } = s
   const [query, search] = useState(''),
     [picker, pick] = useState(false)
@@ -136,6 +153,13 @@ export function LineEditor({
   )
   return (
     <>
+      {discount && (
+        <small className="note">
+          Kundenrabatt · {numberText(discount.bps / 100)} % auf neue Materialpositionen
+          {discount.labor ? ' und Arbeitszeit' : ''}. Die Anfahrt bleibt ausgenommen. Du kannst den
+          Rabatt je Position ändern.
+        </small>
+      )}
       <div className="tools line-tools">
         <Button
           disabled={!capacity}
@@ -236,6 +260,7 @@ export function LineEditor({
           key={String(outgoing)}
           s={s}
           outgoing={outgoing}
+          discountBps={discount?.bps}
           capacity={capacity}
           lines={lines}
           update={change}
@@ -244,6 +269,11 @@ export function LineEditor({
         />
       )}
       {lines.map((r, i) => {
+        const group =
+          outgoing && !r.labor && !r.travel
+            ? matchGroup(s.pricing?.groups ?? [], r.sku, s.articles)
+            : undefined
+        const priced = result?.items[i] ?? parseLines([r], discount, outgoing)?.items[0]
         function field(key: 'text' | 'quantity' | 'unit' | 'rate', title: string) {
           return (
             <label>
@@ -302,6 +332,18 @@ export function LineEditor({
                   {field('quantity', 'Anzahl Einsätze')}
                   {field('rate', 'USt Anfahrt (%)')}
                 </div>
+                <Distance
+                  key={JSON.stringify([s.stationery?.address, to])}
+                  from={s.stationery?.address}
+                  to={to}
+                  apply={(v) =>
+                    change(
+                      lines.map((x, j) =>
+                        i === j && r.travel ? { ...r, travel: { ...r.travel, ...v } } : x
+                      )
+                    )
+                  }
+                />
                 <TravelFields
                   value={r.travel}
                   visits={r.quantity}
@@ -384,10 +426,52 @@ export function LineEditor({
                   {field('unit', r.labor ? 'Stundensatz netto (€)' : 'Einzelpreis netto (€)')}
                   {field('rate', 'USt (%)')}
                 </div>
+                {outgoing && (
+                  <div className="pair rebate-row">
+                    <label>
+                      Rabatt (%)
+                      <input
+                        inputMode="decimal"
+                        value={rebate(r, discount)}
+                        onChange={(e) =>
+                          change(lines.map((x, j) => (i === j ? { ...r, rebate: e.target.value } : x)))
+                        }
+                      />
+                    </label>
+                    <div>
+                      {priced && (
+                        <>
+                          <small>
+                            {priced.discount ? 'Nach Rabatt je Einheit' : 'Je Einheit netto'}
+                          </small>
+                          <b>{money(priced.unitCents)}</b>
+                        </>
+                      )}
+                      {r.rebate !== undefined && (
+                        <Button
+                          onClick={() =>
+                            change(lines.map((x, j) => (i === j ? { ...r, rebate: undefined } : x)))
+                          }
+                        >
+                          Vorgabe nutzen
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {group && (
+                  <small>
+                    Warengruppe · {group.name} ·{' '}
+                    {group.rule.method === 'margin' ? 'Marge' : 'Aufschlag'}{' '}
+                    {numberText(group.rule.bps / 100)} %
+                  </small>
+                )}
                 {outgoing && !r.labor && (
                   <MaterialCalculator
                     key={i + '-' + r.sku}
-                    defaults={s.pricing}
+                    defaults={
+                      s.pricing && { ...s.pricing, material: group?.rule ?? s.pricing.material }
+                    }
                     apply={(unit) => change(lines.map((x, j) => (i === j ? { ...r, unit } : x)))}
                   />
                 )}
@@ -413,7 +497,7 @@ export function LineEditor({
           ) : (
             <small>
               Platzhalter ersetzen, Menge mit bis zu drei Nachkommastellen, Nettopreis und ganzen
-              Steuersatz eingeben.
+              Steuersatz eingeben. Rabatt zwischen 0 und 99,99 % prüfen.
             </small>
           )}
         </>

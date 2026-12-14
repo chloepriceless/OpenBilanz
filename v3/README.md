@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 11
+# OpenBilanz 3.0 · Alpha 12
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,26 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 12
+
+### Kundenrabatte und Warengruppen
+
+- **Rechnungen → Kalkulation → Gruppe hinzufügen** speichert bis zu 50 Gruppen mit eigener Marge oder eigenem Aufschlag. Auf Wunsch ein Artikelpräfix eintragen, beispielsweise `V-` für Ventile. Unter **Artikel** lassen sich Gruppen ausdrücklich zuweisen. Der Import prüft zuerst die Artikelnummer im aktiven Stamm, dann das längste passende Präfix. Fehlt ein Treffer, gilt die allgemeine Vorgabe. Die Gruppe lässt sich für jede Importzeile ändern. Prüfe bei verschiedenen Lieferanten insbesondere gleichlautende Artikelnummern. Bereits gespeicherte Verkaufspreise im Stamm bleiben bestehen.
+- **Kontakte → Bearbeiten → Kundenrabatt** erlaubt bis zu 99,99 %. Der Rabatt gilt für neue Material- und Freitextpositionen in Angeboten und Kundenrechnungen. Arbeitszeit lässt sich einbeziehen. Anfahrten und Eingangsrechnungen bleiben ausgenommen. Ein Pauschalbetrag ohne Einzelpositionen wird nicht rabattiert.
+- Der Preis pro Einheit vor dem Rabatt und der berechnete Preis nach Rabatt werden getrennt gespeichert. Beispiel mit 16,80 € Einkauf, 30 % Marge und 10 % Kundenrabatt ergibt 24 € vor Rabatt und 21,60 € netto danach. Der Rabatt mindert die tatsächlich erzielte Marge. Bei der Übernahme in die Rechnung bleiben die angebotenen Konditionen erhalten. **Vorgabe nutzen** wendet die aktuelle Kontaktvorgabe an. Über das Feld **Rabatt (%)** kannst du sie je Position ändern. Das PDF nennt den berücksichtigten Prozentsatz und zeigt den reduzierten Einzelpreis.
+
+### Strecke und Fahrzeit
+
+**Anfahrt hinzufügen → Strecke und Fahrzeit ermitteln** übernimmt die Start-PLZ vom Briefpapier sowie das Ziel vom Kontakt oder aus dem Angebot. Eine abweichende Baustellen-PLZ kann für die Schätzung eingetragen werden. **Aus PLZ schätzen** verwendet nur lokal verfügbare deutsche Postleitzahldaten. Die Luftlinie zwischen den rechnerischen Mittelpunkten wird mit dem Umwegfaktor multipliziert und durch die Geschwindigkeit geteilt. Die veränderbaren Startwerte 1,25 und 50 km/h sind Annahmen. Die Schätzung berücksichtigt weder das Straßennetz noch den Verkehr. Bei gleicher PLZ oder nicht plausibler Entfernung die Werte manuell eintragen. Prüfe den Vorschlag vor der Übernahme. Die Hin- und Rückfahrt wird erst im nächsten Rechenschritt berücksichtigt.
+
+Die Datei `packages/invoices/de-postcodes.tsv` enthält je PLZ gemittelte und gerundete Ortskoordinaten aus [GeoNames Deutschland](https://download.geonames.org/export/zip/DE.zip) unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Mit `node scripts/postcodes.mjs /pfad/DE.zip` lassen sie sich neu erzeugen.
+
+### Optionale Straßenroute auf dem privaten Server
+
+Die Funktion ist standardmäßig deaktiviert. Für einen freigegebenen Mandanten können Administratoren auf dem privaten Server `OB_GRAPHHOPPER_KEY` und `OB_GRAPHHOPPER_TENANT` setzen und den Dienst neu starten. Der Schlüssel bleibt auf dem Server. Der angemeldete Benutzer braucht mindestens Entwurfsrechte. Vor jeder Anfrage zeigt die Oberfläche beide Anschriften an. Nur nach Bestätigung übermittelt der Server sie an [GraphHopper zur Geokodierung](https://docs.graphhopper.com/openapi/geocoding/getgeocode) und fragt mit den Koordinaten die [Pkw-Route](https://docs.graphhopper.com/openapi/routing/getroute) ab. Die Funktion ist auf deutsche Anschriften beschränkt. Startadresse ist das Briefpapier, Ziel der aktuelle Kontakt oder die Angebotsanschrift. Gefundene Adressen und Strecke vor der Übernahme kontrollieren. Für reine Browser-Arbeitsbereiche steht die lokale Schätzung zur Verfügung.
+
+Neue Sicherungen mit Konditionen erfordern Alpha 12 oder neuer. Vor der Aktualisierung sichern.
 
 ## Neu in Alpha 11
 

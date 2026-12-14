@@ -1,9 +1,11 @@
+import type { RequestRoute } from '../invoices/distance.ts'
 import type { TeamView, TeamAction } from '../permissions/team.ts'
 import { schema, type Action, type State, check } from '../core/schema.ts'
 import type { Actor } from '../permissions/index.ts'
 import type { WorkspaceSummary } from '../reporting/index.ts'
 export interface Client {
-  load(): Promise<{ actor: Actor; state: State; model?: string }>
+  load(): Promise<{ actor: Actor; state: State; model?: string; routing?: boolean }>
+  route?: RequestRoute
   submit(revision: number, action: Action): Promise<State>
   explain(
     question: string,
@@ -36,6 +38,7 @@ export const api = (token: string, base = '/api', tenant?: string): Client => {
     return result
   }
   return {
+    route: (from, to) => request('/route', { from, to, tenant, confirm: true }),
     async explain(question, month, revision, preview, model) {
       return (
         await request('/assistant', {
@@ -53,10 +56,10 @@ export const api = (token: string, base = '/api', tenant?: string): Client => {
     modify: (input) => request('/team', input),
     list: () => request('/workspaces'),
     select: (key) => api(token, base, key),
-    async load(): Promise<{ actor: Actor; state: State; model?: string }> {
-      const { actor, state, model } = await request('/state')
+    async load(): Promise<{ actor: Actor; state: State; model?: string; routing?: boolean }> {
+      const { actor, state, model, routing } = await request('/state')
       check(tenant === undefined || actor.tenant === tenant, 'Firma prüfen')
-      return { actor, model, state: schema.parse(state) }
+      return { actor, model, routing, state: schema.parse(state) }
     },
     async submit(revision: number, action: Action) {
       return schema.parse(await request('/actions', { revision, action, tenant }))

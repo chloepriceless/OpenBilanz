@@ -1,3 +1,4 @@
+import { Routing } from './distance.tsx'
 import { months } from './months.ts'
 import { Archive } from './archive.tsx'
 import { RuleForm } from './rules.tsx'
@@ -102,6 +103,7 @@ function App() {
     [remote, setRemote] = useState<ReturnType<typeof api>>()
   const [linkTarget, setTarget] = useState<string>()
   const [focusedDoc, focusDoc] = useState<string>()
+  const [routing, enableRouting] = useState(false)
   const [model, setModel] = useState<string>()
   const [annual, toggleAnnual] = useState(false)
   const [guide, move] = useState(-1)
@@ -223,6 +225,7 @@ function App() {
     toggleAnnual(false)
     move(-1)
     setModel(response.model)
+    enableRouting(!!response.routing)
     setRemote(client.select(response.actor.tenant))
     go('Übersicht')
   }
@@ -236,6 +239,7 @@ function App() {
         if (response) {
           setActor(response.actor)
           setModel(response.model)
+          enableRouting(!!response.routing)
         }
         set(result)
         setError('')
@@ -325,7 +329,7 @@ function App() {
       </button>
     </React.Fragment>
   ))
-  return (
+  const shell = (
     <div className={'shell ' + (collapsed ? 'collapsed ' : '') + (mobile ? 'opened' : '')}>
       {mobile && (
         <button className="backdrop" aria-label="Menü schließen" onClick={() => menu(false)} />
@@ -348,7 +352,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 11</small>
+              <small>OpenBilanz 3.0 · Alpha 12</small>
             </span>
           </button>
           <small>
@@ -681,6 +685,7 @@ function App() {
       )}
     </div>
   )
+  return <Routing.Provider value={routing ? remote?.route : undefined}>{shell}</Routing.Provider>
 }
 createRoot(document.getElementById('root')!).render(<App />)
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname.startsWith('/v3/'))

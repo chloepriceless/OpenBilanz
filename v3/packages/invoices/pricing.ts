@@ -19,7 +19,26 @@ export const material = z.discriminatedUnion('method', [
   z.strictObject({ method: z.literal('margin'), bps: z.int().min(0).max(9999) }),
   z.strictObject({ method: z.literal('markup'), bps: z.int().min(0).max(999999) }),
 ])
+export const group = z.strictObject({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+  name: z.string().trim().min(1).max(64),
+  prefix: z.string().trim().min(1).max(40).optional(),
+  rule: material,
+})
+export type Group = z.infer<typeof group>
+export const groups = z
+  .array(group)
+  .max(50)
+  .refine((rows) => {
+    const prefixes = rows.flatMap((r) => (r.prefix ? [r.prefix.toLowerCase()] : []))
+    return (
+      new Set(rows.map((r) => r.id)).size === rows.length &&
+      new Set(rows.map((r) => r.name.toLowerCase())).size === rows.length &&
+      new Set(prefixes).size === prefixes.length
+    )
+  }, 'Warengruppen und Präfixe müssen eindeutig sein.')
 export const pricing = z.strictObject({
+  groups: groups.optional(),
   material: material.optional(),
   travel,
   rate: z.int().min(0).max(100).optional(),
@@ -50,4 +69,31 @@ export function tripCost(t: Travel) {
   const minimumExtra = Math.max(0, t.minimumCents - subtotal)
   const total = subtotal + minimumExtra + t.extrasCents
   return { distance, minutes, billed, mileage, time, minimumExtra, total }
+}
+
+// A catalogue assignment takes precedence over the longest matching SKU prefix.
+export function matchGroup(
+  groups: Group[],
+  sku: string,
+  articles: { sku?: string; groupId?: string; archived?: boolean }[]
+) {
+  if (!groups.length) return
+  const code = sku.trim().toLowerCase()
+  if (!code) return
+  const assigned = articles.find((a) => !a.archived && a.sku?.toLowerCase() === code)?.groupId
+  return (
+    groups.find((g) => g.id === assigned) ??
+    groups
+      .filter((g) => g.prefix && code.startsWith(g.prefix.toLowerCase()))
+      .sort((a, b) => b.prefix!.length - a.prefix!.length)[0]
+  )
+}
+export function discountedCents(listCents: number, bps: number) {
+  return Math.floor((listCents * (10000 - bps) + 5000) / 10000)
+}
+export function discountRate(s: string) {
+  const raw = s.trim().replace(',', '.')
+  if (!raw) return 0
+  if (!/^\d{1,2}(?:\.\d{1,2})?$/.test(raw)) throw Error('Rabatt zwischen 0 und 99,99 % eingeben.')
+  return Math.round(Number(raw) * 100)
 }

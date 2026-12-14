@@ -5,6 +5,7 @@ const pkgs = JSON.parse(
   execFileSync('pnpm', ['licenses', 'list', '--prod', '--json'], { encoding: 'utf8' })
 )
 const content = [
+  'German postcode centroids · GeoNames https://www.geonames.org/ · https://download.geonames.org/export/zip/DE.zip · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · averaged and rounded per postal code by OpenBilanz',
   'OpenBilanz 3.0 · https://github.com/chloepriceless/OpenBilanz',
   readFileSync('../LICENSE', 'utf8'),
 ]

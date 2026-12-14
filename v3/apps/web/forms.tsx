@@ -105,7 +105,7 @@ export function Form({
           })
           break
         case 'Rechnung': {
-          const result = parseLines(lines)
+          const result = parseLines(lines, chosen?.discount, f.direction !== 'in')
           check(
             !lines.length || result,
             'Bitte Platzhalter ersetzen und alle Positionen und Mengen prüfen.'
@@ -268,6 +268,7 @@ export function Form({
               <select
                 value={selected}
                 onChange={(e) => {
+                  setLines(lines.map((l) => ({ ...l, rebate: undefined })))
                   setSelected(e.target.value)
                   const c = active.find((c) => c.id === e.target.value)
                   if (c && c.kind !== 'Beides')
@@ -297,6 +298,7 @@ export function Form({
           {input('text', 'Leistung oder Referenz')}
           <LineEditor
             s={s}
+            customer={chosen}
             cart={importing}
             show={showImport}
             outgoing={(watch('direction') ?? (partner?.kind === 'Lieferant' ? 'in' : 'out')) === 'out'}

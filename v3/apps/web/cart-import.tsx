@@ -1,5 +1,5 @@
 import { MaterialFields, parseRule, materialInput } from './pricing.tsx'
-import { saleCents } from '../../packages/invoices/pricing.ts'
+import { saleCents, matchGroup, discountedCents } from '../../packages/invoices/pricing.ts'
 import type { State } from '../../packages/core/schema.ts'
 import { useState } from 'react'
 import { Button, download, money } from '../../packages/ui/index.tsx'
@@ -19,6 +19,7 @@ type Sheet = ReturnType<typeof readCart>
 export function CartImport({
   s,
   outgoing,
+  discountBps = 0,
   capacity,
   lines,
   update,
@@ -27,12 +28,15 @@ export function CartImport({
 }: {
   s: State
   outgoing: boolean
+  discountBps?: number
   capacity: number
   lines: Input[]
   update: (lines: Input[]) => void
   insert: (items: Input[]) => void
   close: () => void
 }) {
+  const groups = outgoing ? (s.pricing?.groups ?? []) : []
+  const [choices, assign] = useState<Record<number, string>>({})
   const defaults = outgoing ? s.pricing?.material : undefined
   const [sheet, set] = useState<Sheet>(),
     [error, warn] = useState(''),
@@ -48,6 +52,7 @@ export function CartImport({
   const [source, choose] = useState('')
   async function read(key: string, file?: File) {
     set(undefined)
+    assign({})
     choose(key)
     confirmPrice(false)
     warn('')
@@ -103,8 +108,19 @@ export function CartImport({
     sheet.mapping.price >= 0 &&
     !/netto|net\s*price|net\s*unit|^ek$/i.test(sheet.headers[sheet.mapping.price])
   const calc = parseRule(rule)
-  const price = (r: CartItem) =>
-    calc && (!ambiguous || confirmed) && r.purchase ? (saleCents(r.purchase, calc) ?? 0) : 0
+  const assigned = new Map(
+    items.map((r, j) => [
+      r,
+      choices[j] === undefined
+        ? matchGroup(groups, r.sku, s.articles)
+        : groups.find((g) => g.id === choices[j]),
+    ])
+  )
+  const groupFor = (r: CartItem) => assigned.get(r)
+  const price = (r: CartItem) => {
+    const active = groupFor(r)?.rule ?? calc
+    return active && (!ambiguous || confirmed) && r.purchase ? (saleCents(r.purchase, active) ?? 0) : 0
+  }
   const selected = items.filter((_, idx) => !skip.includes(idx))
   function match(item: CartItem) {
     if (!item.sku || items.filter((r) => r.sku === item.sku).length !== 1) return
@@ -200,6 +216,7 @@ export function CartImport({
                       onChange={(e) => {
                         set({ ...sheet, mapping: { ...sheet.mapping, [k]: +e.target.value } })
                         omit([])
+                        assign({})
                         confirmPrice(false)
                       }}
                     >
@@ -256,7 +273,10 @@ export function CartImport({
                     {numberText(defaults.bps / 100)} %.{' '}
                   </>
                 )}
-                Leer lässt den Verkaufspreis offen. Mit 0 übernimmst du den Einkaufspreis.
+                {!!groups.length && (
+                  <>Bei zugeordneten Positionen hat die gewählte Warengruppe Vorrang. </>
+                )}
+                Ohne Prozentsatz bleibt der Verkaufspreis offen. Mit 0 übernimmst du den Einkaufspreis.
                 Lieferanten-Artikelnummern erscheinen auf dem Dokument und können entfernt werden.
               </small>
               {items.length > 1 && (
@@ -267,26 +287,46 @@ export function CartImport({
               )}
               <div className="cart-rows">
                 {items.map((r, j) => (
-                  <label className="check" key={j}>
-                    <input
-                      type="checkbox"
-                      checked={!skip.includes(j)}
-                      onChange={(e) =>
-                        omit(e.target.checked ? skip.filter((i) => i !== j) : [...skip, j])
-                      }
-                    />
-                    <span>
-                      {r.quantity} {units[r.measure]} · {r.text}
-                      <small>
-                        {r.sku} · EK{' '}
-                        {r.purchase
-                          ? r.purchase.toLocaleString('de-DE', { maximumFractionDigits: 6 }) + ' €'
-                          : 'offen'}{' '}
-                        {match(r)?.unit && <>· Bisher {match(r)?.unit} € </>}· VK{' '}
-                        {price(r) ? money(price(r)) : 'offen'}
-                      </small>
-                    </span>
-                  </label>
+                  <div key={j} className="cart-row">
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={!skip.includes(j)}
+                        onChange={(e) =>
+                          omit(e.target.checked ? skip.filter((i) => i !== j) : [...skip, j])
+                        }
+                      />
+                      <span>
+                        {r.quantity} {units[r.measure]} · {r.text}
+                        <small>
+                          {r.sku} · EK{' '}
+                          {r.purchase
+                            ? r.purchase.toLocaleString('de-DE', { maximumFractionDigits: 6 }) + ' €'
+                            : 'offen'}{' '}
+                          {match(r)?.unit && <>· Bisher {match(r)?.unit} € </>}· VK{' '}
+                          {price(r) ? money(price(r)) : 'offen'}
+                          {!!discountBps && !!price(r) && (
+                            <> · nach Kundenrabatt {money(discountedCents(price(r), discountBps))}</>
+                          )}
+                        </small>
+                      </span>
+                    </label>
+                    {!!groups.length && (
+                      <select
+                        aria-label={'Warengruppe Position ' + (j + 1)}
+                        value={groupFor(r)?.id ?? ''}
+                        onChange={(e) => assign({ ...choices, [j]: e.target.value })}
+                      >
+                        <option value="">Allgemeine Kalkulation</option>
+                        {groups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name} · {g.rule.method === 'margin' ? 'Marge' : 'Aufschlag'}{' '}
+                            {numberText(g.rule.bps / 100)} %
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 ))}
               </div>
               {overlaps && (

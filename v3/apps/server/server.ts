@@ -1,3 +1,4 @@
+import { drivingRoute, routeRequest } from './routes.ts'
 import { managed, team, modifyTeam } from './team.ts'
 import { teamAction } from '../../packages/permissions/team.ts'
 import type { Directory } from '../../packages/database/team.ts'
@@ -29,6 +30,10 @@ export async function createServer(db: Store & { directory?: Directory }, accoun
   const app = Fastify({ bodyLimit: 9_000_000 })
   const external = oauth()
   const model = modelConfig()
+  const routeToken = process.env.OB_GRAPHHOPPER_KEY?.trim(),
+    routeTenant = process.env.OB_GRAPHHOPPER_TENANT
+  const canRoute = (tenant: string, role: string) =>
+    !!routeToken && tenant === routeTenant && role !== 'read'
   const explainRequest = askSchema.extend({
     tenant: key,
     revision: z.int().nonnegative(),
@@ -86,6 +91,19 @@ export async function createServer(db: Store & { directory?: Directory }, accoun
           responses: {
             200: { description: 'Kanzlei-ZIP ohne Belegdateien', content: { 'application/zip': {} } },
             403: { description: 'Keine Monatsfreigabe' },
+          },
+        },
+      },
+      '/api/route': {
+        parameters: [tenantHeader],
+        post: {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: z.toJSONSchema(routeRequest) } },
+          },
+          responses: {
+            200: { description: 'Einfache Strecke in Metern und Fahrzeit in Minuten' },
+            403: { description: 'Keine Routenfreigabe' },
           },
         },
       },
@@ -192,6 +210,22 @@ export async function createServer(db: Store & { directory?: Directory }, accoun
         }
         return results
       }
+      if (route === 'route' && req.method === 'POST') {
+        if (!routeToken || !canRoute(actor.tenant, actor.role))
+          return reply.code(403).send({ error: 'Routenberechnung nicht freigegeben.' })
+        const r = routeRequest.parse(req.body)
+        if (r.tenant !== actor.tenant) return reply.code(403).send({ error: 'Firma prüfen.' })
+        const s = await db.read(actor.tenant)
+        if (!s?.stationery || JSON.stringify(s.stationery.address) !== JSON.stringify(r.from))
+          return reply.code(409).send({ error: 'Startadresse im Briefpapier prüfen.' })
+        try {
+          return await drivingRoute(routeToken, r.from, r.to)
+        } catch {
+          return reply.code(502).send({
+            error: 'Keine eindeutige Route verfügbar. Adressen prüfen oder manuell eintragen.',
+          })
+        }
+      }
       if (route === 'assistant' && req.method === 'POST') {
         if (!model || model.tenant !== actor.tenant)
           return reply.code(403).send({ error: 'Kein Modell freigegeben' })
@@ -217,7 +251,12 @@ export async function createServer(db: Store & { directory?: Directory }, accoun
       if (route === 'state' && req.method === 'GET') {
         const state = await db.read(actor.tenant)
         return state
-          ? { state, actor, model: model?.tenant === actor.tenant ? model.label : undefined }
+          ? {
+              state,
+              actor,
+              routing: canRoute(actor.tenant, actor.role) || undefined,
+              model: model?.tenant === actor.tenant ? model.label : undefined,
+            }
           : reply.code(404).send({ error: 'Mandant fehlt' })
       }
       if (route === 'actions' && req.method === 'POST') {

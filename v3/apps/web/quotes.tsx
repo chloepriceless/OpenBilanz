@@ -20,10 +20,19 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
   const [contact, select] = useState(source?.contactId ?? '')
   const available = s.contacts.filter((c) => !c.archived && c.kind !== 'Lieferant')
   const c = available.find((x) => x.id === contact)
+  const [edited, revise] = useState<Partial<Quote['address']>>({})
+  const initial =
+    contact === source?.contactId || (!contact && !source?.contactId) ? source?.address : c?.address
+  const destination = { street: '', zip: '', city: '', ...initial, ...edited }
   const date = today().startsWith(s.year + '-') ? today() : s.year + '-01-01'
   return (
     <Panel title={convert ? 'Rechnung aus Angebot' : 'Angebot erstellen'} onClose={close}>
       <form
+        onChange={(e) => {
+          const el = e.target
+          if (el instanceof HTMLInputElement && ['street', 'zip', 'city'].includes(el.name))
+            revise({ ...edited, [el.name]: el.value })
+        }}
         onSubmit={async (e) => {
           e.preventDefault()
           if (cart || busy) return
@@ -31,7 +40,7 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
           wait(true)
           warn('')
           try {
-            const result = parseLines(lines)
+            const result = parseLines(lines, c?.discount)
             check(result, 'Bitte alle Positionen ausfüllen und Platzhalter ersetzen.')
             if (convert && source)
               await save({ type: 'convertQuote', id: source.id, due: f.due, lines: result.items })
@@ -95,7 +104,14 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
             {!!available.length && (
               <label>
                 Kundenkontakt
-                <select value={contact} onChange={(e) => select(e.target.value)}>
+                <select
+                  value={contact}
+                  onChange={(e) => {
+                    change(lines.map((l) => ({ ...l, rebate: undefined })))
+                    select(e.target.value)
+                    revise({})
+                  }}
+                >
                   <option value="">Manuell eingeben</option>
                   {available.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -111,21 +127,23 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
                 <input name="customer" required defaultValue={source?.customer} />
               </label>
             )}
-            <Address
-              key={contact}
-              value={
-                contact === source?.contactId || (!contact && !source?.contactId)
-                  ? source?.address
-                  : c?.address
-              }
-            />
+            <Address key={contact} value={initial} />
             <label>
               Betreff
               <input name="description" required defaultValue={source?.description} />
             </label>
           </>
         )}
-        <LineEditor s={s} outgoing lines={lines} change={change} cart={cart} show={show} />
+        <LineEditor
+          s={s}
+          customer={c}
+          destination={destination}
+          outgoing
+          lines={lines}
+          change={change}
+          cart={cart}
+          show={show}
+        />
         {error && <p role="alert">{error}</p>}
         <Button type="submit" className="primary" disabled={busy || cart}>
           {convert ? 'Rechnungsentwurf anlegen' : 'Angebot speichern'}

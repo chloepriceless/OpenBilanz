@@ -1,4 +1,4 @@
-import { tripCost } from './pricing.ts'
+import { tripCost, discountedCents } from './pricing.ts'
 import { calendar, plusDays } from '../automation/calendar.ts'
 import type { State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -45,6 +45,9 @@ export function lineLabel(line: Line) {
     line.workedOn?.split('-').reverse().join('.'),
     line.sku,
     line.text,
+    line.discount
+      ? 'inkl. ' + String(line.discount.bps / 100).replace('.', ',') + ' % Rabatt'
+      : undefined,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -64,6 +67,9 @@ export function totals(lines: Line[]) {
   for (const line of lines) {
     const value = lineNet(line)
     if (
+      (line.discount &&
+        (line.travel ||
+          discountedCents(line.discount.listCents, line.discount.bps) !== line.unitCents)) ||
       (line.travel &&
         (line.labor ||
           line.measure !== 'C62' ||
@@ -101,6 +107,11 @@ export const reference = (i: Pick<Invoice, 'number' | 'customer' | 'direction'>)
 export const payments = (i: Invoice) => [...(i.instalments ?? []), ...(i.paidBy ? [i.paidBy] : [])]
 
 export function consistent(s: State) {
+  if (
+    s.articles.some((a) => a.groupId && !s.pricing?.groups?.some((g) => g.id === a.groupId)) ||
+    s.contacts.some((c) => c.kind === 'Lieferant' && c.discount)
+  )
+    return false
   const quoteNumbers = new Set<string>(),
     linked = new Set<string>()
   if (new Set(s.quotes.map((q) => q.id)).size !== s.quotes.length) return false

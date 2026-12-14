@@ -1,3 +1,4 @@
+import { conditions } from './conditions-browser.ts'
 import { PDFDocument } from 'pdf-lib'
 import { readFile } from 'node:fs/promises'
 import { strict as assert } from 'node:assert'
@@ -195,4 +196,5 @@ export async function sales(page: Page) {
   await click('Rechnungen')
   await click('Angebote')
   await page.getByText('In Rechnung übernommen', { exact: true }).waitFor()
+  await conditions(page)
 }

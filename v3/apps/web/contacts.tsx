@@ -1,3 +1,4 @@
+import { discountRate } from '../../packages/invoices/pricing.ts'
 import { Partners } from './partners.tsx'
 import { useState } from 'react'
 import { Plus, Users } from 'lucide-react'
@@ -20,6 +21,7 @@ export function Contacts({
   open: (id: string) => void
   start?: (c: Contact) => void
 }) {
+  const [supplier, setSupplier] = useState(false)
   const [edit, show] = useState<Contact | 'new'>(),
     [query, search] = useState(''),
     [kind, filter] = useState(''),
@@ -47,6 +49,7 @@ export function Contacts({
               className="primary"
               onClick={() => {
                 warn('')
+                setSupplier(false)
                 show('new')
               }}
             >
@@ -102,6 +105,12 @@ export function Contacts({
                   </p>
                 )}
                 <small>{[c.email, c.phone].filter(Boolean).join(' · ')}</small>
+                {c.discount && (
+                  <small>
+                    Kundenrabatt · {String(c.discount.bps / 100).replace('.', ',')} % auf Material
+                    {c.discount.labor ? ' und Arbeitszeit' : ''}
+                  </small>
+                )}
                 {c.notes && <p>{c.notes}</p>}
               </div>
               <div>
@@ -121,6 +130,7 @@ export function Contacts({
                     <Button
                       onClick={() => {
                         warn('')
+                        setSupplier(c.kind === 'Lieferant')
                         show(c)
                       }}
                     >
@@ -154,16 +164,19 @@ export function Contacts({
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const { name, kind, street, zip, city, email, phone, notes } = readForm(e.currentTarget)
+              const { name, kind, street, zip, city, email, phone, notes, discount, includeLabor } =
+                readForm(e.currentTarget)
               warn('')
               try {
                 if ((street || zip || city) && !(street && zip && city))
                   throw Error('Anschrift vollständig ausfüllen oder leer lassen.')
+                const bps = discountRate(discount ?? '')
                 await save({
                   type: 'contact',
                   id: original?.id,
                   payload: {
                     name,
+                    discount: bps ? { bps, labor: includeLabor === 'on' } : undefined,
                     kind: kind as Contact['kind'],
                     address: street ? { street, zip, city } : undefined,
                     email,
@@ -183,12 +196,43 @@ export function Contacts({
             </label>
             <label>
               Kontaktart
-              <select name="kind" defaultValue={original?.kind}>
+              <select
+                name="kind"
+                onChange={(e) => setSupplier(e.target.value === 'Lieferant')}
+                defaultValue={original?.kind}
+              >
                 <option>Kunde</option>
                 <option>Lieferant</option>
                 <option value="Beides">Kunde und Lieferant</option>
               </select>
             </label>
+            {!supplier && (
+              <div className="stack note">
+                <label>
+                  Kundenrabatt (%)
+                  <input
+                    name="discount"
+                    inputMode="decimal"
+                    placeholder="0"
+                    defaultValue={
+                      original?.discount ? String(original.discount.bps / 100).replace('.', ',') : ''
+                    }
+                  />
+                </label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    name="includeLabor"
+                    defaultChecked={original?.discount?.labor}
+                  />
+                  Auch auf Arbeitszeit anwenden
+                </label>
+                <small>
+                  Gilt für neue Material- und Freitextpositionen in Angeboten und Kundenrechnungen.
+                  Anfahrt ist ausgenommen.
+                </small>
+              </div>
+            )}
             <Address optional value={original?.address} />
             <label>
               E-Mail

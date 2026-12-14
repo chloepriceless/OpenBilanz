@@ -113,6 +113,10 @@ export function change(state: State, input: Action, actor: Actor) {
         break
       }
       case 'pricing':
+        check(
+          s.articles.every((x) => !x.groupId || a.payload.groups?.some((g) => g.id === x.groupId)),
+          'Zugeordnete Warengruppen zuerst in den Artikeln ändern.'
+        )
         s.pricing = a.payload
         description = 'Kalkulation für Material und Anfahrt geändert'
         break
@@ -129,6 +133,10 @@ export function change(state: State, input: Action, actor: Actor) {
         description = 'Angebot als Rechnungsentwurf übernommen'
         break
       case 'article': {
+        check(
+          !a.payload.groupId || s.pricing?.groups?.some((g) => g.id === a.payload.groupId),
+          'Warengruppe prüfen.'
+        )
         check(
           !s.articles.some(
             (x) =>
@@ -154,7 +162,15 @@ export function change(state: State, input: Action, actor: Actor) {
           ),
           'Kontaktname bereits vergeben'
         )
-        if (a.id) Object.assign(get(s.contacts, a.id), a.payload, { address: a.payload.address })
+        check(
+          !a.payload.discount || a.payload.kind !== 'Lieferant',
+          'Kundenrabatt ist nur für Kunden möglich.'
+        )
+        if (a.id)
+          Object.assign(get(s.contacts, a.id), a.payload, {
+            address: a.payload.address,
+            discount: a.payload.discount,
+          })
         else s.contacts.push({ id: ref, ...a.payload })
         description = (a.id ? 'Kontakt geändert · ' : 'Kontakt angelegt · ') + a.payload.name
         break

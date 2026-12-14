@@ -1891,3 +1891,50 @@ th:last-child {
     width: 100%;
   }
 }
+.group-editor,
+.distance[open] {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+  min-width: 0;
+}
+.group-editor .pair,
+.rebate-row,
+.distance .pair {
+  display: grid;
+  align-items: end;
+  gap: 12px;
+}
+.group-editor input,
+.group-editor select,
+.distance input,
+.cart-row select {
+  min-width: 0;
+  max-width: 100%;
+}
+.distance > .stack {
+  margin-top: 12px;
+}
+.distance fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.cart-row select {
+  margin: 5px 0 10px;
+  width: 100%;
+}
+.rebate-row .btn {
+  font-size: 12px;
+  padding: 5px 8px;
+  margin-top: 4px;
+}
+.rebate-row b {
+  display: block;
+}
+@media (max-width: 520px) {
+  .group-editor .pair {
+    grid-template-columns: 1fr;
+  }
+}

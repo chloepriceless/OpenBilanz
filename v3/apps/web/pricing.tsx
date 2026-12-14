@@ -11,7 +11,7 @@ import {
   type Pricing,
   type Travel,
 } from '../../packages/invoices/pricing.ts'
-import type { State } from '../../packages/core/schema.ts'
+import { id, type State } from '../../packages/core/schema.ts'
 import { errorText } from './letters.tsx'
 import type { Save } from './forms.tsx'
 
@@ -268,6 +268,17 @@ export function TravelFields({
 
 export function PricingSettings({ s, save, approve }: { s: State; save: Save; approve: boolean }) {
   const [rule, set] = useState(() => materialInput(s.pricing?.material))
+  const [rows, editGroups] = useState(() =>
+    (s.pricing?.groups ?? []).map((g) => ({
+      id: g.id,
+      name: g.name,
+      prefix: g.prefix ?? '',
+      rule: materialInput(g.rule),
+    }))
+  )
+  function edit(index: number, fields: Partial<(typeof rows)[number]>) {
+    editGroups(rows.map((g, i) => (index === i ? { ...g, ...fields } : g)))
+  }
   const [trip, change] = useState(() => travelInput(s.pricing?.travel))
   const [rate, tax] = useState(String(s.pricing?.rate ?? ''))
   const [example, enter] = useState('80')
@@ -278,6 +289,9 @@ export function PricingSettings({ s, save, approve }: { s: State; save: Save; ap
     vk = m ? saleCents(cost / 100, m) : null
   const travelData = parseTravel(trip)
   const parsed = pricing.safeParse({
+    groups: rows.length
+      ? rows.map((g) => ({ ...g, prefix: g.prefix.trim() || undefined, rule: parseRule(g.rule) }))
+      : undefined,
     material: m,
     travel: travelData,
     rate: rate === '' ? undefined : scaled(rate, 0),
@@ -356,6 +370,71 @@ export function PricingSettings({ s, save, approve }: { s: State; save: Save; ap
             Der Beispielpreis wird nicht gespeichert. Auf Kundendokumenten erscheinen nur die
             Verkaufspreise.
           </small>
+          <div className="row">
+            <h3>Warengruppen</h3>
+            <Button
+              disabled={rows.length >= 50}
+              onClick={() =>
+                editGroups([
+                  ...rows,
+                  { id: id(), name: '', prefix: '', rule: { method: 'margin', percent: '' } },
+                ])
+              }
+            >
+              Gruppe hinzufügen
+            </Button>
+          </div>
+          <small>
+            Pro Warengruppe gilt ein eigener Prozentsatz. Der Import prüft zuerst die Artikelnummer im
+            Stamm, dann das längste passende Präfix. Ohne Treffer gilt die allgemeine Vorgabe.
+          </small>
+          {rows.map((g, i) => {
+            const used = s.articles.filter((a) => a.groupId === g.id).length
+            return (
+              <div key={g.id} className="stack group-editor">
+                <div className="pair">
+                  <label>
+                    Warengruppe
+                    <input
+                      required
+                      maxLength={64}
+                      value={g.name}
+                      placeholder="z. B. Ventile"
+                      onChange={(e) => edit(i, { name: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Artikelpräfix (optional)
+                    <input
+                      maxLength={40}
+                      value={g.prefix}
+                      placeholder="z. B. V-"
+                      onChange={(e) => edit(i, { prefix: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <MaterialFields value={g.rule} change={(rule) => edit(i, { rule })} />
+                <div className="row">
+                  <small>
+                    {used
+                      ? used + ' Artikel zugeordnet · vor dem Entfernen lösen'
+                      : 'Keine festen Zuordnungen'}
+                  </small>
+                  <Button
+                    disabled={!!used}
+                    onClick={() => editGroups(rows.filter((x) => x.id !== g.id))}
+                  >
+                    Gruppe entfernen
+                  </Button>
+                </div>
+              </div>
+            )
+          })}
+          {!parsed.success && parsed.error.issues.some((e) => e.path[0] === 'groups') && (
+            <small role="alert">
+              Je Gruppe Name und Prozentsatz angeben. Namen und Präfixe dürfen nur einmal vorkommen.
+            </small>
+          )}
         </section>
         <section className="stack">
           <div className="tools">
