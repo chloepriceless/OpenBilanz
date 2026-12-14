@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 4
+# OpenBilanz 3.0 · Alpha 5
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,26 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 5
+
+- **Firmen** zeigt die Geschäftsjahre als getrennte Arbeitsbereiche mit Bankbestand, Entwürfen und offenen Vorgängen. Suche, Jahresfilter und Favoriten helfen beim Wechsel. Lokale Daten sind über das Browserprofil zugänglich. Im Serverbetrieb enthält die Firmenliste nur ausdrücklich freigegebene Arbeitsbereiche.
+- **Übersicht → Anpassen** bietet die Vorlagen Standard, Geschäftsführung und Buchhaltung. Drei Kennzahlen lassen sich auswählen und tauschen. Verlauf, Liquiditätsvorschau, Journal, Aufgaben und Termine lassen sich einzeln einblenden. Die Einstellungen gelten im aktuellen Browser je Arbeitsbereich und Benutzername. Die Vorschau schätzt sechs Monatsendstände auf Basis von Bankbestand, offenen Rechnungen und monatlichen Verträgen.
+- **Bank → Buchung vorschlagen** berücksichtigt zuerst die eigenen Regeln. Ohne passende Textregel vergleicht OpenBilanz frühere Buchungen desselben Geschäftsjahrs nach Zahlungsrichtung und Text, ohne Satzzeichen und alleinstehende Zahlen. Verknüpfte Banktexte haben Vorrang. Mindestens zwei frühere Buchungstage müssen dasselbe bekannte Gegenkonto ergeben. Stornos und Eröffnungssätze bleiben außen vor. Ein überschrittenes Regellimit blockiert das Lernen für diesen Umsatz. Eine Kontierung muss geprüft und freigegeben werden.
+- **MCP** liefert in `suggest_bank_matches` bei offenen Umsätzen ohne Zuordnungskandidaten gegebenenfalls `proposal` mit Konto, Soll und Haben sowie dem Regeltext (`rule`) oder der Anzahl früherer Buchungen (`history`). Der Aufruf liest nur. Das Werkzeug bleibt an eine Firma gebunden.
+- **Kanzlei** erstellt ein unverschlüsseltes ZIP für einen Monat oder das ganze Jahr. Es enthält Journal, Soll- und Habensummen pro Konto, Belegindex, vorhandene Festschreibungsnachweise und ein Manifest mit SHA-256-Prüfsummen. Belegdateien und EXTF-Stapel je gebuchtem Monat sind optional. Der Belegindex verweist über die Beleg-ID auf das Journal. Enthaltene Belegdateien werden vor dem Export geprüft. Nur über einen geschützten Kanal weitergeben. Ein Paket kann auch noch offene Monate enthalten.
+
+### Serverzugänge einrichten
+
+Für mehrere Firmen im bestehenden Eintrag in `OB_USERS` das optionale Feld `"workspaces":[{"tenant":"zweite-gmbh-2026","role":"read"}]` ergänzen. Die Firma muss bereits angelegt sein. Jede Firma darf nur einmal in diesem Zugang vorkommen. `GET /api/workspaces` liefert die verfügbaren Firmen und Rollen. Bei `GET /api/state` und `POST /api/actions` wählt der Header `X-OpenBilanz-Tenant` die Firma. Ohne Header gilt die Hauptfirma. Das SDK sendet bei ausgewählter Firma zusätzlich `tenant` im Schreibauftrag. Abweichungen werden abgelehnt. Die Auswahl im Browser wechselt keine MCP-Verbindung. Für jeden MCP-Mandanten einen eigenen Schlüssel verwenden.
+
+Für den eingeschränkten Kanzleiabruf einen **separaten** Zugang in `OB_USERS` mit einem eigenen zufällig erzeugten Schlüssel konfigurieren. Den Platzhalter ersetzen und den Server mit der aktualisierten Konfiguration neu starten.
+
+```json
+{"name":"Kanzlei","tenant":"zweite-gmbh-2026","role":"advisor","token":"<neuer Schlüssel>","advisorPeriods":["2026-02","2026-03"]}
+```
+
+Dieser Schlüssel erlaubt nur `GET /api/advisor/2026-02` und `GET /api/advisor/2026-03` mit Bearer-Authentifizierung. Jede Anfrage liefert ein neues Monatspaket ohne Originaldateien oder DATEV-Stapel. Die Freigabe gilt bis zur Änderung der Konfiguration und umfasst spätere Buchungen dieser Monate. Für einen unveränderlichen Stand das erzeugte Paket separat archivieren. Zum Entziehen des Zugangs den gesamten Eintrag entfernen. Die eigenständige Rolle `advisor` verlangt mindestens eine Monatsfreigabe. Zusätzliche Felder wie `workspaces` oder `mcpOnly` sind für diese Rolle gesperrt.
 
 ## Neu in Alpha 4
 

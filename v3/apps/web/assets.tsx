@@ -4,7 +4,13 @@ import { acquisitions, assetRegister, schedule } from '../../packages/accounting
 import { lookup } from '../../packages/accounting/index.ts'
 import { sum, type State, type Entry, type Action } from '../../packages/core/schema.ts'
 import { Button, day, money } from '../../packages/ui/index.tsx'
-type Props = { s: State; doIt: (a: Action) => void; approve: boolean; show: (p: string) => void }
+type Props = {
+  canDraft: boolean
+  s: State
+  doIt: (a: Action) => void
+  approve: boolean
+  show: (p: string) => void
+}
 function Setup({ e, doIt }: { e: Entry; doIt: Props['doIt'] }) {
   const [life, set] = useState(''),
     [name, rename] = useState(e.text.slice(0, 120))
@@ -47,7 +53,7 @@ function Setup({ e, doIt }: { e: Entry; doIt: Props['doIt'] }) {
     </div>
   )
 }
-export function Assets({ s, approve, show, doIt }: Props) {
+export function Assets({ canDraft, s, approve, show, doIt }: Props) {
   const register = assetRegister(s),
     available = acquisitions(s)
   return (
@@ -130,10 +136,12 @@ export function Assets({ s, approve, show, doIt }: Props) {
         <section>
           <div className="row">
             <h2>Anschaffungen</h2>
-            <Button onClick={() => show('Buchung')}>
-              <Plus />
-              Buchung
-            </Button>
+            {canDraft && (
+              <Button onClick={() => show('Buchung')}>
+                <Plus />
+                Buchung
+              </Button>
+            )}
           </div>
           <p>Zugänge im Soll auf 0100, 0135, 0400, 0440, 0500, 0520, 0540 und 0650.</p>
           {available.map((e) =>

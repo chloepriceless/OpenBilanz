@@ -3,7 +3,7 @@ import { occurrences } from '../../packages/automation/recurring.ts'
 import { suggestion } from '../../packages/documents/suggestions.ts'
 import { annualReview } from '../../packages/reporting/annual.ts'
 import { assetRegister } from '../../packages/accounting/assets.ts'
-import { reconciliation } from '../../packages/banking/index.ts'
+import { bankSuggestions } from '../../packages/automation/index.ts'
 import { version } from '../../packages/core/version.ts'
 import { closingReport } from '../../packages/reporting/closing.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -117,9 +117,9 @@ export function tools(store: Store, actor: Actor) {
   )
   query(
     'suggest_bank_matches',
-    'Unverbundene Bankumsätze mit Kandidaten. entry kennzeichnet eindeutige Treffer. Keine Übernahme.',
+    'Unverbundene Bankumsätze mit Kandidaten. entry markiert eindeutige Treffer. proposal enthält die Kontierung aus einer Regel oder früheren Buchungen (history = Anzahl). Keine Übernahme.',
     slice,
-    (s, p) => reconciliation(s).slice(p.offset, p.offset + p.limit)
+    (s, p) => bankSuggestions(s).slice(p.offset, p.offset + p.limit)
   )
   view('get_tasks', 'Offene Aufgaben, Fälligkeiten und Arbeitsvorrat der Firma', (s) => workload(s))
   query('list_recurring', 'Serien mit Terminen und Entwurfsstatus', slice, (s, p) =>

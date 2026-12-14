@@ -1,3 +1,7 @@
+import { Companies } from './companies.tsx'
+import { Advisor } from './advisor.tsx'
+import { Settings, useLayout } from './dashboard-settings.tsx'
+import { workspaceSummary } from '../../packages/reporting/index.ts'
 import { Tasks } from './tasks.tsx'
 import { nextYear } from '../../packages/accounting/rollover.ts'
 import { download } from '../../packages/ui/index.tsx'
@@ -8,6 +12,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   LayoutDashboard,
+  FileArchive,
   ListChecks,
   Monitor,
   ReceiptText,
@@ -63,11 +68,12 @@ const pages = [
   ['Verzeichnis', BriefcaseBusiness, ''],
   ['Auswertungen', BarChart3, 'Abschluss'],
   ['Abschluss', PanelsTopLeft, ''],
-  ['Automationen', Workflow, 'Verwaltung'],
+  ['Kanzlei', FileArchive, ''],
+  ['Firmen', Building2, 'Verwaltung'],
+  ['Automationen', Workflow, ''],
   ['Integrationen', Plug, ''],
   ['Protokoll', History, ''],
 ] as const
-const allWidgets = ['Verlauf', 'Journal', 'Termine']
 const personal: Actor = { name: 'Lokal', role: 'owner', tenant: 'demo' }
 const fragment = new URLSearchParams(location.hash.slice(1)).get('token')
 if (fragment) history.replaceState(null, '', location.pathname + location.search)
@@ -92,7 +98,19 @@ function App() {
     [expert, mode] = useState(prefs('expert') === '1')
   const [search, query] = useState(''),
     [filters, filter] = useState({ month: 0, search: '', onlyMissing: false })
-  const [widgets, configure] = useState<string[]>(JSON.parse(prefs('widgets') || 'null') ?? allWidgets)
+  const scope = JSON.stringify([remote ? 'server' : 'local', actor.name, actor.tenant])
+  const config = useLayout(scope)
+  const epoch = useRef(0)
+  const loadCompanies = useCallback(async () => {
+    if (remote) return remote.list()
+    const result = [workspaceSummary(s, actor)]
+    for (const tenant of readKeys()) {
+      if (tenant === actor.tenant) continue
+      const state = await db.read(tenant)
+      if (state) result.push(workspaceSummary(state, { tenant, role: 'owner' }))
+    }
+    return result
+  }, [s, actor, remote])
   const [collapsed, fold] = useState(false),
     [mobile, menu] = useState(false)
   const isDemo = !remote && actor.tenant === 'demo'
@@ -121,13 +139,16 @@ function App() {
     show('Buchungsdetails')
   }
   async function open(key: string, initial?: State) {
+    const request = ++epoch.current
     if (initial) {
       await db.save(key, null, initial)
       remember('accounts', JSON.stringify([...new Set([...readKeys(), key])]))
     }
     const current = key === 'demo' ? demo() : await db.read(key)
+    if (request !== epoch.current) return
     if (!current) throw Error('Arbeitsbereich nicht gefunden')
     remember('active', key)
+    tell('')
     toggleAnnual(false)
     setRemote(undefined)
     set(current)
@@ -162,26 +183,33 @@ function App() {
       selectMonth(1)
     },
   }
-  async function connect(token: string) {
-    const client = api(token)
+  const connect = (token: string) => activate(api(token))
+  async function activate(client: ReturnType<typeof api>) {
+    const request = ++epoch.current
     const response = await client.load()
+    if (request !== epoch.current) return
+    tell('')
     setActor(response.actor)
     set(response.state)
     toggleAnnual(false)
-    setRemote(client)
+    setRemote(client.select(response.actor.tenant))
     go('Übersicht')
   }
   async function refresh() {
     if (isDemo) return
+    const request = epoch.current
     try {
-      const result = remote ? (await remote.load()).state : await db.read(actor.tenant)
-      if (result) {
+      const response = await remote?.load()
+      const result = response ? response.state : await db.read(actor.tenant)
+      if (request === epoch.current && result) {
+        if (response) setActor(response.actor)
         set(result)
         setError('')
         tell('Aktualisiert')
       }
     } catch {
-      setError('Verbindung prüfen. Der gespeicherte Stand wurde nicht verändert.')
+      if (request === epoch.current)
+        setError('Verbindung prüfen. Der gespeicherte Stand wurde nicht verändert.')
     }
   }
   useEffect(() => {
@@ -211,6 +239,7 @@ function App() {
   }, [notice])
   async function save(a: Action) {
     if (saving.current) return
+    const request = epoch.current
     saving.current = true
     try {
       const next = remote
@@ -218,6 +247,7 @@ function App() {
         : isDemo
           ? change(s, a, actor)
           : await execute(db, actor, s.revision, a)
+      if (request !== epoch.current) return
       set(next)
       setPanel('')
       setError('')
@@ -267,7 +297,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 4</small>
+              <small>OpenBilanz 3.0 · Alpha 5</small>
             </span>
           </button>
           <small>
@@ -316,7 +346,7 @@ function App() {
             )}
           </div>
         </header>
-        <main>
+        <main key={scope}>
           {isDemo && (
             <div className="demo">
               <span>Beispielmodus · Änderungen sind flüchtig.</span>
@@ -328,21 +358,47 @@ function App() {
           <div className="row heading">
             <div>
               <small>
+                {remote && actor.role === 'read' ? 'Lesezugriff · ' : ''}
                 {s.company} &nbsp; / &nbsp; {s.year}
               </small>
               <h1>{page === 'Übersicht' ? 'Finanzübersicht' : page}</h1>
             </div>
             {page === 'Übersicht' && (
-              <Button onClick={() => show('Arbeitsbereich')}>
-                <Building2 />
-                {s.year}
-                <ChevronDown />
-              </Button>
+              <div className="tools">
+                <Button onClick={() => show('Darstellung')}>
+                  <SlidersHorizontal />
+                  Anpassen
+                </Button>
+                <Button onClick={() => show('Arbeitsbereich')}>
+                  <Building2 />
+                  {s.year}
+                  <ChevronDown />
+                </Button>
+              </div>
             )}
           </div>
           {error && <p role="alert">{error}</p>}
           {page === 'Übersicht' ? (
-            <Dashboard s={s} choose={pickMonth} go={go} details={inspect} widgets={widgets} />
+            <Dashboard s={s} choose={pickMonth} go={go} details={inspect} layout={config.layout} />
+          ) : page === 'Firmen' ? (
+            <Companies
+              user={actor.name}
+              active={actor.tenant}
+              remote={!!remote}
+              list={loadCompanies}
+              enter={(key) => (remote ? activate(remote.select(key)) : open(key))}
+              create={() => show('Arbeitsbereich')}
+            />
+          ) : page === 'Kanzlei' ? (
+            <Advisor
+              s={s}
+              month={month}
+              close={(m) => {
+                toggleAnnual(!m)
+                if (m) selectMonth(m)
+                go('Abschluss')
+              }}
+            />
           ) : page === 'Aufgaben' ? (
             <Tasks
               s={s}
@@ -356,7 +412,7 @@ function App() {
           ) : page === 'Journal' ? (
             <Journal key={JSON.stringify(filters)} s={s} {...filters} choose={inspect} />
           ) : page === 'Anlagen' ? (
-            <Assets s={s} approve={approve} doIt={doIt} show={show} />
+            <Assets canDraft={actor.role !== 'read'} s={s} approve={approve} doIt={doIt} show={show} />
           ) : page === 'Abschluss' ? (
             <Closing
               transfer={actor.role === 'owner' ? transfer : undefined}
@@ -384,6 +440,7 @@ function App() {
             />
           ) : (
             <Work
+              canDraft={actor.role !== 'read'}
               save={save}
               s={s}
               page={page}
@@ -417,23 +474,7 @@ function App() {
           )}
           {panel === 'Darstellung' && (
             <>
-              <h3>Dashboard</h3>
-              {allWidgets.map((w) => (
-                <label key={w} className="check">
-                  <input
-                    type="checkbox"
-                    checked={widgets.includes(w)}
-                    onChange={() => {
-                      const next = widgets.includes(w)
-                        ? widgets.filter((x) => x !== w)
-                        : [...widgets, w]
-                      remember('widgets', JSON.stringify(next))
-                      configure(next)
-                    }}
-                  />
-                  {w}
-                </label>
-              ))}
+              <Settings {...config} />
               <h3>Buchhaltung</h3>
               <label className="check">
                 <input

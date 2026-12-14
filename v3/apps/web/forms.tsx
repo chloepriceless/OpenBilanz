@@ -172,6 +172,12 @@ export function Form({
               Soll / Haben
             </Button>
           </div>
+          {initial?.history && (
+            <p className="note">
+              Konto {initial.account} aus {initial.history} früheren Buchungen mit gleichem
+              Verwendungszweck und gleicher Zahlungsrichtung. Bitte prüfen.
+            </p>
+          )}
           {initial?.rule && <p>Vorschlag aus der Regel „{initial.rule}“</p>}
           {!expert && !row && (
             <div className="segments">

@@ -1,3 +1,8 @@
+import { planning } from '../../packages/reporting/plan.ts'
+import { today, sum } from '../../packages/core/schema.ts'
+import { open } from '../../packages/invoices/index.ts'
+import type { Layout } from './dashboard-settings.tsx'
+import { months } from './months.ts'
 import { workload } from '../../packages/reporting/tasks.ts'
 import {
   ArrowDownLeft,
@@ -23,19 +28,62 @@ export function Dashboard({
   go,
   choose,
   details,
-  widgets,
+  layout,
 }: {
   s: State
   go: (page: string) => void
   choose: (m: number) => void
   details: (e: Entry) => void
-  widgets: string[]
+  layout: Layout
 }) {
+  const { widgets } = layout
   const k = dashboard(s),
     recent = s.entries
       .slice()
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 5)
+  const unpaid = open(s)
+  const outstanding = (direction: 'in' | 'out') =>
+    sum(unpaid.filter((r) => r.direction === direction).map((r) => r.outstanding))
+  const cards = [
+    { label: 'Bankguthaben', hint: 'Bank · 1800', amount: k.cash, icon: Landmark, page: 'Bank' },
+    {
+      label: 'Umsatzerlöse',
+      hint: 'Geschäftsjahr ' + s.year,
+      amount: k.revenue,
+      icon: ChartSpline,
+      page: 'Auswertungen',
+    },
+    {
+      label: 'Jahresergebnis',
+      hint: 'Vorläufig · aus dem Journal',
+      amount: k.profit,
+      icon: Wallet,
+      page: 'Abschluss',
+    },
+
+    {
+      label: 'Forderungen',
+      hint: 'Offene Ausgangsrechnungen',
+      amount: outstanding('out'),
+      icon: ArrowDownLeft,
+      page: 'Rechnungen',
+    },
+    {
+      label: 'Verbindlichkeiten',
+      hint: 'Offene Eingangsrechnungen',
+      amount: outstanding('in'),
+      icon: ArrowUpRight,
+      page: 'Rechnungen',
+    },
+    {
+      label: 'Nach Zahlungsausgleich',
+      hint: 'Bank inkl. offener Rechnungen',
+      amount: k.forecast,
+      icon: Wallet,
+      page: 'Rechnungen',
+    },
+  ]
   const jobs = workload(s)
   const tasks = [
     ...(jobs.personal.length
@@ -66,37 +114,31 @@ export function Dashboard({
         </p>
       )}
       <div className="metrics">
-        {[
-          { label: 'Bankguthaben', hint: 'Bank · 1800', amount: k.cash, icon: Landmark, page: 'Bank' },
-          {
-            label: 'Umsatzerlöse',
-            hint: 'Geschäftsjahr ' + s.year,
-            amount: k.revenue,
-            icon: ChartSpline,
-            page: 'Auswertungen',
-          },
-          {
-            label: 'Jahresergebnis',
-            hint: 'Vorläufig · aus dem Journal',
-            amount: k.profit,
-            icon: Wallet,
-            page: 'Abschluss',
-          },
-        ].map((v, i) => (
-          <button className={'metric card m' + i} key={v.label} onClick={() => go(v.page)}>
-            <div className="row">
-              <span className="flex items-center gap-2">
-                <v.icon />
-                {v.label}
-              </span>
-              <ArrowUpRight />
-            </div>
-            <strong>{money(v.amount)}</strong>
-            <small>{v.hint}</small>
-          </button>
-        ))}
+        {layout.metrics
+          .map((name) => cards.find((c) => c.label === name)!)
+          .map((v, i) => (
+            <button className={'metric card m' + i} key={v.label} onClick={() => go(v.page)}>
+              <div className="row">
+                <span className="flex items-center gap-2">
+                  <v.icon />
+                  {v.label}
+                </span>
+                <ArrowUpRight />
+              </div>
+              <strong>{money(v.amount)}</strong>
+              <small>{v.hint}</small>
+            </button>
+          ))}
       </div>
-      <div className="dashboard">
+      <div
+        className={
+          'dashboard ' +
+          (!widgets.some((w) => ['Verlauf', 'Journal', 'Liquidität'].includes(w)) ||
+          !widgets.some((w) => ['Aufgaben', 'Termine'].includes(w))
+            ? 'single'
+            : '')
+        }
+      >
         <div className="stack">
           {widgets.includes('Verlauf') && (
             <section>
@@ -113,6 +155,7 @@ export function Dashboard({
               </Suspense>
             </section>
           )}
+          {widgets.includes('Liquidität') && <Projection s={s} more={() => go('Auswertungen')} />}
           {widgets.includes('Journal') && (
             <section>
               <div className="row">
@@ -138,23 +181,25 @@ export function Dashboard({
           )}
         </div>
         <div className="stack">
-          <section>
-            <div className="row">
-              <h2>Zu erledigen</h2>
-              <span className="pill">{tasks.reduce((a, t) => a + t.n, 0)}</span>
-            </div>
-            {tasks.map((t) => (
-              <button className="listline" key={t.page} onClick={() => go(t.page)}>
-                <span className={'ico ' + t.tone}>
-                  <t.icon />
-                </span>
-                <b>{t.h}</b>
-                <span>{t.n}</span>
-                <ChevronRight />
-              </button>
-            ))}
-            <Jump text="Alle Aufgaben" onClick={() => go('Aufgaben')} />
-          </section>
+          {widgets.includes('Aufgaben') && (
+            <section>
+              <div className="row">
+                <h2>Zu erledigen</h2>
+                <span className="pill">{tasks.reduce((a, t) => a + t.n, 0)}</span>
+              </div>
+              {tasks.map((t) => (
+                <button className="listline" key={t.page} onClick={() => go(t.page)}>
+                  <span className={'ico ' + t.tone}>
+                    <t.icon />
+                  </span>
+                  <b>{t.h}</b>
+                  <span>{t.n}</span>
+                  <ChevronRight />
+                </button>
+              ))}
+              <Jump text="Alle Aufgaben" onClick={() => go('Aufgaben')} />
+            </section>
+          )}
           {widgets.includes('Termine') && (
             <section>
               <div className="row">
@@ -183,5 +228,33 @@ export function Dashboard({
         </div>
       </div>
     </>
+  )
+}
+
+function Projection({ s, more }: { s: State; more: () => void }) {
+  const rows = planning(s, today().startsWith(String(s.year)) ? today() : s.year + '-12-31')
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.balance)))
+  return (
+    <section>
+      <div className="row">
+        <h2>Liquiditätsvorschau</h2>
+        <Jump text="Zur Planung" onClick={more} />
+      </div>
+      <p>Geschätzter Bankbestand mit offenen Rechnungen und monatlichen Verträgen.</p>
+      {rows.map((r) => (
+        <div key={r.month} className="projection">
+          <span>
+            {months[Number(r.month.slice(5)) - 1]} {r.month.slice(0, 4)}
+          </span>
+          <span>
+            <i
+              className={r.balance < 0 ? 'negative' : ''}
+              style={{ width: (100 * Math.abs(r.balance)) / max + '%' }}
+            />
+          </span>
+          <b>{money(r.balance)}</b>
+        </div>
+      ))}
+    </section>
   )
 }

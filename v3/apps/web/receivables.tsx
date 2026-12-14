@@ -110,7 +110,7 @@ function Account({ s, i, approve, doIt }: { i: Invoice } & Props) {
     </div>
   )
 }
-export function Receivables({ s, approve, doIt, add }: Props & { add: () => void }) {
+export function Receivables({ s, approve, doIt, add }: Props & { add?: () => void }) {
   const [filter, set] = useState('Offen'),
     [query, search] = useState('')
   const rows = s.invoices.map((i) => ({ i, due: remaining(s, i), late: !i.paidBy && i.due < today() }))
@@ -160,10 +160,12 @@ export function Receivables({ s, approve, doIt, add }: Props & { add: () => void
       <section>
         <div className="row">
           <h2>Rechnungen und Zahlungen</h2>
-          <Button className="primary" onClick={add}>
-            <Plus />
-            Posten erfassen
-          </Button>
+          {add && (
+            <Button className="primary" onClick={add}>
+              <Plus />
+              Posten erfassen
+            </Button>
+          )}
         </div>
         <div className="tools invoice-search">
           <input

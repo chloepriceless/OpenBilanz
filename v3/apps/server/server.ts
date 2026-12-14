@@ -6,10 +6,18 @@ import { fileURLToPath } from 'node:url'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { z } from 'zod'
 import { execute, type Store } from '../../packages/core/index.ts'
-import { action, schema, check } from '../../packages/core/schema.ts'
+import { action, schema, check, key } from '../../packages/core/schema.ts'
 import { tools } from '../mcp/tools.ts'
-import { authenticate, oauth, users, type Users } from './auth.ts'
-const body = z.strictObject({ revision: z.int().nonnegative(), action })
+import { workspaceSummary } from '../../packages/reporting/index.ts'
+import { advisorZip } from '../../packages/reporting/advisor.ts'
+import { grants, advisorTenant, oauth, users, type Users } from './auth.ts'
+const tenantHeader = {
+  name: 'X-OpenBilanz-Tenant',
+  in: 'header',
+  required: false,
+  schema: { type: 'string' },
+}
+const body = z.strictObject({ revision: z.int().nonnegative(), action, tenant: key.optional() })
 export async function createServer(db: Store, accounts: Users, web = true) {
   const auth = users.parse(accounts)
   check(new Set(auth.map((a) => a.token)).size === auth.length, 'Doppelte Zugangsschlüssel')
@@ -49,7 +57,27 @@ export async function createServer(db: Store, accounts: Users, web = true) {
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
     security: [{ bearer: [] }],
     paths: {
+      '/api/workspaces': {
+        get: { responses: { 200: { description: 'Freigegebene Firmen und Kennzahlen' } } },
+      },
+      '/api/advisor/{period}': {
+        get: {
+          parameters: [
+            {
+              name: 'period',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', example: '2026-04' },
+            },
+          ],
+          responses: {
+            200: { description: 'Kanzlei-ZIP ohne Belegdateien', content: { 'application/zip': {} } },
+            403: { description: 'Keine Monatsfreigabe' },
+          },
+        },
+      },
       '/api/state': {
+        parameters: [tenantHeader],
         get: {
           responses: {
             200: {
@@ -67,6 +95,7 @@ export async function createServer(db: Store, accounts: Users, web = true) {
         },
       },
       '/api/actions': {
+        parameters: [tenantHeader],
         post: {
           requestBody: {
             required: true,
@@ -77,19 +106,50 @@ export async function createServer(db: Store, accounts: Users, web = true) {
       },
     },
   }))
+  app.get<{ Params: { period: string } }>('/api/advisor/:period', async (req, reply) => {
+    const { period } = req.params
+    const tenant = advisorTenant(
+      req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || '',
+      auth,
+      period
+    )
+    if (!tenant || req.headers['x-openbilanz-tenant'] !== undefined)
+      return reply.code(403).send({ error: 'Keine Monatsfreigabe' })
+    const s = await db.read(tenant)
+    if (!s || String(s.year) !== period.slice(0, 4))
+      return reply.code(404).send({ error: 'Zeitraum fehlt' })
+    const bytes = await advisorZip(s, Number(period.slice(5)))
+    return reply
+      .type('application/zip')
+      .header('Content-Disposition', 'attachment; filename="Kanzlei-' + period + '.zip"')
+      .send(Buffer.from(bytes))
+  })
   app.route({
     method: ['GET', 'POST'],
     url: '/api/:route',
     handler: async (req, reply) => {
-      const actor = authenticate(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || '', auth)
-      if (!actor) return reply.code(401).send({ error: 'Zugang verweigert' })
+      const access = grants(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || '', auth)
+      if (!access.length) return reply.code(401).send({ error: 'Zugang verweigert' })
+      const tenant = req.headers['x-openbilanz-tenant']
+      const actor = tenant === undefined ? access[0] : access.find((a) => a.tenant === tenant)
+      if (!actor) return reply.code(403).send({ error: 'Zugang verweigert' })
       const { route } = req.params as { route: string }
+      if (route === 'workspaces' && req.method === 'GET') {
+        const results = []
+        for (const a of access) {
+          const state = await db.read(a.tenant)
+          if (state) results.push(workspaceSummary(state, a))
+        }
+        return results
+      }
       if (route === 'state' && req.method === 'GET') {
         const state = await db.read(actor.tenant)
         return state ? { state, actor } : reply.code(404).send({ error: 'Mandant fehlt' })
       }
       if (route === 'actions' && req.method === 'POST') {
         const data = body.parse(req.body)
+        if (data.tenant !== undefined && data.tenant !== actor.tenant)
+          return reply.code(409).send({ error: 'Firma prüfen' })
         try {
           return await execute(db, actor, data.revision, data.action)
         } catch (e) {
@@ -104,7 +164,7 @@ export async function createServer(db: Store, accounts: Users, web = true) {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || ''
     const actor = external
       ? await external.verify(token).catch(() => undefined)
-      : authenticate(token, auth, true)
+      : grants(token, auth, true)[0]
     if (!actor) {
       const meta = external
         ? new URL('/.well-known/oauth-protected-resource/mcp', external.audience)
@@ -114,6 +174,11 @@ export async function createServer(db: Store, accounts: Users, web = true) {
         .code(401)
         .send({ error: 'Zugang verweigert' })
     }
+    if (
+      req.headers['x-openbilanz-tenant'] !== undefined &&
+      req.headers['x-openbilanz-tenant'] !== actor.tenant
+    )
+      return reply.code(403).send({ error: 'MCP-Zugang ist an eine Firma gebunden' })
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

@@ -1,3 +1,4 @@
+import { unzipSync, strFromU8 } from 'fflate'
 import { chromium } from 'playwright'
 import { strict as assert } from 'node:assert'
 import { createServer } from '../apps/server/server.ts'
@@ -7,8 +8,25 @@ import { readFile } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 const db = sqlite(':memory:'),
   token = randomBytes(32).toString('hex')
-await db.save('tests', null, { ...demo(), company: 'Server GmbH' })
-const app = await createServer(db, [{ name: 'Tests', token, role: 'owner', tenant: 'tests' }])
+const first = demo(2024)
+first.bank.push({
+  id: 'extra',
+  text: 'Atelier Monatsmiete 12',
+  incoming: false,
+  date: '2024-12-15',
+  cents: 170000,
+})
+await db.save('tests', null, { ...first, company: 'Server GmbH' })
+await db.save('second', null, { ...demo(), company: 'Zweite GmbH' })
+const app = await createServer(db, [
+  {
+    name: 'Tests',
+    token,
+    role: 'owner',
+    tenant: 'tests',
+    workspaces: [{ tenant: 'second', role: 'read' }],
+  },
+])
 const base = await app.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch()
 try {
@@ -158,6 +176,15 @@ try {
   await click('Zur Prüfung vorlegen')
   await title('Posteingang')
   await page.locator('.block').filter({ hasText: 'Cloud.pdf' }).getByText('Freigeben').click()
+  await click('Kanzlei')
+  await page.getByRole('combobox', { name: 'Zeitraum der Übergabe' }).selectOption('1')
+  await field('Verknüpfte Belegdateien einschließen').check()
+  const packet = page.waitForEvent('download')
+  await click('Kanzleipaket herunterladen')
+  const archive = unzipSync(await readFile(await (await packet).path()))
+  assert.equal(JSON.parse(strFromU8(archive['Manifest.json'])).period, currentYear + '-01')
+  assert.ok(data.equals(archive['Belege/1.pdf']))
+  assert.equal(Object.keys(archive).filter((k) => k.startsWith('Belege/')).length, 1)
   await click('Aufgaben')
   await field('Aufgabe').fill('Unterlagen prüfen')
   await click('Aufgabe hinzufügen')
@@ -268,6 +295,20 @@ try {
   await page.locator('.firm').filter({ hasText: '2026' }).waitFor()
   await page.reload()
   await page.locator('.firm').filter({ hasText: '2026' }).waitFor()
+  await click('Anpassen')
+  await click('Geschäftsführung')
+  await page.getByRole('combobox', { name: 'Kennzahl 2' }).selectOption({ label: 'Forderungen' })
+  await click('Schließen')
+  await page.getByText('Liquiditätsvorschau', { exact: true }).waitFor()
+  await page.reload()
+  await page.locator('.metrics').getByText('Forderungen').waitFor()
+  await click('Firmen')
+  await field('Firma suchen').fill('Testbetrieb')
+  await field('Jahr filtern').selectOption('2025')
+  await click('Favorit Testbetrieb GmbH 2025')
+  await click('Öffnen')
+  await page.locator('.firm').filter({ hasText: '2025' }).waitFor()
+  assert.equal(await page.getByText('Liquiditätsvorschau', { exact: true }).count(), 0)
   await page.locator('.firm').click()
   await click('Testbetrieb GmbH · 2025')
   await page.locator('.firm').filter({ hasText: '2025' }).waitFor()
@@ -282,6 +323,8 @@ try {
     'Verzeichnis',
     'Auswertungen',
     'Abschluss',
+    'Firmen',
+    'Kanzlei',
     'Automationen',
     'Integrationen',
     'Protokoll',
@@ -307,6 +350,27 @@ try {
   } else {
     await page.goto(base + '/?server#token=' + token)
     await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    await click('Firmen')
+    await click('Öffnen')
+    await page.locator('.firm').filter({ hasText: 'Zweite GmbH' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Neu', exact: true }).count(), 0)
+    await click('Bank')
+    assert.equal(await page.getByText('Buchung vorschlagen', { exact: true }).count(), 0)
+    await click('Firmen')
+    await click('Öffnen')
+    await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    await click('Bank')
+    await page
+      .locator('.block')
+      .filter({ hasText: 'Atelier Monatsmiete 12' })
+      .getByText('Buchung vorschlagen')
+      .click()
+    await page.getByText(/aus 12 früheren Buchungen/).waitFor()
+    assert.equal(
+      await page.getByRole('combobox', { name: 'Gegenkonto zu Bank 1800' }).inputValue(),
+      '6310'
+    )
+    await click('Schließen')
     await click('Neu')
     await click('Rechnung')
     await field('Geschäftspartner').fill('Büro')
@@ -318,7 +382,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel und Speicherung OK'
+    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket und Speicherung OK'
   )
 } finally {
   await browser.close()

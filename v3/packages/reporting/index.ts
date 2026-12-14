@@ -48,8 +48,9 @@ export function report(s: State, filter: { search?: string; account?: string; mo
       (!filter.account || e.debit === filter.account || e.credit === filter.account)
   )
 }
+export const cell = (x: string) =>
+  '"' + (/^[\s]*[=@+\-]/.test(x) ? "'" : '') + x.replaceAll('"', '""') + '"'
 export function csv(rows: Entry[]) {
-  const cell = (x: string) => '"' + (/^[\s]*[=@+\-]/.test(x) ? "'" : '') + x.replaceAll('"', '""') + '"'
   return [
     'Datum;Text;Soll;Haben;Betrag',
     ...rows.map((e) =>
@@ -59,3 +60,21 @@ export function csv(rows: Entry[]) {
     ),
   ].join('\r\n')
 }
+
+export function workspaceSummary(
+  s: State,
+  actor: Pick<import('../permissions/index.ts').Actor, 'tenant' | 'role'>
+) {
+  const { company, year, cash, unmatched, open } = dashboard(s)
+  return {
+    tenant: actor.tenant,
+    role: actor.role,
+    company,
+    year,
+    cash,
+    unmatched,
+    open,
+    drafts: s.drafts.length,
+  }
+}
+export type WorkspaceSummary = ReturnType<typeof workspaceSummary>

@@ -42,7 +42,10 @@ app.whenReady().then(() => {
         }, 1300)
       )
   })
-  server.on('exit', () => app.quit())
+  server.on('exit', () => {
+    if (process.env.OB_SMOKE && !win) app.exit(1)
+    else app.quit()
+  })
 })
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', () => server?.kill())

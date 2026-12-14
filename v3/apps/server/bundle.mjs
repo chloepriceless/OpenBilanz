@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { build } from 'esbuild'
 import { cp, rm } from 'node:fs/promises'
 await build({
@@ -9,10 +10,12 @@ await build({
   target: 'node22',
   bundle: true,
   banner: {
-    js: "import {createRequire} from 'node:module'; const require=createRequire(import.meta.url);",
+    js: "import {createRequire as createBundleRequire} from 'node:module'; const require=createBundleRequire(import.meta.url);",
   },
   outExtension: { '.js': '.mjs' },
   legalComments: 'eof',
 })
+for (const file of ['server/index', 'server/manage', 'mcp/index'])
+  execFileSync(process.execPath, ['--check', 'dist/' + file + '.mjs'], { stdio: 'inherit' })
 await rm('dist/web/dist', { recursive: true, force: true })
 await cp('apps/web/dist', 'dist/web/dist', { recursive: true })

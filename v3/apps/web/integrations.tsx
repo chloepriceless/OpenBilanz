@@ -117,8 +117,9 @@ export function Integrations({
               <small>MCP-Endpunkt für deinen Client</small>
               <pre>{location.origin + '/mcp'}</pre>
               <p>
-                Für den Client einen eigenen MCP-Schlüssel oder den eingerichteten OAuth-Zugang
-                verwenden. Die Webanmeldung bleibt getrennt.
+                Für den Client einen eigenen MCP-Schlüssel oder den eingerichteten OAuth-Zugang für{' '}
+                <b>{actor.tenant}</b> verwenden. Ein Firmenwechsel im Browser ändert die Zuordnung des
+                MCP-Schlüssels nicht.
               </p>
             </>
           ) : (
@@ -160,7 +161,7 @@ export function Integrations({
               'Zeig mir mit get_tasks meine offenen Aufgaben und prüfe mit list_recurring die fälligen Serien.',
               'Welche Belege kann ich laut suggest_documents direkt zuordnen?',
               'Zeige mit get_annual_review die nächsten Schritte für den Jahresabschluss.',
-              'Prüfe mit suggest_bank_matches, welche Umsätze eindeutig zugeordnet werden können.',
+              'Prüfe mit suggest_bank_matches, welche Umsätze eindeutig passen und welche Konten sich aus früheren Buchungen ergeben.',
               'Liste mit list_assets die geplanten und gebuchten Abschreibungen auf.',
             ].map((t) => (
               <div key={t} className="block">

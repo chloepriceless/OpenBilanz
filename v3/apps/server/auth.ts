@@ -8,14 +8,41 @@ const principal = z.strictObject({
   name: label,
   role: z.enum(['read', 'draft', 'approve', 'owner']),
 })
-export const users = z
-  .array(principal.extend({ token: z.string().min(32).max(256), mcpOnly: z.boolean().optional() }))
-  .min(1)
+const tokenSchema = z.string().min(32).max(256)
+const advisorCredential = principal.extend({
+  token: tokenSchema,
+  role: z.literal('advisor'),
+  advisorPeriods: z.array(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)).min(1),
+})
+const credential = principal
+  .extend({
+    token: tokenSchema,
+    mcpOnly: z.boolean().optional(),
+    workspaces: z.array(principal.pick({ tenant: true, role: true })).optional(),
+  })
+  .refine((u) => {
+    if (!u.workspaces) return true
+    return (
+      !u.mcpOnly &&
+      new Set([u.tenant, ...u.workspaces.map((w) => w.tenant)]).size === u.workspaces.length + 1
+    )
+  }, 'Zugänge und Firmenfreigaben prüfen')
+export const users = z.array(z.discriminatedUnion('role', [credential, advisorCredential])).min(1)
 export type Users = z.infer<typeof users>
 const digest = (token: string) => createHash('sha256').update(token).digest()
-export function authenticate(token: string, credentials: Users, mcp = false): Actor | undefined {
-  const user = credentials.find((u) => timingSafeEqual(digest(u.token), digest(token)))
-  if (user && (mcp || !user.mcpOnly)) return { role: user.role, tenant: user.tenant, name: user.name }
+function identify(token: string, credentials: Users) {
+  const hash = digest(token)
+  return credentials.find((u) => timingSafeEqual(digest(u.token), hash))
+}
+export function grants(token: string, credentials: Users, mcp = false): Actor[] {
+  const u = identify(token, credentials)
+  if (!u || u.role === 'advisor' || (u.mcpOnly && !mcp)) return []
+  const primary = { name: u.name, tenant: u.tenant, role: u.role }
+  return mcp ? [primary] : [primary, ...(u.workspaces ?? []).map((w) => ({ ...w, name: u.name }))]
+}
+export function advisorTenant(token: string, credentials: Users, period: string) {
+  const u = identify(token, credentials)
+  return u?.role === 'advisor' && u.advisorPeriods.includes(period) ? u.tenant : undefined
 }
 // External OAuth resource server. Grants are capped by local subject mappings.
 export function oauth() {

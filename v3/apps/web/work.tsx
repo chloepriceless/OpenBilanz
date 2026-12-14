@@ -6,8 +6,7 @@ import { LineSummary } from './invoice-lines.tsx'
 import { Receivables } from './receivables.tsx'
 import { useState } from 'react'
 import { missing, valid } from '../../packages/accounting/index.ts'
-import { suggest } from '../../packages/automation/index.ts'
-import { reconciliation } from '../../packages/banking/index.ts'
+import { bankSuggestions } from '../../packages/automation/index.ts'
 import { dashboard, cashflow } from '../../packages/reporting/index.ts'
 import { Button, day, download, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Row } from '../../packages/core/schema.ts'
@@ -21,6 +20,7 @@ export function Work({
   doIt,
   show,
   approve,
+  canDraft,
   month,
   reset,
 }: {
@@ -29,6 +29,7 @@ export function Work({
   page: string
   doIt: (a: Action) => void
   show: (kind: string, row?: Row, document?: string) => void
+  canDraft: boolean
   approve: boolean
   month: number
   reset: () => void
@@ -137,13 +138,13 @@ export function Work({
       </section>
     )
   if (page === 'Bank') {
-    const results = reconciliation(s).filter((r) => !month || +r.date.slice(5, 7) === month)
+    const results = bankSuggestions(s).filter((r) => !month || +r.date.slice(5, 7) === month)
     const byId = new Map(results.map((r) => [r.id, r]))
     return (
       <section>
         <div className="row">
           <h2>Bank · Konto 1800</h2>
-          <Button onClick={() => show('Bankimport')}>Importieren</Button>
+          {canDraft && <Button onClick={() => show('Bankimport')}>Importieren</Button>}
         </div>
         <p>Kontosaldo aus dem Journal {money(k.cash)}</p>
         {filterLabel}
@@ -168,8 +169,13 @@ export function Work({
                       ? 'Eindeutiger Treffer'
                       : ids.length
                         ? 'Manuell prüfen'
-                        : suggest(s, r).rule
-                          ? 'Regel greift'
+                        : info?.proposal
+                          ? 'Konto ' +
+                            info.proposal.account +
+                            ' · ' +
+                            (info.proposal.rule
+                              ? 'Regel greift'
+                              : info.proposal.history + ' frühere Buchungen')
                           : 'Offen'}
               </small>
               {approve && matched && !matched.bank && !s.closed.includes(monthOf(r.date)) && (
@@ -194,7 +200,7 @@ export function Work({
                       </Button>
                     </>
                   )}
-                  <Button onClick={() => show('Buchung', r)}>Buchung vorschlagen</Button>
+                  {canDraft && <Button onClick={() => show('Buchung', r)}>Buchung vorschlagen</Button>}
                 </div>
               )}
             </div>
@@ -209,7 +215,7 @@ export function Work({
       <section>
         <div className="row">
           <h2>Belegarchiv</h2>
-          <Button onClick={() => show('Beleg')}>Hochladen</Button>
+          {approve && <Button onClick={() => show('Beleg')}>Hochladen</Button>}
         </div>
         {s.documents.map((d) => {
           const hint = suggestion(s, d)
@@ -279,13 +285,15 @@ export function Work({
                     </Button>
                   </>
                 )}
-                <Button onClick={() => show('Buchung', undefined, d.id)}>
-                  {hint.used
-                    ? 'Weitere Buchung'
-                    : hint.amount || hint.date
-                      ? 'Vorschlag prüfen'
-                      : 'Neue Buchung'}
-                </Button>
+                {canDraft && (
+                  <Button onClick={() => show('Buchung', undefined, d.id)}>
+                    {hint.used
+                      ? 'Weitere Buchung'
+                      : hint.amount || hint.date
+                        ? 'Vorschlag prüfen'
+                        : 'Neue Buchung'}
+                  </Button>
+                )}
               </div>
             </div>
           )
@@ -294,7 +302,14 @@ export function Work({
       </section>
     )
   if (page === 'Rechnungen')
-    return <Receivables s={s} doIt={doIt} approve={approve} add={() => show('Rechnung')} />
+    return (
+      <Receivables
+        s={s}
+        doIt={doIt}
+        approve={approve}
+        add={canDraft ? () => show('Rechnung') : undefined}
+      />
+    )
   if (page === 'Automationen')
     return (
       <>
@@ -303,9 +318,13 @@ export function Work({
         <section>
           <div className="row">
             <h2>Kontierungsregeln</h2>
-            <Button onClick={() => show('Regel')}>Regel erstellen</Button>
+            {canDraft && <Button onClick={() => show('Regel')}>Regel erstellen</Button>}
           </div>
-          <p>Die erste passende Regel schlägt ein Gegenkonto vor.</p>
+          <p>
+            Die erste passende Regel schlägt ein Gegenkonto vor. Ohne Regel vergleicht OpenBilanz den
+            Verwendungszweck und die Zahlungsrichtung mit früheren Buchungen dieser Firma. Das Konto
+            muss an mindestens zwei Tagen übereinstimmen. Jeder Vorschlag bleibt bearbeitbar.
+          </p>
           {s.rules.map((r) => (
             <div className="block" key={r.id}>
               Enthält <b>{r.contains}</b> · bis {money(r.maxCents)} → Konto {r.account}
