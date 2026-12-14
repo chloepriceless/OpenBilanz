@@ -1,3 +1,4 @@
+import { Rollover, type Transfer } from './rollover.tsx'
 import { ArrowRight, CircleCheck, CircleDashed, FileDown } from 'lucide-react'
 import { annualReview } from '../../packages/reporting/annual.ts'
 import { Button, money, download } from '../../packages/ui/index.tsx'
@@ -6,7 +7,9 @@ export function Annual({
   s,
   go,
   monthly,
+  transfer,
 }: {
+  transfer?: Transfer
   s: State
   go: (page: string, month: number) => void
   monthly: (m?: number) => void
@@ -73,6 +76,7 @@ export function Annual({
             </div>
           ))}
         </section>
+        {transfer && <Rollover s={s} transfer={transfer} />}
         <section>
           <h2>Prüfbericht</h2>
           <p>

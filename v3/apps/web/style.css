@@ -1026,3 +1026,36 @@ th:last-child {
     flex-basis: 100%;
   }
 }
+.taskform {
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--base);
+  margin: 16px 0;
+}
+.schedule {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 7px;
+}
+.schedule label {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--base);
+}
+.schedule label:has(input:checked) {
+  background: var(--pale);
+  color: var(--green);
+}
+.schedule small {
+  margin-left: auto;
+}
+.receipt-hints {
+  margin: 12px 0;
+  color: var(--green);
+  font-size: 13px;
+}
+.receipt-hints > * {
+  background: var(--pale);
+  padding: 5px 10px;
+  border-radius: 8px;
+}

@@ -105,11 +105,14 @@ export function Assets({ s, approve, show, doIt }: Props) {
                   </b>
                 </div>
               ))}
-              {approve && !a.pending && !s.entries.some((e) => e.depreciation === a.id) && (
-                <Button onClick={() => doIt({ type: 'unregisterAsset', id: a.id })}>
-                  Zuordnung lösen
-                </Button>
-              )}
+              {approve &&
+                !a.pending &&
+                !a.carried &&
+                !s.entries.some((e) => e.depreciation === a.id) && (
+                  <Button onClick={() => doIt({ type: 'unregisterAsset', id: a.id })}>
+                    Zuordnung lösen
+                  </Button>
+                )}
             </details>
             {a.canPropose && approve && (
               <div className="tools">

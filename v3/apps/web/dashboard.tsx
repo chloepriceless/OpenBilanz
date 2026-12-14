@@ -1,3 +1,4 @@
+import { workload } from '../../packages/reporting/tasks.ts'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -35,7 +36,22 @@ export function Dashboard({
       .slice()
       .sort((a, b) => b.date.localeCompare(a.date))
       .slice(0, 5)
+  const jobs = workload(s)
   const tasks = [
+    ...(jobs.personal.length
+      ? [
+          {
+            icon: Clock3,
+            n: jobs.personal.length,
+            h: 'Eigene Aufgaben',
+            page: 'Aufgaben',
+            tone: 'green',
+          },
+        ]
+      : []),
+    ...jobs.work
+      .filter((t) => t.page === 'Automationen' && t.count)
+      .map((t) => ({ icon: Clock3, n: t.count, h: t.label, page: t.page, tone: 'blue' })),
     { icon: Inbox, n: s.drafts.length, h: 'Entwürfe prüfen', page: 'Posteingang', tone: 'green' },
     { icon: ArrowRightLeft, n: k.unmatched, h: 'Bankumsätze zuordnen', page: 'Bank', tone: 'blue' },
     { icon: Paperclip, n: k.missing, h: 'Belege ergänzen', page: 'Fehlende Belege', tone: 'amber' },
@@ -43,6 +59,12 @@ export function Dashboard({
   ]
   return (
     <>
+      {s.previous && (
+        <p className="note">
+          Eröffnet aus {s.previous.year} · Stand {s.previous.revision}. Spätere Änderungen im Vorjahr
+          werden nicht übernommen.
+        </p>
+      )}
       <div className="metrics">
         {[
           { label: 'Bankguthaben', hint: 'Bank · 1800', amount: k.cash, icon: Landmark, page: 'Bank' },
@@ -131,7 +153,7 @@ export function Dashboard({
                 <ChevronRight />
               </button>
             ))}
-            <Jump text="Zum Posteingang" onClick={() => go('Posteingang')} />
+            <Jump text="Alle Aufgaben" onClick={() => go('Aufgaben')} />
           </section>
           {widgets.includes('Termine') && (
             <section>

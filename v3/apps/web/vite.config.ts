@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { buildSync } from 'esbuild'
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
 const assets = {
+  'ocr/pdf.worker.min.js': '../../node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
   'ocr/worker.min.js': '../../node_modules/tesseract.js/dist/worker.min.js',
   'ocr/tesseract-core-lstm.wasm.js': '../../node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js',
   'ocr/deu.traineddata.gz':

@@ -1,0 +1,169 @@
+import { it, expect } from 'vitest'
+import 'fake-indexeddb/auto'
+import { nextYear, openingPlan } from '../packages/accounting/rollover.ts'
+import { assetRegister, acquisitions } from '../packages/accounting/assets.ts'
+import { dashboard, cashflow } from '../packages/reporting/index.ts'
+import { workload } from '../packages/reporting/tasks.ts'
+import { availablePayments, open } from '../packages/invoices/index.ts'
+import { reconciliation } from '../packages/banking/index.ts'
+import { occurrences } from '../packages/automation/recurring.ts'
+import { extract, suggestion } from '../packages/documents/suggestions.ts'
+import { empty, schema, type Action, type State } from '../packages/core/schema.ts'
+import { change, type Store } from '../packages/core/index.ts'
+import { browserStore } from '../packages/database/browser.ts'
+import { sqlite, database } from '../packages/database/server.ts'
+
+const owner = { name: 'Lokal', tenant: 't', role: 'owner' } as const
+const start = () => empty('Werft', 2024)
+const apply = (s: State, a: Action) => schema.parse(change(s, a, owner))
+const basic = { date: '2024-01-31', text: 'Fracht', cents: 10000, debit: '6310', credit: '1800' }
+const series = { type: 'series', payload: { ...basic, interval: 1 } } as const
+it('Monatsende bleibt verankert und einzelne Entwürfe können nicht doppelt gebucht werden', () => {
+  const s = apply(start(), series)
+  const r = s.series[0],
+    dates = occurrences(s, r, '2024-02-29')
+  expect(dates.slice(0, 3).map((x) => x.date)).toEqual(['2024-01-31', '2024-02-29', '2024-03-31'])
+  expect(workload(s, '2024-02-29').work.find((t) => t.page === 'Automationen')?.count).toBe(2)
+  const a = { type: 'schedule', id: r.id, dates: ['2024-01-31', '2024-02-29'] } as const
+  const generate = (s: State) => apply(s, { ...a, dates: [...a.dates] })
+  expect(() => generate(apply(s, { type: 'pauseSeries', id: r.id, paused: true }))).toThrow()
+  expect(() => generate(apply(s, { type: 'closeMonth', month: 2 }))).toThrow()
+  expect(() => apply(s, { ...a, dates: ['2024-01-31', '2024-01-31'] })).toThrow()
+  const pending = generate(s)
+  expect(pending.entries.length).toBe(0)
+  expect(() => generate(pending)).toThrow()
+  const saved = apply(pending, { type: 'approve', id: pending.drafts[0].id })
+  expect(saved.entries[0].series).toEqual(r.id)
+  expect(occurrences(saved, r)[0].status).toBe('Gebucht')
+  expect(() => generate(saved)).toThrow()
+  expect(occurrences(nextYear(saved, 'Owner'), r)[1].date).toBe('2025-02-28')
+})
+it('Unterscheidet ähnliche Buchungen von identischen oder bereits verarbeiteten Terminen', () => {
+  const s = apply(start(), series)
+  s.entries.push({ ...basic, text: 'Andere Lieferung', id: 'a', locked: false })
+  expect(occurrences(s, s.series[0])[0].status).toBe('Ähnlicher Satz')
+  const pending = apply(s, { type: 'schedule', id: s.series[0].id, dates: [basic.date] })
+  pending.entries.push({ ...basic, id: 'b', locked: false })
+  expect(() => apply(pending, { type: 'approve', id: pending.drafts[0].id })).toThrow('belegt')
+})
+it('Behält nichtmonatliche Rhythmen und Vertragsende über Silvester bei', () => {
+  const s = apply(start(), {
+    type: 'series',
+    payload: { ...basic, date: '2024-11-30', interval: 3, end: '2025-06-01' },
+  })
+  const n = nextYear(s, 'Owner')
+  expect(occurrences(n, n.series[0]).map((x) => x.date)).toEqual(['2025-02-28', '2025-05-30'])
+  expect(nextYear(n, 'Owner').series).toHaveLength(0)
+})
+it('Übernimmt offene Aufgaben und schützt den Freigabepfad', () => {
+  const task = { type: 'task', payload: { title: 'Beleg nachreichen', due: '2024-01-01' } } as const
+  const s = apply(start(), task)
+  expect(workload(s, '2024-01-02').overdue).toBe(1)
+  const done = apply(s, { type: 'setDone', done: true, id: s.tasks[0].id })
+  expect(nextYear(done, 'Owner').tasks).toHaveLength(0)
+  expect(nextYear(s, 'Owner').tasks).toHaveLength(1)
+  for (const a of [task, series, { type: 'schedule', id: 'r', dates: [basic.date] } as Action])
+    expect(() => change(s, a, { ...owner, role: 'draft' })).toThrow('Berechtigung')
+})
+it('Erkennt nur eindeutige Gesamtbeträge, Daten und passende Regeln', () => {
+  expect(
+    extract('Netto 40,00 EUR\nGesamtbetrag 1.234,56 EUR\nDatum 29.02.2024\nFällig am 01.03.2024')
+  ).toMatchObject({ amount: 123456, date: '2024-02-29' })
+  expect(extract('Gesamt 33,33 EUR\nGesamt 12,22 EUR').amount).toBeUndefined()
+  expect(extract('Gesamt -55,00 EUR').amount).toBeUndefined()
+  expect(extract('TOTAL 30.00 USD').amount).toBeUndefined()
+  expect(extract('31.02.2024').date).toBeUndefined()
+  const s = start()
+  s.rules.push({ id: 'r', contains: 'Werft', account: '6310', maxCents: 10000 })
+  s.entries.push({ ...basic, id: 'a', locked: false })
+  const d = {
+    id: 'd',
+    hash: 'a'.repeat(64),
+    base64: 'YQ==',
+    mime: 'application/pdf',
+    name: 'Beleg',
+    text: 'Werft\n31.01.2024\nBrutto 100,00',
+  } as const
+  expect(suggestion(s, d)).toMatchObject({ account: '6310', entry: 'a', amount: 10000, used: false })
+  s.rules.push({ id: 'r2', contains: 'Werft', account: '6815', maxCents: 10000 })
+  s.entries.push({ ...basic, id: 'b', locked: false })
+  expect(suggestion(s, d).entry).toBeUndefined()
+  expect(suggestion(s, d).account).toBeUndefined()
+})
+it('Trennt Salden von echten Bankbewegungen und führt Teilzahlungen und Anlagen fort', () => {
+  const s = start()
+  s.entries.push(
+    { ...basic, debit: '1800', credit: '4000', cents: 70000, id: 'a', locked: false },
+    { ...basic, debit: '0650', cents: 24000, id: 'x', locked: false }
+  )
+  s.invoices.push({
+    id: 'i',
+    direction: 'out',
+    description: 'Rechnung',
+    customer: 'Nord',
+    due: basic.date,
+    cents: 100000,
+    instalments: ['a'],
+  })
+  const tracked = apply(s, { type: 'asset', payload: { name: 'Möbel', entry: 'x', life: 24 } })
+  const pending = apply(tracked, { type: 'depreciate', id: tracked.assets[0].id })
+  const old = apply(pending, { type: 'approve', id: pending.drafts[0].id })
+  const before = JSON.stringify(old)
+  const n = nextYear(old, 'Owner')
+  expect(JSON.stringify(old)).toBe(before)
+  expect(openingPlan(old)).toMatchObject({ control: 0, result: 58000, receivables: 30000 })
+  expect(dashboard(n)).toMatchObject({ cash: 46000, profit: 0, revenue: 0, forecast: 76000 })
+  expect(n.entries.some((e) => e.credit === '2970' && e.cents === 58000)).toBe(true)
+  expect(cashflow(n).every((m) => !m.incoming && !m.outgoing)).toBe(true)
+  expect(availablePayments(n)).toHaveLength(0)
+  n.bank.push({ date: '2025-01-01', text: 'Eingang', id: 'bank', cents: 46000, incoming: true })
+  expect(reconciliation(n)[0].candidates).toHaveLength(0)
+  expect(acquisitions(n)).toHaveLength(0)
+  expect(assetRegister(n)[0]).toMatchObject({
+    cost: 24000,
+    canPropose: true,
+    booking: { cents: 12000, date: '2025-12-31' },
+  })
+  expect(open(n)[0].outstanding).toBe(30000)
+  const later = nextYear(n, 'Owner')
+  expect(open(later)[0].outstanding).toBe(30000)
+  expect(later.assets).toHaveLength(0)
+})
+it('Eröffnet Verluste und blockiert unklare Vorträge', () => {
+  const s = start()
+  s.entries.push({ ...basic, id: 'b', locked: false })
+  expect(nextYear(s, 'Owner').entries.some((e) => e.debit === '2978')).toBe(true)
+  s.entries[0].debit = '9000'
+  expect(() => nextYear(s, 'Owner')).toThrow('9000')
+})
+async function guard(db: Store) {
+  const source = crypto.randomUUID(),
+    target = crypto.randomUUID(),
+    s = start()
+  await db.save(source, null, s)
+  const n = nextYear(s, 'Owner')
+  await expect(db.save(target, null, n, { tenant: source, revision: 1 })).rejects.toThrow()
+  expect(await db.read(target)).toBeNull()
+  await db.save(target, null, n, { tenant: source, revision: 0 })
+  await expect(db.save(target, null, n, { tenant: source, revision: 0 })).rejects.toThrow()
+  expect(await db.read(source)).toEqual(s)
+  expect(await db.read(target)).toEqual(n)
+}
+it('Schützt vor veraltetem Stand und doppeltem Jahreswechsel in IndexedDB', () =>
+  guard(browserStore(crypto.randomUUID())))
+it('Schützt Vorjahr und Ziel in SQLite', async () => {
+  const store = sqlite(':memory:')
+  try {
+    await guard(store)
+  } finally {
+    await store.close()
+  }
+})
+it.skipIf(!process.env.DATABASE_URL)('Schützt Vorjahr und Ziel in PostgreSQL', async () => {
+  const store = await database()
+  try {
+    await guard(store)
+  } finally {
+    await store.close()
+  }
+})

@@ -1,1 +1,1 @@
-export const version = '3.0.0-alpha.3'
+export const version = '3.0.0-alpha.4'

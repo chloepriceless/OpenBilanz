@@ -1,3 +1,4 @@
+import { suggestion } from '../../packages/documents/suggestions.ts'
 import { LineEditor, newLine, parseLines } from './invoice-lines.tsx'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
@@ -31,6 +32,8 @@ export function Form({
   const [income, setIncome] = useState(row?.incoming ?? false)
   const [file, setFile] = useState<File>(),
     [format, setFormat] = useState<'csv' | 'mt940' | 'camt' | 'ibkr'>('csv')
+  const document = s.documents.find((d) => d.id === doc)
+  const hint = document ? suggestion(s, document) : undefined
   const initial = row ? suggest(s, row) : undefined
   const { register, handleSubmit, setValue, watch } = useForm<Record<string, string>>({
     shouldUnregister: true,
@@ -59,12 +62,21 @@ export function Form({
     input(
       'date',
       'Datum',
-      row?.date || (today().startsWith(String(s.year)) ? today() : s.year + '-01-01'),
+      row?.date ??
+        (hint?.date?.startsWith(s.year + '-') ? hint.date : hint ? '' : undefined) ??
+        (today().startsWith(String(s.year)) ? today() : s.year + '-01-01'),
       'date'
     )
+  const suggested = row?.cents ?? hint?.amount
   const price = () =>
-    input('price', 'Betrag in EUR', row ? (row.cents / 100).toFixed(2).replace('.', ',') : '')
-  const account = initial ? (income ? initial.credit : initial.debit) : income ? '4000' : '6815'
+    input('price', 'Betrag in EUR', suggested ? (suggested / 100).toFixed(2).replace('.', ',') : '')
+  const account = initial
+    ? income
+      ? initial.credit
+      : initial.debit
+    : income
+      ? '4000'
+      : (hint?.account ?? '6815')
   async function send(f: Record<string, string>) {
     setBusy(true)
     setError('')
@@ -167,7 +179,7 @@ export function Form({
                 aria-pressed={!income}
                 onClick={() => {
                   setIncome(false)
-                  setValue('counter', '6815')
+                  setValue('counter', hint?.account ?? '6815')
                 }}
               >
                 Ausgabe
@@ -183,14 +195,23 @@ export function Form({
               </Button>
             </div>
           )}
-          {input('text', 'Buchungstext', row?.text)}
+          {hint && (
+            <p className="note">
+              Belegvorschlag · Bitte Betrag, Datum und Konten prüfen.{' '}
+              {hint.rule ? 'Regel „' + hint.rule + '“' : 'Keine eindeutige Kontierungsregel.'}{' '}
+              {hint.date && !hint.date.startsWith(s.year + '-')
+                ? 'Datum liegt außerhalb dieses Geschäftsjahres.'
+                : ''}
+            </p>
+          )}
+          {input('text', 'Buchungstext', row?.text ?? document?.name)}
           <div className="pair">
             {date()}
             {price()}
           </div>
           {expert ? (
             <>
-              {select('debit', 'Soll', options, initial?.debit || '6815')}
+              {select('debit', 'Soll', options, initial?.debit || hint?.account || '6815')}
               {select('credit', 'Haben', options, initial?.credit || '1800')}
             </>
           ) : (
@@ -304,8 +325,8 @@ export function Form({
         <>
           {input('price', 'Betrag für Zuordnung (optional)', '', 'text', false)}
           <label className="check">
-            <input type="checkbox" value="yes" {...register('ocr')} />
-            Text aus Fotos lokal erkennen (PNG/JPEG)
+            <input type="checkbox" value="yes" defaultChecked {...register('ocr')} />
+            Betrag und Datum lokal erkennen (PDF, PNG, JPEG)
           </label>
           <p>Der Beleg wird im gewählten Arbeitsbereich gespeichert.</p>
         </>

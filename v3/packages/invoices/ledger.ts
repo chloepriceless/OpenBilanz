@@ -48,11 +48,14 @@ export function consistent(s: State) {
     if (ref && numbers.has(ref)) return false
     if (ref) numbers.add(ref)
     if (i.lines && totals(i.lines)?.gross !== i.cents) return false
-    let paid = 0
+    let paid = i.priorPaid ?? 0
+    if (paid >= i.cents) return false
     for (const key of payments(i)) {
       const e = entries.get(key)
       if (
         !e ||
+        e.debit === '9000' ||
+        e.credit === '9000' ||
         ignore.has(key) ||
         seen.has(key) ||
         (i.direction === 'out' ? e.debit : e.credit) !== '1800'

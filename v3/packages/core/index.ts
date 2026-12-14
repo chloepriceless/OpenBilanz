@@ -1,3 +1,4 @@
+import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
 import { acquisitions, assetRegister } from '../accounting/assets.ts'
 import { applyPayment, validateInvoice } from '../invoices/index.ts'
 import { monthStatus, reversalBlock, validateBank } from '../accounting/closing.ts'
@@ -36,19 +37,27 @@ export function change(state: State, input: Action, actor: Actor) {
     switch (a.type) {
       case 'approve':
       case 'reject': {
-        const { value: v, depreciation } = get(s.drafts, a.id)
+        const { value: v, depreciation, series } = get(s.drafts, a.id)
         s.drafts = s.drafts.filter((d) => d.id !== a.id)
         description += ' ' + v.type
         if (a.type === 'reject') break
         switch (v.type) {
           case 'booking':
             valid(s, v.payload)
+            if (series) {
+              const slot = occurrences(s, get(s.series, series)).find((x) => x.date === v.payload.date)
+              check(
+                slot && slot.status !== 'Gebucht' && slot.status !== 'Entwurf',
+                'Serientermin bereits belegt'
+              )
+            }
             if (v.payload.bank) get(s.bank, v.payload.bank).entry = ref
             s.entries.push({
               ...v.payload,
               id: ref,
               locked: false,
               ...(depreciation ? { depreciation } : {}),
+              ...(series ? { series } : {}),
             })
             break
           case 'rule':
@@ -73,6 +82,27 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'task':
+        s.tasks.push({ id: ref, ...a.payload, done: false })
+        description = 'Aufgabe erfasst'
+        break
+      case 'setDone':
+        get(s.tasks, a.id).done = a.done
+        description = a.done ? 'Aufgabe erledigt' : 'Aufgabe wieder geöffnet'
+        break
+      case 'series':
+        validateSeries(s, a.payload)
+        s.series.push({ id: ref, ...a.payload, paused: false })
+        description = 'Buchungsserie angelegt'
+        break
+      case 'pauseSeries':
+        get(s.series, a.id).paused = a.paused
+        description = a.paused ? 'Buchungsserie pausiert' : 'Buchungsserie fortgesetzt'
+        break
+      case 'schedule':
+        generate(s, get(s.series, a.id), a.dates, actor.name)
+        description = 'Serienentwürfe · ' + a.dates.join(', ')
+        break
       case 'reconcile':
         reconcile(s, a.rows)
         description = 'Bankabgleich · ' + a.rows.length + ' Zuordnungen'
@@ -87,6 +117,7 @@ export function change(state: State, input: Action, actor: Actor) {
         break
       case 'unregisterAsset': {
         const asset = get(s.assets, a.id)
+        check(!asset.carried, 'Anlage aus dem Vorjahr')
         check(
           !s.entries.some((e) => e.depreciation === a.id) &&
             !s.drafts.some((d) => d.depreciation === a.id),
@@ -237,7 +268,12 @@ export function change(state: State, input: Action, actor: Actor) {
 }
 export interface Store {
   read(tenant: string): Promise<State | null>
-  save(tenant: string, previous: number | null, s: State): Promise<void>
+  save(
+    tenant: string,
+    previous: number | null,
+    s: State,
+    source?: { tenant: string; revision: number }
+  ): Promise<void>
 }
 export async function execute(store: Store, actor: Actor, revision: number, input: Action) {
   const s = await store.read(actor.tenant)

@@ -1,7 +1,7 @@
 {
   "name": "openbilanz-workspace",
   "private": true,
-  "version": "3.0.0-alpha.3",
+  "version": "3.0.0-alpha.4",
   "type": "module",
   "packageManager": "pnpm@10.34.10",
   "engines": {
@@ -30,6 +30,7 @@
     "fastify": "^5.12.9",
     "jose": "^6.3.1",
     "lucide-react": "^1.91.0",
+    "pdfjs-dist": "^5.7.284",
     "postgres": "^4.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

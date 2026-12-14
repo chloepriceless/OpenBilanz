@@ -1,3 +1,6 @@
+import { workload } from '../../packages/reporting/tasks.ts'
+import { occurrences } from '../../packages/automation/recurring.ts'
+import { suggestion } from '../../packages/documents/suggestions.ts'
 import { annualReview } from '../../packages/reporting/annual.ts'
 import { assetRegister } from '../../packages/accounting/assets.ts'
 import { reconciliation } from '../../packages/banking/index.ts'
@@ -117,6 +120,16 @@ export function tools(store: Store, actor: Actor) {
     'Unverbundene Bankumsätze mit Kandidaten. entry kennzeichnet eindeutige Treffer. Keine Übernahme.',
     slice,
     (s, p) => reconciliation(s).slice(p.offset, p.offset + p.limit)
+  )
+  view('get_tasks', 'Offene Aufgaben, Fälligkeiten und Arbeitsvorrat der Firma', (s) => workload(s))
+  query('list_recurring', 'Serien mit Terminen und Entwurfsstatus', slice, (s, p) =>
+    s.series.slice(p.offset, p.offset + p.limit).map((r) => ({ ...r, dates: occurrences(s, r) }))
+  )
+  query(
+    'suggest_documents',
+    'Erkannte Werte und Zuordnungsvorschläge ohne vollständigen Belegtext',
+    slice,
+    (s, p) => s.documents.slice(p.offset, p.offset + p.limit).map((d) => suggestion(s, d))
   )
   if (actor.role !== 'read') {
     function propose<T extends z.ZodObject>(

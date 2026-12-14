@@ -16,10 +16,16 @@ export function sqlite(file: string): ServerStore {
       const r = db.prepare('SELECT body FROM ob_workspaces WHERE tenant=?').get(tenant)
       return r ? schema.parse(JSON.parse(String(r.body))) : null
     },
-    async save(tenant, prev, s) {
+    async save(tenant, prev, s, source) {
+      check(!source || prev === null, conflict)
       const body = JSON.stringify(schema.parse(s))
-      const outcome =
-        prev === null
+      const outcome = source
+        ? db
+            .prepare(
+              'INSERT OR IGNORE INTO ob_workspaces SELECT ?,?,? FROM ob_workspaces WHERE tenant=? AND revision=?'
+            )
+            .run(tenant, s.revision, body, source.tenant, source.revision)
+        : prev === null
           ? db
               .prepare('INSERT OR IGNORE INTO ob_workspaces VALUES(?,?,?)')
               .run(tenant, s.revision, body)
@@ -43,10 +49,14 @@ export async function database(): Promise<ServerStore> {
       const [row] = await db.execute(sql`SELECT body FROM ob_workspaces WHERE tenant=${tenant}`)
       return row ? schema.parse(JSON.parse(String(row.body))) : null
     },
-    async save(tenant, prev, s) {
+    async save(tenant, prev, s, source) {
+      check(!source || prev === null, conflict)
       const body = JSON.stringify(schema.parse(s))
-      const outcome =
-        prev === null
+      const outcome = source
+        ? await db.execute(
+            sql`INSERT INTO ob_workspaces(tenant,revision,body) SELECT ${tenant},${s.revision},${body} FROM ob_workspaces WHERE tenant=${source.tenant} AND revision=${source.revision} ON CONFLICT DO NOTHING RETURNING revision`
+          )
+        : prev === null
           ? await db.execute(
               sql`INSERT INTO ob_workspaces VALUES(${tenant},${s.revision},${body}) ON CONFLICT DO NOTHING RETURNING revision`
             )

@@ -1,0 +1,116 @@
+import { balance, lookup } from './index.ts'
+import { assetRegister } from './assets.ts'
+import { check, empty, id, schema, sum, type State, type Booking } from '../core/schema.ts'
+import { remaining } from '../invoices/index.ts'
+import { comparison } from '../database/migration.ts'
+
+export function openingPlan(s: State) {
+  const { totals, bilanz, guv, unknown } = balance(s)
+  const year = s.year + 1
+  const issues: string[] = [],
+    warnings: string[] = []
+  const rows: Booking[] = []
+  const result = Math.round(guv.jahresergebnis * 100)
+  function post(account: string, net: number, text: string) {
+    if (!net) return
+    if (Math.abs(net) > 100_000_000_000) issues.push('Betragsgrenze bei Konto ' + account)
+    rows.push({
+      date: year + '-01-01',
+      text,
+      debit: net > 0 ? account : '9000',
+      credit: net > 0 ? '9000' : account,
+      cents: Math.abs(net),
+    })
+  }
+  for (const [code, t] of Object.entries(totals)) {
+    const account = lookup(code)
+    if (account && ['AKTIV', 'PASSIV'].includes(account.seite))
+      post(code, t.soll - t.haben, 'Eröffnung · ' + account.name)
+  }
+  if (result) post(result > 0 ? '2970' : '2978', -result, 'Ergebnisvortrag ' + s.year)
+  const control = sum(rows.map((r) => (r.debit === '9000' ? r.cents : -r.cents)))
+  if (year > 2200) issues.push('Jahresgrenze erreicht')
+  if (unknown.length) issues.push('Unbekannte Konten · ' + unknown.join(', '))
+  if (!bilanz.ausgeglichen || control || totals['9000']?.soll !== totals['9000']?.haben)
+    issues.push('Bilanz und Saldo auf 9000 prüfen')
+  if (s.entries.some((e) => !e.date.startsWith(s.year + '-') || e.credit === e.debit))
+    issues.push('Ungültige Buchungen im Journal')
+  if (s.original && !comparison(s)?.equal) issues.push('Abweichung zum importierten Abschluss prüfen')
+  const openMonths = new Set(
+    s.entries.map((e) => Number(e.date.slice(5, 7))).filter((m) => !s.seals.some((x) => x.month === m))
+  )
+  if (openMonths.size)
+    warnings.push(openMonths.size + ' Monate mit Buchungen sind noch nicht festgeschrieben.')
+  if (s.drafts.length || s.bank.some((r) => !r.entry))
+    warnings.push('Offene Entwürfe und Bankumsätze bleiben im Vorjahr.')
+  const assets = assetRegister(s)
+  if (assets.some((a) => !a.posted && a.booking.cents))
+    warnings.push(
+      'Geplante Abschreibungen sind noch offen. Es werden nur gebuchte Beträge vorgetragen.'
+    )
+  const invoices = s.invoices.filter((i) => !i.paidBy)
+  return {
+    year,
+    rows,
+    control,
+    result,
+    issues,
+    warnings,
+    assets: assets.filter((a) => a.plan.some((p) => p.year === year)).length,
+    invoices: invoices.length,
+    receivables: sum(invoices.filter((i) => i.direction === 'out').map((i) => remaining(s, i))),
+    payables: sum(invoices.filter((i) => i.direction === 'in').map((i) => remaining(s, i))),
+  }
+}
+
+// Always construct a fresh workspace, never append opening balances to an existing one.
+export function nextYear(s: State, by: string) {
+  const plan = openingPlan(s)
+  check(!plan.issues.length, plan.issues.join(' · '))
+  const n = empty(s.company, plan.year)
+  n.previous = { year: s.year, revision: s.revision, hash: s.seals.at(-1)?.hash }
+  n.entries = plan.rows.map((r) => ({ ...r, id: id(), locked: true, proof: 'Vortrag aus ' + s.year }))
+  n.rules = structuredClone(s.rules)
+  n.tasks = structuredClone(s.tasks.filter((t) => !t.done))
+  n.series = structuredClone(s.series.filter((x) => !x.end || x.end >= n.year + '-01-01'))
+  n.items = structuredClone(
+    s.items.filter(
+      (x) =>
+        ['Vertrag', 'Darlehen', 'Beteiligung', 'Depot', 'Immobilie', 'Fremdwährung'].includes(x.kind) &&
+        (!x.end || x.end >= n.year + '-01-01')
+    )
+  )
+  for (const i of s.invoices) {
+    if (i.paidBy) continue
+    const next = structuredClone(i)
+    next.priorPaid = i.cents - remaining(s, i)
+    delete next.instalments
+    n.invoices.push(next)
+  }
+  for (const a of assetRegister(s)) {
+    if (!a.plan.some((p) => p.year === n.year)) continue
+    n.assets.push({
+      id: a.id,
+      name: a.name,
+      entry: a.entry,
+      life: a.life,
+      carried: { date: a.date, debit: a.account, cents: a.cost },
+    })
+  }
+  n.log.push({
+    at: new Date().toISOString(),
+    by,
+    action: 'Eröffnung aus ' + s.year + ' · Stand ' + s.revision,
+    ref: '9000',
+    revision: ++n.revision,
+  })
+  const b = balance(n),
+    before = balance(s)
+  check(
+    b.bilanz.ausgeglichen &&
+      Math.round(b.bilanz.summeAktiva * 100) === Math.round(before.bilanz.summeAktiva * 100) &&
+      !Math.round(b.guv.jahresergebnis * 100),
+    'Eröffnungsbilanz weicht ab'
+  )
+  return schema.parse(n)
+}

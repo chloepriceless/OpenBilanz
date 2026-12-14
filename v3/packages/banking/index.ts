@@ -73,7 +73,13 @@ export function reconciliation(s: State) {
     counts.set(k, (counts.get(k) ?? 0) + 1)
   }
   for (const e of s.entries) {
-    if (ignore.has(e.id) || (e.debit !== '1800' && e.credit !== '1800')) continue
+    if (
+      ignore.has(e.id) ||
+      e.debit === '9000' ||
+      e.credit === '9000' ||
+      (e.debit !== '1800' && e.credit !== '1800')
+    )
+      continue
     const k = key(e.date, e.cents, e.debit === '1800')
     const rows = available.get(k) ?? []
     rows.push(e)

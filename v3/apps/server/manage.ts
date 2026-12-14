@@ -1,3 +1,4 @@
+import { nextYear, openingPlan } from '../../packages/accounting/rollover.ts'
 import { readFile, writeFile } from 'node:fs/promises'
 import { database } from '../../packages/database/server.ts'
 import { preview, comparison } from '../../packages/database/migration.ts'
@@ -42,6 +43,30 @@ if (cmd === 'inspect' || cmd === 'restore') {
   const db = await database()
   try {
     switch (cmd) {
+      case 'rollover': {
+        const s = await db.read(tenant)
+        check(s, 'Mandant fehlt')
+        const plan = openingPlan(s)
+        console.table(plan.rows)
+        console.log(
+          'Folgejahr',
+          plan.year,
+          'Revision',
+          s.revision,
+          'Hinweise',
+          plan.warnings,
+          'Fehler',
+          plan.issues
+        )
+        if (arg) {
+          check(String(s.revision) === option, 'Aktuelle Revision aus Vorschau angeben')
+          await db.save(key.parse(arg), null, nextYear(s, 'Administration'), {
+            tenant,
+            revision: s.revision,
+          })
+        }
+        break
+      }
       case 'create':
         await db.save(tenant, null, empty(arg, Number(option)))
         break
@@ -55,7 +80,7 @@ if (cmd === 'inspect' || cmd === 'restore') {
         break
       }
       default:
-        throw Error('create | demo | inspect | restore | backup')
+        throw Error('create | demo | inspect | restore | backup | rollover')
     }
   } finally {
     await db.close()

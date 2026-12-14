@@ -28,7 +28,12 @@ export function valid(s: State, b: Booking) {
   return result.warnungen
 }
 export function matches(row: { incoming: boolean; cents: number }, b: Booking) {
-  return row.cents === b.cents && (row.incoming ? b.debit : b.credit) === '1800'
+  return (
+    b.debit !== '9000' &&
+    b.credit !== '9000' &&
+    row.cents === b.cents &&
+    (row.incoming ? b.debit : b.credit) === '1800'
+  )
 }
 export function balance(s: State) {
   const totals: Record<string, { soll: number; haben: number }> = {}

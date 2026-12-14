@@ -1,3 +1,5 @@
+import { Recurring } from './series.tsx'
+import { suggestion } from '../../packages/documents/suggestions.ts'
 import { Matches } from './reconcile.tsx'
 import { Forecast, Holdings } from './holdings.tsx'
 import { LineSummary } from './invoice-lines.tsx'
@@ -13,6 +15,7 @@ import { months } from './months.ts'
 import { monthOf } from '../../packages/accounting/seal.ts'
 import { pending } from '../../packages/accounting/closing.ts'
 export function Work({
+  save,
   s,
   page,
   doIt,
@@ -22,6 +25,7 @@ export function Work({
   reset,
 }: {
   s: State
+  save: (a: Action) => Promise<void>
   page: string
   doIt: (a: Action) => void
   show: (kind: string, row?: Row, document?: string) => void
@@ -70,7 +74,10 @@ export function Work({
             }
           return (
             <div key={d.id} className="block">
-              <small>Vorgeschlagen von {d.by}</small>
+              <small>
+                Vorgeschlagen von {d.by}
+                {d.series && ' · Buchungsserie'}
+              </small>
               {v.type === 'booking' && (
                 <>
                   <h3>
@@ -204,48 +211,85 @@ export function Work({
           <h2>Belegarchiv</h2>
           <Button onClick={() => show('Beleg')}>Hochladen</Button>
         </div>
-        {s.documents.map((d) => (
-          <div className="block" key={d.id}>
-            <h3>{d.name}</h3>
-            <small>SHA-256 · {d.hash}</small>
-            {d.text && (
-              <details>
-                <summary>Erkannter Text</summary>
-                <pre>{d.text}</pre>
-              </details>
-            )}
-            <div className="tools">
-              <Button
-                onClick={() =>
-                  download(
-                    Uint8Array.from(atob(d.base64), (c) => c.charCodeAt(0)),
-                    d.name,
-                    d.mime
-                  )
-                }
-              >
-                Datei laden
-              </Button>
-              {approve && (
-                <>
-                  {pick(
-                    d.id,
-                    s.entries
-                      .filter((e) => missing(e) && (!d.cents || d.cents === e.cents))
-                      .map((e) => e.id)
+        {s.documents.map((d) => {
+          const hint = suggestion(s, d)
+          const match = s.entries.find((e) => e.id === hint.entry)
+          return (
+            <div className="block" key={d.id}>
+              <div className="row">
+                <h3>{d.name}</h3>
+                {hint.used && <span className="pill">Zugeordnet oder im Entwurf</span>}
+              </div>
+              {(hint.amount || hint.date || hint.account) && (
+                <div className="tools receipt-hints">
+                  {hint.amount && <b>{money(hint.amount)}</b>}
+                  {hint.date && <span>{day(hint.date)}</span>}
+                  {hint.account && (
+                    <span>
+                      Regel „{hint.rule}“ · Konto {hint.account}
+                    </span>
                   )}
-                  <Button
-                    disabled={!selection[d.id]}
-                    onClick={() => doIt({ type: 'link', document: d.id, id: selection[d.id] })}
-                  >
-                    Zuordnen
-                  </Button>
-                </>
+                </div>
               )}
-              <Button onClick={() => show('Buchung', undefined, d.id)}>Neue Buchung</Button>
+              {hint.ambiguous && <p>Mehrere Werte erkannt. Bitte den Beleg prüfen.</p>}
+              {hint.foreign && <p>Andere Währung erkannt. EUR-Betrag manuell prüfen.</p>}
+              {!hint.used && match && approve && (
+                <div className="month-volume">
+                  <div>
+                    <small>Passend nach Datum und Betrag</small>
+                    <b>{match.text}</b>
+                  </div>
+                  <Button onClick={() => doIt({ type: 'link', document: d.id, id: match.id })}>
+                    Mit Treffer verknüpfen
+                  </Button>
+                </div>
+              )}
+              <small>SHA-256 · {d.hash}</small>
+              {d.text && (
+                <details>
+                  <summary>Erkannter Text</summary>
+                  <pre>{d.text}</pre>
+                </details>
+              )}
+              <div className="tools">
+                <Button
+                  onClick={() =>
+                    download(
+                      Uint8Array.from(atob(d.base64), (c) => c.charCodeAt(0)),
+                      d.name,
+                      d.mime
+                    )
+                  }
+                >
+                  Datei laden
+                </Button>
+                {approve && (
+                  <>
+                    {pick(
+                      d.id,
+                      s.entries
+                        .filter((e) => missing(e) && (!d.cents || d.cents === e.cents))
+                        .map((e) => e.id)
+                    )}
+                    <Button
+                      disabled={!selection[d.id]}
+                      onClick={() => doIt({ type: 'link', document: d.id, id: selection[d.id] })}
+                    >
+                      Zuordnen
+                    </Button>
+                  </>
+                )}
+                <Button onClick={() => show('Buchung', undefined, d.id)}>
+                  {hint.used
+                    ? 'Weitere Buchung'
+                    : hint.amount || hint.date
+                      ? 'Vorschlag prüfen'
+                      : 'Neue Buchung'}
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
         {!s.documents.length && blank}
       </section>
     )
@@ -253,19 +297,23 @@ export function Work({
     return <Receivables s={s} doIt={doIt} approve={approve} add={() => show('Rechnung')} />
   if (page === 'Automationen')
     return (
-      <section>
-        <div className="row">
-          <h2>Kontierungsregeln</h2>
-          <Button onClick={() => show('Regel')}>Regel erstellen</Button>
-        </div>
-        <p>Die erste passende Regel schlägt ein Gegenkonto vor.</p>
-        {s.rules.map((r) => (
-          <div className="block" key={r.id}>
-            Enthält <b>{r.contains}</b> · bis {money(r.maxCents)} → Konto {r.account}
+      <>
+        {' '}
+        <Recurring s={s} save={save} approve={approve} />
+        <section>
+          <div className="row">
+            <h2>Kontierungsregeln</h2>
+            <Button onClick={() => show('Regel')}>Regel erstellen</Button>
           </div>
-        ))}
-        {!s.rules.length && blank}
-      </section>
+          <p>Die erste passende Regel schlägt ein Gegenkonto vor.</p>
+          {s.rules.map((r) => (
+            <div className="block" key={r.id}>
+              Enthält <b>{r.contains}</b> · bis {money(r.maxCents)} → Konto {r.account}
+            </div>
+          ))}
+          {!s.rules.length && blank}
+        </section>
+      </>
     )
   if (page === 'Verzeichnis') return <Holdings s={s} canEdit={approve} add={() => show('Position')} />
   if (page === 'Auswertungen')

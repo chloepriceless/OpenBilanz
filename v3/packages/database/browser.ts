@@ -22,7 +22,7 @@ export function browserStore(name = 'openbilanz-preview-v3'): Store {
         }
       })
     },
-    async save(tenant, previous, s) {
+    async save(tenant, previous, s, source) {
       const checked = schema.parse(s)
       const db = await ready
       return new Promise<void>((resolve, reject) => {
@@ -30,6 +30,12 @@ export function browserStore(name = 'openbilanz-preview-v3'): Store {
           os = tx.objectStore('workspaces')
         tx.oncomplete = () => resolve()
         tx.onabort = () => reject(tx.error || Error('Daten geändert – bitte aktualisieren'))
+        if (source) {
+          const from = os.get(source.tenant)
+          from.onsuccess = () => {
+            if (previous !== null || from.result?.revision !== source.revision) tx.abort()
+          }
+        }
         const r = os.get(tenant)
         r.onsuccess = () => {
           if ((r.result?.revision ?? null) !== previous) tx.abort()

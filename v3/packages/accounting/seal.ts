@@ -20,6 +20,7 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
       e.reversalOf ?? null,
       e.legacyId ?? null,
       ...(e.depreciation ? [e.depreciation] : []),
+      ...(e.series ? ['series', e.series] : []),
     ])
   return {
     format: 'OpenBilanz-Journal-1',

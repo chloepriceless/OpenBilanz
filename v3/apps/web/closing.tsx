@@ -1,3 +1,4 @@
+import type { Transfer } from './rollover.tsx'
 import { Annual } from './annual.tsx'
 import { useState } from 'react'
 import {
@@ -179,7 +180,9 @@ export function Closing({
   go,
   month,
   select,
+  transfer,
 }: {
+  transfer?: Transfer
   s: State
   approve: boolean
   owner: boolean
@@ -232,6 +235,7 @@ export function Closing({
       </div>
       {annual ? (
         <Annual
+          transfer={transfer}
           s={s}
           go={go}
           monthly={(m) => {

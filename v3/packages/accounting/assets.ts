@@ -15,12 +15,16 @@ export function acquisitions(s: State) {
   const unavailable = corrections(s)
   for (const a of s.assets) unavailable.add(a.entry)
   return s.entries.filter(
-    (e) => !!expense[e.debit] && e.date.startsWith(s.year + '-') && !unavailable.has(e.id)
+    (e) =>
+      e.credit !== '9000' &&
+      !!expense[e.debit] &&
+      e.date.startsWith(s.year + '-') &&
+      !unavailable.has(e.id)
   )
 }
 
 // Cumulative rounding avoids a residual cent and makes the last month exact.
-export function schedule(entry: Entry, life: number) {
+export function schedule(entry: Pick<Entry, 'date' | 'cents'>, life: number) {
   const start = Number(entry.date.slice(0, 4))
   const result = []
   let elapsed = 0,
@@ -37,14 +41,14 @@ export function schedule(entry: Entry, life: number) {
 export function assetRegister(s: State) {
   const ignore = corrections(s)
   return s.assets.map((a) => {
-    const entry = s.entries.find((e) => e.id === a.entry)!
-    const plan = schedule(entry, a.life)
+    const entry = a.carried ?? s.entries.find((e) => e.id === a.entry)!
+    const plan = schedule(entry, a.life).filter((p) => p.year >= s.year)
     const booking: Booking = {
       text: 'AfA · ' + a.name,
       date: s.year + '-12-31',
       debit: expense[entry.debit],
       credit: entry.debit,
-      cents: plan[0].amount,
+      cents: plan[0]?.amount ?? 0,
     }
     const posted = s.entries.find((e) => e.depreciation === a.id && !ignore.has(e.id))
     const pending = s.drafts.find((d) => d.depreciation === a.id)
@@ -64,9 +68,19 @@ export function assetRegister(s: State) {
 
 export function intactAssets(s: State) {
   const eligible = new Set(acquisitions({ ...s, assets: [] }).map((e) => e.id))
-  const ids = new Set<string>()
+  const ids = new Set<string>(),
+    sources = new Set<string>()
   for (const a of s.assets) {
-    if (a.life < 1 || a.life > 1200 || !eligible.delete(a.entry) || ids.has(a.id)) return false
+    if (a.life < 1 || a.life > 1200 || sources.has(a.entry) || ids.has(a.id)) return false
+    if (a.carried) {
+      if (
+        !expense[a.carried.debit] ||
+        +a.carried.date.slice(0, 4) >= s.year ||
+        !schedule(a.carried, a.life).some((p) => p.year === s.year)
+      )
+        return false
+    } else if (!eligible.delete(a.entry)) return false
+    sources.add(a.entry)
     ids.add(a.id)
   }
   const plans = new Map(assetRegister(s).map((a) => [a.id, a.booking]))

@@ -16,7 +16,7 @@ export async function scan(file: File, ocr: boolean) {
     'PDF, JPEG oder PNG auswählen'
   )
   let text = ''
-  if (ocr && mime !== 'application/pdf') {
+  async function recognize(file: File | HTMLCanvasElement) {
     const { createWorker } = await import('tesseract.js')
     const base = new URL('./ocr/', location.href).href
     const worker = await createWorker('deu', 1, {
@@ -27,9 +27,19 @@ export async function scan(file: File, ocr: boolean) {
       cacheMethod: 'none',
     })
     try {
-      text = (await worker.recognize(file)).data.text.slice(0, 20000)
+      return (await worker.recognize(file)).data.text.slice(0, 20000)
     } finally {
       await worker.terminate()
+    }
+  }
+  if (ocr) {
+    try {
+      text =
+        mime === 'application/pdf'
+          ? await (await import('./pdf.ts')).readPDF(bytes, recognize)
+          : await recognize(file)
+    } catch {
+      throw Error('Texterkennung fehlgeschlagen. Prüfe die Datei oder speichere sie ohne Erkennung.')
     }
   }
   return attachment.parse({ hash, name: file.name, mime, base64: btoa(binary), text })

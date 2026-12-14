@@ -1,9 +1,14 @@
+import { Tasks } from './tasks.tsx'
+import { nextYear } from '../../packages/accounting/rollover.ts'
+import { download } from '../../packages/ui/index.tsx'
+import type { Transfer } from './rollover.tsx'
 import { Assets } from './assets.tsx'
 import { Integrations } from './integrations.tsx'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   LayoutDashboard,
+  ListChecks,
   Monitor,
   ReceiptText,
   Landmark,
@@ -48,6 +53,7 @@ import './style.css'
 
 const pages = [
   ['Übersicht', LayoutDashboard, ''],
+  ['Aufgaben', ListChecks, ''],
   ['Posteingang', Inbox, ''],
   ['Bank', Landmark, 'Finanzen'],
   ['Journal', BookOpen, ''],
@@ -128,6 +134,34 @@ function App() {
     setActor({ ...personal, tenant: key })
     go('Übersicht')
   }
+  const transfer: Transfer = {
+    mode: remote ? 'server' : isDemo ? 'demo' : 'local',
+    async run() {
+      if (actor.role !== 'owner') throw Error('Keine Berechtigung')
+      const next = nextYear(s, actor.name)
+      if (remote) {
+        const latest = await remote.load()
+        if (latest.state.revision !== s.revision || latest.actor.tenant !== actor.tenant)
+          throw Error('Stand geändert. Bitte neu laden.')
+        download(JSON.stringify(next), 'OpenBilanz-' + next.year + '.json')
+        return
+      }
+      if (isDemo) {
+        set(next)
+        toggleAnnual(false)
+        go('Übersicht')
+      } else {
+        const key =
+          actor.tenant.split(' · ')[0] + '-' + next.year + ' · ' + s.company + ' · ' + next.year
+        if (await db.read(key))
+          throw Error('Das Folgejahr existiert bereits. Über den Arbeitsbereich wechseln.')
+        await db.save(key, null, next, { tenant: actor.tenant, revision: s.revision })
+        remember('accounts', JSON.stringify([...new Set([...readKeys(), key])]))
+        await open(key)
+      }
+      selectMonth(1)
+    },
+  }
   async function connect(token: string) {
     const client = api(token)
     const response = await client.load()
@@ -188,7 +222,8 @@ function App() {
       setPanel('')
       setError('')
       tell('Änderung übernommen')
-      if (['booking', 'bank', 'rule', 'invoice', 'depreciate'].includes(a.type)) go('Posteingang')
+      if (['booking', 'bank', 'rule', 'invoice', 'depreciate', 'schedule'].includes(a.type))
+        go('Posteingang')
       if (a.type === 'document') go('Belege')
       if (a.type === 'item') go('Verzeichnis')
     } finally {
@@ -232,7 +267,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 3</small>
+              <small>OpenBilanz 3.0 · Alpha 4</small>
             </span>
           </button>
           <small>
@@ -308,12 +343,23 @@ function App() {
           {error && <p role="alert">{error}</p>}
           {page === 'Übersicht' ? (
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} widgets={widgets} />
+          ) : page === 'Aufgaben' ? (
+            <Tasks
+              s={s}
+              approve={approve}
+              save={save}
+              go={(target) => {
+                if (target === 'Abschluss') toggleAnnual(true)
+                go(target)
+              }}
+            />
           ) : page === 'Journal' ? (
             <Journal key={JSON.stringify(filters)} s={s} {...filters} choose={inspect} />
           ) : page === 'Anlagen' ? (
             <Assets s={s} approve={approve} doIt={doIt} show={show} />
           ) : page === 'Abschluss' ? (
             <Closing
+              transfer={actor.role === 'owner' ? transfer : undefined}
               annual={annual}
               toggle={toggleAnnual}
               s={s}
@@ -338,6 +384,7 @@ function App() {
             />
           ) : (
             <Work
+              save={save}
               s={s}
               page={page}
               approve={approve}

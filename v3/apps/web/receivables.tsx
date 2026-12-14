@@ -40,6 +40,7 @@ function Account({ s, i, approve, doIt }: { i: Invoice } & Props) {
         {due < i.cents && ' · Gesamt ' + money(i.cents)}
       </p>
       {i.lines && <LineSummary lines={i.lines} />}
+      {!!i.priorPaid && <small>Bis zum Vorjahr bezahlt · {money(i.priorPaid)}</small>}
       {payments(i).map((key) => {
         const e = s.entries.find((x) => x.id === key)!
         return (
@@ -91,7 +92,7 @@ function Account({ s, i, approve, doIt }: { i: Invoice } & Props) {
           )}
         </details>
       )}
-      {i.direction === 'out' && approve && !last && <InvoiceExport s={s} i={i} />}
+      {i.direction === 'out' && approve && !last && !i.priorPaid && <InvoiceExport s={s} i={i} />}
       {i.direction === 'out' && late && (
         <details>
           <summary>Zahlungserinnerung {i.reminded && ' · Vermerkt am ' + day(i.reminded)}</summary>

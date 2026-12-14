@@ -80,8 +80,18 @@ export const proposal = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bank'), payload: z.array(bankRow).min(1).max(2000) }),
 ])
 const asset = z.strictObject({ entry: key, name: label.max(120), life: z.int().min(1).max(1200) })
+const task = z.strictObject({ title: label, due: date })
+export const series = booking
+  .omit({ document: true, bank: true })
+  .extend({ interval: z.union([z.literal(1), z.literal(3), z.literal(12)]), end: date.optional() })
+  .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('task'), payload: task }),
+  z.strictObject({ type: z.literal('setDone'), id: key, done: z.boolean() }),
+  z.strictObject({ type: z.literal('series'), payload: series }),
+  z.strictObject({ type: z.literal('pauseSeries'), id: key, paused: z.boolean() }),
+  z.strictObject({ type: z.literal('schedule'), id: key, dates: z.array(date).min(1).max(12) }),
   z.strictObject({ type: z.literal('asset'), payload: asset }),
   z.strictObject({ type: z.literal('depreciate'), id: key }),
   z.strictObject({ type: z.literal('unregisterAsset'), id: key }),
@@ -130,7 +140,17 @@ const snapshot = z.strictObject({
     )
     .max(12)
     .default([]),
-  assets: z.array(asset.extend(record)).default([]),
+  tasks: z.array(task.extend({ ...record, done: z.boolean() })).default([]),
+  series: z.array(series.safeExtend({ ...record, paused: z.boolean() })).default([]),
+  previous: z.strictObject({ year: z.int(), revision: z.int(), hash: hash.optional() }).optional(),
+  assets: z
+    .array(
+      asset.extend({
+        ...record,
+        carried: z.strictObject({ date, debit: account, cents: amount }).optional(),
+      })
+    )
+    .default([]),
   version: z.literal(3),
   company: label,
   year: z.int().min(1900).max(2200),
@@ -139,6 +159,7 @@ const snapshot = z.strictObject({
     booking.extend({
       ...record,
       locked: z.boolean(),
+      series: key.optional(),
       depreciation: key.optional(),
       reversalOf: key.optional(),
       legacyId: z.string().optional(),
@@ -151,6 +172,7 @@ const snapshot = z.strictObject({
   invoices: z.array(
     invoice.extend({
       ...record,
+      priorPaid: z.int().nonnegative().optional(),
       instalments: z.array(key).optional(),
       paidBy: key.optional(),
       reminded: date.optional(),
@@ -159,7 +181,13 @@ const snapshot = z.strictObject({
   rules: z.array(rule.extend(record)),
   closed: z.array(z.int().min(1).max(12)),
   drafts: z.array(
-    z.strictObject({ ...record, depreciation: key.optional(), by: label, value: proposal })
+    z.strictObject({
+      ...record,
+      series: key.optional(),
+      depreciation: key.optional(),
+      by: label,
+      value: proposal,
+    })
   ),
   log: z.array(
     z.strictObject({

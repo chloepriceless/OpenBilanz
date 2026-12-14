@@ -20,6 +20,7 @@ export function remaining(s: State, i: Invoice) {
   if (i.paidBy) return 0
   return (
     i.cents -
+    (i.priorPaid ?? 0) -
     (i.instalments || []).reduce((total, key) => total + s.entries.find((e) => e.id === key)!.cents, 0)
   )
 }
@@ -27,7 +28,13 @@ export function remaining(s: State, i: Invoice) {
 export function availablePayments(s: State) {
   const ignore = corrections(s)
   for (const i of s.invoices) for (const id of payments(i)) ignore.add(id)
-  return s.entries.filter((e) => !ignore.has(e.id) && (e.credit === '1800' || e.debit === '1800'))
+  return s.entries.filter(
+    (e) =>
+      !ignore.has(e.id) &&
+      e.debit !== '9000' &&
+      e.credit !== '9000' &&
+      (e.credit === '1800' || e.debit === '1800')
+  )
 }
 
 export const directionFits = (e: Entry, i: Invoice) =>

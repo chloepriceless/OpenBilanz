@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 3
+# OpenBilanz 3.0 · Alpha 4
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -14,7 +14,24 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
 
-## Arbeitsabläufe in Alpha 3
+## Neu in Alpha 4
+
+- **Aufgaben** kombiniert offene Vorgänge mit eigenen Aufgaben, Fälligkeiten und einer Liste erledigter Aufgaben. Die berechneten Termine sind Orientierungshilfen. Eigene Aufgaben sehen alle Nutzer des Arbeitsbereichs.
+- **Automationen → Serie anlegen** plant monatliche, quartalsweise oder jährliche Buchungen. Der gewählte Kalendertag bleibt maßgeblich, in kürzeren Monaten gilt der Monatsletzte. Fällige Termine sind vorausgewählt. Ähnliche Sätze mit abweichendem Buchungstext bleiben zur Einzelprüfung offen. Bereits erzeugte Entwürfe bleiben beim Pausieren erhalten. Ohne Auswahl und Freigabe wird nichts gebucht.
+- **Belege → Hochladen** liest bei aktivierter Erkennung im Browser die ersten acht Textseiten einer PDF. Für eine erste Seite ohne Text und für JPEG- oder PNG-Bilder wird lokale OCR verwendet. Eindeutige Datumsangaben, ausdrücklich bezeichnete Gesamtbeträge und passende Kontierungsregeln helfen beim Ausfüllen des Entwurfs. Bitte Datum, Währung, Preis und Konten prüfen. Bei Serverbetrieb werden Datei und erkannter Text im Arbeitsbereich gespeichert.
+- **Abschluss → Jahresabschluss → Folgejahr vorbereiten** zeigt die Eröffnungssätze gegen 9000 und den Ergebnisvortrag auf 2970 oder 2978. Die Übernahme prüft Salden, Konten und Bilanzsummen. Prüfe offene Vorgänge vor der Übernahme. Das Folgejahr ist eine eigenständige Momentaufnahme. Änderungen am Vorjahr werden nicht synchronisiert.
+- Offene Posten behalten die ursprünglichen Rechnungsbeträge und bereits geleistete Zahlungen. Laufende Anlagen behalten ihre ursprüngliche Nutzungsdauer. Auch offene Aufgaben, Regeln, fortgeführte Serien und laufende Verzeichnispositionen werden kopiert. Bankumsätze, Originaldateien und Entwürfe bleiben im Vorjahr. Vorträge erscheinen im neuen Journal und werden aus Bankabgleich und Zahlungsfluss herausgehalten.
+
+Im Browser wird für den Jahreswechsel ein eigener lokaler Arbeitsbereich angelegt. Im Beispielmodus ist der Wechsel flüchtig. Bei Serverbetrieb kann die Inhaberrolle das Folgejahr als V3-JSON herunterladen. Die Datei enthält vertrauliche Daten im Klartext. Alternativ kann die Administration den Wechsel direkt im Server-Speicher durchführen. Der erste Aufruf zeigt die Vorschau. Beim zweiten Aufruf die angezeigte Revision anstelle der Beispielzahl 42 verwenden. Ein bereits belegtes Ziel oder ein veralteter Quellstand bricht den Vorgang ab.
+
+```sh
+pnpm run manage rollover firma-2026
+pnpm run manage rollover firma-2026 firma-2027 42
+```
+
+Der neue Mandant benötigt einen eigenen Zugriff in der Serverkonfiguration. Der Wechsel ändert keine Berechtigungen.
+
+## Weitere Arbeitsabläufe
 
 - **Rechnungen** zeigt Forderungen, Verbindlichkeiten und Fälligkeiten. Filter helfen bei der Suche nach Nummern, Geschäftspartnern und Zahlungsstatus. Bei der Erfassung stehen der Gesamtbetrag oder bis zu 100 Positionen zur Wahl. Mengen und Prozentangaben sind ganzzahlig. Nettopreise werden in Cent gespeichert. Die Summe wird je Steuersatz gerundet. Vergebene Ausgangsnummern und doppelte Eingangsnummern beim selben Geschäftspartner werden abgewiesen.
 - **Zahlung zuordnen** verbraucht eine freie Journalbuchung auf dem Bankkonto 1800 vollständig. Kleinere Beträge verringern den offenen Posten. Die letzte Zuordnung kann wieder gelöst werden. Vorschau, Erinnerungen und Liquiditätsplanung verwenden den Restbetrag. Der UBL-Entwurf steht bei unbezahlten Ausgangsrechnungen zur Verfügung. Er enthält die volle Rechnungssumme. Das XML wurde mit Beispieldaten getestet, eine externe Formatprüfung steht aus.
@@ -32,7 +49,7 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 
 Unter **Integrationen** lässt sich die Antwort von `check_closing` ohne KI-Verbindung ausprobieren. Mit `{"month":2}` enthält `months` nur den Februar. Ohne Parameter werden alle zwölf Monate geliefert. Die bisherigen Kennzahlen auf der obersten Ebene beziehen sich auf das Geschäftsjahr. Festschreibung, Storno und Freigabe sind keine MCP-Werkzeuge.
 
-Ältere V3-Sicherungen lassen sich ohne nachträgliche Festschreibung öffnen. Vor dem Wechsel eine Sicherung anlegen. Sicherungen aus Alpha 3 benötigen zum Wiederherstellen mindestens Alpha 3.
+Ältere V3-Sicherungen lassen sich ohne nachträgliche Festschreibung öffnen. Vor dem Wechsel eine Sicherung anlegen. Sicherungen aus Alpha 4 benötigen zum Wiederherstellen mindestens Alpha 4.
 
 ## Betriebsarten
 
@@ -80,14 +97,14 @@ OB_DB = "/absoluter/pfad/v3/alpha.sqlite"
 OB_MCP_WRITE = "draft"
 ```
 
-Ohne `OB_MCP_WRITE` stehen 15 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
+Ohne `OB_MCP_WRITE` stehen 18 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
 
 | Zugriff | Werkzeuge |
 | --- | --- |
-| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches |
+| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents |
 | Entwürfe | propose_booking, create_invoice_draft, propose_rule, import_bank_statement |
 
-Die drei neuen Lesewerkzeuge liefern die Jahresprüfung (`get_annual_review`), Anlagepläne (`list_assets`) und Bankvorschläge (`suggest_bank_matches`). Die beiden Listen nehmen `offset` und `limit` entgegen. `list_open_invoices` liefert die volle Summe als `cents` und den offenen Betrag als `outstanding`. Der folgende Beispielaufruf für `create_invoice_draft` nutzt zwei Positionen.
+Mit `get_tasks` die offenen Aufgaben abrufen, mit `list_recurring` die Serientermine prüfen und mit `suggest_documents` erkannte Werte und Zuordnungsvorschläge ohne vollständigen OCR-Text anzeigen. Weitere Werkzeuge liefern die Jahresprüfung (`get_annual_review`), Anlagepläne (`list_assets`) und Bankvorschläge (`suggest_bank_matches`). Die Listen für Anlagen, Bankabgleich, Serien und Belege nehmen `offset` und `limit` entgegen. `list_open_invoices` liefert die volle Summe als `cents` und den offenen Betrag als `outstanding`. Der folgende Beispielaufruf für `create_invoice_draft` nutzt zwei Positionen.
 
 ```json
 {
@@ -127,7 +144,7 @@ Bei verschlüsselten Dateien `OB_PASSWORD` aus einem Secret-Store bereitstellen 
 
 ## Grenzen dieser Alpha
 
-Für produktive Abschlüsse weiterhin die bisherige Anwendung verwenden. V3 bietet noch keine vollständige Übernahme aller V2-Funktionen. Das betrifft insbesondere Eröffnungsassistent, steuerliche Sonderfälle, DATEV-Import, XBRL und Arelle sowie Anlagenabgänge und die Fortschreibung ins Folgejahr. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
+Für produktive Abschlüsse weiterhin die bisherige Anwendung verwenden. V3 bietet noch keine vollständige Übernahme aller V2-Funktionen. Das betrifft insbesondere abweichende Geschäftsjahre, steuerliche Sonderfälle, DATEV-Import, XBRL und Arelle sowie Anlagenabgänge. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
 
 Die Alpha enthält keine automatische Bankanbindung, keinen integrierten KI-Dienst, keine automatische Belegweiterleitung und keine Hintergrund-Synchronisation. Für eine verbindliche Nutzung stehen fachliche Prüfung, unabhängige Sicherheitsprüfung und Datenwiederherstellung unter realistischen Lasten aus.
 

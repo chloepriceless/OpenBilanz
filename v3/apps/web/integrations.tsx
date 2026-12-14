@@ -151,12 +151,14 @@ export function Integrations({
           </div>
           <h3>Lesen</h3>
           <p>
-            15 Werkzeuge für Berichte, Journal und offene Aufgaben. Je nach Client können Geschäftsdaten
+            18 Werkzeuge für Berichte, Journal und offene Aufgaben. Je nach Client können Geschäftsdaten
             an den KI-Anbieter gelangen.
           </p>
           <details>
             <summary>Weitere Abfragen ausprobieren</summary>
             {[
+              'Zeig mir mit get_tasks meine offenen Aufgaben und prüfe mit list_recurring die fälligen Serien.',
+              'Welche Belege kann ich laut suggest_documents direkt zuordnen?',
               'Zeige mit get_annual_review die nächsten Schritte für den Jahresabschluss.',
               'Prüfe mit suggest_bank_matches, welche Umsätze eindeutig zugeordnet werden können.',
               'Liste mit list_assets die geplanten und gebuchten Abschreibungen auf.',

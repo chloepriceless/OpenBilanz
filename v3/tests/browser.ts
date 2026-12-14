@@ -135,6 +135,49 @@ try {
   await click('Speichern')
   await page.getByText('Erkannter Text').waitFor({ timeout: 40000 })
   assert.match((await page.locator('pre').textContent()) || '', /2468/)
+  const samplePDF = await browser.newPage()
+  const currentYear = await page.evaluate(() => new Date().getFullYear())
+  await samplePDF.setContent(
+    '<p>Hetzner</p><p>Rechnungsdatum 03.01.' + currentYear + '</p><p>Gesamtbetrag 49,90 EUR</p>'
+  )
+  const data = await samplePDF.pdf()
+  await samplePDF.close()
+  await click('Hochladen')
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'Cloud.pdf', mimeType: 'application/pdf', buffer: data })
+  await click('Speichern')
+  await page.getByText('Regel „Hetzner“ · Konto 6805').waitFor({ timeout: 20000 })
+  await click('Vorschlag prüfen')
+  assert.equal(await field('Betrag in EUR').inputValue(), '49,90')
+  assert.equal(await field('Datum').inputValue(), currentYear + '-01-03')
+  assert.equal(
+    await page.getByRole('combobox', { name: 'Gegenkonto zu Bank 1800' }).inputValue(),
+    '6805'
+  )
+  await click('Zur Prüfung vorlegen')
+  await title('Posteingang')
+  await page.locator('.block').filter({ hasText: 'Cloud.pdf' }).getByText('Freigeben').click()
+  await click('Aufgaben')
+  await field('Aufgabe').fill('Unterlagen prüfen')
+  await click('Aufgabe hinzufügen')
+  await click('Erledigen · Unterlagen prüfen')
+  await click('Erledigt (1)')
+  await click('Wieder öffnen · Unterlagen prüfen')
+  await click('Automationen')
+  await click('Serie anlegen')
+  await field('Serienname').fill('Wartung')
+  await field('Betrag in EUR').fill('71,20')
+  await field('Erster Termin').fill(currentYear + '-01-01')
+  await field('Ende (optional)').fill(currentYear + '-01-31')
+  await click('Serie speichern')
+  await page.getByText('1 fällig · Termine prüfen').click()
+  await click('Entwürfe erstellen (1)')
+  await title('Posteingang')
+  await page.locator('.block').filter({ hasText: 'Wartung' }).getByText('Freigeben').click()
+  await click('Automationen')
+  await page.getByText('0 fällig · Termine prüfen').click()
+  assert.ok(await page.getByRole('button', { name: 'Entwürfe erstellen (0)' }).isDisabled())
   await click('Eigene Firma öffnen')
   const sample = {
     unternehmen: { name: 'Prüffirma' },
@@ -212,13 +255,26 @@ try {
   await page.setViewportSize({ width: 1280, height: 910 })
   await page.locator('.firm').click()
   await field('Firmenname').fill('Testbetrieb GmbH')
+  await field('Kalenderjahr').fill('2025')
   await click('Im Browser anlegen')
   await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()
   await page.reload()
   await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()
+  await click('Abschluss')
+  await click('Jahresabschluss')
+  await click('Folgejahr vorbereiten')
+  await page.getByRole('dialog').getByRole('checkbox').check()
+  await click('Folgejahr anlegen')
+  await page.locator('.firm').filter({ hasText: '2026' }).waitFor()
+  await page.reload()
+  await page.locator('.firm').filter({ hasText: '2026' }).waitFor()
+  await page.locator('.firm').click()
+  await click('Testbetrieb GmbH · 2025')
+  await page.locator('.firm').filter({ hasText: '2025' }).waitFor()
   await page.setViewportSize({ width: 390, height: 844 })
   for (const name of [
     'Bank',
+    'Aufgaben',
     'Journal',
     'Belege',
     'Rechnungen',
@@ -262,7 +318,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich und Speicherung OK'
+    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel und Speicherung OK'
   )
 } finally {
   await browser.close()
