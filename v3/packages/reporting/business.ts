@@ -1,3 +1,4 @@
+import { purchaseChange, purchases, validatePurchases, carryOrders } from './purchases.ts'
 import { check, id, sum, type State, type Action } from '../core/schema.ts'
 import { lookup, valid } from '../accounting/index.ts'
 import { corrections, monthOf } from '../accounting/seal.ts'
@@ -10,6 +11,10 @@ type Change = Extract<
     type:
       | 'smallBusiness'
       | 'allocate'
+      | 'purchase'
+      | 'receivePurchase'
+      | 'cancelPurchase'
+      | 'countStock'
       | 'movement'
       | 'minimum'
       | 'drive'
@@ -53,6 +58,10 @@ export function incomeReport(s: State, month = 0) {
   }
 }
 export function inventory(s: State) {
+  const incoming = new Map<string, number>()
+  for (const o of purchases(s))
+    for (const item of o.items)
+      incoming.set(item.article, (incoming.get(item.article) ?? 0) + item.open)
   const counts = new Map<string, number>(),
     minimum = new Map(s.business?.minimum.map((x) => [x.article, x.units]))
   for (const m of s.business?.moves ?? []) counts.set(m.article, (counts.get(m.article) ?? 0) + m.units)
@@ -60,12 +69,15 @@ export function inventory(s: State) {
     .filter((a) => a.kind === 'Artikel' && (!a.archived || counts.get(a.id)))
     .map((article) => {
       const units = counts.get(article.id) ?? 0,
-        min = minimum.get(article.id) ?? 0
+        min = minimum.get(article.id) ?? 0,
+        ordered = incoming.get(article.id) ?? 0
       return {
         article,
         units,
         min,
         shortfall: Math.max(0, min - units),
+        ordered,
+        reorder: article.archived ? 0 : Math.max(0, min - units - ordered),
         cost: article.purchaseCents ? Math.round((units * article.purchaseCents) / 1000) : undefined,
       }
     })
@@ -144,12 +156,17 @@ function validate(s: State) {
   const items = new Map(s.jobs.flatMap((j) => j.items.map((i) => [i.id, i] as const)))
   const used = new Set<string>(),
     balances = new Map<string, number>()
+  validatePurchases(s)
   for (const m of b.minimum) check(articles.has(m.article), 'Lagerartikel fehlt')
   for (const m of b.moves.slice().sort((a, b) => a.date.localeCompare(b.date))) {
     const a = articles.get(m.article)
     check(a && m.date.startsWith(s.year + '-'), 'Artikel und Geschäftsjahr prüfen')
     const n = (balances.get(m.article) ?? 0) + m.units
     check(n >= 0 && n <= 100000000, 'Bestand muss an jedem Buchungstag zwischen 0 und 100.000 liegen.')
+    check(
+      m.counted === undefined ? m.units !== 0 : !m.order && !m.jobItem && m.counted === n,
+      'Inventurzählung stimmt nicht mehr. Rückdatierte Bewegungen prüfen.'
+    )
     balances.set(m.article, n)
     if (m.jobItem) {
       const r = items.get(m.jobItem)
@@ -199,6 +216,7 @@ export function carryBusiness(s: State, n: State) {
     allocations: [],
     ignored: [],
     drives: [],
+    orders: carryOrders(s),
     moves: inventory(s)
       .filter((r) => r.units)
       .map((r) => ({
@@ -241,6 +259,12 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
     case 'minimum':
       b.minimum = b.minimum.filter((m) => m.article !== a.payload.article).concat(a.payload)
       note = 'Mindestmenge · ' + a.payload.article
+      break
+    case 'purchase':
+    case 'receivePurchase':
+    case 'cancelPurchase':
+    case 'countStock':
+      note = purchaseChange(s, b, a, ref)
       break
     case 'movement':
       b.moves.push({ ...a.payload, id: ref })

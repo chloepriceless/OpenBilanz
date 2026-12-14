@@ -336,12 +336,46 @@ const template = z.strictObject({
   subject: short.regex(/^[^\r\n]+$/),
   body: z.string().trim().min(1).max(4000),
 })
+const deliveryLine = z.strictObject({ article: key, units: z.int().min(1).max(100000000) })
+const purchaseLine = deliveryLine.extend({ price: amount.optional() })
+const order = z.strictObject({
+  number: short.max(50),
+  date,
+  expected: date.optional(),
+  supplier: key,
+  items: z.array(purchaseLine).min(1).max(100),
+})
+const savedOrder = order.extend({
+  priorReferences: z.array(short).optional(),
+  id: key,
+  vendor: short,
+  cancel: short.optional(),
+  items: z
+    .array(
+      purchaseLine.extend({
+        sku: short,
+        name: short,
+        measure,
+        prior: z.int().nonnegative().max(100000000).optional(),
+      })
+    )
+    .min(1)
+    .max(100),
+})
 const business = z.strictObject({
+  orders: z.array(savedOrder).optional(),
   small: z.boolean(),
   prior: planAmount.optional(),
   current: planAmount.optional(),
   allocations: z.array(allocation),
-  moves: z.array(movement.extend({ id: key })),
+  moves: z.array(
+    movement.extend({
+      id: key,
+      order: key.optional(),
+      counted: minimum.shape.units.optional(),
+      units: z.int().min(-100000000).max(100000000),
+    })
+  ),
   minimum: z.array(minimum),
   drives: z.array(drive.extend({ id: key, cancel: short.optional() })),
   templates: z.strictObject({ quote: template.optional(), invoice: template.optional() }).optional(),
@@ -349,6 +383,24 @@ const business = z.strictObject({
 })
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('purchase'), payload: order }),
+  z.strictObject({
+    type: z.literal('receivePurchase'),
+    id: key,
+    date,
+    reference: short.max(60),
+    items: z.array(deliveryLine).min(1).max(100),
+  }),
+  z.strictObject({ type: z.literal('cancelPurchase'), id: key, reason: short }),
+  z.strictObject({
+    type: z.literal('countStock'),
+    date,
+    reason: short,
+    items: z
+      .array(minimum.extend({ expected: minimum.shape.units }))
+      .min(1)
+      .max(100),
+  }),
   z.strictObject({
     type: z.literal('smallBusiness'),
     enabled: z.boolean(),

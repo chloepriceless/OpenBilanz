@@ -1,3 +1,4 @@
+import { inventory } from '../../packages/reporting/business.ts'
 import { quoteInfo } from '../../packages/invoices/sales.ts'
 import { totals } from '../../packages/invoices/ledger.ts'
 import { jobReport, completed, billState } from '../../packages/invoices/jobs.ts'
@@ -171,13 +172,25 @@ export function tools(store: Store, actor: Actor) {
   )
   query(
     'list_articles',
-    'Aktive Artikel und Freitextvorlagen. unitCents ist der Nettoverkaufspreis. Platzhalter und fehlende Felder vor dem Entwurf ausfüllen.',
+    'Aktive Artikel und Freitextvorlagen. stock enthält Bestand, Mindestmenge, offene Bestellungen und Nachbestellbedarf in Verkaufseinheiten. unitCents ist der Nettoverkaufspreis. Platzhalter und fehlende Felder vor dem Entwurf ausfüllen.',
     slice,
-    (s, p) =>
-      s.articles
+    (s, p) => {
+      const stock = new Map(
+        inventory(s).map((r) => [
+          r.article.id,
+          {
+            quantity: r.units / 1000,
+            minimum: r.min / 1000,
+            ordered: r.ordered / 1000,
+            reorder: r.reorder / 1000,
+          },
+        ])
+      )
+      return s.articles
         .filter((a) => !a.archived)
         .slice(p.offset, p.offset + p.limit)
-        .map(({ purchaseCents, ...item }) => item)
+        .map(({ purchaseCents, ...item }) => ({ ...item, stock: stock.get(item.id) }))
+    }
   )
   query(
     'list_invoice_series',

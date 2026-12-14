@@ -24,7 +24,15 @@ export async function business(page: Page, server = false) {
       .filter({ hasText: /25 km.*13,30/ })
       .waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
-    for (const tab of ['Überblick', 'EÜR', 'Lager', 'Fahrtenbuch', 'Lernvorschläge', 'Verbindungen']) {
+    for (const tab of [
+      'Überblick',
+      'EÜR',
+      'Lager',
+      'Einkauf',
+      'Fahrtenbuch',
+      'Lernvorschläge',
+      'Verbindungen',
+    ]) {
       await click(tab)
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),

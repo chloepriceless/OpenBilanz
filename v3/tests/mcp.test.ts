@@ -22,6 +22,17 @@ const invoice = {
 it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => {
   const db = sqlite(':memory:')
   const state = demo(2026)
+  state.articles.push({
+    id: 'lager',
+    name: 'Klemme',
+    sku: 'K-3',
+    kind: 'Artikel',
+    text: 'Klemme',
+    quantity: 1,
+    rate: 19,
+    unitCents: 1000,
+    purchaseCents: 499,
+  })
   const company = {
     id: 'kontor',
     name: 'Kontor',
@@ -135,6 +146,9 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
       travelCost: 0,
       provisionalIncome: { net: expect.any(Number) },
     })
+    const [article] = await query('list_articles')
+    expect(article.stock).toMatchObject({ quantity: 0, ordered: 0, reorder: 0 })
+    expect(article).not.toHaveProperty('purchaseCents')
     const offers = await query('list_quotes')
     expect(offers[0]).toMatchObject({ number: 'AN-1', status: 'Versendet', gross: 11900 })
     expect(JSON.stringify(offers)).not.toMatch(/Geheim|Privatweg|1234|Vertraulich/)

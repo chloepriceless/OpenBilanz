@@ -118,6 +118,10 @@ export function change(state: State, input: Action, actor: Actor) {
       }
       case 'smallBusiness':
       case 'allocate':
+      case 'purchase':
+      case 'receivePurchase':
+      case 'cancelPurchase':
+      case 'countStock':
       case 'movement':
       case 'minimum':
       case 'drive':

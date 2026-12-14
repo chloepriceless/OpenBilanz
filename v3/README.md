@@ -1,8 +1,18 @@
-# OpenBilanz 3.0 · Alpha 15
+# OpenBilanz 3.0 · Alpha 16
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
 Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur Prüfung vorlegen** legt einen Entwurf an. Der Posteingang zeigt auch Vorschläge von MCP-Clients. Nur berechtigte Benutzer können sie in der Oberfläche oder über die REST-API übernehmen.
+
+## Neu in Alpha 16 · Einkauf und Inventur
+
+1. Unter **Kontakte** einen Lieferanten und unter **Rechnungen → Artikel** Lagerartikel mit Artikelnummer und Einheit anlegen. Unter **Betrieb → Lager** den Mindestbestand setzen.
+2. **Betrieb → Einkauf** zeigt den Nachbestellbedarf. Bei zwölf Metern Mindestbestand, zwei Metern im Lager und sechs offenen Metern schlägt OpenBilanz vier Meter vor. Auch MCP liefert über `list_articles` die Mengen in der jeweiligen Verkaufseinheit unter `stock.quantity`, `stock.minimum`, `stock.ordered` und `stock.reorder`. Einkaufspreise bleiben in dieser Abfrage ausgeblendet.
+3. Vorschläge einzeln oder gesammelt übernehmen, einen Lieferanten wählen und die Mengen und Nettopreise anpassen. Bis zu 100 Positionen je Bestellung sind möglich. Die Bestellnummer ist im Arbeitsbereich eindeutig. Gespeicherte Bestellungen lassen sich als CSV exportieren. Der Lieferant erhält keine automatische Bestellung.
+4. Zum Wareneingang Lieferdatum und Lieferscheinnummer angeben. Bei Teillieferungen nur die eingegangenen Mengen eintragen. Das Lager wird sofort aktualisiert. Pro Bestellung kann jede Lieferscheinnummer einmal erfasst werden. Restmengen lassen sich mit Begründung stornieren. Überfällige Liefertermine können separat gefiltert werden. Der Jahreswechsel übernimmt offene Bestellungen mit dem bisherigen Lieferstand. Eingangsrechnung und Zahlung separat erfassen.
+5. Unter **Betrieb → Lager → Inventur starten** die Istmengen von bis zu 100 Artikeln eintragen. Eine leere Eingabe überspringt den Artikel, null bedeutet leerer Bestand. Auch ausgefüllte Zeilen außerhalb des aktiven Filters werden übernommen. Zähltag und Vermerk dokumentieren die Differenzen. Der Zähltag darf je Artikel frühestens auf die letzte Bewegung fallen. Spätere Korrekturen als neue Bewegung oder Zählung erfassen.
+
+Bestehende Arbeitsbereiche aus Alpha 15 lassen sich direkt öffnen. Sicherungen mit Bestellungen und Inventuren benötigen Alpha 16 oder neuer.
 
 ## Neu in Alpha 15 · Betrieb
 

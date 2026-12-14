@@ -179,7 +179,7 @@ export function Integrations({
               'Prüfe mit suggest_bank_matches, welche Umsätze eindeutig passen und welche Konten sich aus früheren Buchungen ergeben.',
               'Welche Angebote sollte ich heute laut list_quotes nachfassen?',
               'Prüfe mit list_jobs, bei welchen Aufträgen noch Kosten fehlen und welche Leistungen noch abzurechnen sind.',
-              'Zeige mit list_articles alle aktiven Artikel und Vorlagen. Prüfe die offenen Felder vor einem Rechnungsentwurf.',
+              'Zeige mit list_articles alle aktiven Artikel, Bestände, offenen Bestellmengen und Vorlagen. Prüfe die offenen Felder vor einem Rechnungsentwurf.',
               'Welche Serientermine sind laut list_invoice_series fällig?',
               'Zeige mit list_partner_balances die größten offenen Forderungen.',
               'Vergleiche mit list_scenarios die Planbestände und nenne Monate unter dem Mindestbestand.',

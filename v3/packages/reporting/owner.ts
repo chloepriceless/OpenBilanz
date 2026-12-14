@@ -34,7 +34,7 @@ export function ownerReport(s: State) {
         unresolved: result.open,
       },
       smallBusiness: !!s.business?.small,
-      reorder: stock.filter((x) => x.shortfall > 0).length,
+      reorder: stock.filter((x) => x.reorder > 0).length,
       travelCost: sum(trips(s).map((d) => d.cost)),
     },
   }

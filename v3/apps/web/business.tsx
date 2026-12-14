@@ -6,10 +6,11 @@ import { errorText } from './letters.tsx'
 import { Connections } from './connections.tsx'
 import { Stats, number, type View, type Props } from './business-ui.tsx'
 import { Income } from './income.tsx'
+import { Purchasing } from './purchases.tsx'
 import { Stock } from './stock.tsx'
 import { Logbook } from './logbook.tsx'
 import { Learn } from './learn.tsx'
-const tabs = ['Überblick', 'EÜR', 'Lager', 'Fahrtenbuch', 'Lernvorschläge', 'Verbindungen']
+const tabs = ['Überblick', 'EÜR', 'Lager', 'Einkauf', 'Fahrtenbuch', 'Lernvorschläge', 'Verbindungen']
 export function Business(p: Props) {
   const [tab, pick] = useState(tabs[0]),
     [error, set] = useState('')
@@ -41,6 +42,8 @@ export function Business(p: Props) {
         <Income {...props} />
       ) : tab === 'Lager' ? (
         <Stock {...props} />
+      ) : tab === 'Einkauf' ? (
+        <Purchasing {...props} />
       ) : tab === 'Fahrtenbuch' ? (
         <Logbook {...props} />
       ) : tab === 'Lernvorschläge' ? (
@@ -70,7 +73,7 @@ function Overview({ s, open, go }: View & { open: (t: string) => void }) {
         />
         <div className="tools">
           <Button onClick={() => go('Bank')}>{k.unmatched} Umsätze zuordnen</Button>
-          <Button onClick={() => open('Lager')}>{i.reorder} Artikel nachbestellen</Button>
+          <Button onClick={() => open('Einkauf')}>{i.reorder} Artikel nachbestellen</Button>
           <Button onClick={() => open('EÜR')}>EÜR · {i.provisionalIncome.unresolved} prüfen</Button>
           <Button onClick={() => open('Fahrtenbuch')}>Reisekosten · {money(i.travelCost)}</Button>
         </div>
