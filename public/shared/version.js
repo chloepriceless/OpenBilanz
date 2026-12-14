@@ -15,7 +15,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   var APP = '2.23.0-dev.0';
-  var COMMIT = '037ba13-lokal';
+  var COMMIT = '36b0bf2';
   return {
     app: APP,
     commit: COMMIT,
