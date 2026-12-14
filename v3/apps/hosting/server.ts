@@ -1,3 +1,5 @@
+import { activateAlias, confirmed, requestedAlias } from './aliases.ts'
+import { DynamicDNS } from './dyndns.ts'
 import { changeRules, clientIP, enforce, type Edge } from './network.ts'
 import { securityEvent } from '../security-log.ts'
 import Fastify from 'fastify'
@@ -15,8 +17,19 @@ type Options = {
   supportKey?: string
   testPort?: number
   edge?: Edge
+  dns?: DynamicDNS
+  checkAlias?: typeof confirmed
 }
-export async function hosting({ db, host, assets, supportKey, testPort, edge }: Options) {
+export async function hosting({
+  db,
+  host,
+  assets,
+  supportKey,
+  testPort,
+  edge,
+  dns = new DynamicDNS(),
+  checkAlias = confirmed,
+}: Options) {
   const local = host === 'localhost' && !!testPort
   requireThat(local || (!testPort && /^(?:[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.)+[a-z]{2,24}$/.test(host)))
   requireThat(local ? !edge : !!edge && !edge.portal.endsWith('.' + host))
@@ -25,6 +38,12 @@ export async function hosting({ db, host, assets, supportKey, testPort, edge }: 
     clientIP(edge, req.ip, req.headers['x-openbilanz-ip'])
   const api = Fastify({ logger: false, bodyLimit: 25000000, requestTimeout: 30000 })
   const access = new Access(db, admin)
+  const checked = new WeakMap<import('fastify').FastifyRequest, number>()
+  const aliases = new Map<string, string>()
+  for (const domain of db.domains()) {
+    const item = db.get(domain)?.alias
+    if (item?.active && domain !== admin && domain.endsWith('.' + host)) aliases.set(item.name, domain)
+  }
   const attempts = new Map<string, number>()
   function throttle(bucket: string, max: number) {
     const n = 1 + (attempts.get(bucket) ?? 0)
@@ -71,6 +90,9 @@ export async function hosting({ db, host, assets, supportKey, testPort, edge }: 
     'report',
     'withdraw',
     'setNetworks',
+    'requestAlias',
+    'verifyAlias',
+    'removeAlias',
   ])
   api.addHook('onResponse', async (req, reply) => {
     const op = (req.body as { op?: string } | undefined)?.op
@@ -96,6 +118,36 @@ export async function hosting({ db, host, assets, supportKey, testPort, edge }: 
     })
     const origin = (local ? 'http://' : 'https://') + req.headers.host
     const ip = ipOf(req)
+    const target = aliases.get(req.hostname)
+    if (target && edge) {
+      // The alias is a landing address only. Never serve JavaScript, API calls,
+      // cookies or a WebAuthn ceremony there. Never forward a path or a query.
+      requireThat(req.headers.host === req.hostname && req.method === 'GET' && req.url === '/', 404)
+      const tenant = db.get(target)
+      requireThat(
+        tenant &&
+          tenant.domain === target &&
+          tenant.alias?.active &&
+          tenant.alias.name === req.hostname &&
+          tenant.plan.status === 'active',
+        404
+      )
+      await enforce(tenant, ip, dns, edge)
+      throttle('alias-visit:' + target + ':' + ip, 90)
+      requireThat(await checkAlias(tenant.alias, target), 404)
+      const latest = db.get(target)
+      requireThat(
+        latest?.plan.status === 'active' &&
+          latest.alias?.active &&
+          latest.alias.challenge === tenant.alias.challenge &&
+          latest.network?.revision === tenant.network?.revision,
+        404
+      )
+      return reply
+        .code(302)
+        .header('Location', 'https://' + target + '/#')
+        .send()
+    }
     requireThat(
       req.headers.host === req.hostname + (local ? ':' + testPort : '') &&
         (req.hostname === admin || req.hostname.endsWith('.' + host)),
@@ -103,7 +155,11 @@ export async function hosting({ db, host, assets, supportKey, testPort, edge }: 
     )
     const org = db.get(req.hostname)
     requireThat(org && org.domain === req.hostname, 404)
-    enforce(org, ip, edge)
+    await enforce(org, ip, dns, edge)
+    const revision = org.network?.revision ?? 0
+    const latest = db.get(req.hostname)
+    requireThat(latest && (latest.network?.revision ?? 0) === revision)
+    checked.set(req, revision)
     if (req.method !== 'GET') {
       const desktop = req.headers.origin === desktopOrigin && req.hostname !== admin
       requireThat(req.headers.origin === origin || desktop)
@@ -139,9 +195,9 @@ export async function hosting({ db, host, assets, supportKey, testPort, edge }: 
     const { op, args } = z
       .strictObject({ op: z.string().max(32), args: z.record(z.string(), z.unknown()) })
       .parse(req.body)
-    const org = db.get(req.hostname)!
+    const org = db.get(req.hostname)
+    requireThat(org && checked.get(req) === (org.network?.revision ?? 0))
     const ip = ipOf(req)
-    enforce(org, ip, edge)
     requireThat(org.plan.status === 'active')
     const origin = (local ? 'http://' : 'https://') + req.headers.host
     const desktop = req.headers.origin === desktopOrigin
@@ -163,11 +219,53 @@ export async function hosting({ db, host, assets, supportKey, testPort, edge }: 
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
+    if (['alias', 'requestAlias', 'verifyAlias', 'removeAlias'].includes(op)) {
+      requireThat(org.domain !== admin && user.owner && !desktop && edge)
+      if (op === 'alias') return { alias: org.alias ?? null }
+      throttle('alias:' + org.domain, 10)
+      if (op === 'requestAlias') {
+        org.alias = requestedAlias(org, args, host, admin)
+        db.save(org)
+        return { alias: org.alias }
+      }
+      const { challenge } = z.strictObject({ challenge: opaque }).parse(args)
+      requireThat(org.alias?.challenge === challenge, 409)
+      if (op === 'removeAlias') {
+        const name = org.alias.name
+        delete org.alias
+        db.save(org)
+        if (aliases.get(name) === org.domain) aliases.delete(name)
+        return { alias: null }
+      }
+      requireThat(await checkAlias(org.alias, org.domain), 422)
+      const current = db.get(org.domain)
+      requireThat(
+        current?.plan.status === 'active' && current.network?.revision === checked.get(req),
+        409
+      )
+      const actor = access.current(current, bearer)
+      requireThat(actor.user.owner && !actor.s.desktop)
+      activateAlias(db, current, challenge)
+      aliases.set(org.alias.name, org.domain)
+      return { alias: current.alias }
+    }
     if (op === 'networks' || op === 'setNetworks') {
       requireThat(org.domain !== admin && user.owner && !desktop)
       if (op === 'setNetworks') {
-        changeRules(org, ip, args)
-        db.save(org)
+        throttle('policy:' + org.domain, 15)
+        await changeRules(org, ip, args, dns)
+        // DNS can yield. Never save an older copy of the account or journal metadata.
+        const current = db.get(req.hostname)
+        requireThat(
+          current &&
+            current.plan.status === 'active' &&
+            (current.network?.revision ?? 0) === checked.get(req),
+          409
+        )
+        const actor = access.current(current, bearer)
+        requireThat(actor.user.owner && !actor.s.desktop)
+        current.network = org.network
+        db.save(current)
       }
       return { ip, revision: org.network?.revision ?? 0, rules: org.network?.rules ?? [] }
     }

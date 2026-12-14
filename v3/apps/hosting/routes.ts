@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { networks } from './network.ts'
 import type { Account, Org, Storage } from './storage.ts'
@@ -58,7 +59,7 @@ export function provider(
         })
     case 'create': {
       const args = z.strictObject({ plan, rules: networks }).parse(input)
-      const name = 'k-' + crypto.randomUUID().slice(0, 13) + '.' + suffix
+      const name = 'k-' + randomBytes(16).toString('hex') + '.' + suffix
       requireThat(!db.get(name))
       const { org, code } = organization(name, args.plan)
       org.network = { revision: 1, rules: args.rules }

@@ -6,6 +6,7 @@ import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
 import { memberKey, signer } from '../../../packages/vault/crypto.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
 import { RetryLater, type Vault, type Login, type Opened } from './client.ts'
+import { OwnDomain } from './own-domain.tsx'
 import { Networks } from './networks.tsx'
 import { Devices, Secret, useTask } from './common.tsx'
 import { Reports } from './support.tsx'
@@ -262,6 +263,9 @@ export function Hub({
             </details>
           )}
           {owner && !local && login.device && <Networks call={call} />}
+          {owner && !local && login.device && location.protocol === 'https:' && (
+            <OwnDomain org={org} call={call} />
+          )}
           {!local && <Devices login={login} lock={lock} />}
           {!local && owner && index ? (
             <Reports admin={false} org={org} call={call} tickets={index.tickets} reload={reload} />

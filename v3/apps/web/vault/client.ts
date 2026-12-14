@@ -45,10 +45,18 @@ export function endpoint(origin: string, token?: string): Call {
     })
     if (result.status === 429 || result.status >= 500)
       throw new RetryLater('Dienst vorübergehend nicht erreichbar. Bitte kurz warten.')
+    if (result.status === 422 && op === 'verifyAlias')
+      throw Error(
+        'CNAME und TXT sind noch nicht bestätigt. Bitte beide Einträge prüfen und später erneut versuchen.'
+      )
+    if (result.status === 400 && op === 'requestAlias')
+      throw Error('Gib eine eigene Subdomain ohne Protokoll und Pfad ein.')
     if (result.status === 422 && op === 'setNetworks')
-      throw Error('Deine aktuelle IP muss in einem freigegebenen Netz liegen.')
+      throw Error(
+        'Deine aktuelle IP muss erlaubt bleiben. Prüfe bei DynDNS den Hostnamen und seine aktuelle IP.'
+      )
     if (result.status === 400 && (op === 'setNetworks' || op === 'create'))
-      throw Error('IPv4, IPv6 oder CIDR-Netzadresse prüfen. Ein bis 32 Einträge ohne /0 angeben.')
+      throw Error('IP, Netz oder DynDNS-Namen prüfen. Maximal 32 Regeln und vier Hostnamen, kein /0.')
     if (!result.ok)
       throw Error(
         result.status === 409

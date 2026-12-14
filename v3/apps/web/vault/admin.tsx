@@ -131,8 +131,9 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                 <>
                   <h3>Erster Netzwerkzugang</h3>
                   <p>
-                    Trage die vom Kunden bestätigte öffentliche IP oder sein Firmennetz ein. Der Inhaber
-                    verwaltet die Freigaben nach der Anmeldung selbst.
+                    Trage die vom Kunden bestätigte öffentliche IP, das Firmennetz oder den eigenen
+                    DynDNS-Namen des Kunden ein. Der Inhaber verwaltet die Freigaben nach der Anmeldung
+                    selbst.
                   </p>
                   <Ranges text={ranges} update={change} />
                 </>

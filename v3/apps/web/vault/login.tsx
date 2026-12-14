@@ -93,7 +93,11 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
       return
     }
     if (desktop) {
-      if (!/^k-[a-f0-9]{8}-[a-f0-9]{4}\.(kunden\.openbilanz\.de|localhost:13338)$/.test(host))
+      if (
+        !/^k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})\.(kunden\.openbilanz\.de|localhost:13338)$/.test(
+          host
+        )
+      )
         throw Error('Subdomain prüfen.')
       const origin = (host.endsWith('.localhost:13338') ? 'http://' : 'https://') + host
       const session = await endpoint(origin)<Identity>('redeem', { secret: deviceSecret })

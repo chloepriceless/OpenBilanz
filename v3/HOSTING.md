@@ -34,11 +34,28 @@
 
 **Zusammenarbeit.** Im Hostingmodus benötigt das Speichern eine Verbindung. Der Client prüft etwa alle 15 Sekunden, ob ein neuerer Stand vorhanden ist. Bei parallelen Änderungen stoppt der Server den veralteten Schreibversuch. Eingaben sichern und den aktuellen Stand laden. Es gibt keine automatische Zusammenführung. Offline kann man mit einem eigenen lokalen Tresor arbeiten. Ein späterer Import erzeugt eine Kopie.
 
+## Eigene Adresse für die Anmeldung
+
+Als Inhaber im gehosteten Browser unter **Meine Firmen → Eigene Domain** eine eigene Subdomain wie `buchhaltung.firma.de` eintragen. Das Formular zeigt die vollständigen DNS-Namen und die individuellen Werte an.
+
+| Typ | Name in der Zone `firma.de` | Wert |
+| --- | --- | --- |
+| CNAME | `buchhaltung` | Zufällige Kundenadresse aus der Anzeige, ohne Protokoll oder Pfad |
+| TXT | `_openbilanz.buchhaltung` | Vollständiger Wert aus der Anzeige einschließlich `openbilanz=` |
+
+Nur DNS verwenden, ohne vorgeschalteten Proxy. **DNS prüfen und aktivieren** wählen. Beide Einträge müssen eindeutig sein und bestehen bleiben. DNS-Verteilung und Zertifikatsausstellung können dauern. Die Adresse kann in [öffentlichen Zertifikatsprotokollen](https://certificate.transparency.dev/howctworks/) sichtbar werden.
+
+Öffne danach die eigene HTTPS-Adresse ohne Pfad oder Suchparameter. Der Dienst prüft Netzwerkfreigabe und DNS und sendet eine temporäre Weiterleitung zur Kundenadresse. Anmeldung, Passkeys und Desktop-Kopplung bleiben dort. Bei fehlgeschlagener DNS-Prüfung lässt sich die Kundenadresse weiter direkt aufrufen. Unter **Domain entfernen** zuerst die Weiterleitung beenden und anschließend beide DNS-Einträge löschen. Pro Organisation ist eine eigene Adresse möglich.
+
 ## Netzwerkzugriff
 
 Der Betreiberzugang liegt auf einer eigenen Domain, beispielsweise `portal.openbilanz.de`. Er ist auf die einzelne konfigurierte öffentliche IP und einen Passkey beschränkt. Der Einmalcode zur Registrierung ist 24 Stunden gültig. Plane bei wechselnden IP-Adressen einen gesicherten Wartungszugang zum Server ein.
 
-Pro Kunde erzeugt das Portal eine zufällige Adresse unter `kunden.openbilanz.de`. Der Kunde teilt für die Ersteinrichtung mindestens eine öffentliche IP oder ein CIDR-Netz mit. Nach der Anmeldung verwaltet der Inhaber im Browser unter **Meine Firmen → Netzwerkzugriff** bis zu 32 Einträge. Bei IPv4 und IPv6 sind Einzeladressen und Netzadressen mit Präfix möglich. Die Angabe /0 ist gesperrt. Für einen IPv6-Zugang muss auch das Hosting über IPv6 erreichbar sein. Beim lokalen Test die tatsächlich verwendete Loopback-Adresse eintragen.
+Pro Kunde erzeugt das Portal einen kryptografisch zufälligen Namen mit 128 Bit unter `kunden.openbilanz.de`. Bestehende Namen bleiben gültig. [Öffentliche Zertifikatsprotokolle](https://certificate.transparency.dev/howctworks/) können die Namen sichtbar machen. Der Kunde teilt für die Ersteinrichtung eine öffentliche IP, ein CIDR-Netz oder einen eigenen DynDNS-Namen mit. Nach der Anmeldung verwaltet der Inhaber im Browser unter **Meine Firmen → Netzwerkzugriff** bis zu 32 Einträge. Bei IPv4 und IPv6 sind Einzeladressen und Netzadressen mit Präfix möglich. Die Angabe /0 ist gesperrt. Für einen IPv6-Zugang muss auch das Hosting über IPv6 erreichbar sein. Beim lokalen Test die tatsächlich verwendete Loopback-Adresse eintragen.
+
+**Wechselnde IP.** Der Kunde richtet beim Router einen eigenen DynDNS-Namen ein und hält ihn aktuell. In OpenBilanz genügt der reine Name, zum Beispiel `buero.example.org`. Kein Passwort, Protokoll oder Port. Pro Kunde sind bis zu vier Namen zulässig. Der Dienst fragt beim Zugriff den A- bzw. AAAA-Eintrag ab. Nur eine eindeutige öffentliche Adresse pro verwendeter IP-Version zählt. Der lokale Cache berücksichtigt die DNS-Gültigkeit bis maximal 60 Sekunden. Der Router und vorgelagerte DNS-Resolver können einen Wechsel zusätzlich verzögern. Bei einem Fehler nach Ablauf des Caches sperrt die Regel. Andere ausdrücklich freigegebene Regeln bleiben gültig. Nur selbst kontrollierte Namen verwenden und nicht mehr genutzte Einträge entfernen.
+
+**Unterwegs.** Eine VPN-Verbindung mit Internetzugang über das freigegebene Firmennetz ermöglicht den Zugriff vom Handy oder Laptop. Prüfe, dass der Verkehr zur Kundensubdomain über dieses Netz läuft. Ein Beispiel ist ein [VPN mit Internet-Gateway](https://tailscale.com/docs/features/exit-nodes). Das mobile Gerät benötigt zusätzlich den persönlichen Passkey und den Zugang zum Tresor.
 
 Die aktuelle IP muss in der neuen Liste enthalten sein. Vor einem Umzug ein zweites Netz freigeben, dort anmelden und erst danach den alten Eintrag entfernen. Die Regel gilt für alle Firmen auf dieser Subdomain und auch für Desktop-Zugriffe. Offline gespeicherte Kopien bleiben erhalten. Geteilte IP-Adressen ersetzen keine persönliche Authentifizierung.
 

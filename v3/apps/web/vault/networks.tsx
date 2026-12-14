@@ -8,7 +8,7 @@ export const lines = (value: string) => value.split(/[,;\s]+/).filter(Boolean)
 export function Ranges({ text, update }: { text: string; update: (value: string) => void }) {
   return (
     <label>
-      Erlaubte IP-Adressen und Netze
+      Erlaubte IP-Adressen und Netze · DynDNS
       <textarea
         rows={3}
         value={text}
@@ -17,12 +17,12 @@ export function Ranges({ text, update }: { text: string; update: (value: string)
         autoCapitalize="none"
         spellCheck={false}
         required
-        maxLength={2200}
-        placeholder={'203.0.113.42\n198.51.100.0/24\n2001:db8:1234::/48'}
+        maxLength={3200}
+        placeholder={'buero.example.org\n203.0.113.42\n198.51.100.0/24'}
       />
       <small>
-        Eine IPv4- oder IPv6-Adresse oder ein CIDR-Netz pro Zeile. Maximal 32 Einträge. Bei Netzen die
-        Netzadresse eingeben.
+        Pro Zeile eine IP, ein CIDR-Netz oder ein DynDNS-Hostname ohne https:// und Port. Maximal 32
+        Einträge, davon vier Hostnamen. Ein einzelner DynDNS-Name genügt.
       </small>
     </label>
   )
@@ -77,8 +77,9 @@ export function Networks({ call }: { call: Call }) {
             }}
           />
           <p>
-            Halte bei wechselnder IP einen zweiten Zugang bereit, etwa über ein festes Firmennetz. Deine
-            aktuelle IP muss freigegeben bleiben.
+            Bei wechselnder IP hält dein Router den DynDNS-Namen aktuell. Verwende nur eigene Namen mit
+            genau einer öffentlichen Adresse je genutzter IP-Version. Ohne eindeutige Antwort ist dieser
+            Zugang gesperrt. Die aktuelle Verbindung muss erlaubt bleiben.
           </p>
           <Button
             className="primary"

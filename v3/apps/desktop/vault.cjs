@@ -58,7 +58,7 @@ app
         req.url.startsWith('obdesktop://local/') ||
         req.url.startsWith('blob:obdesktop://local/') ||
         req.url.startsWith('data:') ||
-        (/^(https:\/\/k-[a-f0-9]{8}-[a-f0-9]{4}\.kunden\.openbilanz\.de|http:\/\/k-[a-f0-9]{8}-[a-f0-9]{4}\.localhost:13338)\/_vault$/.test(
+        (/^(https:\/\/k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})\.kunden\.openbilanz\.de|http:\/\/k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})\.localhost:13338)\/_vault$/.test(
           req.url
         ) &&
           ['OPTIONS', 'POST'].includes(req.method))

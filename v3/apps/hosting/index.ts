@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, generateKeyPairSync } from 'node:crypto'
 import { Storage, hash, organization, issue } from './storage.ts'
+import { aliasName, confirmed } from './aliases.ts'
 import { edgeConfig } from './network.ts'
 import { hosting } from './server.ts'
 
@@ -75,9 +76,17 @@ if (cmd === 'domains') {
   for (const name of db.domains()) {
     if (name === admin) continue
     const label = name.split('.')[0]
-    if (!/^k-[a-f0-9]{8}-[a-f0-9]{4}$/.test(label) || name !== label + '.' + domain)
+    if (!/^k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})$/.test(label) || name !== label + '.' + domain)
       throw Error('Kundendomain ungültig.')
     console.log(name)
+    const org = db.get(name)!
+    if (
+      org.plan.status === 'active' &&
+      org.alias?.active &&
+      aliasName(org.alias.name, domain, admin) === org.alias.name &&
+      (await confirmed(org.alias, name))
+    )
+      console.log('alias:' + org.alias.name)
   }
   db.close()
 } else if (cmd === 'verify') {

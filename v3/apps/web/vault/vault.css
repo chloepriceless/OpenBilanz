@@ -261,3 +261,22 @@
 .vk-transfer b {
   display: block;
 }
+.vk-net code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.vk-records {
+  padding: 14px;
+  background: var(--base);
+  border-radius: 12px;
+}
+.vk-records dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.vk-records dd {
+  margin: 4px 0 12px;
+}
+.vk-records dd:last-child {
+  margin-bottom: 0;
+}

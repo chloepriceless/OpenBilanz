@@ -20,6 +20,7 @@ export type Org = {
   users: Account[]
   files: Pointer[]
   tickets: Ticket[]
+  alias?: import('./aliases.ts').Alias
   network?: { revision: number; rules: string[] }
 }
 export function issue(user: Account) {

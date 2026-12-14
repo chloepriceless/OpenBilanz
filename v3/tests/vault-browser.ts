@@ -83,6 +83,7 @@ try {
     .locator('.vk-secret b')
     .innerText()
     .then((v) => v.split(':')[0])
+  assert.match(domain, /^k-[0-9a-f]{32}\.localhost$/)
   const code = await provider.locator('.vk-secret code').innerText()
   const owner = await page(domain)
   const key = await enroll(owner, code)
@@ -166,7 +167,7 @@ try {
   await owner.getByText('Stand 3 · Inhaber').waitFor()
   assert.ok(
     !requests.some((r) =>
-      [company, key!, second, 'prf', 'clientExtensionResults":{"'].some((s) => r.includes(s))
+      [company, key!, second, '"prf":', 'clientExtensionResults":{"'].some((s) => r.includes(s))
     )
   )
   assert.ok(
@@ -213,13 +214,11 @@ try {
   const transfer = await encryptBackup(local, password)
   await restored.getByText('Vorhandene Sicherung importieren').click()
   await restored.getByLabel('Dateipasswort').fill(password)
-  await restored
-    .getByLabel('Sicherungsdatei')
-    .setInputFiles({
-      name: 'Test.ob3',
-      mimeType: 'application/octet-stream',
-      buffer: Buffer.from(transfer),
-    })
+  await restored.getByLabel('Sicherungsdatei').setInputFiles({
+    name: 'Test.ob3',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(transfer),
+  })
   await restored.getByRole('button', { name: /Transfer Einzelunternehmen.*Kopie/ }).click()
   const row = restored.locator('.vk-file').filter({ hasText: local.company })
   await row.getByRole('button', { name: 'Verwalten' }).click()

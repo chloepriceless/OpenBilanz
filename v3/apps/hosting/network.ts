@@ -1,3 +1,4 @@
+import { hostname, type DynamicDNS } from './dyndns.ts'
 import { isIP } from 'node:net'
 import ipaddr from 'ipaddr.js'
 import { z } from 'zod'
@@ -31,9 +32,9 @@ export const networks = z
       .string()
       .trim()
       .min(1)
-      .max(64)
+      .max(253)
       .transform((s, ctx) => {
-        const rule = network(s)
+        const rule = network(s) ?? hostname(s)
         if (!rule) {
           ctx.addIssue({ code: 'custom', message: 'IP oder Netzadresse prüfen' })
           return z.NEVER
@@ -44,9 +45,11 @@ export const networks = z
   .min(1)
   .max(32)
   .transform((values) => [...new Set(values)])
+  .refine((values) => values.filter((v) => hostname(v)).length <= 4)
 export function matches(ip: string, rules: string[]) {
   const parsed = ipaddr.parse(address(ip))
   return rules.some((rule) => {
+    if (hostname(rule)) return false
     const [host, prefix] = rule.split('/')
     const target = ipaddr.parse(host)
     return (
@@ -66,15 +69,15 @@ export function clientIP(edge: Edge | undefined, peer: string, header: unknown) 
   requireThat(address(peer) === edge.proxyIP)
   return address(header)
 }
-export function enforce(org: Org, ip: string, edge?: Edge) {
+export async function enforce(org: Org, ip: string, dns: DynamicDNS, edge?: Edge) {
   if (edge && org.domain === edge.portal) return requireThat(ip === edge.adminIP)
   if (edge || org.network) {
     const rules = networks.safeParse(org.network?.rules)
-    requireThat(rules.success && matches(ip, rules.data))
+    requireThat(rules.success && (matches(ip, rules.data) || (await dns.allows(ip, rules.data))))
   }
 }
 
-export function changeRules(org: Org, ip: string, args: unknown) {
+export async function changeRules(org: Org, ip: string, args: unknown, dns: DynamicDNS) {
   const { revision, rules } = z
     .strictObject({
       revision: z.number().int().nonnegative(),
@@ -82,6 +85,6 @@ export function changeRules(org: Org, ip: string, args: unknown) {
     })
     .parse(args)
   requireThat(revision === (org.network?.revision ?? 0), 409)
-  requireThat(matches(ip, rules), 422)
+  requireThat(matches(ip, rules) || (await dns.allows(ip, rules)), 422)
   org.network = { revision: revision + 1, rules }
 }
