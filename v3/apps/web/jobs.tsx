@@ -1,3 +1,4 @@
+import { TimeAccounts } from './time-accounts.tsx'
 import { TimeReport } from './time-report.tsx'
 import { hours, JobClock } from './job-clock.tsx'
 import { JobDocuments } from './sales.tsx'
@@ -210,7 +211,7 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
   }
   const props = { s, save, close: () => show() }
   const j = s.jobs.find((j) => j.id === selected)
-  const [report, toggle] = useState(false)
+  const [report, toggle] = useState<'hours' | 'accounts'>()
   const [only, limit] = useState('Alle')
   const all = s.jobs
     .slice()
@@ -239,14 +240,25 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
             </Button>
           )}
         </div>
-        {!!s.jobs.length && (
-          <>
-            <Button aria-expanded={report} onClick={() => toggle(!report)}>
-              Stundenübersicht {report ? 'schließen' : 'öffnen'}
+        <div className="tools">
+          {!!s.jobs.length && (
+            <Button
+              aria-expanded={report === 'hours'}
+              onClick={() => toggle(report === 'hours' ? undefined : 'hours')}
+            >
+              Stundenübersicht {report === 'hours' ? 'schließen' : 'öffnen'}
             </Button>
-            {report && <TimeReport s={s} />}
-          </>
-        )}
+          )}
+          <Button
+            aria-expanded={report === 'accounts'}
+            onClick={() => toggle(report === 'accounts' ? undefined : 'accounts')}
+          >
+            <Clock3 />
+            Zeitkonten {report === 'accounts' ? 'schließen' : 'öffnen'}
+          </Button>
+        </div>
+        {report === 'hours' && <TimeReport s={s} />}
+        {report === 'accounts' && <TimeAccounts s={s} save={save} approve={approve} />}
         {mode === 'new' && (
           <JobEditor
             {...props}

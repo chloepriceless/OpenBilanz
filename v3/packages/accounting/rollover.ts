@@ -47,6 +47,10 @@ export function openingPlan(s: State) {
     issues.push('Vor dem Jahreswechsel alle Stempelzeiten übernehmen oder verwerfen.')
   if (s.drafts.length || s.bank.some((r) => !r.entry))
     warnings.push('Offene Entwürfe und Bankumsätze bleiben im Vorjahr.')
+  if (s.timeBook?.accounts.length)
+    warnings.push(
+      'Nur unbefristete Wochenmodelle werden fortgesetzt. Zeitguthaben, Urlaubsanspruch und Feiertage im neuen Jahr prüfen und eintragen.'
+    )
   const assets = assetRegister(s)
   if (assets.some((a) => !a.posted && a.booking.cents))
     issues.push(
@@ -144,6 +148,22 @@ export function nextYear(s: State, by: string) {
       life: a.life,
       carried: { date: a.date, debit: a.account, cents: a.cost },
     })
+  }
+  if (s.timeBook) {
+    const accounts = s.timeBook.accounts.flatMap((a) => {
+      const p = a.plans.at(-1)!
+      return p.until
+        ? []
+        : [
+            {
+              worker: a.worker,
+              id: a.id,
+              opening: 0,
+              plans: [{ from: n.year + '-01-01', week: [...p.week] }],
+            },
+          ]
+    })
+    if (accounts.length) n.timeBook = { accounts, events: [] }
   }
   carryBusiness(s, n)
   n.log.push({

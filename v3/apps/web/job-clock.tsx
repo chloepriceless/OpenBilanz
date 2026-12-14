@@ -1,3 +1,4 @@
+import { workerNames } from '../../packages/invoices/time-account.ts'
 import { useEffect, useState } from 'react'
 import { Timer as Clock, Pause, Play, Square } from 'lucide-react'
 import { today, timeKinds, type State } from '../../packages/core/schema.ts'
@@ -261,11 +262,7 @@ export function JobClock({
               <input required name="worker" maxLength={120} list="clock-workers" />
             </label>
             <datalist id="clock-workers">
-              {[
-                ...new Set(
-                  s.jobs.flatMap((p) => p.items.flatMap((r) => (r.shift ? [r.shift.worker] : [])))
-                ),
-              ].map((w) => (
+              {workerNames(s).map((w) => (
                 <option key={w}>{w}</option>
               ))}
             </datalist>

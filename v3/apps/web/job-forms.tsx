@@ -1,3 +1,4 @@
+import { workerNames } from '../../packages/invoices/time-account.ts'
 import { ShiftFields, dayInput, readShift } from './shift-fields.tsx'
 import { useState, type ReactNode } from 'react'
 import { Button, Panel, money, day } from '../../packages/ui/index.tsx'
@@ -34,7 +35,7 @@ const costLabel = (r: Item) =>
     : r.line.travel
       ? 'Interne Kosten je Einsatz (€)'
       : 'EK netto je Einheit (€)'
-function Sheet({
+export function Sheet({
   title,
   button,
   close,
@@ -473,9 +474,7 @@ export function TimeEditor({
         </>
       )}
       <datalist id="workers">
-        {[
-          ...new Set(s.jobs.flatMap((p) => p.items.flatMap((r) => (r.shift ? [r.shift.worker] : [])))),
-        ].map((w) => (
+        {workerNames(s).map((w) => (
           <option key={w}>{w}</option>
         ))}
       </datalist>

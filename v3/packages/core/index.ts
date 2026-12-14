@@ -1,3 +1,4 @@
+import { updateAccount } from '../invoices/time-account.ts'
 import { accountNumber } from '../invoices/giro.ts'
 import { businessChange, businessIntact } from '../reporting/business.ts'
 import { salesChange } from '../invoices/sales.ts'
@@ -147,6 +148,12 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'dispatch':
       case 'importContacts':
         description = salesChange(s, a)
+        break
+      case 'timeAccount':
+      case 'timeEvent':
+      case 'removeTimeEvent':
+      case 'removeTimeAccount':
+        description = updateAccount(s, a, ref)
         break
       case 'job':
       case 'startTimer':

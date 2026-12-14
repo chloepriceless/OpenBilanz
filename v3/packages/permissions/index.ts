@@ -40,6 +40,10 @@ export function needed(a: Action): Role {
     case 'numbering':
     case 'quoteStatus':
     case 'dispatch':
+    case 'timeAccount':
+    case 'timeEvent':
+    case 'removeTimeEvent':
+    case 'removeTimeAccount':
     case 'job':
     case 'startTimer':
     case 'tickTimer':

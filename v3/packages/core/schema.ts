@@ -1,3 +1,4 @@
+import { accountsIntact } from '../invoices/time-account.ts'
 import { businessIntact } from '../reporting/business.ts'
 import { salesIntact } from '../invoices/sales.ts'
 import { jobsIntact } from '../invoices/jobs.ts'
@@ -445,7 +446,43 @@ const business = z.strictObject({
   templates: z.strictObject({ quote: template.optional(), invoice: template.optional() }).optional(),
   ignored: z.array(key),
 })
+const workPlan = z.strictObject({
+  from: date,
+  until: date.optional(),
+  week: z.array(z.int().min(0).max(1440)).length(7),
+})
+const timeAccount = z.strictObject({
+  worker: short,
+  opening: z.int().min(-1000000).max(1000000),
+  leaveHalves: z.int().min(0).max(732).optional(),
+  plans: z.array(workPlan).min(1).max(366),
+})
+export const absenceKinds = [
+  'Urlaub',
+  'Krank',
+  'Bezahlt frei',
+  'Freizeitausgleich',
+  'Unbezahlt frei',
+] as const
+const timeEvent = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('Feiertag'), date }),
+  z.strictObject({
+    kind: z.enum(absenceKinds),
+    worker: short,
+    from: date,
+    until: date,
+    half: z.boolean(),
+  }),
+])
+const timeBook = z.strictObject({
+  accounts: z.array(timeAccount.extend({ id: key })).max(500),
+  events: z.array(z.strictObject({ id: key, value: timeEvent })).max(20000),
+})
 export const action = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('timeAccount'), id: key.optional(), payload: timeAccount }),
+  z.strictObject({ type: z.literal('timeEvent'), payload: timeEvent }),
+  z.strictObject({ type: z.literal('removeTimeEvent'), id: key }),
+  z.strictObject({ type: z.literal('removeTimeAccount'), id: key }),
   z.strictObject({
     type: z.literal('autoReconcile'),
     month: z.int().min(0).max(12),
@@ -616,6 +653,7 @@ const source = z.record(z.string(), z.unknown())
 const record = { id: key }
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
+  timeBook: timeBook.optional(),
   business: business.optional(),
   numbering: numbering.optional(),
   jobs: z
@@ -744,6 +782,7 @@ export const schema = snapshot
   .refine(consistent, 'Rechnungen und Zahlungszuordnungen prüfen')
   .refine(salesIntact, 'Nummern, Angebotsstatus und Auftragsdokumente prüfen')
   .refine(businessIntact, 'Bestand, Fahrten, Steuerstatus oder Zuordnungen prüfen')
+  .refine(accountsIntact, 'Arbeitszeitmodelle und Abwesenheiten prüfen')
   .refine(jobsIntact, 'Aufträge, Zeiträume und Rechnungsbezüge prüfen')
   .refine(intactAssets, 'Anlagenverzeichnis und Abschreibungen prüfen')
 export type Action = z.input<typeof action>

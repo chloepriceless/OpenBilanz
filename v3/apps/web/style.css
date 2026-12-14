@@ -2714,3 +2714,46 @@ nav .draft-jump {
 .job-clock small {
   display: block;
 }
+.accounts {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(10px, 2vw, 22px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-week {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+.account-week input {
+  min-width: 0;
+  width: 100%;
+}
+.account-day {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) repeat(4, 1fr);
+  gap: 4px 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.account-day small {
+  grid-column: 1/-1;
+}
+.account-leave {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  justify-content: space-between;
+  padding: 12px;
+  background: var(--pale);
+  border-radius: 10px;
+}
+@media (max-width: 950px) {
+  .account-day {
+    grid-template-columns: 1fr 1fr;
+  }
+  .account-day span:first-child {
+    grid-column: 1/-1;
+  }
+}
