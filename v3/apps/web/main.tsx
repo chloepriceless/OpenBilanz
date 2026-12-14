@@ -348,7 +348,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 10</small>
+              <small>OpenBilanz 3.0 · Alpha 11</small>
             </span>
           </button>
           <small>

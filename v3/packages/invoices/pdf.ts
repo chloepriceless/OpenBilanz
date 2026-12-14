@@ -1,7 +1,15 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { linesFor, type Letter } from './issue.ts'
-import { type Invoice, totals, laborSummary, lineNet, lineLabel, units } from './ledger.ts'
+import {
+  type Invoice,
+  totals,
+  travelNet,
+  laborSummary,
+  lineNet,
+  lineLabel,
+  lineUnit,
+} from './ledger.ts'
 import { check } from '../core/schema.ts'
 
 const day = (d: string) => d.split('-').reverse().join('.')
@@ -222,7 +230,7 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote
   )
   const rates = new Map<number, number>()
   for (const row of lines) {
-    const caption = lineLabel(row) + (row.measure ? ' · ' + units[row.measure] : '')
+    const caption = lineLabel(row) + (row.measure ? ' · ' + lineUnit(row) : '')
     const desc = wrap(caption, 201, 9.5)
     const height = desc.length * 13 + 18
     if (y + height > end) {
@@ -242,13 +250,15 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote
     y += height
     bar(y, 0.6)
   }
-  const work = laborSummary(lines)
+  const work = laborSummary(lines),
+    driving = travelNet(lines)
   const detail = [
     ...(work.hours
-      ? [
-          ['Arbeitslohn (' + String(work.hours).replace('.', ',') + ' Std.)', money(work.net)],
-          ['Material und Sonstiges', money(summary.net - work.net)],
-        ]
+      ? [['Arbeitslohn (' + String(work.hours).replace('.', ',') + ' Std.)', money(work.net)]]
+      : []),
+    ...(driving ? [['Anfahrt', money(driving)]] : []),
+    ...(work.hours || driving
+      ? [['Material und Sonstiges', money(summary.net - work.net - driving)]]
       : []),
     ['Nettosumme', money(summary.net)],
     ...[...rates].map(([rate, base]) => [

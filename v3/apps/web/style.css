@@ -1598,7 +1598,7 @@ th:last-child {
 }
 .invoice-tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 5px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -1791,5 +1791,103 @@ th:last-child {
   }
   .plan-dates {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+.pricing-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: start;
+  gap: 18px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  margin: 0;
+}
+.pricing-grid section,
+.travel-fields label,
+.pricing-grid label {
+  min-width: 0;
+}
+.pricing-grid .pair,
+.travel-fields .pair,
+.material-helper .pair {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+}
+.price-preview {
+  border-radius: 12px;
+  background: var(--soft);
+  padding: 12px 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.price-preview > div {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 5px 0;
+}
+.price-preview > div > :last-child {
+  white-space: nowrap;
+}
+.price-preview > div:last-of-type {
+  border-top: 1px solid var(--line);
+  margin-top: 5px;
+  padding-top: 10px;
+  color: var(--green);
+}
+.material-helper .stack {
+  padding-top: 12px;
+}
+.line-editor .material-helper {
+  margin-top: 0;
+}
+.panel .note > b {
+  display: block;
+}
+@media (max-width: 1100px) {
+  .pricing-grid {
+    grid-template-columns: 1fr;
+  }
+  .invoice-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .invoice-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 500px) {
+  .pricing-grid .pair,
+  .material-helper .pair {
+    grid-template-columns: 1fr;
+  }
+}
+.pricing-settings {
+  margin-top: 20px;
+}
+.pricing-settings > .row {
+  position: sticky;
+  top: 66px;
+  background: var(--base);
+  padding: 10px 0;
+  z-index: 2;
+}
+.pricing-settings > .price-save-bottom {
+  display: none;
+}
+@media (max-width: 720px) {
+  .pricing-settings > .row {
+    position: static;
+  }
+  .pricing-settings > .row > .btn {
+    display: none;
+  }
+  .pricing-settings > .price-save-bottom {
+    display: flex;
+    width: 100%;
   }
 }

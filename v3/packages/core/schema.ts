@@ -1,3 +1,4 @@
+import { pricing, travel } from '../invoices/pricing.ts'
 import { intactAssets } from '../accounting/assets.ts'
 import { consistent } from '../invoices/ledger.ts'
 import { intact } from '../accounting/seal.ts'
@@ -42,6 +43,7 @@ const quantity = z
   .max(100000)
   .refine((n) => Number(n.toFixed(3)) === n, 'Maximal drei Nachkommastellen')
 export const invoiceLine = z.strictObject({
+  travel: travel.optional(),
   labor: z.boolean().optional(),
   workedOn: date.optional(),
   sku: label.max(80).optional(),
@@ -52,7 +54,7 @@ export const invoiceLine = z.strictObject({
   rate: z.int().min(0).max(100),
 })
 export const article = invoiceLine
-  .omit({ labor: true, workedOn: true })
+  .omit({ labor: true, workedOn: true, travel: true })
   .partial({ unitCents: true, rate: true })
   .extend({ kind: z.enum(['Artikel', 'Vorlage']), name: label.max(100) })
   .refine(
@@ -213,6 +215,7 @@ export const series = booking
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('pricing'), payload: pricing }),
   z.strictObject({ type: z.literal('profile'), profile }),
   z.strictObject({ type: z.literal('quote'), payload: quote }),
   z.strictObject({ type: z.literal('convertQuote'), id: key, due: date, lines: quote.shape.lines }),
@@ -285,6 +288,7 @@ const source = z.record(z.string(), z.unknown())
 const record = { id: key }
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
+  pricing: pricing.optional(),
   profile: profile.default('capital'),
   quotes: z
     .array(quote.extend({ id: key, invoice: key.optional(), paper: stationery.optional() }))

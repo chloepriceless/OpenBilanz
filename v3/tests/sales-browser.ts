@@ -111,6 +111,34 @@ export async function sales(page: Page) {
   await page.locator('.partner button').filter({ hasText: 'Mischauftrag' }).click()
   await page.getByText('11 Positionen anzeigen').waitFor()
 
+  await click('Kalkulation')
+  await page.getByRole('combobox', { name: 'Preiskalkulation' }).selectOption('margin')
+  for (const [name, value] of [
+    ['Marge in %', '20'],
+    ['USt Anfahrt (%)', '19'],
+    ['Einfache Strecke (km)', '25'],
+    ['Fahrzeit je Strecke (Min.)', '30'],
+    ['Grundpreis je Einsatz (€)', '12'],
+    ['Freikilometer je Einsatz', '10'],
+    ['Preis pro km (€)', '0,75'],
+    ['Fahrzeit je Person (€/Std.)', '45'],
+    ['Personen', '2'],
+    ['Parken, Maut und weitere Kosten je Einsatz (€)', '4'],
+  ])
+    await page.getByLabel(name, { exact: true }).fill(value)
+  await page
+    .locator('.price-preview')
+    .first()
+    .getByText(/100,00/)
+    .waitFor()
+  await page
+    .locator('.price-preview')
+    .last()
+    .getByText(/136,00/)
+    .first()
+    .waitFor()
+  await click('Kalkulation speichern')
+  await page.getByText('Änderung übernommen', { exact: true }).first().waitFor()
   await click('Angebote')
   await click('Angebot erstellen')
   await field('Angebotsnummer').fill('AN-1')
@@ -125,7 +153,7 @@ export async function sales(page: Page) {
     .locator('.cart-rows')
     .getByText(/Kupferrohr/)
     .waitFor()
-  await field('Aufschlag in %').fill('25')
+  assert.equal(await field('Marge in %').inputValue(), '20')
   await field('USt für Auswahl (%)').fill('19')
   await click('Auswahl übernehmen (2)')
   await click('Arbeitszeit hinzufügen')
@@ -133,32 +161,36 @@ export async function sales(page: Page) {
   await field('Stunden').fill('2,5')
   await field('Stundensatz netto (€)').fill('60')
   await field('USt (%)').last().fill('19')
+  await click('Anfahrt hinzufügen')
+  assert.equal(await field('Einfache Strecke (km)').inputValue(), '25')
   await page
     .locator('.panel')
-    .getByText(/286,79/)
+    .getByText(/448,63/)
     .waitFor()
   await click('Angebot speichern')
   await page
     .locator('.block')
     .filter({ hasText: 'AN-1' })
-    .getByText(/286,79/)
+    .getByText(/448,63/)
     .first()
     .waitFor()
   await click('In Rechnung übernehmen')
   await click('Warenkorb oder Rechnung importieren')
   await input.setInputFiles('examples/carts/material.xlsx')
-  await field('Aufschlag in %').fill('25')
+  assert.equal(await field('Marge in %').inputValue(), '20')
   await click('Nur Preise aktualisieren (2)')
   assert.equal(await field('Menge').count(), 2)
+  await field('Einfache Strecke (km)').fill('20')
+  await field('Anzahl Einsätze').fill('2')
   await field('Stunden').fill('3')
   await field('Arbeitstag (optional)').fill('2024-01-02')
   await page
     .locator('.panel')
-    .getByText(/322,49/)
+    .getByText(/628,32/)
     .waitFor()
   await click('Rechnungsentwurf anlegen')
   const converted = page.locator('.block').filter({ hasText: 'Heizkörper' })
-  await converted.getByText(/322,49/).waitFor()
+  await converted.getByText(/628,32/).waitFor()
   await converted.getByText('Freigeben').click()
   await click('Rechnungen')
   await click('Angebote')

@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 10
+# OpenBilanz 3.0 · Alpha 11
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,34 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 11
+
+Unter **Rechnungen → Kalkulation** kann eine Person mit Freigaberecht die Vorgaben des Betriebs speichern. Diese gelten für neue Positionen und werden beim Jahreswechsel übernommen. Der Wechsel der Vorgaben verändert keine bestehenden Angebote oder Rechnungen.
+
+### Material
+
+Wähle die Kalkulationsart und einen Prozentsatz. Bei 80 € Einkaufspreis netto ergeben sich folgende Verkaufspreise.
+
+| Methode | Rechnung | Verkauf netto |
+| --- | --- | --- |
+| 20 % Marge vom Verkaufspreis | 80 € ÷ (1 − 0,20) | 100 € |
+| 20 % Aufschlag auf den Einkaufspreis | 80 € × (1 + 0,20) | 96 € |
+
+Die Marge muss unter 100 % liegen. Ein leerer Prozentsatz lässt den Preis offen. Mit 0 % übernimmst du den Nettopreis. Beim Warenkorbimport in Angebote und Kundenrechnungen lässt sich die gespeicherte Vorgabe vor der Übernahme anpassen. Bei Artikeln und freien Positionen öffnet **Verkaufspreis kalkulieren** die Einzelkalkulation. Erst die Bestätigung setzt den Verkaufspreis. Der Beispielpreis, die Marge und der Einkaufspreis stehen nicht auf dem Kundendokument.
+
+### Anfahrt
+
+**Anfahrt hinzufügen** übernimmt die gespeicherten Werte und den optionalen Steuersatz in eine eigene Position. Gib die Strecke in Kilometern und die Fahrzeit in Minuten jeweils für eine Richtung an. Für eine Pauschale genügt der Grundpreis. Die Berechnung verwendet Nettowerte.
+
+1. Bei Hin- und Rückfahrt verdoppeln sich Strecke und Dauer. Freikilometer werden einmal je Einsatz abgezogen. Die verbleibenden Kilometer werden mit dem Kilometerpreis multipliziert.
+2. Fahrzeit in Stunden × Personen × Stundensatz ergibt den Zeitanteil. Die Personenzahl beeinflusst nur diesen Teil. Strecke und Zeit werden je Einsatz separat auf Cent gerundet.
+3. Grundpreis, Kilometeranteil und Zeitanteil werden addiert und bei Bedarf auf den Mindestpreis angehoben. Anschließend kommen Nebenkosten wie Maut und Parken hinzu.
+4. Der Preis pro Einsatz wird mit der Anzahl der Einsätze multipliziert. Für unterschiedliche Anfahrten eigene Positionen anlegen. Fahrzeit wird separat von den Arbeitsstunden vor Ort berechnet.
+
+Beispiel mit 25 km einfacher Strecke, Rückfahrt, 10 Freikilometern und 0,75 €/km ergibt 30 € für die Strecke. Zweimal 30 Minuten mit zwei Personen zu je 45 €/Std. ergeben 90 €. Mit 12 € Grundpreis und 4 € Parken kostet die Anfahrt **136 € netto je Einsatz**. Das Kunden-PDF zeigt Anzahl, Einzelpreis und Betrag der Anfahrt. Die interne Aufteilung bleibt im Arbeitsbereich. Strecke und Fahrzeit werden manuell eingegeben.
+
+Vor dem Update sichern. Sicherungen mit Kalkulationsvorgaben oder Anfahrtspositionen benötigen mindestens Alpha 11.
 
 ## Neu in Alpha 10
 

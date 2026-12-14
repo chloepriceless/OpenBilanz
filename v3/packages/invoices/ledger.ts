@@ -1,3 +1,4 @@
+import { tripCost } from './pricing.ts'
 import { calendar, plusDays } from '../automation/calendar.ts'
 import type { State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -35,6 +36,9 @@ export function lineNet(line: Line) {
     return NaN
   return Number((BigInt(milli) * BigInt(line.unitCents) + 500n) / 1000n)
 }
+export function lineUnit(line: Line) {
+  return line.travel ? (line.quantity === 1 ? 'Einsatz' : 'Einsätze') : units[line.measure ?? 'C62']
+}
 export function lineLabel(line: Line) {
   return [
     line.labor ? 'Arbeitszeit' : undefined,
@@ -52,11 +56,20 @@ export function laborSummary(lines: Line[]) {
     net: jobs.reduce((sum, l) => sum + lineNet(l), 0),
   }
 }
+export function travelNet(lines: Line[]) {
+  return lines.reduce((sum, l) => sum + (l.travel ? lineNet(l) : 0), 0)
+}
 export function totals(lines: Line[]) {
   const rates = new Map<number, number>()
   for (const line of lines) {
     const value = lineNet(line)
     if (
+      (line.travel &&
+        (line.labor ||
+          line.measure !== 'C62' ||
+          !Number.isInteger(line.quantity) ||
+          line.quantity > 1000 ||
+          line.unitCents !== tripCost(line.travel).total)) ||
       (line.labor && line.measure !== 'HUR') ||
       (line.workedOn && !line.labor) ||
       value <= 0 ||

@@ -112,6 +112,10 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'pricing':
+        s.pricing = a.payload
+        description = 'Kalkulation für Material und Anfahrt geändert'
+        break
       case 'profile':
         s.profile = a.profile
         description = 'Profil · ' + (a.profile === 'solo' ? 'Einzelunternehmen' : 'Kapitalgesellschaft')

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { MaterialCalculator } from './pricing.tsx'
+import { useState, useRef } from 'react'
 import { Plus, Package, TextCursorInput } from 'lucide-react'
 import { Button, Panel, money } from '../../packages/ui/index.tsx'
 import { article, cents, type State } from '../../packages/core/schema.ts'
@@ -14,6 +15,7 @@ export const measures = Object.entries(units).map(([v, label]) => (
   </option>
 ))
 export function Articles({ s, approve, save }: { s: State; approve: boolean; save: Save }) {
+  const price = useRef<HTMLInputElement>(null)
   const [edit, show] = useState<Article | 'Artikel' | 'Vorlage'>(),
     [query, search] = useState(''),
     [archived, archive] = useState(false),
@@ -164,6 +166,7 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
               <label>
                 Verkaufspreis netto (€)
                 <input
+                  ref={price}
                   name="price"
                   inputMode="decimal"
                   required={!template}
@@ -182,6 +185,15 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
                 />
               </label>
             </div>
+            <MaterialCalculator
+              defaults={s.pricing}
+              apply={(v) => {
+                if (price.current) {
+                  price.current.value = v
+                  price.current.focus()
+                }
+              }}
+            />
             {error && <p role="alert">{error}</p>}
             <Button type="submit" className="primary">
               {kind} speichern

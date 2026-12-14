@@ -1,5 +1,5 @@
 import { suggestion } from '../../packages/documents/suggestions.ts'
-import { LineEditor, newLine, parseLines } from './invoice-lines.tsx'
+import { LineEditor, type Input, parseLines } from './invoice-lines.tsx'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { accounts } from '../../packages/accounting/index.ts'
@@ -34,7 +34,7 @@ export function Form({
   const active = s.contacts.filter((c) => !c.archived)
   const chosen = active.find((c) => c.id === selected)
   const [importing, showImport] = useState(false)
-  const [lines, setLines] = useState<ReturnType<typeof newLine>[]>([])
+  const [lines, setLines] = useState<Input[]>([])
   const [income, setIncome] = useState(row?.incoming ?? false)
   const [files, setFiles] = useState<File[]>([]),
     [format, setFormat] = useState<'csv' | 'mt940' | 'camt' | 'ibkr'>('csv')

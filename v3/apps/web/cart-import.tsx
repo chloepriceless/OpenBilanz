@@ -1,3 +1,5 @@
+import { MaterialFields, parseRule, materialInput } from './pricing.tsx'
+import { saleCents } from '../../packages/invoices/pricing.ts'
 import type { State } from '../../packages/core/schema.ts'
 import { useState } from 'react'
 import { Button, download, money } from '../../packages/ui/index.tsx'
@@ -31,10 +33,11 @@ export function CartImport({
   insert: (items: Input[]) => void
   close: () => void
 }) {
+  const defaults = outgoing ? s.pricing?.material : undefined
   const [sheet, set] = useState<Sheet>(),
     [error, warn] = useState(''),
     [skip, omit] = useState<number[]>([]),
-    [markup, adjust] = useState(''),
+    [rule, adjust] = useState(() => materialInput(defaults)),
     [rate, tax] = useState(''),
     [busy, wait] = useState(false),
     [confirmed, confirmPrice] = useState(false)
@@ -49,7 +52,7 @@ export function CartImport({
     confirmPrice(false)
     warn('')
     omit([])
-    adjust('')
+    adjust(materialInput(defaults))
     tax('')
     try {
       wait(true)
@@ -99,11 +102,9 @@ export function CartImport({
     ['CSV', 'XLSX'].includes(sheet.format) &&
     sheet.mapping.price >= 0 &&
     !/netto|net\s*price|net\s*unit|^ek$/i.test(sheet.headers[sheet.mapping.price])
-  const validMarkup = /^\d{1,4}([.,]\d{1,2})?$/.test(markup)
+  const calc = parseRule(rule)
   const price = (r: CartItem) =>
-    validMarkup && (!ambiguous || confirmed) && r.purchase
-      ? Math.round(r.purchase * (100 + Number(markup.replace(',', '.'))) + 1e-8)
-      : 0
+    calc && (!ambiguous || confirmed) && r.purchase ? (saleCents(r.purchase, calc) ?? 0) : 0
   const selected = items.filter((_, idx) => !skip.includes(idx))
   function match(item: CartItem) {
     if (!item.sku || items.filter((r) => r.sku === item.sku).length !== 1) return
@@ -119,7 +120,7 @@ export function CartImport({
   const ok =
     selected.length > 0 &&
     selected.length <= capacity &&
-    (!markup || (validMarkup && (!ambiguous || confirmed))) &&
+    (!rule.percent || !!calc) &&
     (!rate || (/^\d{1,3}$/.test(rate) && +rate <= 100))
   return (
     <div className="cart-import stack">
@@ -229,24 +230,15 @@ export function CartImport({
                     checked={confirmed}
                     onChange={(e) => {
                       confirmPrice(e.target.checked)
-                      adjust('')
+                      adjust(materialInput(defaults))
                     }}
                   />
                   Die Spalte „{sheet.headers[sheet.mapping.price]}“ enthält Nettopreise je Preiseinheit.
                   Ohne Bestätigung bleiben Verkaufspreise offen.
                 </label>
               )}
-              <div className="pair">
-                <label>
-                  Aufschlag in %
-                  <input
-                    inputMode="decimal"
-                    disabled={!!ambiguous && !confirmed}
-                    placeholder="VK offen"
-                    value={markup}
-                    onChange={(e) => adjust(e.target.value)}
-                  />
-                </label>
+              <MaterialFields value={rule} change={adjust} disabled={!!ambiguous && !confirmed} />
+              <div>
                 <label>
                   USt für Auswahl (%)
                   <input
@@ -258,6 +250,12 @@ export function CartImport({
                 </label>
               </div>
               <small>
+                {defaults && (
+                  <>
+                    Vorgabe aus „Kalkulation“ · {defaults.method === 'margin' ? 'Marge' : 'Aufschlag'}{' '}
+                    {numberText(defaults.bps / 100)} %.{' '}
+                  </>
+                )}
                 Leer lässt den Verkaufspreis offen. Mit 0 übernimmst du den Einkaufspreis.
                 Lieferanten-Artikelnummern erscheinen auf dem Dokument und können entfernt werden.
               </small>
@@ -296,7 +294,7 @@ export function CartImport({
                   <b>Artikelnummer bereits vorhanden</b>
                   <p>
                     Vergleiche Lieferant und Preise. Zum Aktualisieren nur eindeutige Treffer mit
-                    gleicher Einheit auswählen und Aufschlag eintragen. Texte, Mengen und Steuersätze
+                    gleicher Einheit auswählen und Prozentsatz eintragen. Texte, Mengen und Steuersätze
                     bleiben erhalten.
                   </p>
                   <Button

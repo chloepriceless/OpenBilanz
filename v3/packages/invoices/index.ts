@@ -64,6 +64,7 @@ export function open(s: State) {
       const { notices: history, ...data } = i
       return {
         ...data,
+        lines: i.lines?.map(({ travel, ...line }) => line),
         followUp: i.direction === 'out' && i.due < today() ? noticeStatus(i) : undefined,
         outstanding,
         overdue: i.due < today(),
