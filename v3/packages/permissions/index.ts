@@ -15,6 +15,7 @@ export function needed(a: Action): Role {
     case 'bank':
     case 'rule':
       return 'draft'
+    case 'finalizeMonth':
     case 'reopenMonth':
       return 'owner'
     default:

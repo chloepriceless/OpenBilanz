@@ -1,3 +1,4 @@
+import { corrections } from '../accounting/seal.ts'
 import legacy from '../accounting/legacy.cjs'
 import { bankRow, check, cents, type State, type Row } from '../core/schema.ts'
 import { matches } from '../accounting/index.ts'
@@ -43,7 +44,9 @@ export function fingerprint(r: Omit<Row, 'id'>) {
   return r.sourceId || JSON.stringify([r.date, r.text, r.cents, r.incoming])
 }
 export function candidates(s: State, r: Row) {
+  const ignore = corrections(s)
   return s.entries.filter(
-    (e) => matches(r, e) && e.date === r.date && !s.bank.some((x) => x.entry === e.id)
+    (e) =>
+      !ignore.has(e.id) && matches(r, e) && e.date === r.date && !s.bank.some((x) => x.entry === e.id)
   )
 }

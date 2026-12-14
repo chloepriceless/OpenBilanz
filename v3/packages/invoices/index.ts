@@ -1,6 +1,8 @@
+import { corrections } from '../accounting/seal.ts'
 import { matches } from '../accounting/index.ts'
 import { today, type State } from '../core/schema.ts'
 export function open(s: State) {
+  const ignore = corrections(s)
   return s.invoices
     .filter((i) => !i.paidBy)
     .map((i) => ({
@@ -9,6 +11,7 @@ export function open(s: State) {
       candidates: s.entries
         .filter(
           (e) =>
+            !ignore.has(e.id) &&
             matches({ incoming: i.direction === 'out', cents: i.cents }, e) &&
             !s.invoices.some((x) => x.paidBy === e.id)
         )

@@ -68,4 +68,4 @@ export function balance(s: State) {
     unknown: Object.keys(totals).filter((k) => !lookup(k)),
   }
 }
-export const missing = (e: Entry) => !e.proof && !e.document
+export const missing = (e: Entry) => !e.reversalOf && !e.proof && !e.document

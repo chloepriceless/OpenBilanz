@@ -1,3 +1,4 @@
+import { corrections, monthOf } from '../../packages/accounting/seal.ts'
 import { useState } from 'react'
 import {
   flexRender,
@@ -32,7 +33,11 @@ export function Journal({
     [account, setAccount] = useState(''),
     [config, setConfig] = useState(false)
   const [sorting, setSorting] = useState<SortingState>([{ id: 'date', desc: true }])
-  const data = report(s, { search: q, month: m, account }).filter((e) => !miss || missing(e))
+  const reversed = corrections(s)
+  const [onlyReversed, setReversed] = useState(false)
+  const data = report(s, { search: q, month: m, account }).filter(
+    (e) => (!onlyReversed || reversed.has(e.id)) && (!miss || missing(e))
+  )
   const columns: ColumnDef<Entry>[] = [
     { accessorKey: 'date', header: 'Datum', cell: (c) => day(String(c.getValue())) },
     {
@@ -41,12 +46,29 @@ export function Journal({
       cell: (c) => (
         <button className="jump" onClick={() => choose(c.row.original)}>
           {String(c.getValue())}
+          {reversed.has(c.row.original.id) && (
+            <span className="badge">{c.row.original.reversalOf ? 'Storno' : 'Storniert'}</span>
+          )}
         </button>
       ),
     },
+    {
+      id: 'status',
+      header: 'Status',
+      accessorFn: (e) =>
+        s.seals.some((x) => x.month === monthOf(e.date))
+          ? 'Festgeschrieben'
+          : s.closed.includes(monthOf(e.date)) || e.locked
+            ? 'Gesperrt'
+            : 'Gebucht',
+    },
     { accessorKey: 'debit', header: 'Soll' },
     { accessorKey: 'credit', header: 'Haben' },
-    { id: 'proof', accessorFn: (e) => (missing(e) ? 'Fehlt' : 'Vorhanden'), header: 'Beleg' },
+    {
+      id: 'proof',
+      accessorFn: (e) => (e.reversalOf ? 'Original' : missing(e) ? 'Fehlt' : 'Vorhanden'),
+      header: 'Beleg',
+    },
     { accessorKey: 'cents', header: 'Betrag', cell: (c) => <b>{money(Number(c.getValue()))}</b> },
   ]
   const table = useReactTable({
@@ -84,6 +106,9 @@ export function Journal({
         </select>
         <Button aria-pressed={miss} onClick={() => setMiss(!miss)}>
           Ohne Beleg
+        </Button>
+        <Button aria-pressed={onlyReversed} onClick={() => setReversed(!onlyReversed)}>
+          Stornos
         </Button>
         <Button onClick={() => setConfig(!config)}>
           <SlidersHorizontal />

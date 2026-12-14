@@ -1,0 +1,54 @@
+import { check, sum, type State, type Entry, type Row } from '../core/schema.ts'
+import { lookup, missing } from './index.ts'
+import { monthOf, corrections, period } from './seal.ts'
+
+export function pending(s: State, month: number) {
+  const here = (r: { date: string }) => monthOf(r.date) === month
+  return {
+    rows: s.bank.filter((r) => here(r) && !r.entry),
+    drafts: s.drafts.filter(({ value: v }) =>
+      v.type === 'booking' ? here(v.payload) : v.type === 'bank' && v.payload.some(here)
+    ),
+  }
+}
+
+export function monthStatus(s: State, month: number) {
+  const entries = s.entries.filter((e) => monthOf(e.date) === month)
+  const { rows, drafts: proposals } = pending(s, month)
+  const unmatched = rows.length,
+    drafts = proposals.length
+  const invalid = entries.filter(
+    (e) =>
+      !e.date.startsWith(s.year + '-') || !lookup(e.debit) || !lookup(e.credit) || e.debit === e.credit
+  ).length
+  const seal = s.seals.find((x) => x.month === month)
+  const closed = s.closed.includes(month)
+  const clear = !unmatched && !drafts && !invalid
+  return {
+    month,
+    period: period(s.year, month),
+    entries: entries.length,
+    turnover: sum(entries.map((e) => e.cents)),
+    unmatched,
+    drafts,
+    invalid,
+    missing: entries.filter(missing).length,
+    closed,
+    hash: seal?.hash,
+    canClose: clear && !closed,
+    canFinalize: clear && !seal && entries.length > 0,
+  }
+}
+
+export function validateBank(s: State, rows: Omit<Row, 'id'>[]) {
+  for (const r of rows) {
+    check(r.date.startsWith(s.year + '-'), 'Bankdatum außerhalb des Geschäftsjahres')
+    check(!s.closed.includes(monthOf(r.date)), 'Bankdatum liegt in einem gesperrten Monat')
+  }
+}
+export function reversalBlock(s: State, e: Entry) {
+  if (corrections(s).has(e.id)) return 'Diese Buchung gehört bereits zu einem Storno.'
+  if (e.bank || s.bank.some((r) => r.entry === e.id) || s.invoices.some((i) => i.paidBy === e.id))
+    return 'Bei verknüpften Bankumsätzen oder Zahlungen ist ein direktes Storno gesperrt.'
+  if (!e.date.startsWith(s.year + '-')) return 'Buchung liegt außerhalb des Geschäftsjahres.'
+}

@@ -1,0 +1,102 @@
+import legacy from './legacy.cjs'
+import type { State } from '../core/schema.ts'
+
+type Seal = State['seals'][number]
+export const monthOf = (date: string) => Number(date.slice(5, 7))
+export const period = (year: number, month: number) => year + '-' + String(month).padStart(2, '0')
+
+// Only immutable journal fields. Attachments and payment matches may be added later.
+export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
+  const { id, previous, at, by, month, revision } = seal
+  const rows = s.entries
+    .filter((e) => monthOf(e.date) === month)
+    .map((e) => [
+      e.id,
+      e.date,
+      e.debit,
+      e.credit,
+      e.cents,
+      e.text,
+      e.reversalOf ?? null,
+      e.legacyId ?? null,
+    ])
+  return {
+    format: 'OpenBilanz-Journal-1',
+    company: s.company,
+    year: s.year,
+    month,
+    id,
+    revision,
+    at,
+    by,
+    previous,
+    rows,
+  }
+}
+export const digest = (s: State, seal: Omit<Seal, 'hash'>) =>
+  legacy.audit.sha256(JSON.stringify(evidence(s, seal)))
+
+export function corrections(s: State) {
+  const ids = new Set<string>()
+  for (const e of s.entries) {
+    if (e.reversalOf) {
+      ids.add(e.reversalOf)
+      ids.add(e.id)
+    }
+  }
+  // Old backups may predate the reversalOf field, so consult their preserved source.
+  const source = s.original?.closing.buchungen
+  if (Array.isArray(source)) {
+    const old = new Set(source.filter((b) => b?.storniert || b?.stornoVon).map((b) => b.id))
+    for (const e of s.entries) if (e.legacyId && old.has(e.legacyId)) ids.add(e.id)
+  }
+  return ids
+}
+
+export function intact(s: State) {
+  const entries = new Map(s.entries.map((e) => [e.id, e]))
+  if (entries.size !== s.entries.length) return false
+  const reversed = new Set<string>()
+  for (const e of s.entries) {
+    if (!e.reversalOf) continue
+    const base = entries.get(e.reversalOf)
+    if (
+      !base ||
+      base.reversalOf ||
+      reversed.has(base.id) ||
+      e.date < base.date ||
+      e.cents !== base.cents ||
+      e.debit !== base.credit ||
+      e.credit !== base.debit ||
+      !e.date.startsWith(s.year + '-')
+    )
+      return false
+    reversed.add(base.id)
+  }
+  const logs = s.log.filter((l) => l.action.startsWith('Festschreibung '))
+  if (logs.length !== s.seals.length) return false
+  let previous = ''
+  const months = new Set<number>()
+  for (const [i, seal] of s.seals.entries()) {
+    const l = logs[i],
+      m = seal.month
+    if (
+      months.has(m) ||
+      !s.closed.includes(m) ||
+      previous !== seal.previous ||
+      l.ref !== seal.id ||
+      l.by !== seal.by ||
+      l.at !== seal.at ||
+      l.revision !== seal.revision ||
+      l.revision > s.revision ||
+      l.action !== 'Festschreibung ' + period(s.year, m) ||
+      digest(s, seal) !== seal.hash
+    )
+      return false
+    const rows = s.entries.filter((e) => monthOf(e.date) === m)
+    if (!rows.length || rows.some((e) => !e.locked || !e.date.startsWith(s.year + '-'))) return false
+    months.add(m)
+    previous = seal.hash
+  }
+  return true
+}

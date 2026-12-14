@@ -1,3 +1,4 @@
+import { version } from '../../packages/core/version.ts'
 import Fastify from 'fastify'
 import { readFile, readdir } from 'node:fs/promises'
 import { join, extname } from 'node:path'
@@ -44,7 +45,7 @@ export async function createServer(db: Store, accounts: Users, web = true) {
     }))
   app.get('/openapi.json', async () => ({
     openapi: '3.1.0',
-    info: { title: 'OpenBilanz', version: '3.0.0-alpha.1' },
+    info: { title: 'OpenBilanz', version },
     components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
     security: [{ bearer: [] }],
     paths: {

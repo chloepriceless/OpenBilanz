@@ -11,6 +11,12 @@ type BankResult = {
 }
 type Account = { nr: string; name: string; seite: string; kat?: string }
 declare const legacy: {
+  datev: {
+    erzeuge(a: unknown, u: unknown): string
+    parse(text: string): {
+      buchungen?: { datum: string; betrag: number; soll: string; haben: string; text: string }[]
+    }
+  }
   ubl: {
     render(i: unknown, u: unknown): string
     pruefe(i: unknown, u: unknown): { ok: boolean; fehler: string[] }

@@ -23,6 +23,7 @@ export function browserStore(name = 'openbilanz-preview-v3'): Store {
       })
     },
     async save(tenant, previous, s) {
+      const checked = schema.parse(s)
       const db = await ready
       return new Promise<void>((resolve, reject) => {
         const tx = db.transaction('workspaces', 'readwrite'),
@@ -32,7 +33,7 @@ export function browserStore(name = 'openbilanz-preview-v3'): Store {
         const r = os.get(tenant)
         r.onsuccess = () => {
           if ((r.result?.revision ?? null) !== previous) tx.abort()
-          else os.put(s, tenant)
+          else os.put(checked, tenant)
         }
       })
     },

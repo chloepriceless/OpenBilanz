@@ -1,3 +1,4 @@
+import { Integrations } from './integrations.tsx'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -25,7 +26,9 @@ import {
   Building2,
   ShieldCheck,
 } from 'lucide-react'
-import { Button, Panel, day, money } from '../../packages/ui/index.tsx'
+import { EntryDetails } from './entry.tsx'
+import { Closing } from './closing.tsx'
+import { Button, Panel, money } from '../../packages/ui/index.tsx'
 import { demo } from '../../packages/core/demo.ts'
 import { change, execute } from '../../packages/core/index.ts'
 import { type Action, type Row, type Entry, type State } from '../../packages/core/schema.ts'
@@ -67,6 +70,7 @@ function App() {
   const [s, set] = useState<State>(demo),
     [actor, setActor] = useState(personal),
     [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [month, selectMonth] = useState(new Date().getMonth() + 1)
   const [page, setPage] = useState('Übersicht'),
     [panel, setPanel] = useState(''),
     [entry, details] = useState<Entry>(),
@@ -222,7 +226,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha</small>
+              <small>OpenBilanz 3.0 · Alpha 2</small>
             </span>
           </button>
           <small>
@@ -300,33 +304,32 @@ function App() {
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} widgets={widgets} />
           ) : page === 'Journal' ? (
             <Journal key={JSON.stringify(filters)} s={s} {...filters} choose={inspect} />
+          ) : page === 'Abschluss' ? (
+            <Closing
+              s={s}
+              approve={approve}
+              owner={actor.role === 'owner'}
+              save={save}
+              go={go}
+              month={month}
+              select={selectMonth}
+            />
           ) : page === 'Integrationen' ? (
-            <section>
-              <h2>OpenBilanz MCP</h2>
-              <p>
-                {remote
-                  ? 'Server · ' + actor.name + ' · ' + actor.role
-                  : 'Dieser Arbeitsbereich ist vom Server getrennt. Exportiere eine V3-Sicherung und importiere sie in deine lokale Serverinstallation.'}
-              </p>
-              <h3>Lokale Verbindung</h3>
-              <pre>OB_TENANT=meine-firma pnpm run mcp</pre>
-              <p>
-                Standardmäßig nur Lesezugriff. Für Vorschläge OB_MCP_WRITE=draft setzen. MCP kann keine
-                Vorschläge freigeben.
-              </p>
-              <h3>Server-Schnittstellen</h3>
-              <p>
-                REST unter /api, Schema unter /openapi.json, MCP unter /mcp. Berechtigungen werden im
-                Serverprofil vergeben.
-              </p>
-              <Button onClick={() => show('Arbeitsbereich')}>Arbeitsbereich und Sicherungen</Button>
-            </section>
+            <Integrations
+              s={s}
+              actor={remote ? actor : undefined}
+              month={month}
+              select={selectMonth}
+              open={() => show('Arbeitsbereich')}
+              closing={() => go('Abschluss')}
+            />
           ) : (
             <Work
               s={s}
               page={page}
               approve={approve}
-              owner={actor.role === 'owner'}
+              month={filters.month}
+              reset={() => go(page)}
               doIt={doIt}
               show={show}
             />
@@ -386,17 +389,15 @@ function App() {
             </>
           )}
           {panel === 'Buchungsdetails' && entry && (
-            <>
-              <h3>{entry.text}</h3>
-              <strong>{money(entry.cents)}</strong>
-              <p>
-                {day(entry.date)} · Soll {entry.debit} an Haben {entry.credit}
-              </p>
-              <p>
-                {entry.proof || s.documents.find((d) => d.id === entry.document)?.name || 'Beleg fehlt'}
-              </p>
-              <Button onClick={() => go('Belege')}>Zum Belegarchiv</Button>
-            </>
+            <EntryDetails
+              key={entry.id}
+              s={s}
+              entry={entry}
+              approve={approve}
+              save={save}
+              inspect={inspect}
+              archive={() => go('Belege')}
+            />
           )}
           {panel === 'Suche' && (
             <>

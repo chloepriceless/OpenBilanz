@@ -8,7 +8,7 @@ export function demo(year = new Date().getFullYear()) {
     debit: string,
     credit: string,
     proof?: string
-  ) => s.entries.push({ id: id(), date, text, cents, debit, credit, locked: true, proof })
+  ) => s.entries.push({ id: id(), date, text, cents, debit, credit, locked: false, proof })
   add(year + '-01-01', 'Stammkapital', 2500000, '1800', '2900', 'Kontoauszug')
   const names = ['Studio Elbe', 'Nordwerk', 'Küstenkontor', 'Watt & Co.']
   const count = year === new Date().getFullYear() ? new Date().getMonth() + 1 : 12

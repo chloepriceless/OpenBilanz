@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha
+# OpenBilanz 3.0 · Alpha 2
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,18 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Zahlungszuordnung, Erinnerungstext und einfacher UBL-Entwurf mit einer Position. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Monatsabschluss ausprobieren
+
+1. **Abschluss** zeigt alle Monate. Offene Bankumsätze und Entwürfe führen zu den passenden Listen. Bei einem monatsübergreifenden Bankentwurf gilt die Freigabe für die gesamte Datei. Fehlende Belege bleiben als Hinweis sichtbar.
+2. **Vorläufig sperren** blockiert neue Buchungen und Bankimporte. Inhaber können die Sperre lösen. **Festschreiben** erfordert einen nicht leeren Monat, gültige Konten, erledigte Bankzuordnungen und abgeschlossene Buchungs- und Bankentwürfe. Der Inhaber bestätigt die Festschreibung separat. Die Anwendung kann sie anschließend nicht aufheben.
+3. **Prüfnachweis** speichert eine JSON-Datei mit den Buchungstexten. Getrennt und vertraulich aufbewahren. **Gespeicherten Nachweis vergleichen** prüft die Datei gegen den aktuellen Stand. Die SHA-256-Kette umfasst die Journalfelder, den Stornobezug, den vorherigen Hash und die Festschreibungsdaten. Belege, Zuordnungen und sonstige Stammdaten sind nicht Bestandteil der Kette. Bei vollständigem Zugriff auf den Speicher lässt sich die Kette neu berechnen. Es gibt keine externe Signatur oder revisionssichere Archivierung.
+4. **Journal → Buchungsdetails → Buchung stornieren** erzeugt eine Gegenbuchung mit Datum und Begründung. Das Datum darf frühestens auf das Originaldatum fallen und muss im selben Geschäftsjahr in einem offenen Monat liegen. Verknüpfte Bankumsätze und Zahlungen lassen sich noch nicht direkt stornieren. Im Zahlungsfluss werden beide Seiten eines Stornos ausgeblendet. Journal und DATEV-Export behalten beide Buchungen in ihren jeweiligen Monaten.
+5. **DATEV-Export** erzeugt für den gewählten Monat einen EXTF-Buchungsstapel in UTF-8. Die Vorschau verwendet den bisherigen Exportkern, begrenzt Texte auf 60 Zeichen und enthält keine Belegdateien. Ein Import in der Kanzleisoftware wurde noch nicht geprüft.
+
+Unter **Integrationen** lässt sich die Antwort von `check_closing` ohne KI-Verbindung ausprobieren. Mit `{"month":2}` enthält `months` nur den Februar. Ohne Parameter werden alle zwölf Monate geliefert. Die bisherigen Kennzahlen auf der obersten Ebene beziehen sich auf das Geschäftsjahr. Festschreibung, Storno und Freigabe sind keine MCP-Werkzeuge.
+
+Ältere V3-Sicherungen lassen sich ohne nachträgliche Festschreibung öffnen. Vor dem Wechsel eine Sicherung anlegen. Neue Sicherungen mit Prüfkette oder Stornobezug erfordern mindestens Alpha 2.
 
 ## Betriebsarten
 
@@ -69,7 +81,7 @@ Ohne `OB_MCP_WRITE` stehen 12 Lesewerkzeuge zur Verfügung. Beispiele für Anfra
 
 Der HTTP-Dienst stellt `POST /mcp`, `GET /api/state`, `POST /api/actions` und das Schema unter `/openapi.json` bereit. Ein TypeScript-Client steht in `packages/sdk`. Schreibvorgänge benötigen den aktuellen Versionsstand. Bei Konflikten neu laden und die Änderung prüfen.
 
-Jeder Eintrag in `OB_USERS` enthält `name`, `tenant`, `role` und einen eigenen zufälligen `token` mit mindestens 32 Zeichen. Die Rollen bauen aufeinander auf. `read` liest den Arbeitsbereich, `draft` erstellt Vorschläge, `approve` prüft und verwaltet Einträge, `owner` kann Monate wieder öffnen. Für MCP einen separaten Schlüssel mit `mcpOnly: true` und der Rolle `read` oder `draft` verwenden. Der REST-Lesezugriff beinhaltet auch Belege und den importierten Originalstand. MCP liefert keine Belegdateien, kann jedoch Buchungstexte und Geschäftsdaten an den verwendeten KI-Dienst übertragen.
+Jeder Eintrag in `OB_USERS` enthält `name`, `tenant`, `role` und einen eigenen zufälligen `token` mit mindestens 32 Zeichen. Die Rollen bauen aufeinander auf. `read` liest den Arbeitsbereich, `draft` erstellt Vorschläge, `approve` prüft und verwaltet Einträge, `owner` kann vorläufig gesperrte Monate wieder öffnen und Monate endgültig festschreiben. Für MCP einen separaten Schlüssel mit `mcpOnly: true` und der Rolle `read` oder `draft` verwenden. Der REST-Lesezugriff beinhaltet auch Belege und den importierten Originalstand. MCP liefert keine Belegdateien, kann jedoch Buchungstexte und Geschäftsdaten an den verwendeten KI-Dienst übertragen.
 
 Optional nimmt der MCP-Endpunkt signierte OAuth-Zugriffstoken eines externen Anbieters entgegen. Dazu `OB_ISSUER`, `OB_JWKS`, `OB_RESOURCE` (HTTPS-Zielgruppe), `OB_ORIGIN` und `OB_SUBJECTS` (JSON-Zuordnung von sub zu Name, Rolle und Mandant) konfigurieren. Die Scopes sind `ob:read` und `ob:draft`. Das Projekt enthält keinen eigenen Autorisierungsserver. Diese Variante ist noch nicht mit einem externen Anbieter abgenommen.
 
@@ -90,7 +102,7 @@ Bei verschlüsselten Dateien `OB_PASSWORD` aus einem Secret-Store bereitstellen 
 
 ## Grenzen dieser Alpha
 
-Für produktive Abschlüsse weiterhin die bisherige Anwendung verwenden. V3 bietet noch keine vollständige Übernahme aller V2-Funktionen. Das betrifft insbesondere Eröffnungsassistent, steuerliche Sonderfälle, DATEV, XBRL und Arelle, Festschreibung, Anlagenabschreibung und Mehrpositionsrechnungen. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Eine interne Monatssperre ist keine Festschreibung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
+Für produktive Abschlüsse weiterhin die bisherige Anwendung verwenden. V3 bietet noch keine vollständige Übernahme aller V2-Funktionen. Das betrifft insbesondere Eröffnungsassistent, steuerliche Sonderfälle, DATEV-Import, XBRL und Arelle, Anlagenabschreibung und Mehrpositionsrechnungen. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
 
 Die Alpha enthält keine automatische Bankanbindung, keinen integrierten KI-Dienst, keine automatische Belegweiterleitung und keine Hintergrund-Synchronisation. Für eine verbindliche Nutzung stehen fachliche Prüfung, unabhängige Sicherheitsprüfung und Datenwiederherstellung unter realistischen Lasten aus.
 

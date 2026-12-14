@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { cp } from 'node:fs/promises'
+import { cp, rm } from 'node:fs/promises'
 await build({
   entryPoints: ['apps/server/index.ts', 'apps/server/manage.ts', 'apps/mcp/index.ts'],
   outbase: 'apps',
@@ -14,4 +14,5 @@ await build({
   outExtension: { '.js': '.mjs' },
   legalComments: 'eof',
 })
+await rm('dist/web/dist', { recursive: true, force: true })
 await cp('apps/web/dist', 'dist/web/dist', { recursive: true })

@@ -49,6 +49,11 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).toHaveLength(16)
     expect(names).not.toContain('approve')
+    expect(names).not.toContain('finalizeMonth')
+    expect(names).not.toContain('reverseEntry')
+    const result = await client.callTool({ name: 'check_closing', arguments: { month: 2 } })
+    const data = result.content as { text: string }[]
+    expect(JSON.parse(data[0].text).months).toMatchObject([{ period: '2026-02', month: 2 }])
     for (const name of names.slice(0, 12)) {
       const r = await client.callTool({ name, arguments: {} })
       expect(r.isError, name).not.toBe(true)

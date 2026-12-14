@@ -1,5 +1,6 @@
 // One implementation for v2, the Node services and the Vite bundle.
 module.exports = {
+  datev: require('../../../public/shared/datev.js'),
   ubl: require('../../../public/shared/xrechnung-ubl.js'),
   calc: require('../../../public/shared/berechnung.js'),
   accounts: require('../../../public/shared/skr04.js'),

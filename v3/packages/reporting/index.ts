@@ -1,9 +1,11 @@
+import { corrections } from '../accounting/seal.ts'
 import { sum, type State, type Entry } from '../core/schema.ts'
 import { balance, missing, lookup } from '../accounting/index.ts'
 import { open } from '../invoices/index.ts'
 export function cashflow(s: State) {
+  const ignore = corrections(s)
   return Array.from({ length: 12 }, (_, i) => {
-    const entries = s.entries.filter((x) => +x.date.slice(5, 7) === i + 1)
+    const entries = s.entries.filter((x) => !ignore.has(x.id) && +x.date.slice(5, 7) === i + 1)
     const total = (field: 'debit' | 'credit') =>
       sum(entries.filter((e) => e[field] === '1800').map((e) => e.cents))
     return { month: i + 1, incoming: total('debit'), outgoing: total('credit') }

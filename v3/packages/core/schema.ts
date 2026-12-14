@@ -1,3 +1,4 @@
+import { intact } from '../accounting/seal.ts'
 import { z } from 'zod'
 export const label = z.string().trim().min(1).max(400)
 export const date = z.iso.date()
@@ -70,6 +71,12 @@ export const proposal = z.discriminatedUnion('type', [
 ])
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('reverseEntry'), id: key, date, reason: label.max(180) }),
+  z.strictObject({
+    type: z.literal('finalizeMonth'),
+    month: z.int().min(1).max(12),
+    confirm: z.literal(true),
+  }),
   z.strictObject({ type: z.literal('approve'), id: key }),
   z.strictObject({ type: z.literal('reject'), id: key }),
   z.strictObject({ type: z.literal('document'), payload: attachment }),
@@ -83,7 +90,22 @@ export const action = z.discriminatedUnion('type', [
 ])
 const source = z.record(z.string(), z.unknown())
 const record = { id: key }
-export const schema = z.strictObject({
+const hash = z.string().regex(/^[a-f0-9]{64}$/)
+const snapshot = z.strictObject({
+  seals: z
+    .array(
+      z.strictObject({
+        id: key,
+        month: z.int().min(1).max(12),
+        at: z.iso.datetime(),
+        by: label,
+        revision: z.int().positive(),
+        previous: z.union([hash, z.literal('')]),
+        hash,
+      })
+    )
+    .max(12)
+    .default([]),
   version: z.literal(3),
   company: label,
   year: z.int().min(1900).max(2200),
@@ -92,6 +114,7 @@ export const schema = z.strictObject({
     booking.extend({
       ...record,
       locked: z.boolean(),
+      reversalOf: key.optional(),
       legacyId: z.string().optional(),
       proof: z.string().optional(),
     })
@@ -114,7 +137,8 @@ export const schema = z.strictObject({
   ),
   original: z.strictObject({ firm: source, closing: source }).optional(),
 })
-export type State = z.infer<typeof schema>
+export type State = z.infer<typeof snapshot>
+export const schema = snapshot.refine(intact, 'Prüfkette oder Stornobezug im Journal ist ungültig')
 export type Action = z.input<typeof action>
 export type Booking = z.infer<typeof booking>
 export type Entry = State['entries'][number]

@@ -1,3 +1,5 @@
+import { version } from '../../packages/core/version.ts'
+import { closingReport } from '../../packages/reporting/closing.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { execute, type Store } from '../../packages/core/index.ts'
@@ -31,7 +33,7 @@ const output = (value: unknown) => ({
 })
 export function tools(store: Store, actor: Actor) {
   authorize(actor, 'read')
-  const server = new McpServer({ name: 'openbilanz', version: '3.0.0-alpha.1' })
+  const server = new McpServer({ name: 'openbilanz', version })
   async function read() {
     const s = await store.read(actor.tenant)
     check(s, 'Mandant fehlt')
@@ -71,12 +73,12 @@ export function tools(store: Store, actor: Actor) {
   view('get_deadlines', 'Berechnete Fristen ohne Erledigungsstatus', deadlines)
   view('get_tax_estimate', 'Unverbindliche Modellrechnung in EUR', estimate)
   view('list_open_invoices', 'Offene Posten in EUR-Cent', open)
-  view('check_closing', 'Offene Prüfungen vor dem Monatsabschluss', (s) => ({
-    ...dashboard(s),
-    balanced: balance(s).bilanz.ausgeglichen,
-    closed: s.closed,
-    drafts: s.drafts.length,
-  }))
+  query(
+    'check_closing',
+    'Monatsprüfung mit Sperren und Prüfsummen. Optional month 1–12, Jahressummen separat. Beträge in Cent.',
+    filters.pick({ month: true }),
+    (s, { month }) => closingReport(s, month)
+  )
   query('list_transactions', 'Journal in EUR-Cent, maximal 100 Treffer je Aufruf', page, (s, f) =>
     report(s, f).slice(f.offset, f.offset + f.limit)
   )

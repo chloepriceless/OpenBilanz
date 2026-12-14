@@ -1,3 +1,5 @@
+import { monthStatus, reversalBlock, validateBank } from '../accounting/closing.ts'
+import { digest, monthOf, corrections } from '../accounting/seal.ts'
 import { action, check, id, proposal, today, type State, type Action } from './schema.ts'
 import { valid, lookup, matches } from '../accounting/index.ts'
 import { authorize, needed, type Actor } from '../permissions/index.ts'
@@ -12,12 +14,14 @@ export function change(state: State, input: Action, actor: Actor) {
   const a = action.parse(input)
   authorize(actor, needed(a))
   const s = structuredClone(state)
+  const at = new Date().toISOString()
   const ref = 'id' in a ? a.id : id()
   let description: string = a.type
   const draft = proposal.safeParse(a)
   if (draft.success) {
     const value = draft.data
     if (value.type === 'booking') valid(s, value.payload)
+    if (value.type === 'bank') validateBank(s, value.payload)
     if (value.type === 'rule')
       check(lookup(value.payload.account) && value.payload.account !== '1800', 'Gegenkonto prüfen')
     check(
@@ -46,10 +50,10 @@ export function change(state: State, input: Action, actor: Actor) {
             s.invoices.push({ id: ref, ...v.payload })
             break
           case 'bank': {
+            validateBank(s, v.payload)
             const before = s.bank.length
             const seen = new Set(s.bank.map(fingerprint))
             for (const row of v.payload) {
-              check(row.date.startsWith(s.year + '-'), 'Bankdatum außerhalb des Geschäftsjahres')
               const hash = fingerprint(row)
               if (!seen.has(hash)) s.bank.push({ ...row, id: id() })
               seen.add(hash)
@@ -63,7 +67,13 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'match': {
         const r = get(s.bank, a.id),
           e = get(s.entries, a.entry)
-        check(!r.entry && !s.bank.some((x) => x.entry === e.id) && matches(r, e), 'Zuordnung ungültig')
+        check(
+          !corrections(s).has(e.id) &&
+            !r.entry &&
+            !s.bank.some((x) => x.entry === e.id) &&
+            matches(r, e),
+          'Zuordnung ungültig'
+        )
         r.entry = e.id
         break
       }
@@ -72,6 +82,7 @@ export function change(state: State, input: Action, actor: Actor) {
           e = get(s.entries, a.entry)
         check(
           !i.paidBy &&
+            !corrections(s).has(e.id) &&
             matches({ incoming: i.direction === 'out', cents: i.cents }, e) &&
             !s.invoices.some((x) => x.paidBy === e.id),
           'Zahlung nicht zuordenbar'
@@ -95,35 +106,65 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'link': {
         const entry = get(s.entries, a.id)
         get(s.documents, a.document)
+        check(!entry.reversalOf, 'Beleg beim Original ergänzen')
         check(!entry.document && !entry.proof, 'Bereits verknüpft')
         entry.document = a.document
         break
       }
-      case 'closeMonth': {
-        const inMonth = (d: string) => Number(d.slice(5, 7)) === a.month
+      case 'reverseEntry': {
+        const base = get(s.entries, a.id)
+        const block = reversalBlock(s, base)
+        if (block) throw Error(block)
+        check(a.date >= base.date, 'Storno vor Originaldatum nicht möglich')
+        const opposite = {
+          date: a.date,
+          text: 'Storno · ' + a.reason,
+          cents: base.cents,
+          debit: base.credit,
+          credit: base.debit,
+        }
+        valid(s, opposite)
+        s.entries.push({ ...opposite, locked: false, id: id(), reversalOf: base.id })
+        description = 'Storno · ' + a.reason
+        break
+      }
+      case 'closeMonth':
+      case 'finalizeMonth': {
+        const status = monthStatus(s, a.month)
+        const final = a.type === 'finalizeMonth'
         check(
-          !s.closed.includes(a.month) &&
-            !s.bank.some((r) => inMonth(r.date) && !r.entry) &&
-            !s.drafts.some(
-              (d) =>
-                (d.value.type === 'booking' && inMonth(d.value.payload.date)) ||
-                (d.value.type === 'bank' && d.value.payload.some((r) => inMonth(r.date)))
-            ),
-          'Offene Vorgänge oder Monat bereits geschlossen'
+          final ? status.canFinalize : status.canClose,
+          'Monatsstatus, Buchungen und offene Vorgänge prüfen'
         )
-        s.closed.push(a.month)
-        description += ' ' + a.month
+        if (!status.closed) s.closed.push(a.month)
+        if (final) {
+          for (const e of s.entries) if (monthOf(e.date) === a.month) e.locked = true
+          const seal = {
+            month: a.month,
+            id: ref,
+            at,
+            by: actor.name,
+            previous: s.seals.at(-1)?.hash ?? '',
+            revision: s.revision + 1,
+          }
+          s.seals.push({ ...seal, hash: digest(s, seal) })
+        }
+        description = (final ? 'Festschreibung ' : 'Monat gesperrt ') + status.period
         break
       }
       case 'reopenMonth':
+        check(
+          s.closed.includes(a.month) && !s.seals.some((x) => x.month === a.month),
+          'Nur vorläufig gesperrte Monate lassen sich öffnen'
+        )
+        description = 'Monat geöffnet ' + monthStatus(s, a.month).period
         s.closed = s.closed.filter((m) => m !== a.month)
-        description += ' ' + a.month
         break
       default:
         throw Error('Aktion nicht unterstützt')
     }
   s.log.push({
-    at: new Date().toISOString(),
+    at,
     by: actor.name,
     action: description,
     ref,

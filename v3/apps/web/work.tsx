@@ -1,33 +1,37 @@
 import { Forecast, Holdings } from './holdings.tsx'
 import { InvoiceExport } from './invoice.tsx'
 import { useState } from 'react'
-import { balance, missing, valid } from '../../packages/accounting/index.ts'
+import { missing, valid } from '../../packages/accounting/index.ts'
 import { suggest } from '../../packages/automation/index.ts'
 import { candidates } from '../../packages/banking/index.ts'
 import { open, reminder } from '../../packages/invoices/index.ts'
-import { estimate, deadlines } from '../../packages/tax/index.ts'
 import { dashboard, cashflow } from '../../packages/reporting/index.ts'
 import { Button, day, download, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Row } from '../../packages/core/schema.ts'
 import { months } from './months.ts'
-import { comparison } from '../../packages/database/migration.ts'
+import { pending } from '../../packages/accounting/closing.ts'
 export function Work({
   s,
   page,
   doIt,
   show,
   approve,
-  owner,
+  month,
+  reset,
 }: {
   s: State
   page: string
   doIt: (a: Action) => void
   show: (kind: string, row?: Row, document?: string) => void
   approve: boolean
-  owner: boolean
+  month: number
+  reset: () => void
 }) {
   const [selection, setSelection] = useState<Record<string, string>>({})
-  const [month, setMonth] = useState(new Date().getMonth() + 1)
+  const filterLabel = month > 0 && (
+    <Button onClick={reset}>{months[month - 1]} · Alle Monate zeigen</Button>
+  )
+  const { drafts, rows } = month ? pending(s, month) : { drafts: s.drafts, rows: s.bank }
   const k = dashboard(s)
   const pick = (key: string, ids: string[]) => (
     <select
@@ -50,9 +54,10 @@ export function Work({
   if (page === 'Posteingang')
     return (
       <section>
-        <h2>Zur Freigabe · {s.drafts.length}</h2>
+        <h2>Zur Freigabe · {drafts.length}</h2>
+        {filterLabel}
         <p>Erst nach Prüfung werden Vorschläge in diesen Arbeitsbereich übernommen.</p>
-        {s.drafts.map((d) => {
+        {drafts.map((d) => {
           const v = d.value
           let warning = ''
           if (v.type === 'booking')
@@ -117,7 +122,7 @@ export function Work({
             </div>
           )
         })}
-        {!s.drafts.length && blank}
+        {!drafts.length && blank}
       </section>
     )
   if (page === 'Bank')
@@ -128,7 +133,8 @@ export function Work({
           <Button onClick={() => show('Bankimport')}>Importieren</Button>
         </div>
         <p>Kontosaldo aus dem Journal {money(k.cash)}</p>
-        {s.bank.map((r) => {
+        {filterLabel}
+        {rows.map((r) => {
           const ids = candidates(s, r).map((e) => e.id)
           return (
             <div className="block" key={r.id}>
@@ -158,7 +164,7 @@ export function Work({
             </div>
           )
         })}
-        {!s.bank.length && blank}
+        {!rows.length && blank}
       </section>
     )
   if (page === 'Belege')
@@ -295,6 +301,7 @@ export function Work({
           <h2>Liquidität</h2>
           <p>Bankguthaben plus alle offenen Forderungen abzüglich Verbindlichkeiten</p>
           <strong>{money(k.forecast)}</strong>
+          <p>Die Monatswerte lassen Stornopaare auf beiden Seiten aus.</p>
           <div className="scroll">
             <table>
               <thead>
@@ -321,79 +328,6 @@ export function Work({
         <Forecast s={s} />
       </>
     )
-  if (page === 'Abschluss') {
-    const b = balance(s),
-      tax = estimate(s),
-      diff = comparison(s),
-      closed = s.closed.includes(month)
-    return (
-      <>
-        <section>
-          <h2>Vorläufige Journalbilanz</h2>
-          {diff && (
-            <p className="note">
-              Importierte Aktiva {money(diff.previous * 100)} ·{' '}
-              {diff.equal ? 'Summen stimmen überein' : 'Abweichung zum importierten Stand prüfen'}
-            </p>
-          )}
-          {k.unknown.length > 0 && <p role="alert">Ohne Zuordnung · {k.unknown.join(', ')}</p>}
-          {Object.entries({
-            Aktiva: b.bilanz.summeAktiva,
-            Passiva: b.bilanz.summePassiva,
-            Differenz: b.bilanz.differenz,
-            Ergebnis: b.guv.jahresergebnis,
-          }).map(([name, value]) => (
-            <div className="listline" key={name}>
-              <span>{name}</span>
-              <b>{money(value * 100)}</b>
-            </div>
-          ))}
-          <details>
-            <summary>Steuermodell · unverbindliche Vorschau</summary>
-            <p>
-              Vereinfachte Berechnung mit Standardannahmen des bisherigen Rechenkerns und dem
-              Journalergebnis. Individuelle Anpassungen sind nicht berücksichtigt.
-            </p>
-            <p>
-              KSt {money(tax.kst.betrag * 100)} · Soli {money(tax.kst.soli * 100)} · GewSt{' '}
-              {money(tax.gewst.betrag * 100)}
-            </p>
-          </details>
-        </section>
-        <section>
-          <h2>Monat prüfen</h2>
-          <p>Die interne Monatssperre verhindert neue Buchungen. Sie ersetzt keine Festschreibung.</p>
-          <div className="tools">
-            <select
-              aria-label="Abschlussmonat"
-              value={month}
-              onChange={(e) => setMonth(+e.target.value)}
-            >
-              {months.map((m, i) => (
-                <option key={m} value={i + 1}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <Button
-              disabled={closed ? !owner : !approve}
-              onClick={() => doIt({ type: closed ? 'reopenMonth' : 'closeMonth', month })}
-            >
-              {closed ? 'Wieder öffnen' : 'Monat sperren'}
-            </Button>
-          </div>
-        </section>
-        <section>
-          <h2>Fristen</h2>
-          {deadlines(s).map((f, i) => (
-            <p key={i}>
-              {day(f.frist)} · {f.titel}
-            </p>
-          ))}
-        </section>
-      </>
-    )
-  }
   return (
     <section>
       <h2>Änderungen</h2>

@@ -3,7 +3,8 @@ import { strict as assert } from 'node:assert'
 import { createServer } from '../apps/server/server.ts'
 import { sqlite } from '../packages/database/server.ts'
 import { demo } from '../packages/core/demo.ts'
-import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { createHash, randomBytes } from 'node:crypto'
 const db = sqlite(':memory:'),
   token = randomBytes(32).toString('hex')
 await db.save('tests', null, { ...demo(), company: 'Server GmbH' })
@@ -32,7 +33,13 @@ try {
   await title('Posteingang')
   await page.locator('.block').filter({ hasText: 'Testmaterial' }).getByText('Freigeben').click()
   await click('Journal')
-  await page.getByText('Testmaterial').first().waitFor()
+  await click('Testmaterial')
+  await page.getByText('Buchung stornieren').click()
+  await field('Stornogrund').fill('Doppelt erfasst')
+  await click('Gegenbuchung erstellen')
+  await click('Stornos')
+  await page.getByText('Storno · Doppelt erfasst').first().waitFor()
+  assert.equal(await page.locator('tbody tr').count(), 2)
   await click('Abschluss')
   await page.getByText('Vorläufige Journalbilanz').waitFor()
   await click('Belege')
@@ -71,13 +78,11 @@ try {
       },
     ],
   }
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'alt.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(sample)),
-    })
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'alt.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(sample)),
+  })
   const dryRun = page.getByRole('button', { name: 'Übernahme prüfen' })
   await dryRun.waitFor()
   assert.ok(await dryRun.isDisabled())
@@ -87,6 +92,52 @@ try {
   await page.locator('.firm').filter({ hasText: 'Prüffirma' }).waitFor()
   await click('Protokoll')
   await page.getByText(/Datum in Kopie korrigiert/).waitFor()
+  await click('Abschluss')
+  await click('Feb · Bereit')
+  await click('Vorläufig sperren')
+  await click('Wieder öffnen')
+  await click('Festschreiben')
+  const confirm = page.getByRole('button', { name: 'Endgültig festschreiben' })
+  assert.ok(await confirm.isDisabled())
+  await page.getByRole('dialog').getByRole('checkbox').check()
+  await confirm.click()
+  await page.getByText('Festgeschrieben von Lokal').waitFor()
+  await page.reload()
+  await click('Abschluss')
+  await click('Feb · Festgeschrieben')
+  assert.equal(await page.getByRole('button', { name: 'Wieder öffnen' }).count(), 0)
+  async function file(name: string) {
+    const download = page.waitForEvent('download')
+    await click(name)
+    return readFile(await (await download).path(), 'utf8')
+  }
+  const proof = JSON.parse(await file('Prüfnachweis'))
+  assert.equal(createHash('sha256').update(JSON.stringify(proof.journal)).digest('hex'), proof.hash)
+  await page.getByText('Gespeicherten Nachweis vergleichen').click()
+  const checkProof = (data: unknown) =>
+    field('Prüfnachweis auswählen').setInputFiles({
+      name: 'proof.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(data)),
+    })
+  await checkProof(proof)
+  await page.getByText('Journal und Prüfsumme stimmen überein.').waitFor()
+  await checkProof({ ...proof, hash: 'changed' })
+  await page.getByText('Die Datei passt nicht zu diesem Monatsabschluss.').waitFor()
+  await click('DATEV-Export')
+  await field('Beraternummer').fill('12345')
+  await field('Mandantennummer').fill('7001')
+  const batch = await file('Stapel herunterladen')
+  assert.match(batch, /12345;7001;20240101;4;20240201;20240229/)
+  assert.match(batch, /6855;1800;;2902/)
+  await click('Integrationen')
+  assert.equal(await field('Monat der MCP-Vorschau').inputValue(), '2')
+  await page.getByText('Vollständige Antwort als JSON').click()
+  assert.ok((await page.locator('pre').first().textContent())?.includes(proof.hash))
+  await click('Zum Monatsabschluss')
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.setViewportSize({ width: 1280, height: 910 })
   await page.locator('.firm').click()
   await field('Firmenname').fill('Testbetrieb GmbH')
   await click('Im Browser anlegen')
@@ -137,7 +188,9 @@ try {
     assert.equal((await db.read('tests'))?.drafts.length, 2)
   }
   assert.deepEqual(errors, [])
-  console.log('Desktop, mobile Navigation, OCR, Freigabe und Speicherung OK')
+  console.log(
+    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monatsabschluss, DATEV und Speicherung OK'
+  )
 } finally {
   await browser.close()
   await app.close()
