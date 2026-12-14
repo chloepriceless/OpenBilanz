@@ -1,60 +1,92 @@
-# Optionales Hosting mit Ende-zu-Ende-Verschlüsselung
+# OpenBilanz Tresor · Pilotbetrieb 3.1
 
-**Entwurf für den Ausbau.** OpenBilanz 3.0.0 bietet lokale Arbeitsbereiche, verschlüsselte OB3-Exporte und einen privaten Server. Der heutige Server verarbeitet lesbare Geschäftsdaten. Die folgenden Funktionen sind noch nicht für Kunden verfügbar.
+**Für Tests mit erfundenen Daten.** Die Sicherheitsprüfung durch unabhängige Dritte steht aus. Die öffentliche Browser-App bleibt ohne Anmeldung verfügbar. Der Tresor hat eigene Schlüssel und einen eigenen Speicher. Es gibt keine automatische Migration.
 
-## Was ein Kunde sieht
-
-Beim Start wählt der Kunde „Auf diesem Gerät“ oder „Mit meinem Konto verbinden“. Lokale Daten bleiben lokal, bis der Kunde einen Arbeitsbereich auswählt, die Zielorganisation und Firma prüft und die erste verschlüsselte Übertragung freigibt. Der bestehende kostenlose Einstieg bleibt unter `/app/` erreichbar.
-
-| Zugang | Lokaler Betrieb | Synchronisierung |
-| --- | --- | --- |
-| Browser | Ohne Installation, mit lokaler Sicherung | Entsperrung und Entschlüsselung im Browser |
-| Windows, macOS und Linux | Signierter Client mit lokalem Speicher | Gleicher Datenbestand und gleiche Rechte wie im Web |
-
-Die heutige Electron-Anwendung startet einen lokalen Dienst mit SQLite. Für das Hosting braucht sie einen eigenen verschlüsselten Datenspeicher und einen Synchronisierungsclient. Web und Desktop sollen dieselbe geprüfte Bibliothek verwenden. Signierte Installationspakete, getrennte Freigabeschlüssel, überprüfbare Builds und signierte Updates gehören zur Desktop-Auslieferung.
-
-## Was der Anbieter sieht
-
-Ein Kunde erhält eine Organisation und eine neutrale Subdomain wie `k7d4.kunden.openbilanz.de`. Darunter kann er mehrere GmbHs und Einzelunternehmen mit eigenen Geschäftsjahren anlegen.
-
-| Rolle | Aufgaben |
+| Betriebsart | Speicher und Zugriff |
 | --- | --- |
-| Anbieter | Organisation einrichten, Tarif, Zahlungsstatus, Speicherverbrauch, Vertragslaufzeit, Sperrung und Löschung verwalten |
-| Kundenadmin | Geräte freigeben, Mitarbeitende einladen, Firmen und Rollen zuordnen |
-| Mitarbeitende | Nur freigegebene Firmen öffnen und Aktionen entsprechend der Rolle ausführen |
+| [Browser-App](https://openbilanz.de/app/) | Bisherige lokale Daten im Browserprofil, optional verschlüsselte OB3-Sicherung |
+| [Lokaler Tresor](https://openbilanz.de/app/?tresor) | Verschlüsselte Arbeitsstände auf dem Gerät, separater Wiederherstellungsschlüssel |
+| OpenBilanz Tresor für Desktop | Verschlüsselte lokale Arbeitsbereiche oder Kopplung mit dem Hosting |
+| Tresor-Hosting | Passkeys, getrennte Subdomains, Arbeitsstände auf dem Gerät verschlüsselt, Sicherungen auf dem Server |
+| [Privater Server mit MCP](BETRIEB.md) | Eigene Installation mit lesbaren Firmendaten. Für vollständig vertrauenswürdige Umgebungen. |
 
-Die Anbieteransicht hat keine Funktion „Als Kunde anmelden“. Rechnungsdaten des Hostingvertrags gehören in eine eigene Verwaltung. Die Subdomain dient der Auswahl. Der Server prüft bei jedem Zugriff die Organisation, Mitgliedschaft, Firma und Rolle, auch bei Downloads, Warteschlangen und Wiederherstellungen.
+## Lokal beginnen
 
-Der Dienst braucht technische Metadaten wie zufällige Kennungen, öffentliche Schlüssel, Datenmengen und Versionsstände. Auch IP-Adressen und Zugriffszeiten können anfallen. Minimale Protokollierung, kurze Aufbewahrung und getrennte Zugriffe begrenzen die Einsicht. Firmennamen, Dateinamen, Geschäftspartner, Konten, Summen und Belege gehören in verschlüsselte Inhalte. Keine sensiblen Angaben in Subdomains, URLs, Logs oder Fehlertexten.
+Öffne den lokalen Tresor im Browser oder wähle in der Desktop-App **Lokal**. Lege den angezeigten Schlüssel zuerst an einem sicheren Ort außerhalb des Geräts ab. Ein zweites Gerät braucht eine separate OB3-Sicherung und deren Passwort. Wer die Browserdaten löscht, löscht auch den dort gespeicherten Tresor. Der Schlüssel alleine ersetzt die Sicherung nicht.
 
-## Anmeldung und Schlüssel
+1. Wähle **Neue Firma** oder **Vorhandene Sicherung importieren**. Für die Übernahme aus der bisherigen App zuerst eine verschlüsselte OB3-Datei erstellen.
+2. Wähle Firma und Kalenderjahr. Bei einem Import siehst du vor der Übernahme die lesbaren Arbeitsbereiche. Der gewählte Stand wird als neue Kopie angelegt.
+3. Über den Firmennamen oben links kommst du zur Firmenliste. Wechsle dort die Firma oder öffne **Verwalten**.
+4. Bei jedem gespeicherten Stand entsteht eine neue Version. Die letzten 20 Versionen lassen sich als getrennte Kopien wiederherstellen. Mit **Verschlüsselte OB3-Datei sichern** erstellst du eine externe Sicherung.
+5. Über das Schild sperrst du den Tresor. Nach zehn Minuten ohne Eingabe wird er bei der nächsten Prüfung gesperrt. Ungespeicherte Eingaben bleiben nur im Arbeitsspeicher und gehen beim Sperren verloren.
 
-1. **Anmelden.** Ein zentraler Anmeldedienst prüft WebAuthn-Passkeys mit Benutzerverifikation. Kurze, einmalige Anmeldecodes sind an die konkrete Zieladresse gebunden. Jede Subdomain erhält eine eigene Sitzung. Keine gemeinsamen Domain-Cookies. Für die Anbieteroberfläche ein eigener Anmeldedienst mit Hardware-Schlüsseln.
-2. **Entsperren.** Der Client erzeugt zufällige Schlüssel pro Firma. Auf unterstützten Geräten kann WebAuthn PRF lokal einen Schlüssel zum Entsperren ableiten. PRF-Ausgaben bleiben auf dem Gerät. Die normale WebAuthn-Signatur ist kein Verschlüsselungsschlüssel. Fehlt PRF, braucht der Kunde eine freigegebene Alternative, etwa einen separaten Wiederherstellungsschlüssel. Niemals automatisch auf Klartext zurückfallen.
-3. **Teilen.** Neue Geräte und Mitglieder benötigen eine verifizierte Freigabe durch ein berechtigtes Kundengerät. Der Server speichert nur verschlüsselt verpackte Schlüssel. Die Integrität der Mitgliederliste und Geräteidentitäten muss auch bei einem manipulierten Server überprüfbar bleiben. Ein Anbieter-Reset darf keine Daten entschlüsseln.
-4. **Wiederherstellen.** Beim Einrichten einen zweiten unabhängigen Zugang oder einen offline verwahrten Wiederherstellungsschlüssel anlegen und die Wiederherstellung testen. Bei Verlust aller Zugänge und Schlüssel kann der Anbieter die Inhalte nicht retten.
-5. **Entziehen.** Sitzungen und Gerätezulassungen widerrufen, Schlüssel für zukünftige Daten erneuern. Bereits heruntergeladene Kopien bleiben beim Empfänger.
+## Anbieter und Kunden
 
-## Datenfluss und Grenzen
+**Anbieter.** Melde dich auf der Verwaltungssubdomain mit dem einmaligen Einrichtungscode an und registriere einen Passkey. Hinterlege einen zweiten unabhängigen Passkey unter **Passkeys und Geräte**. In der Anbieteransicht kannst du Organisationen anlegen, Monatspreise und Zahlungsstände manuell pflegen, pausieren und reaktivieren. Löschen erfordert eine Pause und die Bestätigung der Subdomain. Die Ansicht zeigt Vertragsdaten, Speicherverbrauch und technische Kennungen. Es gibt keine Funktionen zur automatischen Abbuchung oder zum Anmelden als Kunde.
 
-- Buchungen, Suche, PDF, Import und Auswertungen laufen auf dem Kundengerät. Verschlüsselte Änderungen und Anhänge werden vor dem Versand authentifiziert. Firma, Objekt, Version und Schlüsselgeneration werden kryptografisch gebunden. Clients prüfen die Historie auf Rücksprünge und zeigen konkurrierende Änderungen an. Keine stillen Überschreibungen.
-- Transport mit TLS. Datenbank, Objektspeicher, Snapshots, Warteschlangen und Sicherungen enthalten nur verschlüsselte Nutzdaten. Zusätzlich Datenträger und Betreiber-Backups verschlüsseln, Schlüssel getrennt verwalten. Lokale Daten, Suchindizes und Entwürfe im Hostingmodus ebenfalls verschlüsseln. Bei Sperre Schlüssel und lesbare Ansichten verwerfen.
-- Der aktuelle MCP-Server, Bankabruf, Postfach, E-Mail, Freigabelinks und KI-Dienste setzen teilweise lesbare Daten voraus. Im Hostingmodus zunächst deaktivieren. Später nur lokal oder über einen vom Kunden kontrollierten Dienst mit eigener Freigabe pro Firma betreiben. Ein externer Dienst kann die ihm freigegebenen Inhalte sehen.
-- Ein manipuliertes Web-Update könnte nach dem Entsperren Klartext abgreifen. Getrennte Freigaben, überprüfbare Versionen, keine Drittanbieter-Skripte und ein unabhängig prüfbarer Desktop-Client reduzieren das Risiko. Auch signierte Programme brauchen vertrauenswürdige Updates und ein sicheres Endgerät.
+**Kunden.** Teile die zugewiesene Subdomain und den 24 Stunden gültigen Einmalcode sicher mit der geprüften Person. Erst bei der Kundeneinrichtung erzeugt deren Gerät den zufälligen Wiederherstellungsschlüssel. Der Kunde bestätigt, dass er diesen unabhängig aufbewahrt hat, und registriert einen Passkey. Auf Geräten mit WebAuthn PRF lässt sich der Schlüssel optional lokal verschlüsselt merken. Andernfalls muss er nach der Anmeldung eingegeben werden.
+
+**Mehrere Firmen.** Pro Organisation gibt es einen Inhaber und bis zu 99 Teamkonten. Jedes Firmenjahr hat einen eigenen Zugriff. Der Inhaber erstellt unter **Team** ein Konto und gibt Einmalcode und persönlichen Schlüssel über getrennte, geprüfte Kanäle weiter. Unter **Verwalten** weist er je Firma Lesen oder Bearbeiten zu. Neue Konten starten ohne Freigabe. Die Anbieteransicht benötigt dazu keine Namen oder E-Mail-Adressen. Die Zuordnung der Kontokürzel verwaltet der Kunde getrennt.
+
+**Rechte ändern.** Jede Änderung einer Firmenfreigabe erneuert den Firmenschlüssel und verpackt ihn für die zugelassenen Konten neu. Entferne alle Freigaben vor dem Löschen eines Kontos. Ein erneut ausgestellter Einmalcode ersetzt bei seiner Einlösung die bisherigen Passkeys, der Wiederherstellungsschlüssel bleibt gleich. Bei Verlust eines persönlichen Schlüssels Freigaben entziehen und ein neues Teamkonto anlegen. Ein verlorener Inhaberschlüssel lässt sich durch den Anbieter nicht ersetzen.
+
+**Desktop verbinden.** Wähle **Hosting** und trage die Kundendomain ohne Protokoll ein. Gib den angezeigten Kopplungscode im bereits angemeldeten Browser unter **Passkeys und Geräte** ein. Bestätige nur Codes vom eigenen Gerät. Innerhalb von 90 Sekunden kann die Desktop-App die einmalige Freigabe einlösen. Zum Entschlüsseln braucht sie zusätzlich den persönlichen Schlüssel. Der Client akzeptiert die festgelegten OpenBilanz-Kundendomains und den lokalen Testport. Die Verwaltung bleibt im Browser.
+
+**Zusammenarbeit.** Im Hostingmodus benötigt das Speichern eine Verbindung. Der Client prüft etwa alle 15 Sekunden, ob ein neuerer Stand vorhanden ist. Bei parallelen Änderungen stoppt der Server den veralteten Schreibversuch. Eingaben sichern und den aktuellen Stand laden. Es gibt keine automatische Zusammenführung. Offline kann man mit einem eigenen lokalen Tresor arbeiten. Ein späterer Import erzeugt eine Kopie.
 
 ## Hilfe ohne Zugriff auf die Buchhaltung
 
-Bereits möglich ist ein [lokaler Fehlerbericht](HANDBUCH.md#fehlerbericht). Der Kunde sieht vor dem Download dieselben Angaben, die in der Datei stehen. Eine Anleitung zum Nachstellen mit erfundenen Daten genügt oft.
+Der [Fehlerbericht](HANDBUCH.md#fehlerbericht) ist auch ohne Hosting nutzbar. Im Hosting kann der Inhaber zusätzlich eine separate Nachricht für den Support erstellen. Die Vorschau zeigt den freigegebenen Text. Vergleiche den Fingerabdruck des Supportschlüssels vor dem Senden über einen unabhängigen Kanal. Verwende erfundene Beispiele. Keine echten Belege, Zugangsschlüssel oder Sicherungen einfügen.
 
-Für ein späteres Supportportal soll der Kunde den Empfänger und jeden Anhang ausdrücklich auswählen, die Vorschau prüfen und das Paket separat für den Support verschlüsseln. Zugriff nur auf das konkrete Ticket, mit Ablaufdatum und Löschprotokoll. Kein automatischer Versand, kein Zugriff auf den Arbeitsbereich. Bereits gelesene Informationen lassen sich nicht zurückrufen.
+Die Nachricht wird mit einem neuen zufälligen Schlüssel verschlüsselt. Den Nachrichtenschlüssel verpackt der Client mit RSA-OAEP für den öffentlichen Supportschlüssel. Der Support öffnet das Ticket mit seiner lokalen privaten Schlüsseldatei. Nur diesen Empfänger erreicht der lesbare Bericht. Der Kunde kann den Abruf zurückziehen. Nach sieben Tagen endet der Abruf automatisch. Frühere Kopien und Betreiber-Backups können länger bestehen.
 
-## Reihenfolge vor einem bezahlten Pilotbetrieb
+## Eigener Pilotbetrieb
 
-1. Bedrohungsmodell und Schlüsselverwaltung unabhängig prüfen lassen. Wiederherstellung auf einem neuen Gerät ohne Anbieterzugriff nachweisen.
-2. Synchronisierung mit synthetischen Testfirmen auf zwei Geräten testen. Manipulierte Daten, alte Stände, Konflikte, verlorene Geräte und Rollenwechsel abdecken.
-3. Mandantentrennung für alle Endpunkte, Subdomains und Backups testen. Mit Testmarkern belegen, dass Datenbank, Logs, Snapshots und Supportpakete keine Geschäftsdaten im Klartext enthalten.
-4. Signierte Desktop-Builds je Plattform prüfen, Browserkompatibilität und Wiederherstellung testen. Externe Sicherheitsprüfung, Datenschutzprüfung, Notfallabläufe und Betriebskonzept vor der ersten echten Kundenfirma abschließen.
+Voraussetzungen sind Node.js ab 22.16, pnpm 10.34.10 und ein separates Laufzeitverzeichnis mit restriktiven Rechten. Beginne in `v3/`. Erzeuge das Support-Schlüsselpaar auf einem getrennten, vertrauenswürdigen Rechner. Nur die Datei `support.public` gehört in die Serverkonfiguration.
 
-Als Geschäftsmodell bietet sich ein Grundpreis je Organisation mit enthaltenem Speicher und optionalen Zusatzpaketen an. Die Zahl der Buchungen oder Rechnungsbeträge braucht der Anbieter dafür nicht zu kennen.
+```sh
+pnpm install --frozen-lockfile
+pnpm run bundle
+umask 077
+export OB_VAULT_DOMAIN=localhost
+export OB_VAULT_DIR="$PWD/.runtime"
+mkdir -p "$OB_VAULT_DIR"
+export PORT=13338
+node dist/hosting/index.mjs init
+node dist/hosting/index.mjs
+```
 
-[WebAuthn PRF beim W3C](https://www.w3.org/TR/webauthn-3/#prf-extension) · [WebAuthn-Erweiterungen bei MDN](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API/WebAuthn_extensions) · [OWASP zur Mandantentrennung](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html) · [OWASP zur Schlüsselverwaltung](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html)
+Der Dienst lauscht standardmäßig auf Loopback. Öffne [die lokale Verwaltung](http://verwaltung.localhost:13338/). Der einmalige Einrichtungscode liegt in `bootstrap.txt` und wird beim Einlösen ungültig. Entferne die Datei nach dem sicheren Übertragen. Bei Verlust aller Anbieter-Passkeys stellt `node dist/hosting/index.mjs recover-admin` bei gestopptem Dienst einen neuen Code aus. Der Administrationszugriff auf den Server muss entsprechend geschützt sein.
+
+| Einstellung | Zweck |
+| --- | --- |
+| `OB_VAULT_DOMAIN` | `localhost` für den isolierten Test oder eigene Basisdomain mit HTTPS |
+| `OB_VAULT_LOCAL_PORT` | Port für die Prüfung des lokalen Browser-Ursprungs, standardmäßig 13338 |
+| `OB_VAULT_KEY_FILE` | Getrennt verwahrter zufälliger 32-Byte-Betriebsschlüssel. Bei lokaler Einrichtung standardmäßig `storage.key` im Laufzeitverzeichnis |
+| `OB_SUPPORT_PUBLIC` | Öffentlicher Supportschlüssel aus `node dist/hosting/index.mjs support-keys` |
+| `OB_VAULT_BACKUP` | Neuer Pfad für `node dist/hosting/index.mjs backup` |
+
+### Docker
+
+[Compose](docker/vault.yaml) baut nur den isolierten Tresordienst und den Webclient. Verzeichnisse `data`, `backups` und `keys` außerhalb des Git-Arbeitsbaums neben `docker` im Deployment anlegen. UID 1000 benötigt Schreibzugriff auf Daten und Sicherungen sowie Lesezugriff auf die separat erzeugte Datei `keys/storage.key`. Der reguläre Container bindet das Schlüsselverzeichnis nur lesend ein und hat keinen Zugriff auf das Backupverzeichnis. Der Dienst verwendet genau einen Prozess und eine lokale SQLite-Datenbank. Keine parallelen schreibenden Replikate starten.
+
+```sh
+docker compose -p openbilanz-vault -f docker/vault.yaml build
+docker compose -p openbilanz-vault -f docker/vault.yaml run --rm --no-deps vault init
+docker compose -p openbilanz-vault -f docker/vault.yaml up -d --wait
+sh docker/vault-backup.sh
+```
+
+Das Skript prüft die Kopie durch erneutes Öffnen und Lesen der aktuellen verschlüsselten Stände. Die [systemd-Unit](docker/openbilanz-vault-backup.service) und der [Timer](docker/openbilanz-vault-backup.timer) sind für tägliche Sicherungen mit rund 30 Tagen Aufbewahrung vorgesehen. Teste eine Wiederherstellung in einer getrennten Installation mit passendem Betriebsschlüssel und der ursprünglichen Domain. Für den produktiven Einsatz zusätzlich gegen Verlust des gesamten Servers absichern und Betriebsschlüssel getrennt sichern. Frühere Datenbanken enthalten alte Anmeldedaten. Nach einer Wiederherstellung Zugänge und Einladungen erneut prüfen.
+
+### Sicherheitsmodell und offene Prüfungen
+
+- Passkeys werden für den exakten Host geprüft. Der Dienst verlangt Benutzerprüfung. Sitzungen sind an Subdomain, Zugang, Passkey und Clienttyp gebunden und laufen spätestens nach acht Stunden ab. Der Desktop-Kopplungscode ist einmalig. Zugangsdaten, PRF-Ergebnisse und private Entschlüsselungsschlüssel gehören nie in Protokolle.
+- Der Client leitet mit HKDF-SHA-256 getrennte Schlüssel ab. AES-256-GCM bindet verschlüsselte Nutzdaten an Organisation, Arbeitsbereich, Schlüsselgeneration, Versionsnummer und Vorgänger. Die lokalen Prüfstände erkennen ältere oder widersprüchliche bekannte Stände. Ein neues Gerät kann eine vollständig zurückgesetzte Serverhistorie nicht alleine erkennen.
+- Der Inhaber kann die persönlichen Schlüssel seiner Teamkonten ableiten. Alle Leseberechtigten können Kopien anfertigen. Der Server prüft Schreibrechte. Gegen einen aktiv manipulierten Dienst gibt es noch keine unabhängige Prüfung der gesamten Geräte- und Freigabehistorie. Eine bösartige Webversion könnte Schlüssel beim Entsperren auslesen. Auch ein kompromittiertes Endgerät bleibt ein Risiko.
+- Die Betriebsverschlüsselung schützt gespeicherte Anmelde- und Vertragsdaten und ergänzt die kundenseitige Verschlüsselung. Der Dienst benötigt Subdomains, pseudonyme Kennungen, Größen und Versionsnummern. Zeitpunkte und Netzwerkmetadaten können anfallen. Der Server kann Vertragsdaten lesen. Lokale Exporte, generierte PDFs, heruntergeladene Dokumente und die herkömmliche App liegen außerhalb des Tresors.
+- Der lesende Server, MCP, Freigabelinks, Mail- und Bankdienste erhalten keinen automatischen Zugriff auf Tresordaten. Bei Bedarf separat und mit ausdrücklicher Datenfreigabe auf einem eigenen vertrauenswürdigen Gerät betreiben.
+- Vor öffentlichem Betrieb werden DNS und TLS für die Kundendomains, getrennte Produktionsschlüssel, unabhängige Kryptografie- und Sicherheitsprüfung, Last- und Ausfalltests, Datenschutzprüfung, Zahlungsabwicklung, Überwachung und ein geprüfter Wiederanlauf benötigt. Der [Proxy-Entwurf](docker/vault.Caddyfile) setzt ein passendes Wildcard-Zertifikat voraus. Testidentitäten und Passkeys sind an den Testhost gebunden.
+- Die Desktop-Testpakete werden mit `pnpm run package:desktop` nach dem Bundle erzeugt. Die lokale macOS-Signatur dient dem Test. Vor einer Verteilung sind eigenständige Signier- und Updateprozesse mit geschützten Schlüsseln, macOS-Notarisierung und Tests auf allen Zielsystemen erforderlich.
+
+[WebAuthn PRF beim W3C](https://www.w3.org/TR/webauthn-3/#prf-extension) · [OWASP zur Mandantentrennung](https://cheatsheetseries.owasp.org/cheatsheets/Multi_Tenant_Security_Cheat_Sheet.html) · [Electron-Sicherheit](https://www.electronjs.org/docs/latest/tutorial/security)

@@ -1,0 +1,206 @@
+import { useEffect, useState } from 'react'
+import { Button } from '../../../packages/ui/index.tsx'
+import type { Customer, Plan, Ticket } from '../../../packages/vault/types.ts'
+import type { Login } from './client.ts'
+import { Reports } from './support.tsx'
+import { Devices, Secret, useTask } from './common.tsx'
+const euros = (c: number) =>
+  new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(c / 100)
+export function Admin({ login, lock }: { login: Login; lock: () => void }) {
+  const { call } = login
+  const [customers, set] = useState<Customer[]>([])
+  const [tickets, show] = useState<Ticket[]>([])
+  const [invite, give] = useState<{ domain: string; code: string }>()
+  const [selected, select] = useState<Customer>()
+  const [price, cost] = useState('14.90')
+  const [until, date] = useState('')
+  const [query, filter] = useState('')
+  const [confirm, verify] = useState('')
+  const { run, error, busy } = useTask()
+  async function reload() {
+    set(await call('customers'))
+    show(await call('tickets'))
+  }
+  useEffect(() => {
+    run(reload)
+  }, [])
+  const plan = (status: Plan['status']): Plan => ({
+    cents: Math.round(Number(price) * 100),
+    paidThrough: until,
+    status,
+  })
+  function edit(c?: Customer) {
+    give(undefined)
+    select(c)
+    verify('')
+    cost(c ? (c.cents / 100).toFixed(2) : '14.90')
+    date(c?.paidThrough ?? '')
+  }
+  const active = customers.filter((c) => c.status === 'active')
+  const today = new Date().toISOString().slice(0, 10)
+  return (
+    <>
+      <div className="vk-title">
+        <div>
+          <small>ANBIETER</small>
+          <h1>Kundenverwaltung</h1>
+        </div>
+        <Button onClick={() => edit()}>Neuer Kunde</Button>
+      </div>
+      <div className="vk-stats">
+        <div>
+          Aktive Kunden<b>{active.length}</b>
+        </div>
+        <div>
+          Monatliche Tarife<b>{euros(active.reduce((sum, c) => sum + c.cents, 0))}</b>
+        </div>
+        <div>
+          Zahlung prüfen<b>{active.filter((c) => c.paidThrough < today).length}</b>
+        </div>
+      </div>
+      <div className="vk-grid">
+        <section>
+          <h2>Organisationen</h2>
+          <input
+            placeholder="Subdomain suchen"
+            aria-label="Subdomain suchen"
+            value={query}
+            onChange={(e) => filter(e.target.value)}
+          />
+          {customers.length === 0 && (
+            <p>Noch keine Kunden angelegt. Beim Anlegen erhält jeder Kunde eine eigene Subdomain.</p>
+          )}
+          {customers
+            .filter((c) => c.domain.includes(query.trim().toLowerCase()))
+            .map((c) => (
+              <button className="vk-company" key={c.domain} onClick={() => edit(c)}>
+                <b>{c.domain}</b>
+                <small>
+                  {euros(c.cents)} / Monat · {(c.bytes / 1048576).toFixed(2)} MB
+                </small>
+                <span>
+                  {c.status === 'paused'
+                    ? 'Pausiert'
+                    : c.paidThrough < today
+                      ? 'Zahlung offen'
+                      : 'Bezahlt bis ' + c.paidThrough}
+                </span>
+              </button>
+            ))}
+        </section>
+        <div>
+          <section>
+            <h2>{selected ? 'Vertrag bearbeiten' : 'Kunde anlegen'}</h2>
+            {selected && <p>{selected.domain}</p>}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                run(async () => {
+                  if (selected)
+                    await call('billing', { domain: selected.domain, plan: plan(selected.status) })
+                  else give(await call('create', { plan: plan('active') }))
+                  select(undefined)
+                  verify('')
+                  await reload()
+                })
+              }}
+            >
+              <label>
+                Monatspreis in Euro
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100000"
+                  required
+                  value={price}
+                  onChange={(e) => cost(e.target.value)}
+                />
+              </label>
+              <label>
+                Bezahlt bis
+                <input type="date" value={until} onChange={(e) => date(e.target.value)} />
+              </label>
+              <Button disabled={busy} className="primary" type="submit">
+                {selected ? 'Vertrag speichern' : 'Kunde anlegen'}
+              </Button>
+            </form>
+            <p>Der Zahlungsstand wird manuell gepflegt. Es erfolgt keine Abbuchung.</p>
+            {selected && (
+              <>
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      const status = selected.status === 'active' ? 'paused' : 'active'
+                      if (!window.confirm('Vertragsstatus für ' + selected.domain + ' ändern?')) return
+                      await call('billing', {
+                        domain: selected.domain,
+                        plan: { cents: selected.cents, paidThrough: selected.paidThrough, status },
+                      })
+                      edit()
+                      await reload()
+                    })
+                  }
+                >
+                  {selected.status === 'active' ? 'Zugang pausieren' : 'Wieder aktivieren'}
+                </Button>
+                {selected.status === 'active' ? (
+                  <Button
+                    onClick={() =>
+                      run(async () => {
+                        if (
+                          window.confirm(
+                            'Neuen Einmalcode für den Inhaber ausstellen? Bei der Einlösung werden bisherige Passkeys ersetzt.'
+                          )
+                        )
+                          give(await call('resetOwner', { domain: selected.domain }))
+                      })
+                    }
+                  >
+                    Neuen Einmalcode ausstellen
+                  </Button>
+                ) : (
+                  <details>
+                    <summary>Kundendaten löschen</summary>
+                    <p>
+                      Alle gespeicherten Arbeitsstände und Konten werden gelöscht. Die Subdomain zur
+                      Bestätigung eingeben.
+                    </p>
+                    <input
+                      aria-label="Subdomain bestätigen"
+                      value={confirm}
+                      onChange={(e) => verify(e.target.value)}
+                    />
+                    <Button
+                      disabled={confirm !== selected.domain || busy}
+                      onClick={() =>
+                        run(async () => {
+                          await call('remove', { domain: selected.domain, confirm })
+                          edit()
+                          await reload()
+                        })
+                      }
+                    >
+                      Endgültig löschen
+                    </Button>
+                  </details>
+                )}
+              </>
+            )}
+            {invite && (
+              <Secret
+                title={invite.domain + (location.port ? ':' + location.port : '')}
+                code={invite.code}
+                clear={() => give(undefined)}
+              />
+            )}
+            {error}
+          </section>
+          <Reports admin call={call} tickets={tickets} org={login.org} reload={reload} />
+          <Devices login={login} lock={lock} />
+        </div>
+      </div>
+    </>
+  )
+}

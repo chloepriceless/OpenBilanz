@@ -3,7 +3,7 @@ import { ArrowRight, CalendarRange } from 'lucide-react'
 import { openingPlan } from '../../packages/accounting/rollover.ts'
 import type { State } from '../../packages/core/schema.ts'
 import { Button, Panel, money } from '../../packages/ui/index.tsx'
-export type Transfer = { mode: 'local' | 'server' | 'demo'; run: () => Promise<void> }
+export type Transfer = { mode: 'local' | 'server' | 'demo' | 'vault'; run: () => Promise<void> }
 
 export function Rollover({ s, transfer }: { s: State; transfer: Transfer }) {
   const [show, set] = useState(false),
@@ -93,9 +93,11 @@ export function Rollover({ s, transfer }: { s: State; transfer: Transfer }) {
           <p>
             {server
               ? 'Die V3-Datei enthält Firmendaten im Klartext. Geschützt speichern und als neuen Mandanten auf dem Server wiederherstellen.'
-              : transfer.mode === 'demo'
-                ? 'Das Folgejahr öffnet sich als flüchtiges Beispiel. Beim Neuladen werden die Beispieldaten zurückgesetzt.'
-                : 'Ein eigener Arbeitsbereich wird in diesem Browser angelegt. Spätere Änderungen im Vorjahr werden nicht synchronisiert.'}
+              : transfer.mode === 'vault'
+                ? 'Das Folgejahr wird als eigener verschlüsselter Arbeitsbereich angelegt. Freigaben separat vergeben.'
+                : transfer.mode === 'demo'
+                  ? 'Das Folgejahr öffnet sich als flüchtiges Beispiel. Beim Neuladen werden die Beispieldaten zurückgesetzt.'
+                  : 'Ein eigener Arbeitsbereich wird in diesem Browser angelegt. Spätere Änderungen im Vorjahr werden nicht synchronisiert.'}
           </p>
           <label className="check">
             <input type="checkbox" checked={accepted} onChange={(e) => accept(e.target.checked)} />

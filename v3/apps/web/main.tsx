@@ -108,10 +108,17 @@ const prefs = (k: string) => localStorage.getItem('ob3.' + k)
 const remember = (k: string, v: string) => localStorage.setItem('ob3.' + k, v)
 const readKeys = () => JSON.parse(prefs('accounts') || '[]') as string[]
 const db = browserStore()
-function App() {
-  const [s, set] = useState<State>(demo),
-    [actor, setActor] = useState(personal),
+function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
+  const [s, set] = useState<State>(vault?.initial ?? demo),
+    [actor, setActor] = useState(vault?.actor ?? personal),
     [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [changed, markChanged] = useState(false)
+  useEffect(() => {
+    if (!vault) return
+    const warn = () => markChanged(true)
+    window.addEventListener('ob-vault-changed', warn)
+    return () => window.removeEventListener('ob-vault-changed', warn)
+  }, [vault])
   const [linkTarget, setTarget] = useState<string>()
   const [focusedDoc, focusDoc] = useState<string>()
   const [routing, enableRouting] = useState(false)
@@ -134,7 +141,11 @@ function App() {
     [expert, mode] = useState(prefs('expert') === '1')
   const [search, query] = useState(''),
     [filters, filter] = useState({ month: 0, search: '', onlyMissing: false })
-  const scope = JSON.stringify([remote ? 'server' : 'local', actor.name, actor.tenant])
+  const scope = JSON.stringify([
+    vault ? 'vault' : remote ? 'server' : 'local',
+    actor.name,
+    actor.tenant,
+  ])
   const config = useLayout(scope)
   const epoch = useRef(0)
   const loadCompanies = useCallback(async () => {
@@ -149,10 +160,11 @@ function App() {
   }, [s, actor, remote])
   const [collapsed, fold] = useState(false),
     [mobile, menu] = useState(false)
-  const isDemo = !remote && actor.tenant === 'demo'
+  const isDemo = !vault && !remote && actor.tenant === 'demo'
   const saving = useRef(false)
   const approve = ['owner', 'approve'].includes(actor.role)
   const go = useCallback((target: string, month = 0, search = '') => {
+    if (vault && ['Firmen', 'Benutzer'].includes(target)) return vault.exit()
     if (target === 'Angebote') {
       target = 'Rechnungen'
       search = '!follow'
@@ -167,11 +179,12 @@ function App() {
     setError('')
     window.scrollTo(0, 0)
   }, [])
-  const desk = useDocumentDrafts(s, JSON.stringify([scope, actor.role]), !remote, go)
+  const desk = useDocumentDrafts(s, JSON.stringify([scope, actor.role]), !remote && !vault, go)
   const editing = page === 'Dokument' && actor.role !== 'read' ? desk.draft : undefined
   const pickMonth = useCallback((m: number) => go('Journal', m), [go])
   function show(kind: string, row?: Row, document?: string) {
     setError('')
+    if (vault && kind === 'Arbeitsbereich') return vault.exit()
     bankRow(row)
     setDoc(document)
     query('')
@@ -203,10 +216,11 @@ function App() {
     go('Übersicht')
   }
   const transfer: Transfer = {
-    mode: remote ? 'server' : isDemo ? 'demo' : 'local',
+    mode: vault ? 'vault' : remote ? 'server' : isDemo ? 'demo' : 'local',
     async run() {
       if (actor.role !== 'owner') throw Error('Keine Berechtigung')
       const next = nextYear(s, actor.name)
+      if (vault) return vault.rollover(next)
       if (remote) {
         const latest = await remote.load()
         if (latest.state.revision !== s.revision || latest.actor.tenant !== actor.tenant)
@@ -246,11 +260,15 @@ function App() {
     go('Übersicht')
   }
   async function refresh() {
-    if (isDemo) return
+    if (isDemo || saving.current) return
     const request = epoch.current
     try {
       const response = await remote?.load()
-      const result = response ? response.state : await db.read(actor.tenant)
+      const result = vault
+        ? await vault.load()
+        : response
+          ? response.state
+          : await db.read(actor.tenant)
       if (request === epoch.current && result) {
         if (response) {
           setActor(response.actor)
@@ -259,6 +277,7 @@ function App() {
         }
         set(result)
         setError('')
+        markChanged(false)
         tell('Aktualisiert')
       }
     } catch {
@@ -268,10 +287,12 @@ function App() {
   }
   useEffect(() => {
     const key = prefs('active')
-    if (fragment) connect(fragment).catch(() => show('Arbeitsbereich'))
-    else if (location.search.includes('server')) show('Arbeitsbereich')
-    else if (key && key !== 'demo')
-      open(key).catch(() => setError('Lokaler Arbeitsbereich nicht verfügbar. Beispiel geöffnet.'))
+    if (!vault) {
+      if (fragment) connect(fragment).catch(() => show('Arbeitsbereich'))
+      else if (location.search.includes('server')) show('Arbeitsbereich')
+      else if (key && key !== 'demo')
+        open(key).catch(() => setError('Lokaler Arbeitsbereich nicht verfügbar. Beispiel geöffnet.'))
+    }
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -296,11 +317,13 @@ function App() {
     const request = epoch.current
     saving.current = true
     try {
-      const next = remote
-        ? await remote.submit(s.revision, a)
-        : isDemo
-          ? change(s, a, actor)
-          : await execute(db, actor, s.revision, a)
+      const next = vault
+        ? await vault.save(s, a)
+        : remote
+          ? await remote.submit(s.revision, a)
+          : isDemo
+            ? change(s, a, actor)
+            : await execute(db, actor, s.revision, a)
       if (request !== epoch.current) throw Error('Arbeitsbereich gewechselt. Bitte Stand prüfen.')
       set(next)
       onSaved?.(next)
@@ -391,7 +414,15 @@ function App() {
           <button onClick={() => show('Arbeitsbereich')}>
             <ShieldCheck />
             <span>
-              {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
+              {vault
+                ? vault.local
+                  ? 'Lokaler Tresor'
+                  : 'Verschlüsselt'
+                : isDemo
+                  ? 'Beispielmodus'
+                  : remote
+                    ? 'Server · ' + actor.name
+                    : 'Lokal im Browser'}
               <small>OpenBilanz {version}</small>
             </span>
           </button>
@@ -424,6 +455,11 @@ function App() {
             Suchen …<kbd>⌘ K</kbd>
           </button>
           <div className="tools">
+            {vault && (
+              <Button onClick={vault.lock} aria-label="Sperren">
+                <ShieldCheck />
+              </Button>
+            )}
             {!isDemo && (
               <Button aria-label="Aktualisieren" className="plain" onClick={refresh}>
                 <RefreshCw />
@@ -444,6 +480,12 @@ function App() {
           </div>
         </header>
         <main key={scope}>
+          {vault && changed && (
+            <div className="demo" role="status">
+              Auf einem anderen Gerät liegt ein neuerer Stand vor. Sichere offene Eingaben vor dem
+              Aktualisieren.<button onClick={refresh}>Aktualisieren</button>
+            </div>
+          )}
           {isDemo && (
             <div className="demo">
               <span>
@@ -466,7 +508,7 @@ function App() {
           <div className="row heading">
             <div>
               <small>
-                {remote && actor.role === 'read' ? 'Lesezugriff · ' : ''}
+                {(remote || vault) && actor.role === 'read' ? 'Lesezugriff · ' : ''}
                 {s.company} &nbsp; / &nbsp; {s.year}
               </small>
               <h1>
@@ -478,7 +520,7 @@ function App() {
                 {desk.drafts.some((d) => d.id === editing.id) && (
                   <>
                     <small>
-                      {remote
+                      {remote || vault
                         ? 'Im Arbeitsspeicher'
                         : desk.temporary
                           ? 'Nur bis zum Neuladen gespeichert'
@@ -700,7 +742,7 @@ function App() {
               show={show}
             />
           )}
-          {page === 'Auswertungen' && (
+          {!vault && page === 'Auswertungen' && (
             <Plugins key={actor.tenant} s={s} space={(remote ? 'server' : 'local') + actor.tenant} />
           )}
         </main>
@@ -708,7 +750,7 @@ function App() {
       {notice && <div role="status">{notice}</div>}
       {panel && (
         <Panel title={panel} onClose={() => setPanel('')}>
-          {panel === 'Arbeitsbereich' && (
+          {!vault && panel === 'Arbeitsbereich' && (
             <Workspace
               changeProfile={actor.role === 'owner' && !isDemo ? save : undefined}
               s={isDemo ? undefined : s}
@@ -804,7 +846,16 @@ function App() {
     </Routing.Provider>
   )
 }
-createRoot(document.getElementById('root')!).render(share ? <Portal token={share} /> : <App />)
+const root = createRoot(document.getElementById('root')!)
+const hosted = !!document.querySelector('meta[name=ob-vault]')
+if (hosted || new URLSearchParams(location.search).has('tresor')) {
+  const Secure = React.lazy(() => import('./vault/index.tsx'))
+  root.render(
+    <React.Suspense fallback={<p>Tresor wird geladen …</p>}>
+      <Secure App={App} localOnly={!hosted} />
+    </React.Suspense>
+  )
+} else root.render(share ? <Portal token={share} /> : <App />)
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname.startsWith('/app/'))
   navigator.serviceWorker
     .register('./sw.js?v=3', { scope: './', updateViaCache: 'none' })

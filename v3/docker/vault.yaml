@@ -1,0 +1,27 @@
+services:
+  vault:
+    build:
+      context: ..
+      dockerfile: docker/Vault.Dockerfile
+    environment:
+      OB_VAULT_DOMAIN: ${OB_VAULT_DOMAIN:-localhost}
+      OB_VAULT_LOCAL_PORT: "13338"
+    volumes:
+      - ../data:/data
+      - ../keys:/keys:ro
+    ports:
+      - "127.0.0.1:13338:3338"
+    networks: [private]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    mem_limit: 640m
+    pids_limit: 100
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const h=process.env.OB_VAULT_DOMAIN;require('node:http').get({host:'127.0.0.1',port:3338,path:'/',headers:{host:'verwaltung.'+h+(h==='localhost'?':13338':'')}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 8s
+networks:
+  private: {}

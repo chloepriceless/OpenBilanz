@@ -1,0 +1,30 @@
+appId: de.openbilanz.tresor
+productName: OpenBilanz Tresor
+asar: true
+npmRebuild: false
+files:
+  - vault.cjs
+  - web/**/*
+  - "!web/sw.js"
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+afterSign: sign-test.cjs
+mac:
+  identity: null
+  category: public.app-category.finance
+  hardenedRuntime: true
+  target: dmg
+  icon: icon.png
+win:
+  target: nsis
+  icon: icon.png
+linux:
+  executableName: openbilanz-tresor
+  category: Office
+  icon: icon.png
+  target: AppImage

@@ -1,0 +1,177 @@
+import Fastify from 'fastify'
+import { readFile, readdir } from 'node:fs/promises'
+import { join, extname } from 'node:path'
+import { z } from 'zod'
+import { Access, Failure, opaque, requireThat } from './access.ts'
+import { type Storage, issue } from './storage.ts'
+import { provider, tenant } from './routes.ts'
+export const desktopOrigin = 'obdesktop://local'
+type Options = { db: Storage; host: string; assets?: string; supportKey?: string; testPort?: number }
+export async function hosting({ db, host, assets, supportKey, testPort }: Options) {
+  const local = host === 'localhost' && !!testPort
+  requireThat(local || (!testPort && /^(?:[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.)+[a-z]{2,24}$/.test(host)))
+  const admin = 'verwaltung.' + host
+  const api = Fastify({ logger: false, bodyLimit: 25000000, requestTimeout: 30000 })
+  const access = new Access(db, admin)
+  const attempts = new Map<string, number>()
+  function throttle(bucket: string, max: number) {
+    const n = 1 + (attempts.get(bucket) ?? 0)
+    requireThat(n <= max && attempts.size < 25000, 429)
+    attempts.set(bucket, n)
+  }
+  function cleanup() {
+    attempts.clear()
+    access.prune()
+    for (const name of db.domains()) {
+      const org = db.get(name)!
+      if (org.tickets.some((t) => t.expires <= Date.now())) {
+        org.tickets = org.tickets.filter((t) => t.expires > Date.now())
+        db.save(org)
+      }
+    }
+  }
+  const timer = setInterval(cleanup, 60000)
+  timer.unref()
+  api.addHook('onClose', async () => {
+    clearInterval(timer)
+  })
+  api.addHook('onRequest', async (req, reply) => {
+    reply.headers({
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Permissions-Policy':
+        'camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self), publickey-credentials-create=(self)',
+      'Content-Security-Policy':
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    })
+    const origin = (local ? 'http://' : 'https://') + req.headers.host
+    requireThat(
+      req.headers.host === req.hostname + (local ? ':' + testPort : '') &&
+        db.get(req.hostname) &&
+        req.hostname.endsWith('.' + host),
+      404
+    )
+    if (req.method !== 'GET') {
+      const desktop = req.headers.origin === desktopOrigin && req.hostname !== admin
+      requireThat(req.headers.origin === origin || desktop)
+      if (desktop)
+        reply.headers({
+          'Access-Control-Allow-Origin': desktopOrigin,
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Methods': 'POST',
+          Vary: 'Origin',
+        })
+      throttle('requests:' + req.ip, 1200)
+    }
+  })
+  api.setErrorHandler((e, _, reply) => {
+    const status = e instanceof Failure ? e.status : 400
+    reply.code(status).send({ status })
+  })
+  api.options('/_vault', async (_, r) => r.code(204).send())
+  api.post('/_vault', async (req, reply) => {
+    requireThat(req.headers['content-type'] === 'application/json' && !req.url.includes('?'))
+    const { op, args } = z
+      .strictObject({ op: z.string().max(32), args: z.record(z.string(), z.unknown()) })
+      .parse(req.body)
+    const org = db.get(req.hostname)!
+    requireThat(org.plan.status === 'active')
+    const origin = (local ? 'http://' : 'https://') + req.headers.host
+    const desktop = req.headers.origin === desktopOrigin
+    if (['begin', 'finish', 'redeem'].includes(op)) {
+      throttle('login:' + req.ip, 100)
+      throttle('domain:' + org.domain, 50)
+      requireThat(
+        Number(req.headers['content-length'] ?? 0) < 64000 && JSON.stringify(args).length < 64000
+      )
+      if (op === 'redeem') {
+        requireThat(desktop)
+        return access.redeem(org, opaque.parse(args.secret))
+      }
+      requireThat(!desktop)
+      return op === 'begin' ? access.begin(org, origin, args) : access.finish(org, origin, args)
+    }
+    const bearer = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] ?? ''
+    const { s, user } = access.current(org, bearer)
+    requireThat(s.desktop === desktop)
+    if (op === 'logout') {
+      access.logout(bearer)
+      return {}
+    }
+    if (op === 'heartbeat') {
+      const head = org.files.find((f) => f.box === args.box)
+      if (args.box) requireThat(head && (user.owner || head.grants.some((g) => g.uid === user.uid)))
+      return { remaining: s.expires - Date.now(), seq: head?.seq }
+    }
+    if (op === 'pair') {
+      access.pair(org, s, opaque.parse(args.challenge))
+      return {}
+    }
+    if (op === 'extra') {
+      requireThat(!desktop)
+      const code = issue(user)
+      user.invite!.extra = true
+      db.save(org)
+      return { code }
+    }
+    if (op === 'forget') {
+      const id = z.string().parse(args.id)
+      requireThat(!desktop && id !== s.device && user.credentials.some((c) => c.id === id))
+      user.credentials = user.credentials.filter((c) => c.id !== id)
+      delete user.invite
+      db.save(org)
+      access.expire(org.domain, user.uid)
+      return {}
+    }
+    if (op === 'devices')
+      return {
+        devices: user.credentials.map((c) => ({
+          id: c.id,
+          created: c.created,
+          current: c.id === s.device,
+        })),
+      }
+    if (op === 'supportKey') {
+      requireThat(!!supportKey)
+      return { key: supportKey }
+    }
+    if (op === 'write') throttle('write:' + s.domain, 250)
+    reply.header('Vary', 'Origin')
+    return db.atomic(() =>
+      org.domain === admin
+        ? provider(db, access, org, host, op, args)
+        : tenant(db, access, org, user, op, args)
+    )
+  })
+  if (assets) {
+    const mime: Record<string, string> = {
+      '.html': 'text/html; charset=utf-8',
+      '.css': 'text/css',
+      '.js': 'text/javascript',
+      '.png': 'image/png',
+      '.gz': 'application/gzip',
+      '.webmanifest': 'application/manifest+json',
+      '.ttf': 'font/ttf',
+      '.txt': 'text/plain; charset=utf-8',
+    }
+    for (const name of await readdir(assets, { recursive: true })) {
+      const type = mime[extname(name)]
+      if (!type || name === 'sw.js') continue
+      const path = join(assets, name)
+      if (name === 'index.html') {
+        const html = (await readFile(path, 'utf8')).replace(
+          '<head>',
+          '<head><meta name="ob-vault" content="hosted">'
+        )
+        for (const url of ['/', '/index.html']) api.get(url, async (_, r) => r.type(type).send(html))
+      } else
+        api.get('/' + name.replaceAll('\\', '/'), async (_, r) =>
+          r.type(type).send(await readFile(path))
+        )
+    }
+  }
+  return api
+}

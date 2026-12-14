@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  alpha:
+  application:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -37,3 +37,4 @@ jobs:
           DATABASE_URL: postgres://postgres:openbilanz_ci@127.0.0.1:5432/postgres
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm run browser
+      - run: pnpm run test:vault

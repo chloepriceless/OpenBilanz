@@ -1,0 +1,6 @@
+# Nur nach Einrichtung von DNS, Zertifikaten und unabhängiger Prüfung aktivieren.
+# Der Reverse Proxy muss den Host unverändert an den Dienst weitergeben.
+*.kunden.openbilanz.de {
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy 127.0.0.1:13338
+}

@@ -1,0 +1,140 @@
+import { schema, type State } from '../core/schema.ts'
+import type { Grant, Header, Pointer, Snapshot } from './types.ts'
+
+const utf = new TextEncoder()
+const label = (fields: unknown[]) => utf.encode(JSON.stringify(['OpenBilanz Vault', 1, ...fields]))
+export function encode(bytes: Uint8Array) {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 16384)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 16384))
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+export function decode(text: string) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(text)) throw Error('Ungültige Kodierung.')
+  const bytes = Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (c) =>
+    c.charCodeAt(0)
+  )
+  if (encode(bytes) !== text) throw Error('Ungültige Kodierung.')
+  return bytes
+}
+export const randomKey = () => encode(crypto.getRandomValues(new Uint8Array(32)))
+export async function digest(text: string) {
+  return encode(new Uint8Array(await crypto.subtle.digest('SHA-256', utf.encode(text))))
+}
+async function derive(secret: string, fields: string[]) {
+  const bytes = decode(secret)
+  if (bytes.length !== 32) throw Error('Schlüssellänge prüfen.')
+  const key = await crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveBits'])
+  bytes.fill(0)
+  return new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt: label(['key']), info: label(fields) },
+      key,
+      256
+    )
+  )
+}
+export async function memberKey(root: string, org: string, uid: string) {
+  return encode(await derive(root, ['person', org, uid]))
+}
+export const proof = (key: string, org: string) => digest(JSON.stringify(['ob-verify-1', org, key]))
+async function aes(secret: string, context: string[]) {
+  const bytes = await derive(secret, context)
+  const key = await crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt'])
+  bytes.fill(0)
+  return key
+}
+export async function seal(secret: string, context: string[], value: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const key = await aes(secret, context)
+  const bytes = utf.encode(value)
+  try {
+    const ct = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: label(context) },
+      key,
+      bytes
+    )
+    return encode(iv) + encode(new Uint8Array(ct))
+  } finally {
+    bytes.fill(0)
+  }
+}
+export async function unseal(secret: string, context: string[], box: string) {
+  const key = await aes(secret, context)
+  const clear = new Uint8Array(
+    await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: decode(box.slice(0, 16)), additionalData: label(context) },
+      key,
+      decode(box.slice(16))
+    )
+  )
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(clear)
+  } finally {
+    clear.fill(0)
+  }
+}
+export type Principal = { key: string; org: string; uid: string; owner: boolean }
+const header = (org: string, h: Header) => ['state', org, h.box, h.generation, String(h.seq), h.prior]
+async function ownerKey(p: Principal, h: Header) {
+  if (!p.owner) throw Error('Nur für Inhaber.')
+  return encode(await derive(p.key, ['workspace', p.org, h.box, h.generation]))
+}
+const wrapInfo = (org: string, h: Header, g: Omit<Grant, 'wrap'>) => [
+  'access',
+  org,
+  h.box,
+  h.generation,
+  g.uid,
+  g.access,
+]
+export async function grants(p: Principal, h: Header, team: Omit<Grant, 'wrap'>[]) {
+  const secret = await ownerKey(p, h)
+  return Promise.all(
+    team.map(async ({ uid, access }) => {
+      const member = await memberKey(p.key, p.org, uid)
+      return { uid, access, wrap: await seal(member, wrapInfo(p.org, h, { uid, access }), secret) }
+    })
+  )
+}
+async function fileKey(p: Principal, h: Header, access: Grant[]) {
+  if (p.owner) return ownerKey(p, h)
+  const g = access.find((g) => g.uid === p.uid)
+  if (!g) throw Error('Freigabe fehlt.')
+  return unseal(p.key, wrapInfo(p.org, h, g), g.wrap)
+}
+export async function snapshot(
+  p: Principal,
+  state: State,
+  prev?: Pointer,
+  rotate = false,
+  box = crypto.randomUUID() as string
+): Promise<Snapshot> {
+  const h: Header = {
+    box: prev?.box ?? box,
+    generation: prev && !rotate ? prev.generation : crypto.randomUUID(),
+    seq: (prev?.seq ?? 0) + 1,
+    prior: prev?.digest ?? '',
+  }
+  if (!p.owner && prev?.grants.find((g) => g.uid === p.uid)?.access !== 'write')
+    throw Error('Nur Lesezugriff.')
+  const secret = await fileKey(p, h, prev?.grants ?? [])
+  return { ...h, data: await seal(secret, header(p.org, h), JSON.stringify(schema.parse(state))) }
+}
+export async function readSnapshot(p: Principal, file: Snapshot, access: Grant[]) {
+  const secret = await fileKey(p, file, access)
+  return schema.parse(JSON.parse(await unseal(secret, header(p.org, file), file.data)))
+}
+export async function pointer(s: Snapshot, grants: Grant[]): Promise<Pointer> {
+  const { data, ...h } = s
+  return { ...h, digest: await digest(data), grants }
+}
+export function checkHistory(previous: { seq: number; digest: string } | undefined, next: Pointer) {
+  if (
+    previous &&
+    (previous.seq > next.seq ||
+      (previous.seq === next.seq && next.digest !== previous.digest) ||
+      (previous.seq + 1 === next.seq && next.prior !== previous.digest))
+  )
+    throw Error('Abweichender oder älterer Stand. Synchronisierung angehalten.')
+}

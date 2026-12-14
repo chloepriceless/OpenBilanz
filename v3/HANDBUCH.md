@@ -249,6 +249,10 @@ Beim Jahreswechsel übernimmt der neue Arbeitsbereich die noch gültigen Angebot
 
 [Optionales Sprachmodell konfigurieren](BETRIEB.md#sprachmodell) · [MCP-Werkzeuge](BETRIEB.md#mcp-und-api)
 
+## Verschlüsselter Tresor
+
+Unter **Arbeitsbereich** kannst du den [lokalen Tresor](https://openbilanz.de/app/?tresor) öffnen. Er hat einen getrennten Speicher. Sichere den Wiederherstellungsschlüssel und exportiere regelmäßig eine OB3-Datei. Der [Leitfaden zu Hosting und Desktop](HOSTING.md) erklärt Freigaben, Gerätewechsel und Grenzen des Pilotbetriebs.
+
 ## Fehlerbericht
 
 Öffne **Arbeitsbereich → Fehlerbericht erstellen**. Wähle Bereich, Aktion und Fehlerbild. Wenn möglich, wiederhole den Vorgang in der Beispielfirma mit fiktiven Daten. Die Vorschau zeigt die vollständige Textdatei. Prüfe sie, lade sie herunter und teile sie bei Bedarf selbst. Veröffentliche keine echten Belege, Zugangsschlüssel, Bildschirmfotos oder Sicherungen in einem GitHub-Issue.

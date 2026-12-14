@@ -299,4 +299,4 @@ Die Postgres-Prüfung benötigt eine isolierte Testdatenbank über `DATABASE_URL
 
 Der OB3-Export verschlüsselt den vollständigen V3-Arbeitsbereich auf dem Gerät. Das Format `OB3-ENC1` verwendet PBKDF2-HMAC-SHA-256 mit 600.000 Durchläufen und zufälligem 16-Byte-Salt, AES-256-GCM mit zufälligem 12-Byte-IV und 16-Byte-Tag. Die Kopfzeile wird authentifiziert. Verwende eine lange, einzigartige Passphrase und prüfe eine Sicherung durch erneutes Einlesen. Der separate JSON-Export und die Sicherung über die CLI enthalten Klartext.
 
-Für ein späteres [Hosting mit verschlüsselter Synchronisierung](HOSTING.md) ist eine eigene Architektur vorgesehen. Der heutige private Server benötigt lesbare Daten.
+Der [Tresor mit verschlüsselter Synchronisierung](HOSTING.md) ist ein getrennter Pilotdienst. Der bisherige private Server benötigt weiterhin lesbare Daten.

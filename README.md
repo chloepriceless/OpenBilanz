@@ -16,7 +16,7 @@ Beide Versionen speichern getrennt im Browser. [Daten als Kopie in Version 3 üb
 | [Warenkorb importieren](v3/HANDBUCH.md#warenkorb-importieren) | [Bankumsätze buchen](docs/openbilanz-2.md#bank-und-journal) |
 | [Arbeitszeit und Anfahrt berechnen](v3/HANDBUCH.md#arbeitszeit-und-anfahrt) | [E-Rechnung lesen oder schreiben](E-RECHNUNG.md) |
 | [MCP verbinden](v3/BETRIEB.md#mcp-und-api) | [Daten sichern](docs/openbilanz-2.md#sicherung) |
-| [Selbst hosten](v3/BETRIEB.md#lokaler-server) | [Lokal starten](docs/openbilanz-2.md#lokal-starten) |
+| [Selbst hosten](v3/BETRIEB.md#lokaler-server) · [Tresor](v3/HOSTING.md) | [Lokal starten](docs/openbilanz-2.md#lokal-starten) |
 
 <details>
 <summary><strong>Entwicklung und Mitwirkung</strong></summary>

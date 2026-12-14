@@ -68,15 +68,18 @@ export async function invoiceData(data: Uint8Array) {
   const task = getDocument({ data, useWorkerFetch: false, disableFontFace: true })
   try {
     const pdf = await task.promise
-    const attachments = (await pdf.getAttachments()) as Record<
-      string,
-      { filename: string; content: Uint8Array }
-    > | null
-    const invoices = Object.values(attachments ?? {})
-      .filter((x) => /\.xml$/i.test(x.filename) && x.content.length <= 1000000)
-      .map((x) => new TextDecoder('utf-8', { fatal: true }).decode(x.content))
-      .filter((text) => /<(?:[\w.-]+:)?(?:CrossIndustryInvoice|Invoice)\b/.test(text))
-    if (!invoices.length && !Object.values(attachments ?? {}).some((x) => /\.xml$/i.test(x.filename))) {
+    const attachments = (await pdf.getAttachments()) ?? new Map()
+    const invoices: string[] = []
+    let xmlCount = 0
+    for (const [id, attachment] of attachments) {
+      if (!/\.xml$/i.test(attachment.filename)) continue
+      if (++xmlCount > 8) throw Error('Zu viele XML-Anhänge.')
+      const content = attachment.content ?? (await pdf.getAttachmentContent(id))
+      if (!content || content.length > 1000000) throw Error('XML-Anhang fehlt oder überschreitet 1 MB.')
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(content)
+      if (/<(?:[\w.-]+:)?(?:CrossIndustryInvoice|Invoice)\b/.test(text)) invoices.push(text)
+    }
+    if (!xmlCount) {
       if (pdf.numPages > 16) throw Error('Für PDF-Tabellen werden höchstens 16 Seiten unterstützt.')
       const pages: Cell[][] = []
       for (let n = 1; n <= pdf.numPages; n++) {

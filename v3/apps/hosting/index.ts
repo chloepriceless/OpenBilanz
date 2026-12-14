@@ -1,0 +1,88 @@
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { randomBytes, generateKeyPairSync } from 'node:crypto'
+import { Storage, organization, issue } from './storage.ts'
+import { hosting } from './server.ts'
+
+process.umask(0o077)
+const cmd = process.argv[2]
+if (cmd && !['init', 'support-keys', 'recover-admin', 'backup'].includes(cmd))
+  throw Error('Unbekannter Befehl.')
+const home = process.env.OB_VAULT_DIR ?? '.runtime'
+const file = (name: string) => resolve(home, name)
+const domain = process.env.OB_VAULT_DOMAIN
+if (
+  !domain ||
+  (domain !== 'localhost' && !domain.includes('.')) ||
+  domain.includes('/') ||
+  domain.includes(':')
+)
+  throw Error('OB_VAULT_DOMAIN setzen.')
+const admin = 'verwaltung.' + domain
+const keyfile = process.env.OB_VAULT_KEY_FILE ?? file('storage.key')
+const database = file('vault.sqlite')
+const write = (name: string, data: Buffer | string) =>
+  writeFileSync(name, data, { flag: 'wx', mode: 0o600 })
+if (cmd === 'support-keys') {
+  const pair = generateKeyPairSync('rsa', { modulusLength: 3072 })
+  write(
+    file('support.private'),
+    pair.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url')
+  )
+  write(
+    file('support.public'),
+    pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
+  )
+  process.exit(0)
+}
+if (cmd === 'init') {
+  if (existsSync(database)) throw Error('Installation existiert bereits.')
+  if (!existsSync(keyfile)) write(keyfile, randomBytes(32))
+} else if (!existsSync(database)) throw Error('Zuerst init ausführen.')
+const db = new Storage(database, readFileSync(keyfile))
+if (cmd === 'backup') {
+  const path = process.env.OB_VAULT_BACKUP
+  if (!path || existsSync(path)) throw Error('Neuen Sicherungspfad wählen.')
+  await db.backup(path)
+  const copy = new Storage(path, readFileSync(keyfile))
+  if (!copy.get(admin)) throw Error('Ungültige Kopie')
+  for (const domain of copy.domains())
+    for (const head of copy.get(domain)!.files) {
+      if (!copy.read(domain, head.box, head.seq)) throw Error('Unvollständige Kopie.')
+    }
+  copy.close()
+  db.close()
+} else if (cmd === 'init' || cmd === 'recover-admin') {
+  const current = db.get(admin)
+  if (cmd === 'recover-admin' && !current) throw Error('Anbieter fehlt.')
+  const { org, code } = current
+    ? { org: current, code: issue(current.users[0]) }
+    : organization(admin, { cents: 0, status: 'active', paidThrough: '' })
+  write(file('bootstrap.txt'), code)
+  db.save(org)
+  db.close()
+  console.log('Einmalcode in bootstrap.txt. Nach Einrichtung entfernen.')
+} else {
+  const support = process.env.OB_SUPPORT_PUBLIC ?? file('support.public')
+  if (!db.get(admin) || existsSync(file('support.private')))
+    throw Error('Domain prüfen und privaten Supportschlüssel offline aufbewahren.')
+  const loopbackPort =
+    domain === 'localhost' ? Number(process.env.OB_VAULT_LOCAL_PORT || 13338) : undefined
+  const app = await hosting({
+    db,
+    host: domain,
+    testPort: loopbackPort,
+    assets: fileURLToPath(new URL('../web/dist/', import.meta.url)),
+    supportKey: existsSync(support) ? readFileSync(support, 'utf8').trim() : undefined,
+  })
+  await app.listen({
+    host: process.env.OB_VAULT_LISTEN ?? '127.0.0.1',
+    port: Number(process.env.PORT ?? 3338),
+  })
+  for (const signal of ['SIGINT', 'SIGTERM'])
+    process.once(signal, async () => {
+      await app.close()
+      db.close()
+    })
+}

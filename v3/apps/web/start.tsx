@@ -105,6 +105,9 @@ export function Workspace({
           Im Browser anlegen
         </Button>
       </form>
+      <a className="underline" href="?tresor">
+        Separaten verschlüsselten Tresor auf diesem Gerät öffnen
+      </a>
       <SupportReport />
       <h3>Datensicherung</h3>
       {s && <Backup state={s} />}

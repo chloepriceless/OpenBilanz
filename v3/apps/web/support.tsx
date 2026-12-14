@@ -33,7 +33,7 @@ const fields = [
   ['Umgebung', 'Browser am Computer', 'Browser am Mobilgerät', 'Desktop-App', 'Eigener Server'],
 ]
 
-export function SupportReport() {
+export function SupportReport({ prepare }: { prepare?: (text: string) => void } = {}) {
   const [values, setValues] = useState<number[]>([])
   const report = [
     'OpenBilanz ' + version,
@@ -79,6 +79,11 @@ export function SupportReport() {
       >
         Fehlerbericht herunterladen
       </Button>
+      {prepare && (
+        <Button disabled={!values.some(Boolean)} onClick={() => prepare(report)}>
+          Versand vorbereiten
+        </Button>
+      )}
     </details>
   )
 }
