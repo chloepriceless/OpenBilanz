@@ -155,6 +155,8 @@
       hinweise.push('Eigene USt-IdNr. „' + e.ustId + '" wirkt formal unstimmig.');
     }
 
+    if (!e.ansprechpartner || !e.telefon)
+      hinweise.push('Für XRechnung Ansprechpartner und Telefonnummer des Ausstellers ergänzen.');
     if (!elektronischeAdresse(e.email) || !elektronischeAdresse(k.email))
       hinweise.push('Für XRechnung beide E-Mail-Adressen ergänzen (BT-34 und BT-49).');
     /* Kunde (Buyer). */

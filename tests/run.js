@@ -1746,6 +1746,21 @@ test('E-Rechnung: Bytes ohne PDF-Magic → klare Fehlermeldung', function () {
     ok(/UNBEKANNT_XYZ/.test(fb) && /siehe XML/.test(fb), 'unbekannt → Roh-Wert + XML-Verweis als Fallback');
   });
 
+  test('ZUGFeRD-PDF: auch der sichtbare Positionsbetrag ist auf 8,08 EUR gerundet', async function() {
+    var r = basisRechnung({positionen:[{bezeichnung:'Probe',menge:42.5,einzelpreis:0.19,ustSatz:19}]});
+    Object.assign(r, XRechnungUBL.summen(r));
+    eq(r.netto,8.08);
+    var bytes = await ZP.erzeuge(r,EIGENE_TEST,require('../public/shared/xrechnung-cii.js').render(r,EIGENE_TEST));
+    var pdf = await require('pdf-lib').PDFDocument.load(bytes);
+    var streams = pdf.getPage(0).node.Contents();
+    var text = '';
+    for (var i=0; i<streams.size(); i++) {
+      var stream = pdf.context.lookup(streams.get(i));
+      text += require('zlib').inflateSync(stream.contents).toString('ascii');
+    }
+    var muster = Buffer.from('8,08 EUR').toString('hex').toUpperCase();
+    eq(text.toUpperCase().split(muster).length-1,2,'Position und Nettosumme stimmen überein');
+  });
   test('ZUGFeRD-PDF: erzeuge() mit §13b zeigt KEIN Roh-Enum mehr im sichtbaren PDF-Content', function () {
     var zlib = require('zlib');
     var rechnung = { nummer: '2026-RC-009', datum: '2026-05-12', netto: 100, ust: 0, brutto: 100,
@@ -1812,10 +1827,12 @@ test('Rechnungsprüfung: identische Rundung, gültiger Zeitraum, Beträge und St
   assert.throws(function(){Ausgangsrechnung.pruefeVergabe(a,{ausgangsrechnungen:[r]},[{id:'anderer',ausgangsrechnungen:[r]}]);},/vergeben/);
 });
 test('XRechnung: elektronische Adressen von Verkäufer und Käufer',function(){
-  var r=basisRechnung(), e=Object.assign({},EIGENE_TEST,{email:'a@example.org'});
+  var r=basisRechnung(), e=Object.assign({},EIGENE_TEST,{email:'a@example.org',ansprechpartner:'Kontakt Test',telefon:'030 123456'});
   r.kundeSnapshot.email='b@example.org';
   var cii=require('../public/shared/xrechnung-cii.js').render(r,e);
   var ubl=XRechnungUBL.render(r,e);
+  ok(cii.includes('<ram:DefinedTradeContact><ram:PersonName>Kontakt Test</ram:PersonName>'));
+  ok(cii.includes('<ram:CompleteNumber>030 123456</ram:CompleteNumber>'));
   eq((ubl.match(/<cbc:EndpointID schemeID="EM">/g)||[]).length,2);
   eq((cii.match(/<ram:URIID schemeID="EM">/g)||[]).length,2);
 });

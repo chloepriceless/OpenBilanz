@@ -178,7 +178,7 @@
       if (name.length > 38) name = name.slice(0, 37) + '…';
       var menge = (p.menge || 0).toString();
       var preis = geld(p.einzelpreis || 0);
-      var betrag = geld((p.menge || 0) * (p.einzelpreis || 0));
+      var betrag = geld(UBL.positionsNetto(p.menge || 0, p.einzelpreis || 0));
       page.drawText((i + 1) + '.   ' + name.padEnd(40, ' '),
         { x: marginX, y: y, size: 9, font: font });
       page.drawText(menge.padStart(6, ' '),

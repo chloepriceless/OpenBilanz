@@ -435,6 +435,10 @@ function exportErlaubt(r, eigene, xml) {
     alert('Altbeleg ohne gespeicherte Ausstellerdaten. Bitte die archivierte Originaldatei verwenden.');
     return false;
   }
+  if (xml && (!eigene.ansprechpartner || !eigene.telefon)) {
+    alert('Für XRechnung müssen Ansprechpartner und Telefonnummer des Ausstellers vorliegen.');
+    return false;
+  }
   if (xml && (!XRechnungUBL.elektronischeAdresse(eigene.email) ||
       !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email))) {
     alert('Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.');

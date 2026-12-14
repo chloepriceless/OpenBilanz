@@ -69,6 +69,13 @@
     var name = p.name || '';
     var body = '';
     body += tag('ram:Name', esc(name));
+    if (isSeller) {
+      var kontakt = '';
+      if (p.ansprechpartner) kontakt += tag('ram:PersonName', esc(p.ansprechpartner));
+      if (p.telefon) kontakt += tag('ram:TelephoneUniversalCommunication',tag('ram:CompleteNumber',esc(p.telefon)));
+      if (p.email) kontakt += tag('ram:EmailURIUniversalCommunication',tag('ram:URIID',esc(p.email)));
+      if (kontakt) body += tag('ram:DefinedTradeContact',kontakt);
+    }
     /* Adresse */
     var addr = '';
     if (p.plz) addr += tag('ram:PostcodeCode', esc(p.plz));
