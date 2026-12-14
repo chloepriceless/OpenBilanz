@@ -1,0 +1,39 @@
+name: OpenBilanz 3
+on:
+  push:
+    paths: ['v3/**', 'public/shared/**', '.github/workflows/next.yml']
+  pull_request:
+    paths: ['v3/**', 'public/shared/**', '.github/workflows/next.yml']
+permissions:
+  contents: read
+jobs:
+  alpha:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v3
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: openbilanz_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --global pnpm@10.34.10
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: pnpm run bundle
+      - run: pnpm test
+        env:
+          DATABASE_URL: postgres://postgres:openbilanz_ci@127.0.0.1:5432/postgres
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm run browser

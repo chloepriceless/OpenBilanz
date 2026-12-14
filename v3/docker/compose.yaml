@@ -1,0 +1,30 @@
+services:
+  openbilanz-next:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    environment:
+      OB_USERS: ${OB_USERS:?Zugang konfigurieren}
+      OB_DEMO: ${OB_DEMO:-0}
+      OB_ORIGIN: ${OB_ORIGIN:-http://127.0.0.1:13330}
+      DATABASE_URL: ${DATABASE_URL:-}
+      OB_ISSUER: ${OB_ISSUER:-}
+      OB_JWKS: ${OB_JWKS:-}
+      OB_RESOURCE: ${OB_RESOURCE:-}
+      OB_SUBJECTS: ${OB_SUBJECTS:-}
+    volumes:
+      - next-data:/data
+    ports:
+      - "127.0.0.1:13330:3300"
+    restart: unless-stopped
+    mem_limit: 256m
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3300/openapi.json').then(r=>process.exit(r.ok?0:1))"]
+      interval: 60s
+      start_period: 4s
+      timeout: 5s
+volumes:
+  next-data:

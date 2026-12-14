@@ -1,0 +1,5 @@
+{
+  "name": "@openbilanz/invoices",
+  "type": "module",
+  "private": true
+}

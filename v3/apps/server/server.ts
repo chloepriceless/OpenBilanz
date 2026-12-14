@@ -1,0 +1,152 @@
+import Fastify from 'fastify'
+import { readFile, readdir } from 'node:fs/promises'
+import { join, extname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { z } from 'zod'
+import { execute, type Store } from '../../packages/core/index.ts'
+import { action, schema, check } from '../../packages/core/schema.ts'
+import { tools } from '../mcp/tools.ts'
+import { authenticate, oauth, users, type Users } from './auth.ts'
+const body = z.strictObject({ revision: z.int().nonnegative(), action })
+export async function createServer(db: Store, accounts: Users, web = true) {
+  const auth = users.parse(accounts)
+  check(new Set(auth.map((a) => a.token)).size === auth.length, 'Doppelte Zugangsschlüssel')
+  const app = Fastify({ bodyLimit: 9_000_000 })
+  const external = oauth()
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"
+    )
+    reply
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Referrer-Policy', 'no-referrer')
+      .header('Cache-Control', 'no-store')
+    if (
+      req.headers.origin &&
+      req.headers.origin !== (process.env.OB_ORIGIN || 'http://' + req.headers.host)
+    )
+      return reply.code(403).send({ error: 'Origin abgelehnt' })
+  })
+  app.setErrorHandler((error, _req, reply) => {
+    if (error instanceof z.ZodError)
+      return reply
+        .code(400)
+        .send({ error: 'Eingabedaten prüfen', fields: error.issues.map((i) => i.path.join('.')) })
+    return reply.code(400).send({ error: 'Anfrage nicht verarbeitet' })
+  })
+  if (external)
+    app.get('/.well-known/oauth-protected-resource/mcp', async () => ({
+      resource: external.audience,
+      authorization_servers: [external.issuer],
+      scopes_supported: ['ob:read', 'ob:draft'],
+    }))
+  app.get('/openapi.json', async () => ({
+    openapi: '3.1.0',
+    info: { title: 'OpenBilanz', version: '3.0.0-alpha.1' },
+    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+    security: [{ bearer: [] }],
+    paths: {
+      '/api/state': {
+        get: {
+          responses: {
+            200: {
+              description: 'Mandant, Rolle und Daten',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { state: z.toJSONSchema(schema), actor: { type: 'object' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/api/actions': {
+        post: {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: z.toJSONSchema(body, { io: 'input' }) } },
+          },
+          responses: { 200: { description: 'Gespeicherter Stand' }, 409: { description: 'Konflikt' } },
+        },
+      },
+    },
+  }))
+  app.route({
+    method: ['GET', 'POST'],
+    url: '/api/:route',
+    handler: async (req, reply) => {
+      const actor = authenticate(req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || '', auth)
+      if (!actor) return reply.code(401).send({ error: 'Zugang verweigert' })
+      const { route } = req.params as { route: string }
+      if (route === 'state' && req.method === 'GET') {
+        const state = await db.read(actor.tenant)
+        return state ? { state, actor } : reply.code(404).send({ error: 'Mandant fehlt' })
+      }
+      if (route === 'actions' && req.method === 'POST') {
+        const data = body.parse(req.body)
+        try {
+          return await execute(db, actor, data.revision, data.action)
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : 'Fehler'
+          return reply.code(msg === 'Keine Berechtigung' ? 403 : 409).send({ error: msg.slice(0, 180) })
+        }
+      }
+      return reply.code(404).send({ error: 'Unbekannter Pfad' })
+    },
+  })
+  app.post('/mcp', async (req, reply) => {
+    const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || ''
+    const actor = external
+      ? await external.verify(token).catch(() => undefined)
+      : authenticate(token, auth, true)
+    if (!actor) {
+      const meta = external
+        ? new URL('/.well-known/oauth-protected-resource/mcp', external.audience)
+        : null
+      return reply
+        .header('WWW-Authenticate', meta ? 'Bearer resource_metadata="' + meta + '"' : 'Bearer')
+        .code(401)
+        .send({ error: 'Zugang verweigert' })
+    }
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    })
+    const server = tools(db, { ...actor, name: 'MCP · ' + actor.name })
+    await server.connect(transport)
+    reply.hijack()
+    reply.raw.on('close', () => {
+      void server.close()
+    })
+    await transport.handleRequest(req.raw, reply.raw, req.body)
+  })
+  // Only exact build artifacts have routes. No request path enters the filesystem.
+  if (web) {
+    const root = fileURLToPath(new URL('../web/dist/', import.meta.url))
+    const mime: Record<string, string> = {
+      '.html': 'text/html; charset=utf-8',
+      '.css': 'text/css',
+      '.js': 'text/javascript',
+      '.png': 'image/png',
+      '.gz': 'application/gzip',
+      '.txt': 'text/plain; charset=utf-8',
+    }
+    for (const name of await readdir(root, { recursive: true })) {
+      const type = mime[extname(name)]
+      if (!type) continue
+      const file = join(root, name)
+      app.get('/' + name.replaceAll('\\', '/'), async (_, reply) =>
+        reply.type(type).send(await readFile(file))
+      )
+    }
+    app.get('/', async (_, reply) =>
+      reply.type(mime['.html']).send(await readFile(join(root, 'index.html')))
+    )
+  }
+  return app
+}

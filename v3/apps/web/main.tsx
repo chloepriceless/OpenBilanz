@@ -1,0 +1,438 @@
+import React, { useEffect, useState, useCallback, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  LayoutDashboard,
+  ReceiptText,
+  Landmark,
+  Inbox,
+  Paperclip,
+  BookOpen,
+  BarChart3,
+  PanelsTopLeft,
+  BriefcaseBusiness,
+  Workflow,
+  Plug,
+  History,
+  Search,
+  Moon,
+  Sun,
+  PanelLeft,
+  ChevronDown,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+  ArrowRight,
+  Building2,
+  ShieldCheck,
+} from 'lucide-react'
+import { Button, Panel, day, money } from '../../packages/ui/index.tsx'
+import { demo } from '../../packages/core/demo.ts'
+import { change, execute } from '../../packages/core/index.ts'
+import { type Action, type Row, type Entry, type State } from '../../packages/core/schema.ts'
+import { type Actor } from '../../packages/permissions/index.ts'
+import { browserStore } from '../../packages/database/browser.ts'
+import { api } from '../../packages/sdk/index.ts'
+import { report } from '../../packages/reporting/index.ts'
+import { Dashboard } from './dashboard.tsx'
+import { Work } from './work.tsx'
+import { Journal } from './journal.tsx'
+import { Workspace } from './start.tsx'
+import { Plugins } from './plugins.tsx'
+import { Form, kinds } from './forms.tsx'
+import './style.css'
+
+const pages = [
+  ['Übersicht', LayoutDashboard, ''],
+  ['Posteingang', Inbox, ''],
+  ['Bank', Landmark, 'Finanzen'],
+  ['Journal', BookOpen, ''],
+  ['Belege', Paperclip, ''],
+  ['Rechnungen', ReceiptText, ''],
+  ['Verzeichnis', BriefcaseBusiness, ''],
+  ['Auswertungen', BarChart3, 'Abschluss'],
+  ['Abschluss', PanelsTopLeft, ''],
+  ['Automationen', Workflow, 'Verwaltung'],
+  ['Integrationen', Plug, ''],
+  ['Protokoll', History, ''],
+] as const
+const allWidgets = ['Verlauf', 'Journal', 'Termine']
+const personal: Actor = { name: 'Lokal', role: 'owner', tenant: 'demo' }
+const fragment = new URLSearchParams(location.hash.slice(1)).get('token')
+if (fragment) history.replaceState(null, '', location.pathname + location.search)
+const prefs = (k: string) => localStorage.getItem('ob3.' + k)
+const remember = (k: string, v: string) => localStorage.setItem('ob3.' + k, v)
+const readKeys = () => JSON.parse(prefs('accounts') || '[]') as string[]
+const db = browserStore()
+function App() {
+  const [s, set] = useState<State>(demo),
+    [actor, setActor] = useState(personal),
+    [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [page, setPage] = useState('Übersicht'),
+    [panel, setPanel] = useState(''),
+    [entry, details] = useState<Entry>(),
+    [bank, bankRow] = useState<Row>(),
+    [doc, setDoc] = useState<string>()
+  const [error, setError] = useState(''),
+    [notice, tell] = useState(''),
+    [dark, darken] = useState(prefs('dark') === '1'),
+    [expert, mode] = useState(prefs('expert') === '1')
+  const [search, query] = useState(''),
+    [filters, filter] = useState({ month: 0, search: '', onlyMissing: false })
+  const [widgets, configure] = useState<string[]>(JSON.parse(prefs('widgets') || 'null') ?? allWidgets)
+  const [collapsed, fold] = useState(false),
+    [mobile, menu] = useState(false)
+  const isDemo = !remote && actor.tenant === 'demo'
+  const saving = useRef(false)
+  const approve = ['owner', 'approve'].includes(actor.role)
+  const go = useCallback((target: string, month = 0, search = '') => {
+    const missing = target === 'Fehlende Belege'
+    setPage(missing ? 'Journal' : target)
+    filter({ search, month, onlyMissing: missing })
+    menu(false)
+    setPanel('')
+    setError('')
+    window.scrollTo(0, 0)
+  }, [])
+  const pickMonth = useCallback((m: number) => go('Journal', m), [go])
+  function show(kind: string, row?: Row, document?: string) {
+    setError('')
+    bankRow(row)
+    setDoc(document)
+    query('')
+    menu(false)
+    setPanel(kind)
+  }
+  function inspect(e: Entry) {
+    details(e)
+    show('Buchungsdetails')
+  }
+  async function open(key: string, initial?: State) {
+    if (initial) {
+      await db.save(key, null, initial)
+      remember('accounts', JSON.stringify([...new Set([...readKeys(), key])]))
+    }
+    const current = key === 'demo' ? demo() : await db.read(key)
+    if (!current) throw Error('Arbeitsbereich nicht gefunden')
+    remember('active', key)
+    setRemote(undefined)
+    set(current)
+    setActor({ ...personal, tenant: key })
+    go('Übersicht')
+  }
+  async function connect(token: string) {
+    const client = api(token)
+    const response = await client.load()
+    setActor(response.actor)
+    set(response.state)
+    setRemote(client)
+    go('Übersicht')
+  }
+  async function refresh() {
+    if (isDemo) return
+    try {
+      const result = remote ? (await remote.load()).state : await db.read(actor.tenant)
+      if (result) {
+        set(result)
+        setError('')
+        tell('Aktualisiert')
+      }
+    } catch {
+      setError('Verbindung prüfen. Der gespeicherte Stand wurde nicht verändert.')
+    }
+  }
+  useEffect(() => {
+    const key = prefs('active')
+    if (fragment) connect(fragment).catch(() => show('Arbeitsbereich'))
+    else if (location.search.includes('server')) show('Arbeitsbereich')
+    else if (key && key !== 'demo')
+      open(key).catch(() => setError('Lokaler Arbeitsbereich nicht verfügbar. Beispiel geöffnet.'))
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        show('Suche')
+      }
+      if (e.key === 'Escape') menu(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark)
+    remember('dark', dark ? '1' : '0')
+  }, [dark])
+  useEffect(() => {
+    if (!notice) return
+    const id = setTimeout(() => tell(''), 3200)
+    return () => clearTimeout(id)
+  }, [notice])
+  async function save(a: Action) {
+    if (saving.current) return
+    saving.current = true
+    try {
+      const next = remote
+        ? await remote.submit(s.revision, a)
+        : isDemo
+          ? change(s, a, actor)
+          : await execute(db, actor, s.revision, a)
+      set(next)
+      setPanel('')
+      setError('')
+      tell('Änderung übernommen')
+      if (['booking', 'bank', 'rule', 'invoice'].includes(a.type)) go('Posteingang')
+      if (a.type === 'document') go('Belege')
+      if (a.type === 'item') go('Verzeichnis')
+    } finally {
+      saving.current = false
+    }
+  }
+  function doIt(a: Action) {
+    save(a).catch((e) => setError(e.message))
+  }
+  const available = kinds.filter((k) => approve || !['Position', 'Beleg'].includes(k))
+  const links = pages.map(([name, Icon, group]) => (
+    <React.Fragment key={name}>
+      {group && <div className="group">{group}</div>}
+      <button title={name} onClick={() => go(name)} aria-current={page === name ? 'page' : undefined}>
+        <Icon />
+        <span>{name}</span>
+        {name === 'Posteingang' && s.drafts.length > 0 && <em>{s.drafts.length}</em>}
+      </button>
+    </React.Fragment>
+  ))
+  return (
+    <div className={'shell ' + (collapsed ? 'collapsed ' : '') + (mobile ? 'opened' : '')}>
+      {mobile && (
+        <button className="backdrop" aria-label="Menü schließen" onClick={() => menu(false)} />
+      )}
+      <aside>
+        <button className="brand" onClick={() => go('Übersicht')}>
+          <img alt="OpenBilanz" src={collapsed && !mobile ? './favicon.png' : './marke.png'} />
+        </button>
+        <button className="firm" title="Arbeitsbereich" onClick={() => show('Arbeitsbereich')}>
+          <i>{s.company[0]}</i>
+          <span>
+            {s.company}
+            <small>Geschäftsjahr {s.year}</small>
+          </span>
+          <ChevronDown />
+        </button>
+        <nav>{links}</nav>
+        <div className="foot">
+          <button onClick={() => show('Arbeitsbereich')}>
+            <ShieldCheck />
+            <span>
+              {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
+              <small>OpenBilanz 3.0 · Alpha</small>
+            </span>
+          </button>
+          <small>
+            <a href="./notices.txt" target="_blank" rel="noreferrer">
+              Lizenzen
+            </a>
+          </small>
+          {location.hostname === 'openbilanz.de' && (
+            <small>
+              <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a> ·{' '}
+              <a href="/haftungsausschluss">Haftungsausschluss</a>
+            </small>
+          )}
+        </div>
+      </aside>
+      <div className="area">
+        <header>
+          <Button
+            className="plain"
+            aria-label="Menü"
+            onClick={() => (matchMedia('(max-width: 930px)').matches ? menu(true) : fold(!collapsed))}
+          >
+            <PanelLeft />
+          </Button>
+          <button className="search" onClick={() => show('Suche')}>
+            <Search />
+            Suchen …<kbd>⌘ K</kbd>
+          </button>
+          <div className="tools">
+            {!isDemo && (
+              <Button aria-label="Aktualisieren" className="plain" onClick={refresh}>
+                <RefreshCw />
+              </Button>
+            )}
+            <Button aria-label="Farbschema" className="plain" onClick={() => darken(!dark)}>
+              {dark ? <Sun /> : <Moon />}
+            </Button>
+            <Button aria-label="Darstellung" className="plain" onClick={() => show('Darstellung')}>
+              <SlidersHorizontal />
+            </Button>
+            {actor.role !== 'read' && (
+              <Button className="primary" onClick={() => show('Neu')}>
+                <Plus />
+                Neu
+              </Button>
+            )}
+          </div>
+        </header>
+        <main>
+          {isDemo && (
+            <div className="demo">
+              <span>Beispielmodus · Änderungen sind flüchtig.</span>
+              <button onClick={() => show('Arbeitsbereich')}>
+                Eigene Firma öffnen <ArrowRight />
+              </button>
+            </div>
+          )}
+          <div className="row heading">
+            <div>
+              <small>
+                {s.company} &nbsp; / &nbsp; {s.year}
+              </small>
+              <h1>{page === 'Übersicht' ? 'Finanzübersicht' : page}</h1>
+            </div>
+            {page === 'Übersicht' && (
+              <Button onClick={() => show('Arbeitsbereich')}>
+                <Building2 />
+                {s.year}
+                <ChevronDown />
+              </Button>
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {page === 'Übersicht' ? (
+            <Dashboard s={s} choose={pickMonth} go={go} details={inspect} widgets={widgets} />
+          ) : page === 'Journal' ? (
+            <Journal key={JSON.stringify(filters)} s={s} {...filters} choose={inspect} />
+          ) : page === 'Integrationen' ? (
+            <section>
+              <h2>OpenBilanz MCP</h2>
+              <p>
+                {remote
+                  ? 'Server · ' + actor.name + ' · ' + actor.role
+                  : 'Dieser Arbeitsbereich ist vom Server getrennt. Exportiere eine V3-Sicherung und importiere sie in deine lokale Serverinstallation.'}
+              </p>
+              <h3>Lokale Verbindung</h3>
+              <pre>OB_TENANT=meine-firma pnpm run mcp</pre>
+              <p>
+                Standardmäßig nur Lesezugriff. Für Vorschläge OB_MCP_WRITE=draft setzen. MCP kann keine
+                Vorschläge freigeben.
+              </p>
+              <h3>Server-Schnittstellen</h3>
+              <p>
+                REST unter /api, Schema unter /openapi.json, MCP unter /mcp. Berechtigungen werden im
+                Serverprofil vergeben.
+              </p>
+              <Button onClick={() => show('Arbeitsbereich')}>Arbeitsbereich und Sicherungen</Button>
+            </section>
+          ) : (
+            <Work
+              s={s}
+              page={page}
+              approve={approve}
+              owner={actor.role === 'owner'}
+              doIt={doIt}
+              show={show}
+            />
+          )}
+          {page === 'Auswertungen' && (
+            <Plugins key={actor.tenant} s={s} space={(remote ? 'server' : 'local') + actor.tenant} />
+          )}
+        </main>
+      </div>
+      {notice && <div role="status">{notice}</div>}
+      {panel && (
+        <Panel title={panel} onClose={() => setPanel('')}>
+          {panel === 'Arbeitsbereich' && (
+            <Workspace s={isDemo ? undefined : s} accounts={readKeys()} open={open} connect={connect} />
+          )}
+          {panel === 'Neu' &&
+            available.map((k) => (
+              <Button key={k} onClick={() => show(k)}>
+                {k}
+                <ArrowRight />
+              </Button>
+            ))}
+          {kinds.includes(panel) && (
+            <Form s={s} row={bank} doc={doc} kind={panel} save={save} initialMode={expert} />
+          )}
+          {panel === 'Darstellung' && (
+            <>
+              <h3>Dashboard</h3>
+              {allWidgets.map((w) => (
+                <label key={w} className="check">
+                  <input
+                    type="checkbox"
+                    checked={widgets.includes(w)}
+                    onChange={() => {
+                      const next = widgets.includes(w)
+                        ? widgets.filter((x) => x !== w)
+                        : [...widgets, w]
+                      remember('widgets', JSON.stringify(next))
+                      configure(next)
+                    }}
+                  />
+                  {w}
+                </label>
+              ))}
+              <h3>Buchhaltung</h3>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={expert}
+                  onChange={() => {
+                    remember('expert', expert ? '0' : '1')
+                    mode(!expert)
+                  }}
+                />
+                Soll und Haben standardmäßig anzeigen
+              </label>
+            </>
+          )}
+          {panel === 'Buchungsdetails' && entry && (
+            <>
+              <h3>{entry.text}</h3>
+              <strong>{money(entry.cents)}</strong>
+              <p>
+                {day(entry.date)} · Soll {entry.debit} an Haben {entry.credit}
+              </p>
+              <p>
+                {entry.proof || s.documents.find((d) => d.id === entry.document)?.name || 'Beleg fehlt'}
+              </p>
+              <Button onClick={() => go('Belege')}>Zum Belegarchiv</Button>
+            </>
+          )}
+          {panel === 'Suche' && (
+            <>
+              <input
+                aria-label="Suchen"
+                placeholder="Seite, Konto oder Buchung"
+                value={search}
+                onChange={(e) => query(e.target.value)}
+              />
+              {pages
+                .filter(([p]) => p.toLowerCase().includes(search.toLowerCase()))
+                .map(([p, Icon]) => (
+                  <Button key={p} onClick={() => go(p)}>
+                    <Icon />
+                    {p}
+                  </Button>
+                ))}
+              {search && (
+                <>
+                  <Button onClick={() => go('Journal', 0, search)}>Im Journal suchen</Button>
+                  {report(s, { search })
+                    .slice(0, 8)
+                    .map((e) => (
+                      <Button key={e.id} onClick={() => inspect(e)}>
+                        {e.text} · {money(e.cents)}
+                      </Button>
+                    ))}
+                </>
+              )}
+            </>
+          )}
+        </Panel>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)
+if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname.startsWith('/v3/'))
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {})

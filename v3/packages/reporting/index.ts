@@ -1,0 +1,55 @@
+import { sum, type State, type Entry } from '../core/schema.ts'
+import { balance, missing, lookup } from '../accounting/index.ts'
+import { open } from '../invoices/index.ts'
+export function cashflow(s: State) {
+  return Array.from({ length: 12 }, (_, i) => {
+    const entries = s.entries.filter((x) => +x.date.slice(5, 7) === i + 1)
+    const total = (field: 'debit' | 'credit') =>
+      sum(entries.filter((e) => e[field] === '1800').map((e) => e.cents))
+    return { month: i + 1, incoming: total('debit'), outgoing: total('credit') }
+  })
+}
+export function dashboard(s: State) {
+  const { totals, guv, unknown } = balance(s),
+    bank = totals['1800']
+  const cash = (bank?.soll || 0) - (bank?.haben || 0)
+  const openItems = open(s)
+  const revenue = sum(
+    Object.entries(totals)
+      .filter(([nr]) => lookup(nr)?.kat === 'umsatz')
+      .map(([, v]) => v.haben - v.soll)
+  )
+  return {
+    company: s.company,
+    year: s.year,
+    cash,
+    revenue,
+    profit: Math.round(guv.jahresergebnis * 100),
+    unmatched: s.bank.filter((x) => !x.entry).length,
+    missing: s.entries.filter(missing).length,
+    overdue: openItems.filter((i) => i.overdue).length,
+    open: openItems.length,
+    forecast: cash + sum(openItems.map((i) => (i.direction === 'out' ? i.cents : -i.cents))),
+    unknown,
+  }
+}
+export function report(s: State, filter: { search?: string; account?: string; month?: number } = {}) {
+  const q = filter.search?.toLowerCase()
+  return s.entries.filter(
+    (e) =>
+      (!q || [e.text, e.debit, e.credit, e.date].join(' ').toLowerCase().includes(q)) &&
+      (!filter.month || Number(e.date.slice(5, 7)) === filter.month) &&
+      (!filter.account || e.debit === filter.account || e.credit === filter.account)
+  )
+}
+export function csv(rows: Entry[]) {
+  const cell = (x: string) => '"' + (/^[\s]*[=@+\-]/.test(x) ? "'" : '') + x.replaceAll('"', '""') + '"'
+  return [
+    'Datum;Text;Soll;Haben;Betrag',
+    ...rows.map((e) =>
+      [e.date, e.text, e.debit, e.credit, (e.cents / 100).toFixed(2).replace('.', ',')]
+        .map(cell)
+        .join(';')
+    ),
+  ].join('\r\n')
+}

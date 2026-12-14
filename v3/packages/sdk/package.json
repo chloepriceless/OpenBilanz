@@ -1,0 +1,5 @@
+{
+  "name": "@openbilanz/sdk",
+  "type": "module",
+  "private": true
+}

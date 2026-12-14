@@ -1,0 +1,40 @@
+import type { Store } from '../core/index.ts'
+import { schema, type State } from '../core/schema.ts'
+export function browserStore(name = 'openbilanz-preview-v3'): Store {
+  const ready = new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(name, 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('workspaces')
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+  return {
+    async read(tenant) {
+      const db = await ready
+      return new Promise<State | null>((resolve, reject) => {
+        const r = db.transaction('workspaces').objectStore('workspaces').get(tenant)
+        r.onerror = () => reject(r.error)
+        r.onsuccess = () => {
+          try {
+            resolve(r.result ? schema.parse(r.result) : null)
+          } catch (e) {
+            reject(e)
+          }
+        }
+      })
+    },
+    async save(tenant, previous, s) {
+      const db = await ready
+      return new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('workspaces', 'readwrite'),
+          os = tx.objectStore('workspaces')
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error || Error('Daten geändert – bitte aktualisieren'))
+        const r = os.get(tenant)
+        r.onsuccess = () => {
+          if ((r.result?.revision ?? null) !== previous) tx.abort()
+          else os.put(s, tenant)
+        }
+      })
+    },
+  }
+}

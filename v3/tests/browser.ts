@@ -1,0 +1,114 @@
+import { chromium } from 'playwright'
+import { strict as assert } from 'node:assert'
+import { createServer } from '../apps/server/server.ts'
+import { sqlite } from '../packages/database/server.ts'
+import { demo } from '../packages/core/demo.ts'
+import { randomBytes } from 'node:crypto'
+const db = sqlite(':memory:'),
+  token = randomBytes(32).toString('hex')
+await db.save('tests', null, { ...demo(), company: 'Server GmbH' })
+const app = await createServer(db, [{ name: 'Tests', token, role: 'owner', tenant: 'tests' }])
+const base = await app.listen({ host: '127.0.0.1', port: 0 })
+const browser = await chromium.launch()
+try {
+  const page = await browser.newPage({ locale: 'de-DE' })
+  page.setDefaultTimeout(7500)
+  const errors: string[] = []
+  page.on('pageerror', (e) => {
+    errors.push(e.message)
+    console.error(e.message)
+  })
+  const url = process.env.PREVIEW || base + '/'
+  await page.goto(url)
+  const click = async (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+  const field = (name: string) => page.getByLabel(name, { exact: true })
+  const title = (name: string) => page.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
+  await title('Finanzübersicht')
+  await click('Neu')
+  await click('Buchung')
+  await field('Buchungstext').fill('Testmaterial')
+  await field('Betrag in EUR').fill('123,45')
+  await click('Zur Prüfung vorlegen')
+  await title('Posteingang')
+  await page.locator('.block').filter({ hasText: 'Testmaterial' }).getByText('Freigeben').click()
+  await click('Journal')
+  await page.getByText('Testmaterial').first().waitFor()
+  await click('Abschluss')
+  await page.getByText('Vorläufige Journalbilanz').waitFor()
+  await click('Belege')
+  await click('Hochladen')
+  const img = await page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 650
+    c.height = 160
+    const ctx = c.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, 650, 160)
+    ctx.font = '52px Arial'
+    ctx.fillStyle = 'black'
+    ctx.fillText('Rechnung 2468', 35, 95)
+    return c.toDataURL().split(',')[1]
+  })
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'Rechnung.png', mimeType: 'image/png', buffer: Buffer.from(img, 'base64') })
+  await page.locator('input[type=checkbox]').check()
+  await click('Speichern')
+  await page.getByText('Erkannter Text').waitFor({ timeout: 40000 })
+  assert.match((await page.locator('pre').textContent()) || '', /2468/)
+  await click('Eigene Firma öffnen')
+  await field('Firmenname').fill('Testbetrieb GmbH')
+  await click('Im Browser anlegen')
+  await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()
+  await page.reload()
+  await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const name of [
+    'Bank',
+    'Journal',
+    'Belege',
+    'Rechnungen',
+    'Verzeichnis',
+    'Auswertungen',
+    'Abschluss',
+    'Automationen',
+    'Integrationen',
+    'Protokoll',
+    'Übersicht',
+  ]) {
+    await click('Menü')
+    await page.locator('nav button').filter({ hasText: name }).first().click()
+    await title(name === 'Übersicht' ? 'Finanzübersicht' : name)
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      name + ' überläuft'
+    )
+  }
+  await page.setViewportSize({ width: 1280, height: 910 })
+  if (process.env.PREVIEW) {
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready
+    })
+    await page.context().setOffline(true)
+    await page.reload()
+    await title('Finanzübersicht')
+    await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()
+  } else {
+    await page.goto(base + '/?server#token=' + token)
+    await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    await click('Neu')
+    await click('Rechnung')
+    await field('Geschäftspartner').fill('Büro')
+    await field('Leistung oder Referenz').fill('Consulting')
+    await field('Betrag in EUR').fill('800')
+    await click('Zur Prüfung vorlegen')
+    await page.getByText(/Büro · 800/).waitFor()
+    assert.equal((await db.read('tests'))?.drafts.length, 2)
+  }
+  assert.deepEqual(errors, [])
+  console.log('Desktop, mobile Navigation, OCR, Freigabe und Speicherung OK')
+} finally {
+  await browser.close()
+  await app.close()
+  await db.close()
+}

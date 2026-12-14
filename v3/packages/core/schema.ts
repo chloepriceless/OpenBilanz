@@ -1,0 +1,163 @@
+import { z } from 'zod'
+export const label = z.string().trim().min(1).max(400)
+export const date = z.iso.date()
+export const amount = z.int().min(1).max(100_000_000_000)
+export const account = z.string().regex(/^\d{4}$/)
+export const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/)
+export const booking = z.strictObject({
+  date,
+  text: label,
+  cents: amount,
+  debit: account,
+  credit: account,
+  document: key.optional(),
+  bank: key.optional(),
+})
+export const invoice = z.strictObject({
+  customer: label,
+  description: label,
+  cents: amount,
+  due: date,
+  direction: z.enum(['in', 'out']),
+})
+export const rule = z.strictObject({ contains: label, account, maxCents: amount })
+export const bankRow = z.strictObject({
+  date,
+  text: label,
+  cents: amount,
+  incoming: z.boolean(),
+  sourceId: label.optional(),
+})
+export const other = z
+  .strictObject({
+    kind: z.enum([
+      'Vertrag',
+      'Darlehen',
+      'Beteiligung',
+      'Depot',
+      'Immobilie',
+      'Reisekosten',
+      'Dividende',
+      'Ausschüttung',
+      'Fremdwährung',
+    ]),
+    name: label,
+    cents: amount,
+    date,
+    notes: z.string().max(800).default(''),
+    current: amount.optional(),
+    bps: z.int().min(0).max(10000).optional(),
+    monthly: z.boolean().optional(),
+    end: date.optional(),
+  })
+  .refine((p) => !p.end || p.end >= p.date, 'Ende liegt vor Beginn')
+export const attachment = z.strictObject({
+  name: label,
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  mime: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+  base64: z
+    .string()
+    .max(7000000)
+    .regex(/^[A-Za-z0-9+/]+=*$/),
+  text: z.string().max(20000),
+  cents: amount.optional(),
+})
+export const proposal = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('booking'), payload: booking }),
+  z.strictObject({ type: z.literal('invoice'), payload: invoice }),
+  z.strictObject({ type: z.literal('rule'), payload: rule }),
+  z.strictObject({ type: z.literal('bank'), payload: z.array(bankRow).min(1).max(2000) }),
+])
+export const action = z.discriminatedUnion('type', [
+  ...proposal.options,
+  z.strictObject({ type: z.literal('approve'), id: key }),
+  z.strictObject({ type: z.literal('reject'), id: key }),
+  z.strictObject({ type: z.literal('document'), payload: attachment }),
+  z.strictObject({ type: z.literal('item'), payload: other }),
+  z.strictObject({ type: z.literal('link'), id: key, document: key }),
+  z.strictObject({ type: z.literal('payment'), id: key, entry: key }),
+  z.strictObject({ type: z.literal('match'), id: key, entry: key }),
+  z.strictObject({ type: z.literal('remind'), id: key }),
+  z.strictObject({ type: z.literal('closeMonth'), month: z.int().min(1).max(12) }),
+  z.strictObject({ type: z.literal('reopenMonth'), month: z.int().min(1).max(12) }),
+])
+const source = z.record(z.string(), z.unknown())
+const record = { id: key }
+export const schema = z.strictObject({
+  version: z.literal(3),
+  company: label,
+  year: z.int().min(1900).max(2200),
+  revision: z.int().nonnegative(),
+  entries: z.array(
+    booking.extend({
+      ...record,
+      locked: z.boolean(),
+      legacyId: z.string().optional(),
+      proof: z.string().optional(),
+    })
+  ),
+  bank: z.array(bankRow.extend({ ...record, entry: key.optional() })),
+  documents: z.array(attachment.extend(record)),
+  items: z.array(other.extend(record)),
+  invoices: z.array(invoice.extend({ ...record, paidBy: key.optional(), reminded: date.optional() })),
+  rules: z.array(rule.extend(record)),
+  closed: z.array(z.int().min(1).max(12)),
+  drafts: z.array(z.strictObject({ ...record, by: label, value: proposal })),
+  log: z.array(
+    z.strictObject({
+      at: z.iso.datetime(),
+      by: label,
+      action: label,
+      ref: z.string(),
+      revision: z.int(),
+    })
+  ),
+  original: z.strictObject({ firm: source, closing: source }).optional(),
+})
+export type State = z.infer<typeof schema>
+export type Action = z.input<typeof action>
+export type Booking = z.infer<typeof booking>
+export type Entry = State['entries'][number]
+export type Row = State['bank'][number]
+export const id = () => crypto.randomUUID()
+export function empty(company: string, year: number): State {
+  return schema.parse({
+    version: 3,
+    company,
+    year,
+    revision: 0,
+    entries: [],
+    bank: [],
+    documents: [],
+    items: [],
+    invoices: [],
+    rules: [],
+    closed: [],
+    drafts: [],
+    log: [],
+  })
+}
+export function today(d = new Date()) {
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+export function check(condition: unknown, message: string): asserts condition {
+  if (!condition) throw Error(message)
+}
+export function cents(value: string) {
+  const s = value.trim().replace(/\s|€/g, '')
+  check(
+    /^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$/.test(s) || /^\d+\.\d{1,2}$/.test(s),
+    'Betrag mit höchstens zwei Nachkommastellen eingeben.'
+  )
+  const [whole, part = ''] = /\.\d{1,2}$/.test(s) ? s.split('.') : s.replaceAll('.', '').split(',')
+  return amount.parse(Number(whole) * 100 + Number(part.padEnd(2, '0')))
+}
+export const sum = (xs: number[]) =>
+  xs.reduce((a, b) => {
+    check(Number.isSafeInteger(a + b), 'Summe zu groß')
+    return a + b
+  }, 0)

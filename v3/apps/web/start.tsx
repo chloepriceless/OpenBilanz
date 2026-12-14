@@ -1,0 +1,146 @@
+import { useState } from 'react'
+import { Button, download, money } from '../../packages/ui/index.tsx'
+import { inspect, comparison, originalBackup } from '../../packages/database/migration.ts'
+import { empty, id, type State } from '../../packages/core/schema.ts'
+export function Workspace({
+  s,
+  accounts,
+  open,
+  connect,
+}: {
+  s?: State
+  accounts: string[]
+  open: (key: string, s?: State) => Promise<void>
+  connect: (token: string) => Promise<void>
+}) {
+  const [name, setName] = useState(''),
+    [year, setYear] = useState(new Date().getFullYear()),
+    [password, setPassword] = useState(''),
+    [choices, setChoices] = useState<State[]>([]),
+    [message, setMessage] = useState(''),
+    [token, setToken] = useState('')
+  const run = (task: () => Promise<unknown>) => {
+    setMessage('')
+    task().catch(() => setMessage('Vorgang fehlgeschlagen. Zugang, Passwort und Dateiformat prüfen.'))
+  }
+  return (
+    <>
+      {message && <p role="alert">{message}</p>}
+      <h3>Arbeitsbereich wechseln</h3>
+      <Button onClick={() => run(() => open('demo'))}>Beispieldaten · Änderungen verwerfen</Button>
+      {accounts.map((a) => (
+        <Button key={a} onClick={() => run(() => open(a))}>
+          {a.split(' · ').slice(1).join(' · ')}
+        </Button>
+      ))}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          run(() => open(id() + ' · ' + name + ' · ' + year, empty(name, year)))
+        }}
+      >
+        <h3>Lokale Firma anlegen</h3>
+        <label>
+          Firmenname
+          <input required value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label>
+          Kalenderjahr
+          <input
+            required
+            type="number"
+            min="1900"
+            max="2200"
+            value={year}
+            onChange={(e) => setYear(+e.target.value)}
+          />
+        </label>
+        <Button className="primary" type="submit">
+          Im Browser anlegen
+        </Button>
+      </form>
+      <h3>Datensicherung</h3>
+      <p>
+        V3-Sicherungen enthalten alle Belege und Daten im Klartext. Bewahre die Datei geschützt auf.
+      </p>
+      {s && (
+        <Button onClick={() => download(JSON.stringify(s), 'OpenBilanz-' + s.year + '.json')}>
+          V3-Sicherung herunterladen
+        </Button>
+      )}
+      <label>
+        Passwort für OBZ (optional)
+        <input
+          type="password"
+          autoComplete="off"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </label>
+      {s?.original && (
+        <Button
+          onClick={() =>
+            run(async () => download((await originalBackup(s, password)).slice(), 'Ursprung.obz'))
+          }
+        >
+          Ursprünglichen Abschluss als OBZ sichern
+        </Button>
+      )}
+      <label>
+        OBZ oder JSON prüfen
+        <input
+          type="file"
+          accept=".obz,.json"
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            setChoices([])
+            if (file)
+              run(async () =>
+                setChoices(await inspect(new Uint8Array(await file.arrayBuffer()), password))
+              )
+          }}
+        />
+      </label>
+      {choices.map((c, i) => {
+        const diff = comparison(c)
+        return (
+          <div className="note" key={i}>
+            <b>
+              {c.company} · {c.year}
+            </b>
+            <p>
+              {c.entries.length} Buchungen.{' '}
+              {diff &&
+                'Aktiva zuvor ' +
+                  money(diff.previous * 100) +
+                  ', im Journal ' +
+                  money(diff.journal * 100) +
+                  '. ' +
+                  (diff.equal
+                    ? 'Summen und Ergebnis stimmen überein.'
+                    : 'Abweichung prüfen. V3 zeigt nur das Journal.')}
+            </p>
+            <Button onClick={() => run(() => open(id() + ' · ' + c.company + ' · ' + c.year, c))}>
+              Als separate Kopie importieren
+            </Button>
+          </div>
+        )
+      })}
+      <h3>Eigener Server</h3>
+      <p>
+        Verbindet ausschließlich mit der API dieser Installation. Der Schlüssel bleibt im
+        Arbeitsspeicher.
+      </p>
+      <input
+        type="password"
+        placeholder="Zugangsschlüssel"
+        aria-label="Zugangsschlüssel"
+        value={token}
+        onChange={(e) => setToken(e.target.value)}
+      />
+      <Button disabled={!token} onClick={() => run(() => connect(token))}>
+        Verbinden
+      </Button>
+    </>
+  )
+}

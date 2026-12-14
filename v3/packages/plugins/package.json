@@ -1,0 +1,5 @@
+{
+  "name": "@openbilanz/plugins",
+  "type": "module",
+  "private": true
+}

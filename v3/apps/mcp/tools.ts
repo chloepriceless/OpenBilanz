@@ -1,0 +1,137 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { z } from 'zod'
+import { execute, type Store } from '../../packages/core/index.ts'
+import {
+  booking,
+  bankRow,
+  invoice,
+  rule,
+  check,
+  account,
+  type State,
+  type Action,
+} from '../../packages/core/schema.ts'
+import { dashboard, cashflow, report } from '../../packages/reporting/index.ts'
+import { balance, missing } from '../../packages/accounting/index.ts'
+import { open } from '../../packages/invoices/index.ts'
+import { deadlines, estimate } from '../../packages/tax/index.ts'
+import { authorize, type Actor } from '../../packages/permissions/index.ts'
+
+const filters = z.strictObject({
+  search: z.string().max(120).optional(),
+  account: account.optional(),
+  month: z.int().min(1).max(12).optional(),
+})
+const page = filters.extend({
+  offset: z.int().nonnegative().default(0),
+  limit: z.int().min(1).max(100).default(50),
+})
+const output = (value: unknown) => ({
+  content: [{ type: 'text' as const, text: JSON.stringify(value) }],
+})
+export function tools(store: Store, actor: Actor) {
+  authorize(actor, 'read')
+  const server = new McpServer({ name: 'openbilanz', version: '3.0.0-alpha.1' })
+  async function read() {
+    const s = await store.read(actor.tenant)
+    check(s, 'Mandant fehlt')
+    return s
+  }
+  function query<T extends z.ZodObject>(
+    name: string,
+    description: string,
+    input: T,
+    run: (s: State, p: z.output<T>) => unknown
+  ) {
+    server.registerTool(
+      name,
+      {
+        description,
+        inputSchema: input as z.ZodObject,
+        annotations: { readOnlyHint: true, openWorldHint: false },
+      },
+      async (args: unknown) => output(run(await read(), input.parse(args)))
+    )
+  }
+  function view(name: string, description: string, run: (s: State) => unknown) {
+    query(name, description, z.strictObject({}), run)
+  }
+  view('get_company', 'Freigegebene Firma und Geschäftsjahr', (s) => ({
+    name: s.company,
+    year: s.year,
+    revision: s.revision,
+  }))
+  view('get_dashboard', 'Kennzahlen in EUR-Cent aus dem Journal', dashboard)
+  view('get_cashflow', 'Monatliche Bankbewegungen in EUR-Cent', cashflow)
+  view('get_balance_sheet', 'Vorläufige Journalbilanz in EUR und nicht zugeordnete Konten', (s) => {
+    const b = balance(s)
+    return { bilanz: b.bilanz, unknown: b.unknown }
+  })
+  view('get_profit_loss', 'Vorläufige Journal-GuV in EUR', (s) => balance(s).guv)
+  view('get_deadlines', 'Berechnete Fristen ohne Erledigungsstatus', deadlines)
+  view('get_tax_estimate', 'Unverbindliche Modellrechnung in EUR', estimate)
+  view('list_open_invoices', 'Offene Posten in EUR-Cent', open)
+  view('check_closing', 'Offene Prüfungen vor dem Monatsabschluss', (s) => ({
+    ...dashboard(s),
+    balanced: balance(s).bilanz.ausgeglichen,
+    closed: s.closed,
+    drafts: s.drafts.length,
+  }))
+  query('list_transactions', 'Journal in EUR-Cent, maximal 100 Treffer je Aufruf', page, (s, f) =>
+    report(s, f).slice(f.offset, f.offset + f.limit)
+  )
+  query('find_missing_documents', 'Fehlende Belegverknüpfungen', page, (s, f) =>
+    report(s, f)
+      .filter(missing)
+      .slice(f.offset, f.offset + f.limit)
+  )
+  query(
+    'create_report',
+    'Kontensalden in EUR-Cent für den gefilterten Zeitraum',
+    filters,
+    (s, f) => balance({ ...s, entries: report(s, f) }).totals
+  )
+  if (actor.role !== 'read') {
+    function propose<T extends z.ZodObject>(
+      name: string,
+      description: string,
+      input: T,
+      build: (p: z.output<T>) => Action
+    ) {
+      server.registerTool(
+        name,
+        {
+          description: description + ' Nur Entwurf. Beträge in EUR-Cent. Keine automatische Freigabe.',
+          inputSchema: input as z.ZodObject,
+          annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        },
+        async (args: unknown) => {
+          const s = await read()
+          const saved = await execute(store, actor, s.revision, build(input.parse(args)))
+          return output({ status: 'zur Prüfung', id: saved.drafts.at(-1)?.id })
+        }
+      )
+    }
+    propose('propose_booking', 'SKR04-Buchung vorschlagen.', booking, (payload) => ({
+      type: 'booking',
+      payload,
+    }))
+    propose(
+      'create_invoice_draft',
+      'Offenen Posten vorbereiten. out = Forderung, in = Verbindlichkeit.',
+      invoice,
+      (payload) => ({ type: 'invoice', payload })
+    )
+    propose('propose_rule', 'Regel für Bankumsätze vorschlagen.', rule, (payload) => ({
+      type: 'rule',
+      payload,
+    }))
+    propose(
+      'import_bank_statement',
+      'Strukturierte Umsätze prüfen lassen.',
+      z.strictObject({ rows: z.array(bankRow).min(1).max(500) }),
+      (p) => ({ type: 'bank', payload: p.rows })
+    )
+  }
+  return server
+}

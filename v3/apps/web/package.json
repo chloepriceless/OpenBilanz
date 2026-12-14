@@ -1,0 +1,5 @@
+{
+  "name": "@openbilanz/web",
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,62 @@
+import { DatabaseSync } from 'node:sqlite'
+import postgres from 'postgres'
+import { drizzle } from 'drizzle-orm/postgres-js'
+import { sql } from 'drizzle-orm'
+import { schema, check } from '../core/schema.ts'
+import type { Store } from '../core/index.ts'
+export type ServerStore = Store & { close(): Promise<void> }
+const ddl =
+  'CREATE TABLE IF NOT EXISTS ob_workspaces(tenant TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)'
+const conflict = 'Daten geändert – bitte aktualisieren'
+export function sqlite(file: string): ServerStore {
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;' + ddl)
+  return {
+    async read(tenant) {
+      const r = db.prepare('SELECT body FROM ob_workspaces WHERE tenant=?').get(tenant)
+      return r ? schema.parse(JSON.parse(String(r.body))) : null
+    },
+    async save(tenant, prev, s) {
+      const body = JSON.stringify(schema.parse(s))
+      const outcome =
+        prev === null
+          ? db
+              .prepare('INSERT OR IGNORE INTO ob_workspaces VALUES(?,?,?)')
+              .run(tenant, s.revision, body)
+          : db
+              .prepare('UPDATE ob_workspaces SET revision=?,body=? WHERE tenant=? AND revision=?')
+              .run(s.revision, body, tenant, prev)
+      check(outcome.changes === 1, conflict)
+    },
+    async close() {
+      db.close()
+    },
+  }
+}
+export async function database(): Promise<ServerStore> {
+  if (!process.env.DATABASE_URL) return sqlite(process.env.OB_DB || 'openbilanz.sqlite')
+  const client = postgres(process.env.DATABASE_URL, { max: 5 })
+  const db = drizzle(client)
+  await db.execute(sql.raw(ddl))
+  return {
+    async read(tenant) {
+      const [row] = await db.execute(sql`SELECT body FROM ob_workspaces WHERE tenant=${tenant}`)
+      return row ? schema.parse(JSON.parse(String(row.body))) : null
+    },
+    async save(tenant, prev, s) {
+      const body = JSON.stringify(schema.parse(s))
+      const outcome =
+        prev === null
+          ? await db.execute(
+              sql`INSERT INTO ob_workspaces VALUES(${tenant},${s.revision},${body}) ON CONFLICT DO NOTHING RETURNING revision`
+            )
+          : await db.execute(
+              sql`UPDATE ob_workspaces SET revision=${s.revision},body=${body} WHERE tenant=${tenant} AND revision=${prev} RETURNING revision`
+            )
+      check(outcome.length === 1, conflict)
+    },
+    async close() {
+      await client.end()
+    },
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "name": "@openbilanz/server",
+  "type": "module",
+  "private": true
+}

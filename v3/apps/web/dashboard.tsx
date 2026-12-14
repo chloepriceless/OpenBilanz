@@ -1,0 +1,165 @@
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Landmark,
+  ChartSpline,
+  Wallet,
+  Inbox,
+  Paperclip,
+  ReceiptText,
+  ArrowRightLeft,
+  ChevronRight,
+  Clock3,
+} from 'lucide-react'
+import { lazy, Suspense } from 'react'
+import { dashboard } from '../../packages/reporting/index.ts'
+import { deadlines } from '../../packages/tax/index.ts'
+import { day, money, Jump } from '../../packages/ui/index.tsx'
+import type { State, Entry } from '../../packages/core/schema.ts'
+const Chart = lazy(() => import('./chart.tsx'))
+export function Dashboard({
+  s,
+  go,
+  choose,
+  details,
+  widgets,
+}: {
+  s: State
+  go: (page: string) => void
+  choose: (m: number) => void
+  details: (e: Entry) => void
+  widgets: string[]
+}) {
+  const k = dashboard(s),
+    recent = s.entries
+      .slice()
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 5)
+  const tasks = [
+    { icon: Inbox, n: s.drafts.length, h: 'Entwürfe prüfen', page: 'Posteingang', tone: 'green' },
+    { icon: ArrowRightLeft, n: k.unmatched, h: 'Bankumsätze zuordnen', page: 'Bank', tone: 'blue' },
+    { icon: Paperclip, n: k.missing, h: 'Belege ergänzen', page: 'Fehlende Belege', tone: 'amber' },
+    { icon: ReceiptText, n: k.overdue, h: 'Überfällige Posten', page: 'Rechnungen', tone: 'rose' },
+  ]
+  return (
+    <>
+      <div className="metrics">
+        {[
+          { label: 'Bankguthaben', hint: 'Bank · 1800', amount: k.cash, icon: Landmark, page: 'Bank' },
+          {
+            label: 'Umsatzerlöse',
+            hint: 'Geschäftsjahr ' + s.year,
+            amount: k.revenue,
+            icon: ChartSpline,
+            page: 'Auswertungen',
+          },
+          {
+            label: 'Jahresergebnis',
+            hint: 'Vorläufig · aus dem Journal',
+            amount: k.profit,
+            icon: Wallet,
+            page: 'Abschluss',
+          },
+        ].map((v, i) => (
+          <button className={'metric card m' + i} key={v.label} onClick={() => go(v.page)}>
+            <div className="row">
+              <span className="flex items-center gap-2">
+                <v.icon />
+                {v.label}
+              </span>
+              <ArrowUpRight />
+            </div>
+            <strong>{money(v.amount)}</strong>
+            <small>{v.hint}</small>
+          </button>
+        ))}
+      </div>
+      <div className="dashboard">
+        <div className="stack">
+          {widgets.includes('Verlauf') && (
+            <section>
+              <div className="row">
+                <h2>Zahlungsfluss</h2>
+                <span className="badge">{s.year} · EUR</span>
+              </div>
+              <div className="legend">
+                <span>Eingänge</span>
+                <span>Ausgänge</span>
+              </div>
+              <Suspense fallback={<p>Verlauf wird geladen …</p>}>
+                <Chart s={s} choose={choose} />
+              </Suspense>
+            </section>
+          )}
+          {widgets.includes('Journal') && (
+            <section>
+              <div className="row">
+                <h2>Letzte Buchungen</h2>
+                <Jump text="Alle anzeigen" onClick={() => go('Journal')} />
+              </div>
+              {recent.map((e) => (
+                <button key={e.id} className="listline" onClick={() => details(e)}>
+                  <span className={'ico ' + (e.debit === '1800' ? 'green' : 'blue')}>
+                    {e.debit === '1800' ? <ArrowDownLeft /> : <ArrowUpRight />}
+                  </span>
+                  <span>
+                    <b>{e.text}</b>
+                    <small>
+                      {day(e.date)} · {e.debit} an {e.credit}
+                    </small>
+                  </span>
+                  <b>{money(e.cents)}</b>
+                </button>
+              ))}
+              {!recent.length && <p>Noch keine Buchungen.</p>}
+            </section>
+          )}
+        </div>
+        <div className="stack">
+          <section>
+            <div className="row">
+              <h2>Zu erledigen</h2>
+              <span className="pill">{tasks.reduce((a, t) => a + t.n, 0)}</span>
+            </div>
+            {tasks.map((t) => (
+              <button className="listline" key={t.page} onClick={() => go(t.page)}>
+                <span className={'ico ' + t.tone}>
+                  <t.icon />
+                </span>
+                <b>{t.h}</b>
+                <span>{t.n}</span>
+                <ChevronRight />
+              </button>
+            ))}
+            <Jump text="Zum Posteingang" onClick={() => go('Posteingang')} />
+          </section>
+          {widgets.includes('Termine') && (
+            <section>
+              <div className="row">
+                <h2>Nächste Termine</h2>
+                <Clock3 />
+              </div>
+              {deadlines(s)
+                .slice(0, 3)
+                .map((d, i) => (
+                  <button className="listline" key={i} onClick={() => go('Abschluss')}>
+                    <span className="datebox">
+                      {d.frist.slice(8)}
+                      <small>
+                        {new Date(d.frist + 'T12:00:00').toLocaleString('de-DE', { month: 'short' })}
+                      </small>
+                    </span>
+                    <span>
+                      <b>{d.titel}</b>
+                      <small>{day(d.frist)}</small>
+                    </span>
+                  </button>
+                ))}
+              <p>Orientierungswerte ohne Erledigungsstatus.</p>
+            </section>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}

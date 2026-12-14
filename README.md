@@ -4,6 +4,8 @@
 
 # OpenBilanz
 
+> **OpenBilanz 3.0 in Entwicklung** · [Vorschau mit Beispieldaten](https://openbilanz.de/v3/) · [Einrichtung, MCP und Migrationshinweise](v3/README.md). Die Alpha verwendet einen eigenen Speicher. Die folgende Dokumentation gilt für die bisherige Anwendung.
+
 **Lokales Open-Source-Tool zur Vorbereitung von Eröffnungsbilanz und
 Jahresabschluss einer GmbH — nach HGB, mit E-Bilanz-Export und Validierung
 gegen die amtliche Taxonomie. Nachvollziehbar, lokal und prüfbar.**

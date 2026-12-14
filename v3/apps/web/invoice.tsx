@@ -1,0 +1,117 @@
+import { useState } from 'react'
+import { Button, download } from '../../packages/ui/index.tsx'
+import { today, cents, check, type State } from '../../packages/core/schema.ts'
+import legacy from '../../packages/accounting/legacy.cjs'
+export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number] }) {
+  const [error, warn] = useState('')
+  return (
+    <details>
+      <summary>Rechnungsentwurf als UBL-XML</summary>
+      <p>
+        Eine Position in EUR. Bitte prüfe den Entwurf vor der Weiterverwendung. Die Anschriften werden
+        nur in die Datei übernommen.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          try {
+            const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+            const own = {
+              name: s.company,
+              strasse: f.street,
+              plz: f.zip,
+              ort: f.city,
+              land: 'DE',
+              stNr: f.tax,
+              email: f.email,
+              telefon: f.phone,
+              ansprechpartner: f.name,
+              bank: { iban: f.iban },
+            }
+            const inv = {
+              nummer: f.number,
+              datum: f.date,
+              leistungsdatum: f.service,
+              art: 'RECHNUNG',
+              faelligkeit: i.due,
+              leitwegId: f.ref,
+              kundeSnapshot: {
+                name: i.customer,
+                strasse: f.clientStreet,
+                plz: f.clientZip,
+                ort: f.clientCity,
+                email: f.clientEmail,
+                land: 'DE',
+              },
+              positionen: [
+                {
+                  bezeichnung: i.description,
+                  menge: 1,
+                  einheit: 'C62',
+                  einzelpreis: cents(f.net) / 100,
+                  ustSatz: Number(f.rate),
+                },
+              ],
+              besonderheit: 'NORMAL',
+            }
+            const validation = legacy.ubl.pruefe(inv, own)
+            check(validation.ok, validation.fehler.join(' · '))
+            check(
+              Math.round(100 * legacy.ubl.summen(inv).brutto) === i.cents,
+              'Bruttobetrag stimmt nicht mit dem offenen Posten überein.'
+            )
+            download(legacy.ubl.render(inv, own), 'Entwurf-' + f.number + '.xml', 'application/xml')
+            warn('')
+          } catch (e) {
+            warn(e instanceof Error && e.name !== 'ZodError' ? e.message : 'Eingaben prüfen')
+          }
+        }}
+      >
+        <div className="pair">
+          {[
+            ['number', 'Nummer'],
+            ['date', 'Rechnungsdatum'],
+            ['service', 'Leistungsdatum'],
+            ['net', 'Nettobetrag in EUR'],
+            ['rate', 'USt in %'],
+            ['ref', 'Kundenreferenz'],
+            ['street', 'Eigene Straße'],
+            ['zip', 'PLZ'],
+            ['city', 'Ort'],
+            ['name', 'Ansprechpartner'],
+            ['phone', 'Telefon'],
+            ['email', 'E-Mail'],
+            ['iban', 'IBAN'],
+            ['tax', 'Steuernummer'],
+            ['clientStreet', 'Kundenanschrift'],
+            ['clientZip', 'PLZ Kunde'],
+            ['clientCity', 'Ort Kunde'],
+            ['clientEmail', 'E-Mail Kunde'],
+          ].map(([key, title]) => (
+            <label key={key}>
+              {title}
+              <input
+                required
+                name={key}
+                type={
+                  ['date', 'service'].includes(key)
+                    ? 'date'
+                    : key.toLowerCase().includes('email')
+                      ? 'email'
+                      : key === 'rate'
+                        ? 'number'
+                        : 'text'
+                }
+                min={key === 'rate' ? 0 : undefined}
+                max={key === 'rate' ? 100 : undefined}
+                defaultValue={key === 'date' ? today() : ''}
+              />
+            </label>
+          ))}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit">Entwurf herunterladen</Button>
+      </form>
+    </details>
+  )
+}
