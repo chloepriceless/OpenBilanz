@@ -343,6 +343,33 @@ try {
   assert.equal(JSON.parse(strFromU8(archive['Manifest.json'])).period, currentYear + '-01')
   assert.ok(data.equals(archive['Belege/1.pdf']))
   assert.equal(Object.keys(archive).filter((k) => k.startsWith('Belege/')).length, 1)
+  const audit = page.waitForEvent('download')
+  await click('Prüfungspaket herunterladen')
+  const download = await audit
+  assert.equal(download.suggestedFilename(), 'OpenBilanz-GoBD-' + currentYear + '.zip')
+  const pack = unzipSync(await readFile(await download.path()))
+  assert.ok(data.equals(pack['Belege/000001.pdf']))
+  assert.ok(strFromU8(pack['Belegverzeichnis.html']).includes('href="Belege/000001.pdf"'))
+  assert.ok(strFromU8(pack['Journal.csv']).includes('Belege/000001.pdf'))
+  const tables = await page.evaluate((xml) => {
+    const parsed = new DOMParser().parseFromString(xml, 'application/xml')
+    if (parsed.querySelector('parsererror')) throw Error('XML ungültig')
+    return Array.from(parsed.querySelectorAll('Table'), (t) => ({
+      path: t.querySelector('URL')!.textContent!,
+      fields: Array.from(
+        t.querySelectorAll('VariablePrimaryKey > Name, VariableColumn > Name'),
+        (n) => n.textContent
+      ).join(';'),
+      skip: Number(t.querySelector('SkipNumBytes')!.textContent),
+    }))
+  }, strFromU8(pack['index.xml']))
+  assert.deepEqual(
+    tables.map((t) => t.path).sort(),
+    Object.keys(pack)
+      .filter((k) => k.endsWith('.csv'))
+      .sort()
+  )
+  for (const t of tables) assert.equal(strFromU8(pack[t.path].slice(0, t.skip)), t.fields + '\r\n')
   await click('Aufgaben')
   await field('Aufgabe').fill('Unterlagen prüfen')
   await click('Aufgabe hinzufügen')

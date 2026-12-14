@@ -1,0 +1,56 @@
+import type { State } from '../core/schema.ts'
+import { incomeReport, trips } from './business.ts'
+
+function legacyHashes(s: State) {
+  const hashes = new Map<string, string>()
+  const seen = new Set<string>()
+  const rows = s.original?.closing.buchungen
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      const hash = row?.beleg?.sha256
+      if (typeof row?.id !== 'string') continue
+      if (seen.has(row.id)) {
+        hashes.delete(row.id)
+        continue
+      }
+      seen.add(row.id)
+      if (typeof hash === 'string' && /^[a-f0-9]{64}$/i.test(hash))
+        hashes.set(row.id, hash.toLowerCase())
+    }
+  }
+  return hashes
+}
+
+export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()) {
+  const year = s.year + '-'
+  const entries = s.entries.filter((e) => e.date.startsWith(year))
+  const drives = trips(s).filter((d) => d.kind === 'Geschäftlich' && d.date.startsWith(year))
+  const legacy = legacyHashes(s)
+  const byHash = new Map(s.documents.map((d) => [d.hash, d.id]))
+  const ids = new Set(s.documents.map((d) => d.id))
+  const rows = entries.map((e) => {
+    const hash = e.legacyId ? legacy.get(e.legacyId) : undefined
+    const document = e.document ?? (hash ? byHash.get(hash) : undefined)
+    return { e, document, hash }
+  })
+  const linked = new Set<string>()
+  for (const row of [...rows, ...drives]) if (row.document) linked.add(row.document)
+  const broken = Array.from(linked).filter((id) => !ids.has(id))
+  const documents = s.documents.filter((d) => linked.has(d.id) || extras.has(d.id))
+  const unlinked = s.documents.filter((d) => !linked.has(d.id))
+  const missing = rows.filter(({ e, document }) => !document && !e.reversalOf)
+  const income = s.profile === 'solo' ? incomeReport(s) : undefined
+  return {
+    rows,
+    drives,
+    linked,
+    broken,
+    documents,
+    unlinked,
+    missing,
+    income,
+    pdfs: documents.filter((d) => d.mime === 'application/pdf').length,
+    unlocked: entries.filter((e) => !e.locked).length,
+  }
+}
+export type AuditSelection = ReturnType<typeof auditSelection>

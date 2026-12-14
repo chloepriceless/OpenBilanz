@@ -2632,3 +2632,23 @@ nav .draft-jump {
     grid-column: 2;
   }
 }
+.audit-export {
+  overflow-wrap: anywhere;
+}
+.audit-export summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.audit-export ul {
+  max-height: 14rem;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.audit-export li {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.audit-export .handover strong {
+  display: block;
+}

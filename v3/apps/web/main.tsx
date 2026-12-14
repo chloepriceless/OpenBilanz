@@ -628,6 +628,9 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             />
           ) : page === 'Kanzlei' ? (
             <Advisor
+              key={JSON.stringify([scope, s.company, s.year])}
+              owner={actor.role === 'owner'}
+              archive={() => go('Belege')}
               s={s}
               month={month}
               close={(m) => {

@@ -22,7 +22,7 @@ Beim Wechsel zu einer anderen Seite bleibt deine Eingabe erhalten. Klicke links 
 | Eigene Firma einrichten | [Profil wählen](HANDBUCH.md#eigene-firma) · [Sicherung importieren](BETRIEB.md#sicherung-und-migration) |
 | Preise kalkulieren | [Warenkorb und PDF](HANDBUCH.md#warenkorb-importieren) · [Marge und Rabatt](HANDBUCH.md#materialpreise) · [Anfahrt](HANDBUCH.md#arbeitszeit-und-anfahrt) |
 | Auftrag abwickeln | [Zeiten und Abschläge](HANDBUCH.md#aufträge) · [Einkauf und Lager](HANDBUCH.md#einkauf-und-lager) · [Zahlungen](HANDBUCH.md#zahlungen-und-mahnwesen) |
-| Buchhaltung vorbereiten | [Bank und Belege](HANDBUCH.md#bank-und-belege) · [Monatsabschluss](HANDBUCH.md#monatsabschluss) · [Kanzlei](HANDBUCH.md#kanzlei-und-jahreswechsel) |
+| Buchhaltung vorbereiten | [Bank und Belege](HANDBUCH.md#bank-und-belege) · [Monatsabschluss](HANDBUCH.md#monatsabschluss) · [Kanzlei](HANDBUCH.md#kanzlei-und-jahreswechsel) · [Prüfungsexport mit PDFs](HANDBUCH.md#gobd-prüfungsexport) |
 | Verschlüsselt arbeiten | [Lokaler Tresor](https://openbilanz.de/app/?tresor) · [Hosting und Desktop im Pilotbetrieb](HOSTING.md) |
 | Technik einrichten | [Server](BETRIEB.md#lokaler-server) · [Docker](BETRIEB.md#docker) · [MCP und API](BETRIEB.md#mcp-und-api) · [Zugänge](BETRIEB.md#zugänge-und-rollen) |
 

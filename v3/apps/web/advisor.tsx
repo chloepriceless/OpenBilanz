@@ -1,3 +1,4 @@
+import { AuditExport } from './audit.tsx'
 import { useState } from 'react'
 import { Download, FileArchive, ShieldCheck } from 'lucide-react'
 import { Button, download, Jump } from '../../packages/ui/index.tsx'
@@ -7,10 +8,14 @@ import { advisorZip, selection } from '../../packages/reporting/advisor.ts'
 export function Advisor({
   s,
   month,
+  owner,
+  archive,
   close,
 }: {
   s: State
   month: number
+  owner: boolean
+  archive: () => void
   close: (month: number) => void
 }) {
   const [selected, select] = useState(month),
@@ -40,7 +45,7 @@ export function Advisor({
     <div className="dashboard">
       <section className="stack">
         <div className="row">
-          <h2>Übergabe vorbereiten</h2>
+          <h2>Kanzleipaket vorbereiten</h2>
           <FileArchive />
         </div>
         <label>
@@ -128,6 +133,7 @@ export function Advisor({
         </small>
       </section>
       <div className="stack">
+        {owner && <AuditExport s={s} archive={archive} />}
         <section>
           <div className="row">
             <h2>Monatlicher Abruf</h2>

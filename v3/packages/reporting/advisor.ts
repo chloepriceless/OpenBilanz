@@ -13,13 +13,26 @@ export function selection(s: State, month: number) {
   const seals = s.seals.filter((x) => !month || x.month === month)
   return { scope, entries, documents, seals, missingCount: entries.filter(missing).length }
 }
-async function sha256(data: Uint8Array) {
+export async function sha256(data: Uint8Array) {
   const hash = await crypto.subtle.digest('SHA-256', data.slice())
   return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('')
 }
 const table = (header: string, rows: string[][]) =>
   strToU8('\uFEFF' + [header, ...rows.map((row) => row.map(cell).join(';'))].join('\r\n'))
 const euro = (cents: number) => (cents / 100).toFixed(2).replace('.', ',')
+export async function originalBytes(doc: State['documents'][number]) {
+  let bytes: Uint8Array
+  try {
+    bytes = Uint8Array.from(atob(doc.base64), (c) => c.charCodeAt(0))
+  } catch {
+    throw Error('Beleg nicht lesbar · ' + doc.name)
+  }
+  check(
+    bytes.length && (await sha256(bytes)) === doc.hash,
+    'Prüfsumme eines Belegs stimmt nicht · ' + doc.name
+  )
+  return bytes
+}
 export async function advisorZip(
   s: State,
   month: number,
@@ -58,9 +71,7 @@ export async function advisorZip(
     if (options.attachments) {
       const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[doc.mime]
       path = 'Belege/' + (index.length + 1) + '.' + ext
-      const bytes = Uint8Array.from(atob(doc.base64), (c) => c.charCodeAt(0))
-      check((await sha256(bytes)) === doc.hash, 'Prüfsumme eines Belegs stimmt nicht')
-      files[path] = bytes
+      files[path] = await originalBytes(doc)
     }
     index.push([id, doc.hash, path])
   }

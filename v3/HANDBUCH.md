@@ -8,7 +8,7 @@
 | Verkaufen | [Angebot und Rechnung](#vom-angebot-zur-rechnung) · [Warenkorb](#warenkorb-importieren) · [Zahlungen](#zahlungen-und-mahnwesen) |
 | Kalkulieren | [Material](#materialpreise) · [Arbeitszeit und Anfahrt](#arbeitszeit-und-anfahrt) |
 | Betrieb | [Aufträge](#aufträge) · [Einkauf und Lager](#einkauf-und-lager) · [Planung und EÜR](#planung-und-eür) |
-| Buchhaltung | [Bank und Belege](#bank-und-belege) · [Monatsabschluss](#monatsabschluss) · [Kanzlei und Jahreswechsel](#kanzlei-und-jahreswechsel) |
+| Buchhaltung | [Bank und Belege](#bank-und-belege) · [Monatsabschluss](#monatsabschluss) · [Kanzlei und Jahreswechsel](#kanzlei-und-jahreswechsel) · [GoBD-Prüfungsexport](#gobd-prüfungsexport) |
 | Hilfe | [KI-Assistent](#ki-assistent) · [Sicherung](BETRIEB.md#sicherung-und-migration) · [Fehlerbericht](#fehlerbericht) · [Funktionsgrenzen](#funktionsgrenzen) |
 
 ## Eigene Firma
@@ -227,6 +227,28 @@ Im Beispiel ergeben Material für 87,30 €, Arbeitszeit für 150 € und Anfahr
 3. **Prüfnachweis** speichert eine JSON-Datei mit den Buchungstexten. Getrennt und vertraulich aufbewahren. **Gespeicherten Nachweis vergleichen** prüft die Datei gegen den aktuellen Stand. Die SHA-256-Kette umfasst die Journalfelder, den Stornobezug, den vorherigen Hash und die Festschreibungsdaten. Belege, Zuordnungen und sonstige Stammdaten sind nicht Bestandteil der Kette. Bei vollständigem Zugriff auf den Speicher lässt sich die Kette neu berechnen. Es gibt keine externe Signatur oder revisionssichere Archivierung.
 4. **Journal → Buchungsdetails → Buchung stornieren** erzeugt eine Gegenbuchung mit Datum und Begründung. Das Datum darf frühestens auf das Originaldatum fallen und muss im selben Geschäftsjahr in einem offenen Monat liegen. Verknüpfte Bankumsätze und Zahlungen lassen sich noch nicht direkt stornieren. Im Zahlungsfluss werden beide Seiten eines Stornos ausgeblendet. Journal und DATEV-Export behalten beide Buchungen in ihren jeweiligen Monaten.
 5. **DATEV-Export** erzeugt für den gewählten Monat einen EXTF-Buchungsstapel in UTF-8. OpenBilanz 3 verwendet den bisherigen Exportkern, begrenzt Texte auf 60 Zeichen und enthält keine Belegdateien. Ein Import in der Kanzleisoftware wurde noch nicht geprüft.
+
+## GoBD-Prüfungsexport
+
+**Kanzlei → GoBD-Prüfungsexport → Prüfungspaket herunterladen** erstellt ein ZIP für eine Firma und ein Geschäftsjahr. Die Funktion steht der Inhaberrolle zur Verfügung. Die Monatsauswahl des Kanzleipakets und der monatliche Kanzleizugang bleiben davon unabhängig.
+
+1. Öffne das angeforderte Geschäftsjahr. Prüfe Buchungen ohne eigene Datei, offene Festschreibungen und im Einzelprofil die Zuordnungen der EÜR. Mit **Belege prüfen** kommst du ins Archiv.
+2. Verknüpfte Originaldateien aus Buchungen und Geschäftsfahrten sind automatisch enthalten. Weitere Dateien kannst du einzeln oder zusammen auswählen. Auch bei mehreren Buchungen wird ein Beleg nur einmal gespeichert.
+3. Lade das ZIP herunter, entpacke es vollständig und öffne `Belegverzeichnis.html`. Klicke den Dateinamen neben einer Buchung an. Prüfe den Inhalt vor der Weitergabe. Das ZIP enthält personenbezogene Daten im Klartext, auch beim Export aus dem Tresor. Verwende einen geschützten Übertragungsweg.
+4. Für weitere Geschäftsjahre wiederhole die Schritte im jeweiligen Arbeitsbereich. Wenn nur ein Monat oder ein Teil der Daten angefordert wurde, gib kein ungeprüftes Jahrespaket weiter.
+
+| Bestandteil | Inhalt |
+| --- | --- |
+| `Belege/` und `Belege.csv` | Unveränderte PDFs, JPEGs und PNGs mit Originalname, Beleg-ID, relativem Pfad und SHA-256. Die generierten Dateinamen verhindern Kollisionen. |
+| `Rechnungskopien/` | Neu gerenderte PDFs aus dem gespeicherten Stand ausgestellter Rechnungen. Übermittelte Originale und externe E-Rechnungs-XML gesondert bereithalten. |
+| `index.xml` und `OpenBilanz.dtd` | Tabellenbeschreibung mit Feldtypen und Verknüpfungen nach dem GDPdU-Beschreibungsstandard. Die lokale DTD beschreibt das verwendete Teilprofil. Kein bestätigter IDEA-Import. |
+| CSV-Tabellen | Journal einschließlich Stornos, Kontensummen, zugeordnete Bankumsätze, Anlagen, geschäftliche Fahrten, Rechnungen, Positionen, Zahlungen und ein Protokollauszug mit direkt zuordenbaren Referenzen. Nur vorhandene Tabellen werden ausgegeben. |
+| `EUER.csv` und `EUERSummen.csv` | Im Einzelprofil die [EÜR-Arbeitsübersicht](#planung-und-eür) mit Einzelzuordnungen und Summen. Ungeklärte Fälle bleiben außerhalb des Ergebnisses. |
+| `Nachweise/` und `Manifest.json` | Vorhandene Festschreibungsnachweise sowie Prüfsummen aller übrigen Paketdateien. Ein fehlender verknüpfter Beleg oder eine abweichende Dateiprüfsumme stoppt den Export. |
+
+**Übernahme aus V2** · Eine alte Buchung kann lediglich den Dateinamen und den SHA-256-Wert enthalten. Lade das aufbewahrte Original unter **Belege** hoch. Bei identischer Prüfsumme und eindeutiger Alt-ID kann der Export den Beleg zuordnen. Ohne Datei bleibt der Hinweis im Journal sichtbar.
+
+Die [Hinweise des BMF zur Datenüberlassung](https://ao.bundesfinanzministerium.de/ao/2025/Anhaenge/BMF-Schreiben-und-gleichlautende-Laendererlasse/Anhang-33/anlage.html) erläutern die Strukturinformationen. Welche Unterlagen im Einzelfall erforderlich sind, richtet sich nach der Prüfungsanforderung. Prüfe auch Vorsysteme, weitere Originale und Verfahrensdokumentation. Ein ZIP allein belegt keine GoBD-Konformität.
 
 ## Kanzlei und Jahreswechsel
 

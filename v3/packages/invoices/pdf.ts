@@ -30,6 +30,7 @@ async function load(path: string) {
   check(response.ok, 'Schrift nicht verfügbar')
   return new Uint8Array(await response.arrayBuffer())
 }
+export const loadFonts = () => Promise.all([load('regular'), load('bold')])
 export function quotePDF(
   q: import('./quotes.ts').Quote,
   s: import('../core/schema.ts').State,
@@ -105,9 +106,7 @@ export async function makePDF(
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
   const [normal, bold] = await Promise.all(
-    (fonts ?? (await Promise.all([load('regular'), load('bold')]))).map((data) =>
-      doc.embedFont(data, { subset: true })
-    )
+    (fonts ?? (await loadFonts())).map((data) => doc.embedFont(data, { subset: true }))
   )
   const chars = new Set(normal.getCharacterSet())
   const paper = l.stationery
