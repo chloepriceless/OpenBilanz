@@ -173,6 +173,14 @@ export async function snapshot(
   }
   return { ...h, data: await seal(secret, header(p.org, h), JSON.stringify(parsed)) }
 }
+export async function describeSnapshot(p: Principal, file: Snapshot, access: Grant[]) {
+  const secret = await fileKey(p, file, access)
+  const value = JSON.parse(await unseal(secret, header(p.org, file), file.data))
+  const data = value.storage === 'objects-v1' ? value.state : value
+  if (typeof data.company !== 'string' || !Number.isInteger(data.year))
+    throw Error('Ungültiger Arbeitsstand.')
+  return { company: data.company as string, year: data.year as number }
+}
 export async function readSnapshot(
   p: Principal,
   file: Snapshot,

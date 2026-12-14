@@ -151,3 +151,48 @@ it('reconciles exact text and amount only with an unambiguous counterparty and f
   s.bank.push({ ...s.bank[0], id: 'b2' })
   expect(automatic(s, 1).matches).toHaveLength(0)
 })
+it('lists a 1301-receipt company without loading originals and batches transfers', async () => {
+  const mem = new Map()
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => mem.set(k, v),
+  })
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const access = new Access(db, 'admin.example.org')
+    const { org } = organization(name, plan)
+    const key = randomKey(),
+      owner = org.users[0]
+    owner.verifier = (await signer(key, name, owner.uid)).verifier
+    db.save(org)
+    const calls: string[] = []
+    const vault = new Vault(
+      { org: name, key, owner: true, uid: owner.uid, author: owner.verifier },
+      async <T>(op: string, args = {}) => {
+        calls.push(op)
+        return db.atomic(
+          () => tenant(db, access, db.get(name)!, owner, op, JSON.parse(JSON.stringify(args))) as T
+        )
+      }
+    )
+    const s = empty('Viele Belege', 2026)
+    for (let i = 0; i < 1301; i++)
+      s.documents.push({
+        id: 'doc-' + i,
+        name: 'Test.pdf',
+        mime: 'application/pdf',
+        text: '',
+        ...receiptBytes('beleg' + i),
+      })
+    const head = await vault.commit(s)
+    expect(calls.filter((c) => c === 'uploadObjects')).toHaveLength(21)
+    expect(await vault.describe(head)).toEqual({ company: s.company, year: s.year })
+    expect(calls).not.toContain('readObjects')
+    expect((await vault.load(head)).documents).toEqual(s.documents)
+    expect(calls.filter((c) => c === 'readObjects')).toHaveLength(21)
+    db.verify()
+  } finally {
+    db.close()
+    vi.unstubAllGlobals()
+  }
+}, 60000)

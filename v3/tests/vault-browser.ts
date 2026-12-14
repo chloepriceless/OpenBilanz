@@ -8,6 +8,8 @@ import { resolve } from 'node:path'
 import { strict as assert } from 'node:assert'
 import { Storage, organization } from '../apps/hosting/storage.ts'
 import { hosting } from '../apps/hosting/server.ts'
+process.env.OB_PUBLIC_IPV4 = '192.0.2.22'
+process.env.OB_CUSTOMER_IPV6 = '2001:db8:0:1:b13:'
 const db = new Storage(':memory:', randomBytes(32))
 const admin = organization('verwaltung.localhost', { status: 'active', paidThrough: '', cents: 0 })
 db.save(admin.org)
@@ -85,8 +87,27 @@ try {
     .then((v) => v.split(':')[0])
   assert.match(domain, /^k-[0-9a-f]{32}\.localhost$/)
   const code = await provider.locator('.vk-secret code').innerText()
+  const tail = domain.split('.')[0].slice(-12).match(/.{4}/g)!.join(':')
+  await provider.getByText('Einrichtung · DNS und Zugang').waitFor()
+  const zone = provider.waitForEvent('download')
+  await click(provider, 'DNS-Datei')
+  const rows = await readFile(await (await zone).path(), 'utf8')
+  assert.equal(
+    rows,
+    domain + '. 300 IN A 192.0.2.22\n' + domain + '. 300 IN AAAA 2001:db8:0:1:b13:' + tail + '\n'
+  )
+  assert.ok(!rows.includes(code))
+  console.log('DNS-Datei für Kunden mit übereinstimmender IPv6 und ohne Einmalcode OK')
   const owner = await page(domain)
   const key = await enroll(owner, code)
+  await owner.getByText('Hosting und Tarif', { exact: true }).click()
+  await click(owner, 'Tarifwechsel anfragen')
+  await owner.getByText('Angefragt · Business', { exact: true }).waitFor()
+  assert.equal(db.get(domain)?.request?.name, 'Business')
+  await click(owner, 'Anfrage zurückziehen')
+  await owner.getByRole('button', { name: 'Tarifwechsel anfragen' }).waitFor()
+  assert.equal(db.get(domain)?.request, undefined)
+  await owner.getByText('Hosting und Tarif', { exact: true }).click()
   await owner.getByText('Netzwerkzugriff', { exact: true }).click()
   const ranges = owner.getByLabel('Erlaubte IP-Adressen und Netze')
   await owner.locator('.vk-source b').waitFor()

@@ -237,6 +237,33 @@ export function tenant(
       persist()
       return {}
     }
+    case 'uploadObjects': {
+      own()
+      const { items } = z
+        .strictObject({ items: z.array(cipher.max(9000000)).min(1).max(64) })
+        .parse(args)
+      const ids = items.map((data) => db.upload(name, data))
+      requireThat(db.bytes(name) <= 1024 ** 3, 413)
+      return { ids }
+    }
+    case 'readObjects': {
+      const { box, version, refs } = z
+        .strictObject({ box: id, version: seq, refs: z.array(opaque).min(1).max(64) })
+        .parse(args)
+      const current = org.files.find((f) => f.box === box)
+      requireThat(current && allowed(current, user) && (user.owner || version === current.seq))
+      const data: string[] = []
+      let size = 0
+      for (const ref of refs) {
+        requireThat(db.linked(name, box, version, ref))
+        const body = db.object(name, ref)
+        requireThat(body, 404)
+        if (size + body.length > 14000000) break
+        size += body.length
+        data.push(body)
+      }
+      return { data }
+    }
     case 'uploadObject': {
       own()
       const { data } = z.strictObject({ data: cipher.max(9000000) }).parse(args)
@@ -248,7 +275,7 @@ export function tenant(
       const { box, version, ref } = z.strictObject({ box: id, version: seq, ref: opaque }).parse(args)
       const current = org.files.find((f) => f.box === box)
       requireThat(current && allowed(current, user) && (user.owner || version === current.seq))
-      requireThat(db.read(name, box, version)?.refs?.includes(ref))
+      requireThat(db.linked(name, box, version, ref))
       const data = db.object(name, ref)
       requireThat(data, 404)
       return { data }
@@ -336,7 +363,11 @@ export function tenant(
       }
       org.files = org.files.filter((f) => f !== p).concat(next)
       db.put(name, s)
-      requireThat(db.bytes(name) <= 1024 ** 3, 413)
+      const reserve =
+        grants && p && p.grants.some((g) => !grants.some((x) => x.uid === g.uid))
+          ? 0
+          : db.rotationSpace(name, org.files)
+      requireThat(db.bytes(name) + reserve <= 1024 ** 3, 413)
       persist()
       return { digest: next.digest }
     }

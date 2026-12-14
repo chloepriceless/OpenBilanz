@@ -165,6 +165,17 @@ export class Storage {
         .get(domain, domain)?.size
     )
   }
+  linked(domain: string, box: string, seq: number, id: string) {
+    return !!this.db
+      .prepare('SELECT 1 FROM object_links WHERE domain=? AND box=? AND seq=? AND id=?')
+      .get(domain, box, seq, id)
+  }
+  rotationSpace(domain: string, files: Pointer[]) {
+    const q = this.db.prepare(
+      'SELECT coalesce(sum(length(o.body)),0) AS size FROM object_links l JOIN objects o ON o.domain=l.domain AND o.id=l.id WHERE l.domain=? AND l.box=? AND l.seq=?'
+    )
+    return Math.max(0, ...files.map((p) => Number(q.get(domain, p.box, p.seq)?.size))) + 25000000
+  }
   upload(domain: string, data: string) {
     const id = hash(data)
     this.db

@@ -63,7 +63,7 @@ export function Hub({
     const failures: Pointer[] = []
     for (const p of state.files) {
       try {
-        const s = await vault.load(p)
+        const s = await vault.describe(p)
         files.push({ p, name: s.company + ' · ' + s.year })
       } catch (e) {
         if (

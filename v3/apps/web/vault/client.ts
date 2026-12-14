@@ -6,6 +6,7 @@ import {
 } from '@simplewebauthn/browser'
 import {
   checkHistory,
+  describeSnapshot,
   signer,
   migrationMac,
   memberKey,
@@ -242,7 +243,13 @@ export class Vault {
     if (update)
       localStorage.setItem(k, JSON.stringify({ seq: p.seq, digest: p.digest, signed: !!p.signature }))
   }
-  async load(p: Pointer, version?: number) {
+  async describe(p: Pointer) {
+    const f = await this.fetchSnapshot(p)
+    const result = await describeSnapshot(this.principal, f, p.grants)
+    await this.pin(p, true)
+    return result
+  }
+  private async fetchSnapshot(p: Pointer, version?: number) {
     const f = await this.call<Snapshot>('read', { box: p.box, version })
     if (f.box !== p.box || f.seq !== (version ?? p.seq))
       throw Error('Stand geändert. Bitte neu öffnen.')
@@ -268,6 +275,27 @@ export class Vault {
         } else if (p.history?.some((h) => h.seq < version)) throw Error('Versionsnachweis fehlt.')
       }
     }
+    return f
+  }
+  async load(p: Pointer, version?: number) {
+    const f = await this.fetchSnapshot(p, version)
+    const batch = new Map<string, string>()
+    const get = async (ref: string) => {
+      if (!batch.has(ref)) {
+        const start = f.refs?.indexOf(ref) ?? -1
+        if (start < 0) throw Error('Belegverweis prüfen.')
+        const refs = f.refs!.slice(start, start + 64)
+        const { data } = await this.call<{ data: string[] }>('readObjects', {
+          box: f.box,
+          version: f.seq,
+          refs,
+        })
+        if (!data.length || data.length > refs.length) throw Error('Unvollständige Belegantwort.')
+        batch.clear()
+        data.forEach((value, i) => batch.set(refs[i], value))
+      }
+      return batch.get(ref)!
+    }
     const state = await readSnapshot(
       this.principal,
       f,
@@ -276,9 +304,7 @@ export class Vault {
         ? undefined
         : {
             cache: this.objectCache,
-            get: async (ref) =>
-              (await this.call<{ data: string }>('readObject', { box: f.box, version: f.seq, ref }))
-                .data,
+            get,
           }
     )
     if (version === undefined) await this.pin(p, true)
@@ -314,6 +340,24 @@ export class Vault {
     if (!this.principal.owner) throw Error('Nur der Inhaber darf speichern.')
     if (prev) await this.pin(prev)
     const cache = new Map(this.objectCache)
+    let size = 0
+    const pending: string[] = [],
+      expected: string[] = []
+    const flush = async () => {
+      if (!pending.length) return
+      const { ids } = await this.call<{ ids: string[] }>('uploadObjects', { items: pending })
+      if (ids.length !== expected.length || ids.some((ref, i) => ref !== expected[i]))
+        throw Error('Belegspeicherung nicht bestätigt.')
+      size = pending.length = expected.length = 0
+    }
+    const put = async (data: string) => {
+      if (pending.length >= 64 || size + data.length > 14000000) await flush()
+      const id = await digest(data)
+      size += data.length
+      pending.push(data)
+      expected.push(id)
+      return id
+    }
     const f = await snapshot(
       this.principal,
       s,
@@ -324,11 +368,12 @@ export class Vault {
         ? undefined
         : {
             cache,
-            put: async (data) => (await this.call<{ id: string }>('uploadObject', { data })).id,
+            put,
           }
     )
     if (!this.local && f.data.length > 24000000)
       throw Error('Arbeitsstand zu groß für das Hosting. Die lokale Kopie bleibt erhalten.')
+    await flush()
     const access = members ? await grants(this.principal, f, members) : undefined
     const next = await pointer(f, access ?? prev?.grants ?? [])
     if (!this.local) {
