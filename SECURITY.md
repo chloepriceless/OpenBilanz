@@ -2,7 +2,7 @@
 
 OpenBilanz verarbeitet steuerlich und wirtschaftlich sensible Daten. Sicherheit
 wird daher ernst genommen — gleichzeitig ist OpenBilanz **Work in Progress** und
-wird **ohne Gewähr** bereitgestellt (siehe [Haftungsausschluss im README](README.md)).
+wird **ohne Gewähr** bereitgestellt (siehe [Haftungsausschluss](docs/openbilanz-2.md#haftungsausschluss)).
 
 ## Unterstützte Versionen
 

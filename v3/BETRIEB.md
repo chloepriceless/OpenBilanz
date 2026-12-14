@@ -1,0 +1,302 @@
+# OpenBilanz 3 · Installation und Schnittstellen
+
+[← Schnellstart](README.md) · [Handbuch](HANDBUCH.md) · [Sicherung und Migration](#sicherung-und-migration) · [MCP und API](#mcp-und-api) · [Tests](#tests)
+
+## Betriebsarten
+
+| Ich möchte … | Start | Daten |
+| --- | --- | --- |
+| sofort ausprobieren | [App öffnen](https://openbilanz.de/app/) | Beispielfirma im Arbeitsspeicher |
+| eine eigene Firma im Browser testen | [Eigene Firma öffnen](HANDBUCH.md#eigene-firma) | IndexedDB im Browserprofil |
+| OpenBilanz auf dem Rechner betreiben | [Lokaler Server](#lokaler-server) oder [Desktop](#desktop) | SQLite |
+| den Dienst privat hosten | [Docker](#docker) | SQLite im Volume oder PostgreSQL |
+| einen Assistenten verbinden | [MCP](#mcp-und-api) | Zugriff auf den ausgewählten Server- oder Datenbankmandanten |
+
+Der Offline-Cache enthält nur Programmdateien. Ein MCP-Client hat keinen Zugriff auf die Daten des Browserprofils. Verwende für den Wechsel eine [Sicherung](#sicherung-und-migration).
+
+## Entwicklung
+
+Für die folgenden Befehle brauchst du Node.js ab 22.16 und pnpm 10.34.10. Beginne im Projektstamm.
+
+```sh
+cd v3
+pnpm install --frozen-lockfile
+pnpm run bundle
+```
+
+Alle weiteren Befehle laufen in `v3/`. Für die Entwicklung der Oberfläche starte `pnpm run dev` und öffne die ausgegebene Adresse. Das Bundle wird auch für den Server, Desktop und Docker benötigt.
+
+## Lokaler Server
+
+Bei bestehenden Installationen den bisherigen Datenbankpfad in `OB_DB` beibehalten, auch wenn die Datei noch `alpha.sqlite` heißt.
+
+Der folgende Test legt eine SQLite-Datenbank mit dem Mandanten `demo` an. Führe die Initialisierung nur einmal aus. Falls `DATABASE_URL` gesetzt ist, prüfe zuerst die ausgewählte Datenbank.
+
+```sh
+export OB_DB="$PWD/openbilanz.sqlite"
+pnpm run manage demo demo
+```
+
+### Testzugang erzeugen
+
+Vor dem Start des lokalen Servers oder von Docker brauchst du einen Zugang für denselben Mandanten. Dieser Befehl erzeugt einen neuen Schlüssel in der aktuellen Shell. Bewahre ihn für spätere Starts geschützt auf.
+
+```sh
+export OB_USERS="$(node -e 'console.log(JSON.stringify([{name:"Inhaber",tenant:"demo",role:"owner",token:crypto.randomUUID()}]))')"
+```
+
+Unter macOS kannst du den erzeugten Schlüssel vor dem Start in die Zwischenablage kopieren.
+
+```sh
+node -e 'process.stdout.write(JSON.parse(process.env.OB_USERS)[0].token)' | pbcopy
+```
+
+Starte den Dienst mit `pnpm start`. Öffne [den lokalen Server](http://127.0.0.1:3300/?server) und füge den Schlüssel unter **Eigener Server** ein. Nach dem Neuladen musst du dich erneut verbinden. Die Datenbank und Sicherungen geschützt aufbewahren. Node kann für SQLite eine Experimentalwarnung ausgeben.
+
+## Desktop
+
+Nach dem Bundle startet `pnpm run desktop` die Electron-Oberfläche mit einem lokalen Dienst auf einem freien Loopback-Port. Ohne Konfiguration wird ein separater Demo-Mandant angelegt. Für den Zugriff auf einen vorhandenen Mandanten `OB_DB` als absoluten SQLite-Pfad und `OB_TENANT` setzen. Keine signierten Installationspakete.
+
+## Docker
+
+Erstelle das [Bundle](#entwicklung) und setze [den Testzugang](#testzugang-erzeugen) in derselben Shell. Docker verwendet einen eigenen Speicher. Für die Beispielfirma im Container genügt dieser Start.
+
+```sh
+OB_DEMO=1 docker compose -p openbilanz-next -f docker/compose.yaml up -d --build
+```
+
+Öffne [127.0.0.1:13330](http://127.0.0.1:13330/?server). Der Dienst bindet nur an die lokale Adresse. Bei einem SSH-Tunnel verwende denselben lokalen Port. SQLite liegt im Volume `next-data`. Für PostgreSQL setze `DATABASE_URL`. Der Wechsel zwischen beiden Speichern kopiert keine Daten. Die Alpha ist für privaten Testbetrieb vorgesehen.
+
+## Sicherung und Migration
+
+### Im Browser
+
+1. **Sichern.** In Version 2 wählst du **Sichern** für die `.obz`-Datei. In Version 3 klickst du im eigenen Arbeitsbereich links oben auf den Firmennamen und wählst unter **Datensicherung** ein eigenes Passwort. Bestätige es und klicke auf **Verschlüsselte Sicherung herunterladen**. Die Datei endet auf `.ob3`. Bewahre das Passwort getrennt auf. Bei Verlust gibt es keinen Generalschlüssel.
+2. **Prüfen.** Öffne in Version 3 den Arbeitsbereich. Trage bei Bedarf das Passwort ein und wähle **OB3, OBZ oder JSON prüfen**.
+3. **Vergleichen.** Wähle Firma und Jahr. Vergleiche Bilanzsummen und Jahresergebnis. Prüfe Abweichungen vor der Übernahme.
+4. **Kopie anlegen.** Klicke auf **Als separate Kopie importieren**. Die ursprüngliche Datei bleibt erhalten.
+
+> **Vertrauliche Daten.** Ein V3-Arbeitsbereich enthält eine Firma und ein Kalenderjahr. Import und Wiederherstellung erzeugen eine neue Kopie. Bestehende Mandanten werden nicht überschrieben. Die Verschlüsselung der OB3-Datei schützt ausschließlich die exportierte Kopie. Der Browser, die Desktop-Datenbank und der private Server arbeiten weiterhin mit lesbaren Daten. Der optionale JSON-Export enthält alle Belege und Daten im Klartext. Die frühere OBZ-Datei einschließlich Passwort geschützt behalten.
+
+### Auf dem Server
+
+`inspect` zeigt die verfügbaren Abschlüsse. Ersetze die `0` beim Wiederherstellen durch den passenden Index und wähle eine freie Mandantenkennung. `backup` schreibt in eine neue Datei.
+
+```sh
+pnpm run manage inspect pruefung /pfad/sicherung.obz
+pnpm run manage restore kopie-2026 /pfad/sicherung.obz 0
+pnpm run manage backup kopie-2026 /pfad/gesichert.json
+pnpm run manage create firma-2027 "Meine GmbH" 2027
+```
+
+Bei ungültigen Kalendertagen zeigt die Browser-Vorschau die betroffenen Zeilen an. Nur für offene Buchungen kann ein Ersatzdatum in der Kopie gewählt werden. Jede Korrektur erscheint im Protokoll. Die CLI sperrt den betroffenen Abschluss. Gültige Abschlüsse derselben Datei bleiben unabhängig verfügbar.
+
+Bei verschlüsselten Dateien `OB_PASSWORD` aus einem Secret-Store bereitstellen und danach entfernen. Der letzte Parameter von restore ist der Index aus inspect. Beim Import eines V2-Abschlusses bleiben der Unternehmensdatensatz und der gewählte Abschluss als Original erhalten. Der Vergleich prüft Bilanzsummen und Jahresergebnis gegenüber der Journalberechnung. Manuelle Bilanzwerte, spezielle Konten und abweichende Geschäftsjahre erfordern besondere Prüfung. Die OBZ-Ausgabe des Originals enthält keine nachträglichen V3-Änderungen.
+
+Ein Einzelunternehmen legst du mit `pnpm run manage create werkstatt "Lena Muster" 2026 solo` an.
+
+<details>
+<summary>Kompatibilität älterer Sicherungen</summary>
+
+Erstelle vor einem Update eine Sicherung. Verwende zum Wiederherstellen möglichst dieselbe oder eine neuere Version. Ältere Daten erhalten keine nachträgliche Festschreibung.
+
+| Enthaltene Daten | Mindestens |
+| --- | --- |
+| Festschreibungsnachweise | Alpha 4 |
+| Erweiterte Regeln | Alpha 6 |
+| Artikel und Rechnungsserien | Alpha 9 |
+| Kalkulation und Anfahrt | Alpha 11 |
+| Kundenkonditionen | Alpha 12 |
+| Aufträge und Angebotskosten | Alpha 13 |
+| Dokumente und Wiedervorlagen | Alpha 14 |
+| Betriebsdaten | Alpha 15 |
+| Einkauf und Inventur | Alpha 16 |
+| Materialpreise mit vier Nachkommastellen | Alpha 17 |
+
+</details>
+
+## Jahreswechsel
+
+Im Browser wird für den Jahreswechsel ein eigener lokaler Arbeitsbereich angelegt. Im Beispielmodus ist der Wechsel flüchtig. Bei Serverbetrieb kann die Inhaberrolle das Folgejahr als V3-JSON herunterladen. Die Datei enthält vertrauliche Daten im Klartext. Alternativ kann die Administration den Wechsel direkt im Server-Speicher durchführen. Der erste Aufruf zeigt die Vorschau. Beim zweiten Aufruf die angezeigte Revision anstelle der Beispielzahl 42 verwenden. Ein bereits belegtes Ziel oder ein veralteter Quellstand bricht den Vorgang ab.
+
+```sh
+pnpm run manage rollover firma-2026
+pnpm run manage rollover firma-2026 firma-2027 42
+```
+
+Der neue Mandant benötigt einen eigenen Zugriff in der Serverkonfiguration. Der Wechsel ändert keine Berechtigungen.
+
+## MCP und API
+
+**Zum Ausprobieren** öffne **Integrationen** im Beispielmodus. Die Monatsprüfung `check_closing` lässt sich dort ohne externen KI-Dienst testen.
+
+| Ziel | Verbindung |
+| --- | --- |
+| Zugriff auf einen eingerichteten Server | [HTTP mit separatem Schlüssel](#http) |
+| Lokaler Client mit direktem Zugriff auf SQLite | [stdio mit absolutem Dateipfad](#stdio) |
+| Eigene Anwendung | [REST und TypeScript](#rest) |
+
+### HTTP
+
+1. Verbinde die Oberfläche mit deinem privaten Server.
+2. Lege unter **Benutzer** einen eigenen MCP-Schlüssel an. Beginne mit der Rolle `read`. Wenn der Client Entwürfe anlegen soll, verwende `draft`.
+3. Trage den unter **Integrationen** angezeigten Endpunkt im Client ein. Nutze den Schlüssel als Bearer-Token.
+4. Frage beispielsweise „Was fehlt für den Monatsabschluss im Februar?“ und vergleiche die Antwort mit **Abschluss → Monate**.
+
+Jeder MCP-Zugang gehört zu einem Mandanten. Beim Wechsel der Firma im Browser bleibt die Verbindung des Clients unverändert.
+
+### stdio
+
+Erstelle das [Bundle](#entwicklung) und initialisiere die [lokale Datenbank](#lokaler-server). Der folgende Prozess erwartet einen MCP-Client.
+
+```sh
+OB_TENANT=demo OB_DB="$PWD/openbilanz.sqlite" node dist/mcp/index.mjs
+```
+
+Beispiel für einen lokalen Codex-Client mit Lesezugriff. Ersetze beide absoluten Pfade.
+
+```toml
+[mcp_servers.openbilanz]
+command = "node"
+args = ["/absoluter/pfad/v3/dist/mcp/index.mjs"]
+
+[mcp_servers.openbilanz.env]
+OB_TENANT = "demo"
+OB_DB = "/absoluter/pfad/v3/openbilanz.sqlite"
+```
+
+Um Entwürfe zu erlauben, ergänze im Abschnitt `[mcp_servers.openbilanz.env]` die Zeile `OB_MCP_WRITE = "draft"`. Aktualisiere die Oberfläche nach einem externen Vorschlag. Freigabe, Storno, Festschreibung und Löschen stehen über MCP nicht zur Verfügung.
+
+### Werkzeuge
+
+| Bereich | Werkzeuge |
+| --- | --- |
+| Firma und Kennzahlen | `get_company`, `get_dashboard`, `get_cashflow`, `get_balance_sheet`, `get_profit_loss`, `get_tax_estimate` |
+| Kontakte und Verkauf | `list_contacts`, `list_articles`, `list_quotes`, `list_jobs`, `list_open_invoices`, `list_invoice_series`, `list_partner_balances` |
+| Journal und Belege | `list_transactions`, `find_missing_documents`, `suggest_documents`, `suggest_bank_matches`, `create_report` |
+| Planung und Abschluss | `get_deadlines`, `check_closing`, `get_annual_review`, `get_tasks`, `list_recurring`, `list_scenarios`, `list_assets`, `ask_finance` |
+| Nur mit Entwurfsrecht | `propose_booking`, `create_invoice_draft`, `propose_rule`, `import_bank_statement` |
+
+<details>
+<summary>Welche Daten liefern die Lesezugriffe?</summary>
+
+Über **MCP** zeigt `list_quotes` den Status, die Wiedervorlage und die Summen jedes Angebots in Cent. `list_jobs` liefert zusätzlich die Anzahl der Bestätigungen und Lieferscheine. Anschriften, Gesprächsnotizen und einzelne Einkaufspreise werden in diesen Abfragen nicht ausgegeben. Die genannten Importe und Dokumentaktionen benötigen in der Oberfläche Freigaberechte oder die Eigentümerrolle.
+
+**MCP** liefert mit `list_jobs` eine paginierte Übersicht einschließlich geplanter Werte, Zeit in Minuten und Deckungsbeitrag. Beträge sind in Cent. `net`, `unbilled` und `billed` sind Nettowerte, `paid` und `outstanding` Bruttowerte. Namen der Mitarbeitenden, Einsatzadressen und Notizen werden dabei weggelassen. Die Abfrage hat keine Schreibrechte.
+
+- **MCP** kann mit `list_articles`, `list_invoice_series` und `list_partner_balances` Artikel und Vorlagen, Serientermine und Partnersalden lesen. Für `create_invoice_draft` die passenden Felder der Vorlage ergänzen und nur die Rechnungspositionen übergeben.
+
+- **Integrationen** zeigt nach dem Verbinden mit dem privaten Server den MCP-Endpunkt und verlinkt für Inhaber die Benutzerverwaltung. Verwende für deinen Client den Endpunkt mit einem eigenen MCP-Schlüssel als Bearer-Token. Über `list_contacts` erhältst du ID, Name und Art aktiver Kontakte. Verwende ID als `contactId` und Name als `customer` bei `create_invoice_draft`. Mit `list_scenarios` vergleichst du die gespeicherten Varianten. Beide Listen unterstützen `offset` und `limit`.
+
+- **MCP** stellt mit `ask_finance` dieselbe Auswertung bereit. Beispiel für die Argumente ist `{"question":"Was fehlt für den Monatsabschluss?","month":2}`. Die Antwort kann bis zu fünf Geschäftspartner oder Buchungstexte enthalten. Das Werkzeug darf nur lesen und ruft selbst kein Sprachmodell auf. Beachte die Datenverarbeitung durch deinen MCP-Client.
+
+- **MCP** liefert bei `check_closing` mit Monatsangabe unter `review` eine priorisierte Liste (`tasks`), mögliche Doppelbuchungen als Gruppen von IDs (`duplicates`) und die Kennzahlen (`facts`). `ask_finance` nutzt für die Abschlussfrage dieselbe Berechnung. `suggest_documents` liefert die erkannte Rechnungsnummer als `reference`. `suggest_bank_matches` enthält unter `receipt` Beleg-ID, Belegdatum, Tagesabstand und gegebenenfalls die passende Rechnungsnummer. Diese Werkzeuge lesen ausschließlich. Für die Stapelprüfung in der Oberfläche prüft der Server die Auswahl erneut.
+
+- **MCP** liefert in `suggest_bank_matches` bei offenen Umsätzen ohne Zuordnungskandidaten gegebenenfalls `proposal` mit Konto, Soll und Haben sowie dem Regeltext (`rule`) oder der Anzahl früherer Buchungen (`history`). Der Aufruf liest nur. Das Werkzeug bleibt an eine Firma gebunden.
+
+Unter **Integrationen** lässt sich die Antwort von `check_closing` ohne KI-Verbindung ausprobieren. Mit `{"month":2}` enthält `months` nur den Februar. Ohne Parameter werden alle zwölf Monate geliefert. Die bisherigen Kennzahlen auf der obersten Ebene beziehen sich auf das Geschäftsjahr. Festschreibung, Storno und Freigabe sind keine MCP-Werkzeuge.
+
+</details>
+
+### Beispiel für einen Rechnungsentwurf
+
+Mit `get_tasks` die offenen Aufgaben abrufen, mit `list_recurring` die Serientermine prüfen und mit `suggest_documents` erkannte Werte und Zuordnungsvorschläge ohne vollständigen OCR-Text anzeigen. Weitere Werkzeuge liefern die Jahresprüfung (`get_annual_review`), Anlagepläne (`list_assets`) und Bankvorschläge (`suggest_bank_matches`). Die Listen für Anlagen, Bankabgleich, Serien und Belege nehmen `offset` und `limit` entgegen. `list_open_invoices` liefert die volle Summe als `cents` und den offenen Betrag als `outstanding`. Der folgende Beispielaufruf für `create_invoice_draft` nutzt zwei Positionen.
+
+```json
+{
+  "number": "RE-2026-001",
+  "customer": "Musterfirma",
+  "direction": "out",
+  "description": "Webprojekt",
+  "due": "2026-12-30",
+  "cents": 23800,
+  "lines": [
+    {"text": "Analyse", "quantity": 1, "unitCents": 10000, "rate": 19},
+    {"text": "Umsetzung", "quantity": 2, "unitCents": 5000, "rate": 19}
+  ]
+}
+```
+
+### REST
+
+Der HTTP-Dienst stellt `POST /mcp`, `GET /api/state`, `POST /api/actions` und das Schema unter `/openapi.json` bereit. Ein TypeScript-Client steht in `packages/sdk`. Schreibvorgänge benötigen den aktuellen Versionsstand. Bei Konflikten neu laden und die Änderung prüfen.
+
+## Zugänge und Rollen
+
+Jeder Eintrag in `OB_USERS` enthält `name`, `tenant`, `role` und einen eigenen zufälligen `token` mit mindestens 32 Zeichen. Die Rollen bauen aufeinander auf. `read` liest den Arbeitsbereich, `draft` erstellt Vorschläge, `approve` prüft und verwaltet Einträge, `owner` kann vorläufig gesperrte Monate wieder öffnen und Monate endgültig festschreiben. Für MCP einen separaten Schlüssel mit `mcpOnly: true` und der Rolle `read` oder `draft` verwenden. Der REST-Lesezugriff beinhaltet auch Belege und den importierten Originalstand. MCP liefert keine Belegdateien, kann jedoch Buchungstexte und Geschäftsdaten an den verwendeten KI-Dienst übertragen.
+
+- **Benutzer** erlaubt Inhabern auf dem privaten Server, pro Arbeitsbereich weitere Web- oder MCP-Schlüssel anzulegen, zeitlich zu begrenzen, Rollen zu ändern und Zugänge zu widerrufen. Den Schlüssel einmalig kopieren und geschützt aufbewahren. Web-Zugänge erlauben Lesen einschließlich Sicherungen, Entwürfe oder Freigabe. Für MCP stehen Lesen und Entwürfe zur Auswahl. Bei externer OAuth-Konfiguration werden MCP-Zugänge dort verwaltet. Inhaber und statisch konfigurierte Konten bleiben in der Serverkonfiguration.
+
+Die Serverdatenbank speichert für zusätzliche Zugänge nur Schlüsselprüfwerte und Zugangsangaben. Diese Tabelle ist von den Firmensicherungen getrennt. Eine Wiederherstellung in einen bestehenden Arbeitsbereich lässt dessen Zugänge bestehen. Ein Widerruf greift bei der nächsten Anfrage. Bereits heruntergeladene Daten bleiben beim Empfänger. Vor dem Update sichern. Für neue Firmensicherungen wird mindestens Alpha 7 benötigt.
+
+Für mehrere Firmen im bestehenden Eintrag in `OB_USERS` das optionale Feld `"workspaces":[{"tenant":"zweite-gmbh-2026","role":"read"}]` ergänzen. Die Firma muss bereits angelegt sein. Jede Firma darf nur einmal in diesem Zugang vorkommen. `GET /api/workspaces` liefert die verfügbaren Firmen und Rollen. Bei `GET /api/state` und `POST /api/actions` wählt der Header `X-OpenBilanz-Tenant` die Firma. Ohne Header gilt die Hauptfirma. Das SDK sendet bei ausgewählter Firma zusätzlich `tenant` im Schreibauftrag. Abweichungen werden abgelehnt. Die Auswahl im Browser wechselt keine MCP-Verbindung. Für jeden MCP-Mandanten einen eigenen Schlüssel verwenden.
+
+### Kanzleizugang
+
+Für den eingeschränkten Kanzleiabruf einen **separaten** Zugang in `OB_USERS` mit einem eigenen zufällig erzeugten Schlüssel konfigurieren. Den Platzhalter ersetzen und den Server mit der aktualisierten Konfiguration neu starten.
+
+```json
+{"name":"Kanzlei","tenant":"zweite-gmbh-2026","role":"advisor","token":"<neuer Schlüssel>","advisorPeriods":["2026-02","2026-03"]}
+```
+
+Dieser Schlüssel erlaubt nur `GET /api/advisor/2026-02` und `GET /api/advisor/2026-03` mit Bearer-Authentifizierung. Jede Anfrage liefert ein neues Monatspaket ohne Originaldateien oder DATEV-Stapel. Die Freigabe gilt bis zur Änderung der Konfiguration und umfasst spätere Buchungen dieser Monate. Für einen unveränderlichen Stand das erzeugte Paket separat archivieren. Zum Entziehen des Zugangs den gesamten Eintrag entfernen. Die eigenständige Rolle `advisor` verlangt mindestens eine Monatsfreigabe. Zusätzliche Felder wie `workspaces` oder `mcpOnly` sind für diese Rolle gesperrt.
+
+### OAuth
+
+Optional nimmt der MCP-Endpunkt signierte OAuth-Zugriffstoken eines externen Anbieters entgegen. Dazu `OB_ISSUER`, `OB_JWKS`, `OB_RESOURCE` (HTTPS-Zielgruppe), `OB_ORIGIN` und `OB_SUBJECTS` (JSON-Zuordnung von sub zu Name, Rolle und Mandant) konfigurieren. Die Scopes sind `ob:read` und `ob:draft`. Das Projekt enthält keinen eigenen Autorisierungsserver. Diese Variante ist noch nicht mit einem externen Anbieter abgenommen.
+
+## Bank und E-Mail
+
+Im Servermodus unter **Betrieb → Verbindungen** als Inhaber einrichten. Für externe Dienste serverseitig `OB_CONNECT_TENANT` auf die Kennung genau eines Arbeitsbereichs setzen. Beim Jahreswechsel die Zuordnung bewusst aktualisieren. Geheimnisse ausschließlich über die Serverumgebung bereitstellen. Die Containerdefinition reicht die folgenden optionalen Variablen durch.
+
+| Dienst | Konfiguration und Grenzen |
+| --- | --- |
+| [Qonto Business API](https://docs.qonto.com/api-reference/business-api/transactions-statements/transactions/list-transactions) | `OB_QONTO_ACCOUNT` ist die Kontokennung und `OB_QONTO_TOKEN` ein gültiger, extern zu erneuernder OAuth-Zugriffstoken. Abruf eines Monats in der Zeitzone Europe/Berlin, abgeschlossene Euro-Umsätze, maximal 2.000 neue Zeilen pro Entwurf. Die Transaktions-ID schützt vor wiederholtem Abruf. Bei parallelen Dateiimporten auf abweichende Referenzen achten. Keine Überweisungen. |
+| Belegpostfach | `OB_IMAP_HOST`, `OB_IMAP_USER`, `OB_IMAP_PASS`, optional `OB_IMAP_FOLDER` mit Standard INBOX. TLS auf Port 993. `OB_MAIL_INTERVAL` von 5 bis 1440 aktiviert den Abruf im Minutentakt, sonst nur manuell. Eigener Ordner empfohlen. Pro Lauf werden die jüngsten 25 Nachrichten bis 7 MB gelesen, maximal 10 neue PDF-, JPEG- oder PNG-Dateianhänge bis 5 MB je Datei und insgesamt 7 MB Base64 übernommen. Bei hohem Eingang ältere Nachrichten separat prüfen. Die Nachrichten bleiben unverändert. Die Dateisignatur ersetzt keine Schadsoftwareprüfung. |
+| E-Mail-Versand | `OB_SMTP_HOST`, `OB_SMTP_USER`, `OB_SMTP_PASS`, `OB_SMTP_FROM`, optional `OB_SMTP_PORT` für TLS auf 465 oder STARTTLS auf 587. Getrennte Vorlagen für Angebote und Rechnungen. Gespeicherten Text und Empfänger prüfen und den Versand ausdrücklich bestätigen. Empfänger ist die Adresse des zugehörigen aktiven Kundenkontakts. Das Protokoll dokumentiert den Auftrag und die Rückmeldung des Mailservers. Bei unklarem Status vor einem erneuten Versand den Postausgang prüfen. |
+
+### Kunden- und Kanzleilinks
+
+Kunden- und Kanzleilinks erfordern einen für die Empfänger erreichbaren Server mit passender `OB_ORIGIN`. Für externe Zugriffe HTTPS verwenden. Eine Adresse auf 127.0.0.1 ist nur lokal oder über einen eingerichteten Tunnel erreichbar. Die statische Vorschau stellt keinen Serverzugang bereit.
+
+- **Kundenportal** gibt ein gespeichertes Angebot mit Briefpapier oder eine ausgestellte Rechnung als PDF frei. Bei einem offenen und gültigen Angebot kann der Empfänger mit Namensangabe annehmen oder ablehnen. Die Entscheidung erscheint im Angebotsverlauf. Der Link dient als Zugangsnachweis. Eine Identitätsprüfung oder qualifizierte elektronische Signatur ist nicht enthalten.
+- **Kanzleizugang** gibt genau einen Monat mit EXTF-Stapel und auf Wunsch den verknüpften Originalbelegen frei. `DATEV-Zuordnung.csv` verbindet die laufende Buchungsnummer im Stapel mit Journal-, Beleg- und Stornoreferenz. Das ZIP enthält keine Verschlüsselung. Ändert sich der Buchungsstand des Monats, ist eine neue Freigabe erforderlich. Kein direkter DATEV-Cloudversand.
+
+Links sind 1 bis 90 Tage gültig. Nur beim Erstellen ist der vollständige Link sichtbar. Wer ihn besitzt, kann auf die freigegebenen Inhalte zugreifen. Vertraulich übermitteln und bei Bedarf unter **Erteilte Freigaben** widerrufen. Der Server speichert den Token als SHA-256-Prüfsumme in `ob_links`, getrennt von den Buchhaltungsdaten. Freigaben vor dem Wiederherstellen eines Arbeitsbereichs widerrufen, da sie in der Serverdatenbank erhalten bleiben.
+
+## Streckenberechnung
+
+Die Datei `packages/invoices/de-postcodes.tsv` enthält je PLZ gemittelte und gerundete Ortskoordinaten aus [GeoNames Deutschland](https://download.geonames.org/export/zip/DE.zip) unter [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Mit `node scripts/postcodes.mjs /pfad/DE.zip` lassen sie sich neu erzeugen.
+
+Die Funktion ist standardmäßig deaktiviert. Für einen freigegebenen Mandanten können Administratoren auf dem privaten Server `OB_GRAPHHOPPER_KEY` und `OB_GRAPHHOPPER_TENANT` setzen und den Dienst neu starten. Der Schlüssel bleibt auf dem Server. Der angemeldete Benutzer braucht mindestens Entwurfsrechte. Vor jeder Anfrage zeigt die Oberfläche beide Anschriften an. Nur nach Bestätigung übermittelt der Server sie an [GraphHopper zur Geokodierung](https://docs.graphhopper.com/openapi/geocoding/getgeocode) und fragt mit den Koordinaten die [Pkw-Route](https://docs.graphhopper.com/openapi/routing/getroute) ab. Die Funktion ist auf deutsche Anschriften beschränkt. Startadresse ist das Briefpapier, Ziel der aktuelle Kontakt oder die Angebotsanschrift. Gefundene Adressen und Strecke vor der Übernahme kontrollieren. Für reine Browser-Arbeitsbereiche steht die lokale Schätzung zur Verfügung.
+
+## Sprachmodell
+
+Ohne Konfiguration funktioniert die lokale Analyse auch offline. Für eine zusätzliche Erklärung kann die Administration einen eigenen Dienst für genau einen Mandanten konfigurieren. Die folgenden Variablen werden beim Serverstart gelesen und sind auch in Docker Compose vorgesehen.
+
+| Variable | Wert |
+| --- | --- |
+| `OB_AI_TENANT` | Kennung des freigegebenen Mandanten |
+| `OB_AI_URL` | Vollständiger HTTPS-Endpunkt für Chat Completions, lokal auch HTTP über Loopback |
+| `OB_AI_MODEL` | Modellbezeichnung des eigenen Dienstes |
+| `OB_AI_TOKEN` | Optionaler Bearer-Schlüssel, nur auf dem Server |
+
+Über **Mit Sprachmodell erklären** öffnest du die Vorschau. Erst nach Bestätigung sendet der Browser die Frage und die angezeigte Vorschau an den eigenen OpenBilanz-Server. Er prüft Mandant, Ziel, Revision und die aktuell berechneten Zahlen. An den konfigurierten Dienst gehen nur Modellname, Erklärungsanweisung, Berichtstitel, Zeitraum und aggregierte Kennzahlen. Fragetext, Einzeldaten, Belege und Firmennamen bleiben bei OpenBilanz. Der Dienst muss JSON mit `model` und `messages` annehmen und Klartext in `choices[0].message.content` liefern. Die Erklärung ist unverbindlich und hat keine Schreibrechte. Alle Webzugänge der freigegebenen Firma können den Dienst nach Bestätigung aufrufen. Vorab Kosten und Umgang des Anbieters mit den Daten klären.
+
+## Tests
+
+```sh
+pnpm test
+pnpm exec playwright install chromium
+pnpm run browser
+```
+
+Die Postgres-Prüfung benötigt eine isolierte Testdatenbank über `DATABASE_URL`. Der bestehende Testlauf bleibt mit `npm test` im übergeordneten Projekt verfügbar.
+
+[↑ Betriebsarten](#betriebsarten) · [Zum Handbuch](HANDBUCH.md)
+
+## Verschlüsselung und Hosting
+
+Der OB3-Export verschlüsselt den vollständigen V3-Arbeitsbereich auf dem Gerät. Das Format `OB3-ENC1` verwendet PBKDF2-HMAC-SHA-256 mit 600.000 Durchläufen und zufälligem 16-Byte-Salt, AES-256-GCM mit zufälligem 12-Byte-IV und 16-Byte-Tag. Die Kopfzeile wird authentifiziert. Verwende eine lange, einzigartige Passphrase und prüfe eine Sicherung durch erneutes Einlesen. Der separate JSON-Export und die Sicherung über die CLI enthalten Klartext.
+
+Für ein späteres [Hosting mit verschlüsselter Synchronisierung](HOSTING.md) ist eine eigene Architektur vorgesehen. Der heutige private Server benötigt lesbare Daten.

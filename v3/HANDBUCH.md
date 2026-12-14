@@ -1,0 +1,264 @@
+# OpenBilanz 3 · Handbuch
+
+[← Schnellstart](README.md) · [App öffnen](https://openbilanz.de/app/) · [Installation und MCP](BETRIEB.md)
+
+| Bereich | Direkt zum Thema |
+| --- | --- |
+| Einrichten | [Eigene Firma](#eigene-firma) · [Kontakte und Artikel](#kontakte-und-artikel) · [Entwürfe](#entwurf-fortsetzen) |
+| Verkaufen | [Angebot und Rechnung](#vom-angebot-zur-rechnung) · [Warenkorb](#warenkorb-importieren) · [Zahlungen](#zahlungen-und-mahnwesen) |
+| Kalkulieren | [Material](#materialpreise) · [Arbeitszeit und Anfahrt](#arbeitszeit-und-anfahrt) |
+| Betrieb | [Aufträge](#aufträge) · [Einkauf und Lager](#einkauf-und-lager) · [Planung und EÜR](#planung-und-eür) |
+| Buchhaltung | [Bank und Belege](#bank-und-belege) · [Monatsabschluss](#monatsabschluss) · [Kanzlei und Jahreswechsel](#kanzlei-und-jahreswechsel) |
+| Hilfe | [KI-Assistent](#ki-assistent) · [Sicherung](BETRIEB.md#sicherung-und-migration) · [Fehlerbericht](#fehlerbericht) · [Funktionsgrenzen](#funktionsgrenzen) |
+
+## Eigene Firma
+
+Die App beginnt beim ersten Start mit der fiktiven Hafenblick GmbH. Gespeicherte Änderungen an der Beispielfirma gehen beim Neuladen verloren. Wähle **Eigene Firma öffnen**, um eine eigene Firma mit Kalenderjahr anzulegen oder eine [Sicherung als Kopie zu importieren](BETRIEB.md#sicherung-und-migration).
+
+Unter **Arbeitsbereich → Profil für neuen Arbeitsbereich** die Option **Einzelunternehmen / selbstständig** auswählen und den vollständigen Namen oder Geschäftsnamen eintragen. Im laufenden Arbeitsbereich können Inhaber das Profil über den Namen links oben ändern. Die Umstellung verändert weder Buchungen noch ausgestellte Dokumente. Der Jahreswechsel übernimmt das Profil.
+
+Bestehende Arbeitsbereiche starten mit dem bisherigen Profil für Kapitalgesellschaften. Im Einzelprofil werden Steuermodell und automatische Steuerfristen deaktiviert. Das gilt auch für MCP. Eigene Aufgaben, Zahlungstermine und Mahnungen bleiben verfügbar. Der Kontenrahmen und die Journalbilanz sind unverändert. Unter Betrieb steht die EÜR-Arbeitsübersicht zur Verfügung. Eine persönliche Einkommensteuerberechnung und Steuererklärung sind nicht enthalten.
+
+- **Firmen** zeigt die Geschäftsjahre als getrennte Arbeitsbereiche mit Bankbestand, Entwürfen und offenen Vorgängen. Suche, Jahresfilter und Favoriten helfen beim Wechsel. Lokale Daten sind über das Browserprofil zugänglich. Im Serverbetrieb enthält die Firmenliste nur ausdrücklich freigegebene Arbeitsbereiche.
+- **Übersicht → Anpassen** bietet die Vorlagen Standard, Geschäftsführung und Buchhaltung. Drei Kennzahlen lassen sich auswählen und tauschen. Verlauf, Liquiditätsvorschau, Journal, Aufgaben und Termine lassen sich einzeln einblenden. Die Einstellungen gelten im aktuellen Browser je Arbeitsbereich und Benutzername. Die Vorschau schätzt sechs Monatsendstände auf Basis von Bankbestand, offenen Rechnungen und monatlichen Verträgen.
+
+Mit **Strg + K** oder **⌘ + K** suchst du nach Seiten und Buchungen. Auf dem Smartphone öffnest du das Menü links oben.
+
+## Kontakte und Artikel
+
+- **Kontakte** bündelt Kunden und Lieferanten, Adressen und offene Beträge pro Geschäftspartner. Über **Posten erfassen** übernimmst du den Kontakt in einen Entwurf. Die Beträge beruhen auf verknüpften Posten. Bestehende Namen werden nicht automatisch zugeordnet. Archivierte Kontakte bleiben mit früheren Posten verknüpft.
+
+- **Kontakte → CSV importieren** liest CSV und TSV mit Überschriften, auch aus Windows-1252. Die Spalten lassen sich manuell zuordnen. Eine Vorlage steht zum Download bereit. Der Import zeigt Fehler je Zeile, überspringt vorhandene Namen und wählt mögliche E-Mail-Dubletten ab. Gemeinsame E-Mail-Adressen kannst du nach Prüfung freigeben. Maximal 500 Kontakte pro Datei, 1 MB.
+- **Rechnungen → Artikel → Artikel importieren** übernimmt ausgewählte Positionen aus Warenkörben oder Lieferantenrechnungen in den Artikelstamm. Prüfe Nettopreis, Marge oder Aufschlag sowie Verkaufssteuersatz. Bei 0 % Aufschlag ist der Verkaufspreis gleich dem Einkaufspreis. Die Vorschau zeigt fehlende und doppelte Artikelnummern. Bereits existierende Artikel bleiben unverändert. Neue Artikel starten mit der Vorgabemenge 1. Der interne Einkaufspreis wird bei Verwendung in Angeboten oder Aufträgen als Kostenvorgabe übernommen.
+- **Rechnungen → Nummernkreise** setzt Kürzel, Startwert und Mindeststellenzahl für Angebote, Aufträge, Bestätigungen, Lieferscheine und Rechnungen. Der Vorschlag berücksichtigt das Geschäftsjahr und die höchste vorhandene Nummer desselben Formats. Bei Rechnungen zählen auch nummerierte Ausgangsentwürfe. Abweichende manuelle Nummern bleiben möglich. Der Vorschlag ist keine Reservierung.
+
+Für wiederkehrende Leistungen lassen sich Vorlagen mit Platzhaltern wie `Montage in {{Ort}}` speichern. Ersetze die Platzhalter vor dem Speichern der Rechnung.
+
+## Vom Angebot zur Rechnung
+
+1. **Angebot erstellen.** Öffne **Rechnungen → Angebote → Angebot erstellen**. Wähle einen Kunden oder trage den Namen frei ein. Prüfe Anschrift, Nummer, Betreff und Gültigkeit.
+2. **Positionen ergänzen.** Kombiniere Artikel, Vorlagen und Freitext. Ein [Warenkorb](#warenkorb-importieren) liefert Material. Ergänze bei Bedarf [Arbeitszeit und Anfahrt](#arbeitszeit-und-anfahrt). Unter **Details** änderst du Einheit, Artikelnummer, Rabatt und Kalkulation. Die Artikelstammdaten bleiben erhalten.
+3. **Angebot speichern.** Richte unter **Rechnungen → Briefpapier** die Firmendaten ein. Lade das Angebots-PDF und prüfe es vor dem Versand.
+4. **Angebot auswählen.** Klicke beim Angebot auf **In Rechnung übernehmen**. Alternativ öffnest du **Neu → Rechnung**. Im Feld **Geschäftspartner** suchst du nach Name, Ort oder E-Mail. Klicke in **Leistung oder Referenz**, um Angebote des Kunden nach Nummer oder Betreff zu finden.
+5. **Übernahme prüfen.** Das Angebot bleibt unverändert. Prüfe Positionen, Fälligkeit und Rechnungsnummer. Waren bereits Positionen oder ein Betrag eingetragen, bestätige den Austausch. Mit **Vorherige Eingaben wiederherstellen** kommst du vor dem Speichern zur ursprünglichen Fassung zurück.
+6. **Entwurf einreichen.** Wähle **Rechnungsentwurf anlegen**. Nach der Freigabe im **Posteingang** kannst du die Rechnung ausstellen.
+
+**Ohne Angebot** wählst du bei **Neu → Rechnung** eine Forderung oder Verbindlichkeit. Trage einen freien Leistungstext und entweder einen Gesamtbetrag oder einzelne Positionen ein. **Zur Prüfung vorlegen** legt einen Entwurf an. Der Versand erfolgt separat.
+
+**Angebot fehlt in der Liste?** Prüfe, ob du eine Forderung, den passenden Kunden und Freigaberechte hast. Abgelehnte oder bereits abgerechnete Angebote sowie Angebote mit zugehörigem Auftrag erscheinen hier nicht. Einen bestehenden Auftrag rechnest du unter [Aufträge](#aufträge) ab.
+
+### Dokumente und Versand
+
+- **Rechnungen → Angebote → Status und Wiedervorlage** dokumentiert Versand, Annahme oder Ablehnung mit Datum und interner Notiz. Fällige Wiedervorlagen erscheinen in der Übersicht und unter Aufgaben. Der Eintrag führt zur gefilterten Angebotsliste. Vor der Weiterverarbeitung abgelehnte Angebote wieder öffnen. Die Annahme wird manuell erfasst, es gibt kein öffentliches Kundenportal.
+
+- **Rechnungen → Briefpapier** speichert Firmendaten, Logo und Akzentfarbe. Bei einer freigegebenen, unbezahlten Forderung öffnet **Rechnungs-PDF erstellen** die Eingabe für Nummer, Anschrift und Leistungsdatum. Bei einem Pauschalbetrag ist der Steuersatz erforderlich. Prüfe die Vorschau vor **Ausstellen und PDF laden**. Die Ausstellung fixiert die Rechnungsdaten. Bei erneutem Download wird das PDF aus diesen Angaben neu erzeugt. Bewahre die ausgegebene Datei separat auf. Der Vorgang verschickt keine E-Mail und löst keine Buchung aus. Der UBL-Export bleibt ein separat zu prüfender Entwurf.
+
+- **E-Mail vorbereiten** erzeugt zu einem Angebot, einer Auftragsbestätigung, einem Lieferschein oder einer ausgestellten Rechnung eine EML-Datei mit PDF-Anhang. Die Übernahme als editierbarer Entwurf hängt vom Mailprogramm ab. Der Download verschickt keine Nachricht und ändert den Angebotsstatus nicht.
+- **Rechnungs-PDF erstellen → Überweisungs-QR-Code** hinterlegt optional die Überweisungsdaten mit einer deutschen IBAN im [EPC-Format](https://www.europeanpaymentscouncil.eu/document-library/guidance-documents/quick-response-code-guidelines-enable-data-capture-initiation?documents_id=607). Die Software prüft Format und Prüfsumme, nicht die Kontoinhaberschaft. Vor Freigabe Name, IBAN, Betrag und Verwendungszweck abgleichen. Der Code enthält den ursprünglichen Gesamtbetrag und bleibt nach Teilzahlungen unverändert. Bei einem offenen Restbetrag deshalb die Zahlungsdaten separat prüfen. Es gibt keine automatische Abbuchung.
+
+## Entwurf fortsetzen
+
+Wechsle direkt über das linke Menü zu Kontakten oder anderen Seiten. **Rechnung fortsetzen** und **Angebot fortsetzen** bringen dich zu deinen Eingaben zurück. **Zurück** führt zur Übersicht. Erst das erfolgreiche Speichern oder **Entwurf verwerfen** mit Bestätigung entfernt den Zwischenstand.
+
+| Was bleibt erhalten? | Gültigkeit |
+| --- | --- |
+| Kopfdaten und übernommene Positionen | Getrennt nach Arbeitsbereich, Benutzer, Rolle und Jahr |
+| Lokaler Zwischenstand | Im selben Browser-Tab auch beim Neuladen, sofern der Sitzungsspeicher verfügbar ist |
+| Zwischenstand im Serverbetrieb | Im Arbeitsspeicher bis zum Neuladen |
+| Importvorschau und Originaldatei | Zum Behalten der Positionen vor dem Seitenwechsel **Auswahl übernehmen** wählen. Die Datei selbst wird hier nicht abgelegt. |
+
+Ein eingereichter Entwurf steht im **Posteingang**. Die Links zum Fortsetzen betreffen nur die laufende Eingabe.
+
+## Warenkorb importieren
+
+1. Öffne den gespeicherten Warenkorb im Shop, aktualisiere die Preise und exportiere ihn.
+2. Öffne in der Rechnung oder im Angebot **Warenkorb oder Rechnung importieren**. Wähle eine Datei oder unter **Aus OpenBilanz** eine vollständig bezahlte Eingangsrechnung mit Einzelpositionen aus dem aktuellen Jahr oder ein PDF aus dem Belegarchiv.
+3. Wähle nur die benötigten Positionen aus. Prüfe Nettopreis, Preiseinheit, Umsatzsteuer und [Marge oder Aufschlag](#materialpreise).
+4. Klicke auf **Auswahl übernehmen**. Kontrolliere die Bezeichnungen und Artikelnummern. Lieferanten-Artikelnummern stehen später auf der Rechnung, sofern du sie nicht entfernst.
+
+**Für einen neuen Preisstand** nutze **Nur Preise aktualisieren**. Prüfe den Lieferanten. Artikelnummer und Einheit müssen eindeutig übereinstimmen. Mengen, Steuersätze und Texte bleiben erhalten. Erneutes Hinzufügen kann Positionen verdoppeln.
+
+| Quelle | Was lässt sich übernehmen? |
+| --- | --- |
+| [CSV](examples/carts/warenkorb.csv), TSV, [Excel](examples/carts/material.xlsx) | Kopfzeile mit zuordenbaren Spalten. XLSX mit einem Blatt und festen Werten. Bei unklarer Preisüberschrift die Nettopreise bestätigen. |
+| Webshop und Beschaffung | [SAP OCI](examples/carts/oci.txt), [cXML PunchOut](examples/carts/punchout.cxml), [Peppol Punch Out](examples/carts/peppol.xml), [UBL Order](examples/carts/bestellung.xml) |
+| E-Rechnung | [UBL](examples/carts/rechnung.xml) und [CII](examples/carts/zugferd.xml) für Rechnungen des Typs 380 in EUR. Bei PDF muss genau eine passende Rechnungs-XML enthalten sein. |
+| PDF mit Texttabelle | Die unten beschriebenen Layouts von GC Online Plus und Weinmann & Schanz. Gescannte Tabellen lassen sich hier nicht als Positionen übernehmen. |
+
+Die [Beispieldateien](examples/carts) zeigen die Importfelder. Die Anwendung liest die Dateien im Browser. Sie meldet sich weder im Shop an noch prüft sie einen Zahlungsstatus anhand der Datei. Die Übernahme verbucht keine zweite Ausgabe.
+
+**Grenzen.** Bis zu 100 Positionen, 1 MB je Textdatei und 5 MB je PDF. Für PDF-Tabellen gelten höchstens 16 Seiten. Mengen können bis zu drei Nachkommastellen haben. In Tabellenexporten Tausendertrennzeichen weglassen. Fehlende Einheiten gelten als Stück, fehlende Währungen als EUR. Zu- oder Abschläge einer Rechnungsposition fließen über den Nettowert ein. Berücksichtige Versand und Rabatte auf Dokumentebene separat.
+
+### GC Online Plus
+
+Unter **Warenkorb oder Rechnung importieren** kannst du Warenkorb-PDFs von GC Online Plus mit Texttabelle öffnen. Der Import übernimmt Artikelnummer, mehrzeilige Beschreibung, Menge, Einheit und Nettopreis. Er prüft Menge × Nettopreis gegen den Nettowert jeder Position sowie die Summe gegen den Netto-Gesamtwert. Listenpreise, Lieferadressen und Lagerkennzeichen bleiben außen vor.
+
+Der Warenkorb enthält keinen Umsatzsteuersatz. Gib ihn bei Bedarf unter **USt für Auswahl (%)** ein. Ohne eigene Kalkulation sind 0 % Aufschlag vorbelegt. Die Vorschau zeigt die Einkaufssumme der ausgewählten Positionen vor der Verkaufskalkulation.
+
+### Weinmann & Schanz
+
+Unter **Warenkorb oder Rechnung importieren** liest OpenBilanz auch die getesteten PDF-Tabellen von Weinmann & Schanz für Bestelleingangsbestätigungen und Rechnungen mit Textschicht (bis 16 Seiten). Der Import prüft die rabattierten Positionssummen gegen Netto, Umsatzsteuer und Endbetrag. Für die Übernahme ohne Aufschlag sind bis zu vier Nachkommastellen beim Einzelpreis möglich. Für denselben Auftrag nur eines der beiden Dokumente übernehmen. Der Import legt Positionen an und erfasst keine Zahlung.
+
+Der Import liest `SKU`, `QTY`, `TITLE` und `SINGLE_PRICE` automatisch. Die optionale Spalte `TOTAL_PRICE` dient zur Kontrolle der Positionssumme. Bei Abweichungen zeigt der Import die betroffene Zeile. Die Auswahl zeigt den Gesamtpreis vor Kalkulation. Die Kommissionsfelder bleiben unberücksichtigt.
+
+Da `SINGLE_PRICE` keine Steuerangabe enthält, vor der Übernahme prüfen und bestätigen, dass der Export Nettopreise enthält. Ohne gespeicherte Kalkulation steht der Aufschlag danach auf 0 %. Eigene Margen und Warengruppen greifen wie bisher. Die USt für den Verkauf separat festlegen. Unter **Spalten zuordnen** können Preise auch abgewählt werden.
+
+## Materialpreise
+
+Unter **Rechnungen → Kalkulation** kann eine Person mit Freigaberecht die Vorgaben des Betriebs speichern. Diese gelten für neue Positionen und werden beim Jahreswechsel übernommen. Der Wechsel der Vorgaben verändert keine bestehenden Angebote oder Rechnungen.
+
+Wähle die Kalkulationsart und einen Prozentsatz. Bei 80 € Einkaufspreis netto ergeben sich folgende Verkaufspreise.
+
+| Methode | Rechnung | Verkauf netto |
+| --- | --- | --- |
+| 20 % Marge vom Verkaufspreis | 80 € ÷ (1 − 0,20) | 100 € |
+| 20 % Aufschlag auf den Einkaufspreis | 80 € × (1 + 0,20) | 96 € |
+
+Die Marge muss unter 100 % liegen. Ein leerer Prozentsatz lässt den Preis offen. Mit 0 % übernimmst du den Nettopreis. Beim Warenkorbimport in Angebote und Kundenrechnungen lässt sich die gespeicherte Vorgabe vor der Übernahme anpassen. Bei Artikeln und freien Positionen öffnet **Verkaufspreis kalkulieren** die Einzelkalkulation. Erst die Bestätigung setzt den Verkaufspreis. Der Beispielpreis, die Marge und der Einkaufspreis stehen nicht auf dem Kundendokument.
+
+Bei einer Preiseinheit von 100 Metern und einem Einkaufspreis von 240 € kostet ein Meter 2,40 €. Mit 25 % Aufschlag beträgt der Verkaufspreis 3 € pro Meter.
+
+### Kundenrabatte und Warengruppen
+
+- **Rechnungen → Kalkulation → Gruppe hinzufügen** speichert bis zu 50 Gruppen mit eigener Marge oder eigenem Aufschlag. Auf Wunsch ein Artikelpräfix eintragen, beispielsweise `V-` für Ventile. Unter **Artikel** lassen sich Gruppen ausdrücklich zuweisen. Der Import prüft zuerst die Artikelnummer im aktiven Stamm, dann das längste passende Präfix. Fehlt ein Treffer, gilt die allgemeine Vorgabe. Die Gruppe lässt sich für jede Importzeile ändern. Prüfe bei verschiedenen Lieferanten insbesondere gleichlautende Artikelnummern. Bereits gespeicherte Verkaufspreise im Stamm bleiben bestehen.
+- **Kontakte → Bearbeiten → Kundenrabatt** erlaubt bis zu 99,99 %. Der Rabatt gilt für neue Material- und Freitextpositionen in Angeboten und Kundenrechnungen. Arbeitszeit lässt sich einbeziehen. Anfahrten und Eingangsrechnungen bleiben ausgenommen. Ein Pauschalbetrag ohne Einzelpositionen wird nicht rabattiert.
+- Der Preis pro Einheit vor dem Rabatt und der berechnete Preis nach Rabatt werden getrennt gespeichert. Beispiel mit 16,80 € Einkauf, 30 % Marge und 10 % Kundenrabatt ergibt 24 € vor Rabatt und 21,60 € netto danach. Der Rabatt mindert die tatsächlich erzielte Marge. Bei der Übernahme in die Rechnung bleiben die angebotenen Konditionen erhalten. **Vorgabe nutzen** wendet die aktuelle Kontaktvorgabe an. Über das Feld **Rabatt (%)** kannst du sie je Position ändern. Das PDF nennt den berücksichtigten Prozentsatz und zeigt den reduzierten Einzelpreis.
+
+## Arbeitszeit und Anfahrt
+
+Über **Arbeitszeit hinzufügen** pro Tätigkeit die Stunden als Dezimalzahl, Stundensatz, Umsatzsteuer und optional den Arbeitstag eingeben. 2 Stunden 30 Minuten sind 2,5 Stunden. Bei zeitabhängiger Gerätemiete **Als Arbeitszeit ausweisen** abwählen. Die Zusammenfassung zeigt Stunden, Arbeitslohn netto und die übrigen Positionen netto. Das PDF führt die Tätigkeiten einzeln auf.
+
+**Anfahrt hinzufügen** übernimmt die gespeicherten Werte und den optionalen Steuersatz in eine eigene Position. Gib die Strecke in Kilometern und die Fahrzeit in Minuten jeweils für eine Richtung an. Für eine Pauschale genügt der Grundpreis. Die Berechnung verwendet Nettowerte.
+
+1. Bei Hin- und Rückfahrt verdoppeln sich Strecke und Dauer. Freikilometer werden einmal je Einsatz abgezogen. Die verbleibenden Kilometer werden mit dem Kilometerpreis multipliziert.
+2. Fahrzeit in Stunden × Personen × Stundensatz ergibt den Zeitanteil. Die Personenzahl beeinflusst nur diesen Teil. Strecke und Zeit werden je Einsatz separat auf Cent gerundet.
+3. Grundpreis, Kilometeranteil und Zeitanteil werden addiert und bei Bedarf auf den Mindestpreis angehoben. Anschließend kommen Nebenkosten wie Maut und Parken hinzu.
+4. Der Preis pro Einsatz wird mit der Anzahl der Einsätze multipliziert. Für unterschiedliche Anfahrten eigene Positionen anlegen. Fahrzeit wird separat von den Arbeitsstunden vor Ort berechnet.
+
+Beispiel mit 25 km einfacher Strecke, Rückfahrt, 10 Freikilometern und 0,75 €/km ergibt 30 € für die Strecke. Zweimal 30 Minuten mit zwei Personen zu je 45 €/Std. ergeben 90 €. Mit 12 € Grundpreis und 4 € Parken kostet die Anfahrt **136 € netto je Einsatz**. Das Kunden-PDF zeigt Anzahl, Einzelpreis und Betrag der Anfahrt. Die interne Aufteilung bleibt im Arbeitsbereich. Strecke und Fahrzeit kannst du selbst eingeben oder nach Prüfung aus der Entfernungsschätzung übernehmen.
+
+### Strecke und Fahrzeit
+
+**Anfahrt hinzufügen → Strecke und Fahrzeit ermitteln** übernimmt die Start-PLZ vom Briefpapier sowie das Ziel vom Kontakt oder aus dem Angebot. Eine abweichende Baustellen-PLZ kann für die Schätzung eingetragen werden. **Aus PLZ schätzen** verwendet nur lokal verfügbare deutsche Postleitzahldaten. Die Luftlinie zwischen den rechnerischen Mittelpunkten wird mit dem Umwegfaktor multipliziert und durch die Geschwindigkeit geteilt. Die veränderbaren Startwerte 1,25 und 50 km/h sind Annahmen. Die Schätzung berücksichtigt weder das Straßennetz noch den Verkehr. Bei gleicher PLZ oder nicht plausibler Entfernung die Werte manuell eintragen. Prüfe den Vorschlag vor der Übernahme. Die Hin- und Rückfahrt wird erst im nächsten Rechenschritt berücksichtigt.
+
+[Datenquelle und optionale Straßenroute einrichten](BETRIEB.md#streckenberechnung)
+
+## Aufträge
+
+Die Auftragsverwaltung ist für Einzelunternehmen und Kapitalgesellschaften verfügbar. Im Mehrbenutzerbetrieb können Personen mit Freigaberecht oder Eigentümerrolle Aufträge und Leistungen bearbeiten. Wer den Arbeitsbereich nur lesen darf, sieht auch interne Kosten und Zeiten. Interne Angaben gehören deshalb nur in einen dafür vorgesehenen Arbeitsbereich.
+
+1. **Aufträge und Baustellen.** Unter **Aufträge → Auftrag anlegen** einen Kunden auswählen oder manuell eingeben. Alternativ unter **Rechnungen → Angebote → Als Auftrag übernehmen** starten. Einsatzort, Zieltermin, Stundensätze, Planerlös und Plankosten sind anpassbar. Die Baustelle kann von der Rechnungsadresse abweichen. Ein zugeordnetes Angebot wird über den Auftrag abgerechnet.
+2. **Arbeitszeit.** Über **Zeit erfassen** Person, Datum, Beginn, Ende, Pause und Tätigkeit eintragen. Zeiträume derselben Person dürfen sich auch über Aufträge hinweg nicht überschneiden. Beginn und Ende liegen am selben Tag. Die Dauer abzüglich Pause wird für die Rechnung auf drei Nachkommastellen in Stunden gerundet. Für den internen Stundensatz zählt jede erfasste Minute. Interne Zeiten fließen nur in die Kosten ein. Auf dem Kundenbeleg stehen die berechneten Stunden, Tätigkeit und Datum.
+3. **Materialverbrauch und Fahrten.** Unter **Leistungen** Artikel, Vorlagen, Freitext, Warenkorb oder bezahlte Eingangsrechnung übernehmen. Nur eingesetzte Mengen und tatsächlich erbrachte Leistungen speichern. Der Import übernimmt bestätigte Einkaufspreise je Einheit auf Cent gerundet. **Aus Angebot übernehmen** lässt dich Positionen anpassen oder vor der Übernahme entfernen. Schon übernommene Angebotspositionen werden ausgeblendet. Zusätzliche Mengen separat erfassen. Für die Anfahrt kann der Einsatzort als Ziel dienen. Materialerfassung führt kein Lager und löst keine Bestellung aus.
+4. **Abschläge und Restrechnung.** Über **Auftrag abrechnen** den Leistungsstand beschreiben und für den Abschlag die vollständig erbrachten Positionen auswählen. Teilmengen vorher getrennt erfassen. Ein Entwurf reserviert die Positionen bis zur Freigabe oder Ablehnung im Posteingang. Nach der Freigabe über **Abrechnung → Rechnung öffnen** zuerst die Rechnung ausstellen und danach Zahlungen zuordnen. Die Restrechnung ist nach Ausgleich der Abschläge möglich. Sie enthält nur die übrigen Positionen. Ohne Abschläge ist eine Gesamtrechnung möglich. Sind alle Positionen bereits über Abschläge berechnet, den Auftrag auf **Fertig** setzen. Die Abrechnung unterstützt weder freie prozentuale Vorauszahlungen noch eine kumulierte Endrechnung. Für Abschläge und Restrechnungen gibt es einen PDF-Beleg, keinen UBL-Export.
+5. **Nachkalkulation.** Vergleiche Planwerte mit den gespeicherten Leistungen und Kosten. Der Deckungsbeitrag ist der Nettoverkaufswert aller berechenbaren Leistungen einschließlich noch nicht abgerechneter Positionen abzüglich der erfassten Kosten. Fehlende Kosten bleiben offen. Trage 0 nur für tatsächlich kostenlose Positionen ein. **Interne CSV** exportiert Einzelwerte, Personen, Zeiten und Rechnungszuordnung. Die Datei enthält vertrauliche Angaben. Das Journal ändert sich durch die Nachkalkulation nicht.
+
+Im Beispiel ergeben Material für 87,30 €, Arbeitszeit für 150 € und Anfahrt für 136 € einen Leistungswert von 373,30 € netto. Bei 212,80 € erfassten Kosten bleiben 160,50 € Deckungsbeitrag. Mit 19 % USt entfallen 103,89 € brutto auf die Abschlagsrechnung für das Material und 340,34 € brutto auf die Restrechnung für Arbeit und Fahrt.
+
+- **Aufträge → Dokumente** erstellt eine Auftragsbestätigung aus dem verknüpften Angebot oder den aktuell berechenbaren Leistungen eines Auftrags ohne Angebot. Prüfe vor dem Ausstellen Preise, Anschrift und Hinweistext. Im Auftrag bleibt der ausgestellte Stand mit Briefpapier gespeichert.
+- **Lieferscheine** stammen aus erfassten Materialpositionen. Für eine Teillieferung die tatsächliche Menge eintragen, mit 0 eine Position auslassen. Beim nächsten Lieferschein stehen die Restmengen bereit. Bereits gelieferte Positionen lassen sich nicht entfernen oder überschreiben. Der Lieferschein enthält keine Preisspalten und hat Platz für eine Unterschrift. Er führt keine Bestandsbuchung aus. Interne Positionen, Arbeitszeiten und Anfahrten bleiben ausgenommen. Freitexte und Fußzeile vor der Ausgabe auf vertrauliche Angaben prüfen.
+
+## Einkauf und Lager
+
+- **Lager** führt Zu- und Abgänge mit Datum, Grund und drei Nachkommastellen. Bei passender Artikelnummer und Einheit lassen sich Auftragspositionen einmalig entnehmen. Preisbasis der Bestandsübersicht ist der aktuell hinterlegte Einkaufspreis. Korrekturen als Gegenbewegung erfassen. Der Jahreswechsel übernimmt Bestand und Mindestmengen. Es erfolgt keine automatische Journalbuchung.
+
+1. Unter **Kontakte** einen Lieferanten und unter **Rechnungen → Artikel** Lagerartikel mit Artikelnummer und Einheit anlegen. Unter **Betrieb → Lager** den Mindestbestand setzen.
+2. **Betrieb → Einkauf** zeigt den Nachbestellbedarf. Bei zwölf Metern Mindestbestand, zwei Metern im Lager und sechs offenen Metern schlägt OpenBilanz vier Meter vor. Auch MCP liefert über `list_articles` die Mengen in der jeweiligen Verkaufseinheit unter `stock.quantity`, `stock.minimum`, `stock.ordered` und `stock.reorder`. Einkaufspreise bleiben in dieser Abfrage ausgeblendet.
+3. Vorschläge einzeln oder gesammelt übernehmen, einen Lieferanten wählen und die Mengen und Nettopreise anpassen. Bis zu 100 Positionen je Bestellung sind möglich. Die Bestellnummer ist im Arbeitsbereich eindeutig. Gespeicherte Bestellungen lassen sich als CSV exportieren. Der Lieferant erhält keine automatische Bestellung.
+4. Zum Wareneingang Lieferdatum und Lieferscheinnummer angeben. Bei Teillieferungen nur die eingegangenen Mengen eintragen. Das Lager wird sofort aktualisiert. Pro Bestellung kann jede Lieferscheinnummer einmal erfasst werden. Restmengen lassen sich mit Begründung stornieren. Überfällige Liefertermine können separat gefiltert werden. Der Jahreswechsel übernimmt offene Bestellungen mit dem bisherigen Lieferstand. Eingangsrechnung und Zahlung separat erfassen.
+5. Unter **Betrieb → Lager → Inventur starten** die Istmengen von bis zu 100 Artikeln eintragen. Eine leere Eingabe überspringt den Artikel, null bedeutet leerer Bestand. Auch ausgefüllte Zeilen außerhalb des aktiven Filters werden übernommen. Zähltag und Vermerk dokumentieren die Differenzen. Der Zähltag darf je Artikel frühestens auf die letzte Bewegung fallen. Spätere Korrekturen als neue Bewegung oder Zählung erfassen.
+
+## Zahlungen und Mahnwesen
+
+- **Rechnungen** zeigt Forderungen, Verbindlichkeiten und Fälligkeiten. Filter helfen bei der Suche nach Nummern, Geschäftspartnern und Zahlungsstatus. Bei der Erfassung stehen der Gesamtbetrag oder bis zu 100 Positionen zur Wahl. Mengen und Prozentangaben sind ganzzahlig. Nettopreise werden in Cent gespeichert. Die Summe wird je Steuersatz gerundet. Vergebene Ausgangsnummern und doppelte Eingangsnummern beim selben Geschäftspartner werden abgewiesen.
+- **Zahlung zuordnen** verbraucht eine freie Journalbuchung auf dem Bankkonto 1800 vollständig. Kleinere Beträge verringern den offenen Posten. Die letzte Zuordnung kann wieder gelöst werden. Vorschau, Erinnerungen und Liquiditätsplanung verwenden den Restbetrag. Der UBL-Entwurf steht bei unbezahlten Ausgangsrechnungen zur Verfügung. Er enthält die volle Rechnungssumme. Das XML wurde mit Beispieldaten getestet, eine externe Formatprüfung steht aus.
+
+- **Rechnungsserien** übernehmen eine freigegebene Forderung als Vorlage für monatliche, vierteljährliche oder jährliche Entwürfe. Du wählst die Termine und gibst die Entwürfe einzeln frei. Serien lassen sich pausieren.
+- **Mahnwesen** zeigt Restbeträge, Zahlungserinnerung, zwei Mahnstufen und Wiedervorlage. Den Versand nach dem tatsächlichen Versenden manuell vermerken. Mahnungen werden nicht automatisch versendet.
+- **Kontakte** zeigt offene und überfällige Beträge mit direktem Sprung zum Posten. **Automationen** verbindet Textbedingungen mit UND oder ODER. Ausschlüsse gelten in beiden Fällen.
+
+## Bank und Belege
+
+- Journal mit Filtern, Sortierung, konfigurierbaren Spalten und CSV-Export. Einfache Eingabe für Bankbewegungen und Eingabe per Soll/Haben.
+- Bankimport in EUR als CSV, CAMT.053, MT940 oder IBKR Flex. Gleiche Referenzen oder identische Zeilen ohne Referenz werden beim Import zusammengefasst. Echte Mehrfachumsätze benötigen unterschiedliche Referenzen. Eine Kontierungsregel schlägt ein Konto vor.
+- Belege als PDF, JPEG oder PNG bis 5 MB je Datei. OCR für JPEG und PNG erfolgt im Browser. SHA-256, Zuordnung und Originaldatei werden mit dem Arbeitsbereich gespeichert.
+
+- **Automationen → Regel erstellen** verbindet Zahlungsrichtung, Text, Betragsgrenzen und Gegenkonto. Der Probelauf zeigt Treffer und Überschneidungen im gesamten Bankimport. Neue oder bearbeitete Regeln gehen zur Freigabe in den Posteingang. Berechtigte Personen können die Priorität ändern und Regeln pausieren. Regeln für eine bestimmte Zahlungsrichtung gelten ausschließlich für Bankumsätze. Bestehende Buchungen bleiben unverändert.
+- **Belege** bietet Volltextsuche, Status- und Dateifilter, PDF-Seitennavigation, Zoom und Sprünge zur Buchung. Bis zu zehn Dateien mit insgesamt 5 MB lassen sich gemeinsam hochladen. Ein Fehler oder eine doppelte Datei stoppt die gesamte Auswahl. Über **Journal → Buchungsdetails → Zum Belegarchiv** kannst du einen Nachweis direkt für die gewählte Buchung hochladen und verknüpfen.
+
+- **Belege → Hochladen** liest bei aktivierter Erkennung im Browser die ersten acht Textseiten einer PDF. Für eine erste Seite ohne Text und für JPEG- oder PNG-Bilder wird lokale OCR verwendet. Eindeutige Datumsangaben, ausdrücklich bezeichnete Gesamtbeträge und passende Kontierungsregeln helfen beim Ausfüllen des Entwurfs. Bitte Datum, Währung, Preis und Konten prüfen. Bei Serverbetrieb werden Datei und erkannter Text im Arbeitsbereich gespeichert.
+
+- **Belege → Belege zum Journal zuordnen** zeigt freie Belege, für die genau eine Buchung mit gleichem Datum und Betrag gefunden wurde. Wähle die passenden Paare aus und öffne bei Bedarf die Originaldatei. Pro Durchlauf kannst du mit Freigaberecht bis zu 100 Nachweise ergänzen. Das ist auch nach Festschreibung möglich. Buchungswerte und Prüfsumme bleiben unverändert.
+- **Bank → Bankentwürfe mit Beleg** verbindet ausgehende Umsätze mit Belegen. Bei identischem Betrag, eindeutiger Rechnungsnummer im Verwendungszweck und Zahlung am Belegtag oder bis zu 30 Tage später im gleichen Geschäftsjahr kann die App die Daten zusammenführen. Für die Stapelauswahl muss zusätzlich ein Konto aus einer Regel oder früheren Buchungen vorliegen. Gleicher Tag und Betrag allein ergeben nur einen Hinweis für die Einzelprüfung. Die Suche prüft die Eindeutigkeit vor dem Filtern über alle Monate. Bei konkurrierenden Treffern bitte manuell abgleichen.
+- **Posteingang** zeigt den verknüpften Nachweis direkt beim Buchungsvorschlag. Die Freigabe erstellt die Buchung und verbindet sie mit Beleg und Bankumsatz. Die Ablehnung gibt die Zuordnung wieder frei. Kontrolliere besonders Steuern, Konten, Zahlungsrichtung und den erkannten Belegtext. Die Mustererkennung kann Angaben übersehen oder falsch lesen.
+
+- **Bank → Abgleich prüfen** vergleicht Datum, Betrag und Richtung. Nur beidseitig eindeutige Treffer ohne laufenden Buchungsentwurf werden zur gemeinsamen Bestätigung vorgeschlagen. Die Übernahme prüft die Auswahl erneut und erstellt keine Buchungen. Nachträgliche Verknüpfungen lassen sich im offenen Monat lösen. Ein beim Buchen verknüpfter Bankumsatz bleibt gebunden.
+
+- **Lernvorschläge** bündelt Konten aus eindeutiger Buchungshistorie und eigenen Regeln. Einzelne Umsätze lassen sich ausblenden und wieder einblenden. Bei historischen Treffern kann eine begrenzte feste Regel zur Freigabe vorgelegt werden. Bis zu 100 markierte Treffer werden beim Speichern erneut geprüft und als Entwürfe im Posteingang abgelegt.
+
+## Planung und EÜR
+
+- **Überblick** zeigt den Bankbestand, die rechnerische Liquidität nach Ausgleich aller offenen Posten, GuV und Umsatzrendite. Der Auftragsbestand umfasst angenommene Angebote ohne Folgeauftrag und aktive Aufträge. Pro Auftrag zählt der höhere Betrag aus Budget und erfassten abrechenbaren Leistungen abzüglich freigegebener Rechnungen, mindestens null. Fehlende Kosten werden markiert. MCP liefert die Kennzahlen über `get_dashboard` unter `indicators` in Cent bzw. Prozent.
+- **EÜR** ist eine Arbeitsübersicht für [§ 4 Abs. 3 EStG](https://www.gesetze-im-internet.de/estg/__4.html). Sie nutzt Buchungen gegen Bank 1800 und Kasse 1600 sowie gebuchte AfA. Transfers, Eröffnung und Stornos bleiben außen vor. Gegenkonten ohne eindeutige Zuordnung stehen auf „Prüfen“. Die Auswahl Einnahme, Ausgabe oder Neutral betrifft nur diese Auswertung. Der CSV-Export enthält den ganzen gewählten Zeitraum mit vorzeichenbehafteten Beträgen. Sonderfälle wie Jahreswechsel, private Anteile und Umsatzsteuer sind zu prüfen. Keine amtliche Anlage EÜR oder ELSTER-Übermittlung.
+- **Kleinunternehmer** unter EÜR ist eine ausdrückliche Einstellung des Inhabers. Die Umsatzwerte werden manuell erfasst, die Hinweise orientieren sich am Regelfall nach [§ 19 UStG](https://www.gesetze-im-internet.de/ustg_1980/__19.html). Gründungsjahr, maßgeblichen Gesamtumsatz und Anwendbarkeit gesondert klären. Der Status ist unabhängig vom Firmenprofil. Neue Ausgangspositionen werden ohne Umsatzsteuer erstellt. Der PDF-Beleg hält den Status und den Befreiungshinweis fest, siehe [§ 34a UStDV](https://www.gesetze-im-internet.de/ustdv_1980/__34a.html). Vorhandene Positionen und Serien mit abweichenden Sätzen vor Verwendung prüfen. Der allgemeine UBL-Entwurf ist für diese Rechnungen gesperrt.
+
+- **Fahrtenbuch** erfasst Person, Fahrzeug, Kilometerstände, Strecke, Zweck, Auftrag und Beleg. Für geschäftliche Fahrten werden der selbst gewählte Kilometersatz und Auslagen addiert. Die Liste zeigt Kilometerlücken, verhindert Überschneidungen und bewahrt Stornogründe auf. CSV pro Fahrzeug oder für das Jahr. Interne Aufzeichnung ohne automatische steuerliche Anerkennung oder Übernahme in die EÜR.
+
+- **Finanzplanung** vergleicht sechs Monate mit der Basisplanung. Quote und Verzug betreffen offene Forderungen. Zusatzeinnahmen, Mehrkosten, eine Einmalausgabe und ein Mindestbestand lassen sich je Szenario festlegen. Beim Öffnen berechnet die Anwendung die Werte mit den aktuellen Daten neu. Beim Jahreswechsel werden Kontakte, Briefpapier und die Ausstellungsdaten offener Rechnungen übernommen. Szenarien bleiben im Ursprungsjahr.
+
+- Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
+- Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+- **Anlagen** erkennt mögliche Zugänge auf den Konten 0100, 0135, 0400, 0440, 0500, 0520, 0540 und 0650. In der Demo die Studioausstattung wählen und eine Nutzungsdauer in Monaten eintragen. Der lineare Plan verteilt den vollständigen Betrag ab dem Anschaffungsmonat mit kumulierter Rundung. Der Vorschlag zum 31.12. des Anschaffungsjahrs erscheint zur Freigabe im Posteingang. Manuelle AfA vorab abgleichen. Planwerte der Folgejahre werden nicht automatisch gebucht.
+
+### Aufgaben und Automationen
+
+- **Aufgaben** kombiniert offene Vorgänge mit eigenen Aufgaben, Fälligkeiten und einer Liste erledigter Aufgaben. Die berechneten Termine sind Orientierungshilfen. Eigene Aufgaben sehen alle Nutzer des Arbeitsbereichs.
+- **Automationen → Serie anlegen** plant monatliche, quartalsweise oder jährliche Buchungen. Der gewählte Kalendertag bleibt maßgeblich, in kürzeren Monaten gilt der Monatsletzte. Fällige Termine sind vorausgewählt. Ähnliche Sätze mit abweichendem Buchungstext bleiben zur Einzelprüfung offen. Bereits erzeugte Entwürfe bleiben beim Pausieren erhalten. Ohne Auswahl und Freigabe wird nichts gebucht.
+
+## Monatsabschluss
+
+- **Abschluss → Monate → Geführt prüfen** führt durch Entwürfe, Bank, Belege, Journal und Abschluss. Über **Prüfung fortsetzen** kommst du zum aktuellen Schritt zurück. Beim Wechsel der Firma oder des Monats endet die Führung. Die Prüfliste aktualisiert sich nach jeder Änderung. Die Anleitung selbst ändert keine Buchungen oder Sperren.
+
+- **Abschluss → Monate → Monatsanalyse** schlägt den nächsten Schritt vor und zeigt den Nettozahlungsfluss auf dem Bankkonto im Vergleich zum Vormonat. Gleiche Buchungen nach Datum, Betrag, Konten und normalisiertem Text werden gruppiert. Stornos und Eröffnungsbuchungen bleiben beim Dublettenvergleich außen vor. Diese Hinweise sperren den Monat nicht. Ein optionales Sprachmodell kann die Kennzahlen nach Vorschau und Bestätigung erklären. Die lokale Analyse funktioniert ohne Modell.
+
+1. **Abschluss** zeigt alle Monate. Offene Bankumsätze und Entwürfe führen zu den passenden Listen. Bei einem monatsübergreifenden Bankentwurf gilt die Freigabe für die gesamte Datei. Fehlende Belege bleiben als Hinweis sichtbar.
+2. **Vorläufig sperren** blockiert neue Buchungen und Bankimporte. Inhaber können die Sperre lösen. **Festschreiben** erfordert einen nicht leeren Monat, gültige Konten, erledigte Bankzuordnungen und abgeschlossene Buchungs- und Bankentwürfe. Der Inhaber bestätigt die Festschreibung separat. Die Anwendung kann sie anschließend nicht aufheben.
+3. **Prüfnachweis** speichert eine JSON-Datei mit den Buchungstexten. Getrennt und vertraulich aufbewahren. **Gespeicherten Nachweis vergleichen** prüft die Datei gegen den aktuellen Stand. Die SHA-256-Kette umfasst die Journalfelder, den Stornobezug, den vorherigen Hash und die Festschreibungsdaten. Belege, Zuordnungen und sonstige Stammdaten sind nicht Bestandteil der Kette. Bei vollständigem Zugriff auf den Speicher lässt sich die Kette neu berechnen. Es gibt keine externe Signatur oder revisionssichere Archivierung.
+4. **Journal → Buchungsdetails → Buchung stornieren** erzeugt eine Gegenbuchung mit Datum und Begründung. Das Datum darf frühestens auf das Originaldatum fallen und muss im selben Geschäftsjahr in einem offenen Monat liegen. Verknüpfte Bankumsätze und Zahlungen lassen sich noch nicht direkt stornieren. Im Zahlungsfluss werden beide Seiten eines Stornos ausgeblendet. Journal und DATEV-Export behalten beide Buchungen in ihren jeweiligen Monaten.
+5. **DATEV-Export** erzeugt für den gewählten Monat einen EXTF-Buchungsstapel in UTF-8. OpenBilanz 3 verwendet den bisherigen Exportkern, begrenzt Texte auf 60 Zeichen und enthält keine Belegdateien. Ein Import in der Kanzleisoftware wurde noch nicht geprüft.
+
+## Kanzlei und Jahreswechsel
+
+- **Kanzlei** erstellt ein unverschlüsseltes ZIP für einen Monat oder das ganze Jahr. Es enthält Journal, Soll- und Habensummen pro Konto, Belegindex, vorhandene Festschreibungsnachweise und ein Manifest mit SHA-256-Prüfsummen. Belegdateien und EXTF-Stapel je gebuchtem Monat sind optional. Der Belegindex verweist über die Beleg-ID auf das Journal. Enthaltene Belegdateien werden vor dem Export geprüft. Nur über einen geschützten Kanal weitergeben. Ein Paket kann auch noch offene Monate enthalten.
+
+- **Abschluss → Jahresabschluss** bündelt acht Prüfungen. Die einzelnen Schritte führen in den jeweiligen Arbeitsbereich. Der JSON-Bericht enthält Jahressummen in Cent, Monatsstände und Prüfsummen. Eine offene Rechnung kann zum Stichtag berechtigt sein. Die Hinweise sind Arbeitshilfen und lösen keine automatische Festschreibung aus.
+
+- **Abschluss → Jahresabschluss → Folgejahr vorbereiten** zeigt die Eröffnungssätze gegen 9000 und den Ergebnisvortrag auf 2970 oder 2978. Die Übernahme prüft Salden, Konten und Bilanzsummen. Prüfe offene Vorgänge vor der Übernahme. Das Folgejahr ist eine eigenständige Momentaufnahme. Änderungen am Vorjahr werden nicht synchronisiert.
+- Offene Posten behalten die ursprünglichen Rechnungsbeträge und bereits geleistete Zahlungen. Laufende Anlagen behalten ihre ursprüngliche Nutzungsdauer. Auch offene Aufgaben, Regeln, fortgeführte Serien und laufende Verzeichnispositionen werden kopiert. Bankumsätze, Originaldateien und Entwürfe bleiben im Vorjahr. Vorträge erscheinen im neuen Journal und werden aus Bankabgleich und Zahlungsfluss herausgehalten.
+
+Beim Jahreswechsel werden offene Aufträge samt zugehörigem Angebot übernommen. Ausgeglichene Abschläge bleiben als Referenz erhalten. Offene Rechnungen werden wie bisher vorgetragen. Ungeprüfte Entwürfe bleiben im Vorjahr, daher vor dem Wechsel den Posteingang prüfen und anschließend nur im neuen Jahr weiterarbeiten.
+
+Beim Jahreswechsel übernimmt der neue Arbeitsbereich die noch gültigen Angebote ohne verknüpfte Rechnung oder Entwurf. Bitte vor der Aktualisierung sichern. Sicherungen aus Alpha 10 erfordern mindestens diese Version.
+
+[Folgejahr auf dem Server anlegen](BETRIEB.md#jahreswechsel) · [Kanzleizugang einrichten](BETRIEB.md#kanzleizugang)
+
+## KI-Assistent
+
+**KI-Assistent** beantwortet Fragen zu Abschluss, Belegen, Bank, Rechnungen, Zahlungsfluss, Planung und Ergebnis. Die lokale Klassifikation vergleicht Zeichenfolgen aus drei Buchstaben mit deutschen Beispielfragen. Bei unsicherer Zuordnung bittet der Assistent um eine genauere Frage. Die Zahlen werden aus den Daten der geöffneten Firma berechnet. Zeitraum und Quelle stehen bei der Antwort. Ein ausgeschriebener Monat hat Vorrang vor der Monatsauswahl. Umsatz und Ergebnis gelten ohne Monatsnamen für das Geschäftsjahr. Die Planung nutzt sechs Monate ab dem aktuellen Monat oder dem Dezember des ausgewählten abweichenden Jahres. Der Frageverlauf wird beim Verlassen der Seite verworfen.
+
+[Optionales Sprachmodell konfigurieren](BETRIEB.md#sprachmodell) · [MCP-Werkzeuge](BETRIEB.md#mcp-und-api)
+
+## Fehlerbericht
+
+Öffne **Arbeitsbereich → Fehlerbericht erstellen**. Wähle Bereich, Aktion und Fehlerbild. Wenn möglich, wiederhole den Vorgang in der Beispielfirma mit fiktiven Daten. Die Vorschau zeigt die vollständige Textdatei. Prüfe sie, lade sie herunter und teile sie bei Bedarf selbst. Veröffentliche keine echten Belege, Zugangsschlüssel, Bildschirmfotos oder Sicherungen in einem GitHub-Issue.
+
+## Funktionsgrenzen
+
+Für produktive Abschlüsse weiterhin [OpenBilanz 2](https://openbilanz.de/v2/) verwenden. V3 bietet noch keine vollständige Übernahme aller V2-Funktionen. Das betrifft insbesondere abweichende Geschäftsjahre, steuerliche Sonderfälle, DATEV-Import, XBRL und Arelle sowie Anlagenabgänge. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
+
+Bankabruf, Postfach und E-Mail-Versand benötigen einen [eigens konfigurierten Server](BETRIEB.md#bank-und-e-mail). Der Qonto-Abruf erfolgt auf Anforderung. Für ein angebundenes Belegpostfach ist ein Abrufintervall möglich. Eine allgemeine Hintergrundsynchronisation gibt es nicht.
+
+Eine unabhängige Sicherheitsprüfung, die fachliche Abnahme und Wiederherstellungstests unter realistischen Lasten stehen aus.
+
+[↑ Zum Inhaltsverzeichnis](#openbilanz-3--handbuch) · [Zurück zum Schnellstart](README.md)

@@ -146,7 +146,7 @@ export function Integrations({
             <summary>Lokaler Start über stdio</summary>
             <p>Im gebauten V3-Projekt die Datenbank und den Mandanten deiner Installation angeben.</p>
             <pre>
-              {'OB_DB=/pfad/alpha.sqlite OB_TENANT=' +
+              {'OB_DB=/pfad/openbilanz.sqlite OB_TENANT=' +
                 (actor?.tenant || 'meine-firma') +
                 ' node dist/mcp/index.mjs'}
             </pre>

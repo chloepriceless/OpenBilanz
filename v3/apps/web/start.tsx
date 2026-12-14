@@ -1,3 +1,5 @@
+import { Backup } from './backup.tsx'
+import { SupportReport } from './support.tsx'
 import { useState } from 'react'
 import { Button, download, money } from '../../packages/ui/index.tsx'
 import {
@@ -103,17 +105,12 @@ export function Workspace({
           Im Browser anlegen
         </Button>
       </form>
+      <SupportReport />
       <h3>Datensicherung</h3>
-      <p>
-        V3-Sicherungen enthalten alle Belege und Daten im Klartext. Bewahre die Datei geschützt auf.
-      </p>
-      {s && (
-        <Button onClick={() => download(JSON.stringify(s), 'OpenBilanz-' + s.year + '.json')}>
-          V3-Sicherung herunterladen
-        </Button>
-      )}
+      {s && <Backup state={s} />}
+      <h3>Sicherung einlesen</h3>
       <label>
-        Passwort für OBZ (optional)
+        Passwort für verschlüsselte OB3 oder OBZ
         <input
           type="password"
           autoComplete="off"
@@ -131,12 +128,13 @@ export function Workspace({
         </Button>
       )}
       <label>
-        OBZ oder JSON prüfen
+        OB3, OBZ oder JSON prüfen
         <input
           type="file"
-          accept=".obz,.json"
+          accept=".ob3,.obz,.json"
           onChange={(e) => {
             const file = e.target.files?.[0]
+            e.currentTarget.value = ''
             setChoices([])
             if (file)
               run(async () =>

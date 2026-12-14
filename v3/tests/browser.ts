@@ -364,6 +364,19 @@ try {
   await page.getByText('0 fällig · Termine prüfen').click()
   assert.ok(await page.getByRole('button', { name: 'Entwürfe erstellen (0)' }).isDisabled())
   await click('Eigene Firma öffnen')
+  await page.getByText('Fehlerbericht erstellen', { exact: true }).click()
+  const reportButton = page.getByRole('button', { name: 'Fehlerbericht herunterladen' })
+  assert.ok(await reportButton.isDisabled())
+  await field('Passwort für verschlüsselte OB3 oder OBZ').fill('privat-nur-test')
+  await field('Bereich').selectOption({ label: 'Warenkorb' })
+  await field('Aktion').selectOption({ label: 'Importieren' })
+  const previewReport = await field('Vorschau des Fehlerberichts').innerText()
+  assert.match(previewReport, /Bereich · Warenkorb\nAktion · Importieren/)
+  assert.doesNotMatch(previewReport, /privat-nur-test|Hafenblick|https?:|@/)
+  const [reportFile] = await Promise.all([page.waitForEvent('download'), reportButton.click()])
+  assert.equal(await readFile(await reportFile.path(), 'utf8'), previewReport)
+  await field('Passwort für verschlüsselte OB3 oder OBZ').fill('')
+  await page.getByText('Fehlerbericht erstellen', { exact: true }).click()
   const sample = {
     unternehmen: { name: 'Prüffirma' },
     abschluesse: [

@@ -1,3 +1,4 @@
+import { version } from '../../packages/core/version.ts'
 import { Business } from './business.tsx'
 import { Portal } from './connections.tsx'
 import { DocumentEditor } from './document-editor.tsx'
@@ -391,7 +392,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 18</small>
+              <small>OpenBilanz {version}</small>
             </span>
           </button>
           <small>
@@ -401,6 +402,8 @@ function App() {
           </small>
           {location.hostname === 'openbilanz.de' && (
             <small>
+              <a href="/v2/">OpenBilanz 2 &amp; E-Bilanz</a>
+              <br />
               <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a> ·{' '}
               <a href="/haftungsausschluss">Haftungsausschluss</a>
             </small>
@@ -443,7 +446,18 @@ function App() {
         <main key={scope}>
           {isDemo && (
             <div className="demo">
-              <span>Beispielmodus · Änderungen sind flüchtig.</span>
+              <span>
+                Beispielmodus · Änderungen sind flüchtig.
+                {location.pathname.startsWith('/app/') && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <a className="underline" href="/v2/">
+                      Bisherige Daten in OpenBilanz 2 öffnen
+                    </a>
+                  </>
+                )}
+              </span>
               <button onClick={() => show('Arbeitsbereich')}>
                 Eigene Firma öffnen <ArrowRight />
               </button>
@@ -791,5 +805,7 @@ function App() {
   )
 }
 createRoot(document.getElementById('root')!).render(share ? <Portal token={share} /> : <App />)
-if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname.startsWith('/v3/'))
-  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {})
+if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname.startsWith('/app/'))
+  navigator.serviceWorker
+    .register('./sw.js?v=3', { scope: './', updateViaCache: 'none' })
+    .catch(() => {})

@@ -374,6 +374,7 @@ export async function createServer(
     const root = fileURLToPath(new URL('../web/dist/', import.meta.url))
     const mime: Record<string, string> = {
       '.html': 'text/html; charset=utf-8',
+      '.webmanifest': 'application/manifest+json',
       '.css': 'text/css',
       '.js': 'text/javascript',
       '.png': 'image/png',

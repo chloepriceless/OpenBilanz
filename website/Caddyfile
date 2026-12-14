@@ -1,0 +1,58 @@
+# ===========================================================================
+# Caddyfile — Innerer Static-Webserver fuer openbilanz.de
+# ---------------------------------------------------------------------------
+# Laeuft im caddy:2-alpine-Container und liefert /srv aus. SSL und das
+# Routing der Domain uebernimmt der vorgelagerte caddy-proxy (Labels in
+# docker-compose.yml). Dieser Server hier macht nur File-Serving.
+#
+#   /                  -> Landing Page (index.html)
+#   /impressum         -> impressum.html          (clean URL via try_files)
+#   /datenschutz       -> datenschutz.html
+#   /haftungsausschluss-> haftungsausschluss.html
+#   /app/              -> OpenBilanz 3 (Browser-Modus)
+#   /v2/               -> OpenBilanz 2 (bisherige Daten und E-Bilanz)
+# ===========================================================================
+
+:80 {
+	root * /srv
+	encode gzip zstd
+
+	# Vor dem Laden der Anwendung auch ohne Service Worker per ETag prüfen.
+	@backup path /app.bak* /app-code-backup* /index.html.bak*
+	respond @backup 404
+
+	@demo {
+		path /app /app/ /app/index.html
+		expression `{query}.matches('(^|&)(beispiel|demo)(=|&|$)')`
+	}
+	redir @demo /v2/?{query} 302
+	map {query} {suffix} {
+		"" ""
+		default "?{query}"
+	}
+	@preview path /v3 /v3/ /v3/index.html
+	redir @preview /app/{suffix} 302
+	redir /app /app/{suffix} 308
+	redir /v2 /v2/{suffix} 308
+
+	@appCode path_regexp appCode ^/((app|v2|v3)/)?(.*[.](html|js|css|webmanifest))?$
+	header @appCode Cache-Control "no-cache"
+
+	# Korrekter MIME-Typ fuer das PWA-Manifest der App
+	@manifest path *.webmanifest
+	header @manifest Content-Type "application/manifest+json"
+
+	# Sicherheits-Header fuer die gesamte Seite
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Saubere URLs: /impressum -> impressum.html ; Verzeichnisse -> index.html
+	try_files {path} {path}.html {path}/
+
+	file_server
+}

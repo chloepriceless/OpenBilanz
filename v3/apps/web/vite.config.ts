@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -15,6 +16,9 @@ const assets = {
   'ocr/deu.traineddata.gz':
     '../../node_modules/@tesseract.js-data/deu/4.0.0_best_int/deu.traineddata.gz',
   'marke.png': '../../../public/assets/marke.png',
+  'apple-touch-icon.png': '../../../public/assets/apple-touch-icon.png',
+  'icon-192.png': '../../../public/assets/icon-192.png',
+  'icon-512.png': '../../../public/assets/icon-512.png',
   'favicon.png': '../../../public/assets/favicon.png',
 }
 export default defineConfig({
@@ -76,17 +80,18 @@ export default defineConfig({
         const files = [
           './',
           './index.html',
+          'manifest.webmanifest',
           ...Object.keys(bundle).filter((f) => f.startsWith('assets/')),
           ...Object.keys(assets),
         ]
-        const cache = 'ob3-' + Object.keys(bundle).join('-').replaceAll('/', '_')
+        const cache = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16)
         this.emitFile({
           type: 'asset',
           fileName: 'sw.js',
           source: `
- const CACHE=${JSON.stringify(cache)}, files=${JSON.stringify(files)};
+ const PREFIX='openbilanz3-'+new URL(self.registration.scope).pathname+'-', CACHE=PREFIX+${JSON.stringify(cache)}, files=${JSON.stringify(files)};
  self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c=>c.addAll(files.map(p=>new Request(new URL(p,self.registration.scope),{cache:'reload'})))).then(()=>self.skipWaiting())));
- self.addEventListener('activate', e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('ob3-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+ self.addEventListener('activate', e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
  self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET'||!e.request.url.startsWith(self.registration.scope))return;
  const path=e.request.url.slice(self.registration.scope.length).split('?')[0];

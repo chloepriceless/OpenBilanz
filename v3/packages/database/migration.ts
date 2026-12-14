@@ -1,3 +1,4 @@
+import { isEncryptedBackup, decryptBackup } from './encrypted-backup.ts'
 import { z } from 'zod'
 import legacy from '../accounting/legacy.cjs'
 import { empty, check, id, schema, type State } from '../core/schema.ts'
@@ -24,6 +25,10 @@ export async function inspect(bytes: Uint8Array, password = '') {
   return (await preview(bytes, password)).map((c) => c.prepare())
 }
 export async function preview(bytes: Uint8Array, password = ''): Promise<Candidate[]> {
+  if (isEncryptedBackup(bytes)) {
+    const state = await decryptBackup(bytes, password)
+    return [{ title: state.company, issues: [], prepare: () => state }]
+  }
   let input = JSON.parse(new TextDecoder().decode(bytes))
   if (input.format === 'obz') {
     check(

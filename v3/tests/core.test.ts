@@ -1,3 +1,4 @@
+import { encryptBackup } from '../packages/database/encrypted-backup.ts'
 import { describe, it, expect } from 'vitest'
 import 'fake-indexeddb/auto'
 import { sqlite, database } from '../packages/database/server.ts'
@@ -197,3 +198,21 @@ it('Isoliert ungültige Daten und protokolliert nur explizite Korrekturen offene
   expect(result.original?.closing.buchungen).toEqual([row])
   expect(() => locked.prepare({ 0: '2024-02-29' })).toThrow()
 })
+
+it('verschlüsselt die ganze V3-Sicherung und weist falsche Passwörter und Änderungen ab', async () => {
+  const state = demo(2026)
+  const password = 'Test für Sicherungen 2026!'
+  const bytes = await encryptBackup(state, password)
+  const second = await encryptBackup(state, password)
+  expect(bytes).not.toEqual(second)
+  expect(new TextDecoder().decode(bytes)).not.toContain(state.company)
+  expect(await inspect(bytes, password)).toEqual([state])
+  await expect(encryptBackup(state, '')).rejects.toThrow()
+  await expect(inspect(bytes, 'falsches Passwort')).rejects.toThrow()
+  await expect(inspect(bytes)).rejects.toThrow()
+  for (const index of [0, 10, 26, 40, bytes.length - 1]) {
+    const changed = bytes.slice()
+    changed[index] ^= 1
+    await expect(inspect(changed, password)).rejects.toThrow()
+  }
+}, 15000)

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenBilanz 3 – Angebote, Rechnungen und Buchhaltung im Browser</title>
+  <meta name="description" content="Importiere Warenkörbe, kalkuliere Material und Arbeitszeit und erstelle Rechnungen. OpenBilanz für Einzelunternehmen und GmbHs ist kostenlos und ohne Anmeldung nutzbar.">
+  <link rel="canonical" href="https://openbilanz.de/">
+  <meta name="theme-color" content="#103346">
+  <link rel="icon" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/home.css">
+  <script defer src="/home.js"></script>
+</head>
+<body>
+<header>
+  <nav class="wrap" aria-label="Hauptnavigation">
+    <a class="brand" href="/" aria-label="OpenBilanz Startseite"><img src="/assets/wortmarke.png" alt="OpenBilanz"></a>
+    <a class="wide" href="#funktionen">Funktionen</a>
+    <a class="wide" href="#fragen">Fragen</a>
+    <a href="/v2/">OpenBilanz 2</a>
+    <a class="button" href="/app/">App öffnen <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <div class="wrap split">
+      <div>
+        <p class="label"><i></i> OpenBilanz 3 &nbsp;·&nbsp; Open Source</p>
+        <h1>Vom Angebot<br><em>bis zur Zahlung.</em></h1>
+        <p class="intro">Kalkuliere Material und Arbeitszeit, erstelle Rechnungen und behalte offene Zahlungen im Blick. Für Einzelunternehmen und kleine GmbHs.</p>
+        <div class="actions">
+          <a class="button" href="/app/">OpenBilanz starten <span aria-hidden="true">→</span></a>
+          <a href="#funktionen">Funktionen ansehen ↓</a>
+        </div>
+        <p class="note">Kostenlos · Ohne Anmeldung · Direkt im Browser</p>
+      </div>
+      <section class="example" aria-label="Interaktive Beispielrechnung">
+        <div class="paper">
+          <div class="paperhead">
+            <div class="label">RE-2026-014</div>
+            <h2>Rechnung</h2>
+            <span>Beispiel</span>
+          </div>
+          <div class="lines">
+            <div class="row"><strong>Material</strong><span>1 Set</span><b>240,00 €</b></div>
+            <div class="row time">
+              <strong>Montage<small>65,00 € / Stunde</small></strong>
+              <div class="step"><button aria-label="Eine Stunde weniger" disabled>−</button><span id="hours">3 h</span><button aria-label="Eine Stunde mehr" disabled>+</button></div>
+              <b id="labor">195,00 €</b>
+            </div>
+            <div class="row"><strong>Anfahrt</strong><span>25 km</span><b>20,00 €</b></div>
+            <div class="sum">Netto <span id="net">455,00 €</span></div>
+            <div class="sum">Umsatzsteuer 19 % <span id="tax">86,45 €</span></div>
+            <div class="sum total" aria-live="polite" aria-atomic="true">Gesamt <b id="gross">541,45 €</b></div>
+          </div>
+        </div>
+        <p class="hint" hidden>Ändere die Stunden mit <strong>−</strong> oder <strong>+</strong> und sieh, wie sich der Preis ändert.</p>
+      </section>
+    </div>
+  </section>
+  <aside class="notice">
+    <div class="wrap"><p><strong>Du hast schon mit OpenBilanz 2 gearbeitet?</strong> Deine bisherigen Daten und die E-Bilanz findest du weiterhin dort.</p><a href="/v2/">Version 2 öffnen →</a></div>
+  </aside>
+  <section class="wrap block" id="funktionen">
+    <p class="label">So arbeitest du mit OpenBilanz 3</p>
+    <h2>Ein Auftrag in drei Schritten</h2>
+    <div class="steps">
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3h3l3 13h12l2-9H6M9 20h1m8 0h1"/></svg>
+        <h3>Preise kalkulieren</h3>
+        <p>Importiere einen Warenkorb oder wähle eigene Artikel. Ergänze Marge, Tätigkeiten, Arbeitsstunden und Anfahrt für dein Angebot.</p>
+        <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#warenkorb-importieren">Importformate ansehen →</a>
+      </article>
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h10l6 6v12H4zM14 3v6h6M8 12h8m-8 4h5"/></svg>
+        <h3>Rechnung erstellen</h3>
+        <p>Wähle den Kunden und sein Angebot. Übernimm die Positionen, passe Mengen an und erstelle das PDF mit deinem eigenen Briefpapier.</p>
+        <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#vom-angebot-zur-rechnung">Zur ersten Rechnung →</a>
+      </article>
+      <article>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>
+        <h3>Zahlungen prüfen</h3>
+        <p>Ordne Bankumsätze deinen Rechnungen zu. Sieh, welche Beträge nach einer Teilzahlung noch offen sind und wann eine Mahnung fällig ist.</p>
+        <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#zahlungen-und-mahnwesen">Zahlungen zuordnen →</a>
+      </article>
+    </div>
+  </section>
+  <section class="questions" id="fragen">
+    <div class="wrap split">
+      <div>
+        <p class="label">Häufige Fragen</p>
+        <h2>Was du zum Start<br>wissen solltest</h2>
+        <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md">Zum Handbuch →</a>
+      </div>
+      <div>
+        <details open><summary>Wo bleiben meine Daten?</summary>
+          <p>Beim ersten Start siehst du eine Beispielfirma. Änderungen daran gehen beim Neuladen verloren. Mit „Eigene Firma öffnen“ legst du einen lokalen Arbeitsbereich an. Er bleibt in diesem Browserprofil auf diesem Gerät.</p>
+          <p>Speichere regelmäßig eine Sicherung außerhalb des Browsers. Das Löschen der Websitedaten betrifft beide Versionen. Wähle die verschlüsselte OB3-Datei und bewahre die Passphrase getrennt auf. Der optionale JSON-Export enthält Klartext.</p>
+        </details>
+        <details><summary>Wie wechsle ich von Version 2 auf 3?</summary>
+          <p>Öffne <a href="/v2/">Version 2</a> im bisherigen Browserprofil und sichere deine Daten als OBZ-Datei. In Version 3 kannst du die Datei unter „Arbeitsbereich“ prüfen und einen Abschluss als separate Kopie importieren. Es gibt keine automatische Übernahme oder Synchronisierung.</p>
+          <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/BETRIEB.md#sicherung-und-migration">Schritt für Schritt wechseln →</a>
+        </details>
+        <details><summary>Welche Version brauche ich für die E-Bilanz?</summary>
+          <p>Nutze für Jahresabschluss, E-Bilanz und XBRL weiterhin <a href="/v2/">OpenBilanz 2</a>. Prüfe vor dem Wechsel die <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/HANDBUCH.md#funktionsgrenzen">Funktionsgrenzen von Version 3</a>. Lass deinen Abschluss vor der Abgabe fachlich prüfen.</p>
+        </details>
+        <details><summary>Kann ich im Team arbeiten oder MCP nutzen?</summary>
+          <p>Mit einem eigenen Server kannst du mehrere Firmen verwalten und Zugriffsrechte vergeben. Für KI-Assistenten gibt es eine MCP-Schnittstelle mit eigenen Schlüsseln. Die lokale Browser-App stellt deine Daten dafür nicht bereit.</p>
+          <a href="https://github.com/chloepriceless/OpenBilanz/blob/main/v3/BETRIEB.md#mcp-und-api">Server und MCP einrichten →</a>
+        </details>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="wrap">
+    <div><strong>OpenBilanz</strong><a href="/app/">Version 3</a><a href="/v2/">Version 2</a><a href="https://github.com/chloepriceless/OpenBilanz">GitHub ↗</a></div>
+    <div><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a><a href="/haftungsausschluss">Haftungsausschluss</a></div>
+    <small>© 2026 Bikini Bottom Capital GmbH · Ohne Gewähr · Ersetzt keine Steuerberatung</small>
+  </div>
+</footer>
+</body>
+</html>

@@ -8,7 +8,7 @@ eine Recherche im Open-Source-Umfeld (u. a. `quambene/taxel`,
 Quellen (BMF-Schreiben, esteuer.de, gesetze-im-internet.de, ELSTER).
 
 Bereits umgesetzte Funktionen sind hier **nicht mehr aufgeführt** — sie stehen
-in der [README](README.md) (Funktionstabelle) und der Git-Historie.
+in der [Funktionstabelle](docs/funktionen.md) und der Git-Historie.
 
 Bewertungslegende: **Nutzen** H/M/N (hoch/mittel/niedrig) ·
 **Aufwand** S/M/L/XL · Stand: 2026-05.
@@ -142,8 +142,7 @@ bzw. veröffentlichtes Recht · **geplant** = Vorhaben/Entwurf, noch nicht in Kr
 
 ## 6. Verwandte Projekte
 
-Siehe Abschnitt „Verwandte Projekte & Ressourcen" in der
-[README](README.md#verwandte-projekte--ressourcen) sowie die Lizenz- und
+Siehe [Verwandte Projekte](docs/openbilanz-2.md#verwandte-projekte) sowie die Lizenz- und
 Quellenlage in [DRITTQUELLEN.md](DRITTQUELLEN.md).
 
 ---
