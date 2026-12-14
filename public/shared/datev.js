@@ -42,10 +42,15 @@
 
   /* DATEV-Betrag "1.234,56" -> 1234.56 */
   function betragNum(s) {
-    var v = parseFloat(String(s || '').replace(/\./g, '').replace(',', '.'));
-    return isNaN(v) ? 0 : v;
+    var text = String(s || '').trim();
+    if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(text)) return 0;
+    var n = Number(text.replace(/\./g, '').replace(',', '.'));
+    return Number.isSafeInteger(Math.round(n*100)) ? n : 0;
   }
-
+  function gueltig(d) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && isFinite(Date.parse(d)) &&
+      new Date(d).toISOString().slice(0,10) === d;
+  }
   /* DATEV-Belegdatum TTMM aus einem Datum — toleriert ISO 'YYYY-MM-DD' UND das
    * kompakte 'YYYYMMDD' (das Fallback-Stichtagsdatum liegt kompakt vor). Liefert
    * Leerstring, wenn kein vollständiges Datum vorhanden ist. */
@@ -66,7 +71,6 @@
       return { fehler: 'Die Datei enthält keine Buchungszeilen.' };
     }
     var start = String(splitCsv(zeilen[0])[12] || '').trim();
-    function gueltig(d) { return isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10) === d; }
     var jahr = start.slice(0,4);
     if (!/^\d{8}$/.test(start) || !gueltig(jahr+'-'+start.slice(4,6)+'-'+start.slice(6)))
       return {fehler:'Ungültiger Geschäftsjahresbeginn im Kopfsatz.'};
@@ -81,8 +85,8 @@
      * der Umsatzspalte "Umsatz (ohne Soll/Haben-Kz)". */
     var iUms = idx('umsatz'), iSH = idx('soll/haben-kennzeichen'), iKto = idx('konto'),
         iGeg = idx('gegenkonto'), iDat = idx('belegdatum'), iTxt = idx('buchungstext');
-    if (iUms < 0 || iKto < 0 || iGeg < 0) {
-      return { fehler: 'Die Spalten Umsatz/Konto/Gegenkonto fehlen — kein gültiger ' +
+    if (iUms < 0 || iKto < 0 || iGeg < 0 || iDat < 0 || iSH < 0) {
+      return { fehler: 'Umsatz, Soll/Haben, Konto, Gegenkonto oder Belegdatum fehlt — kein gültiger ' +
         'DATEV-Buchungsstapel.' };
     }
     var buchungen = [];
@@ -92,10 +96,9 @@
       if (z.length < 3) return problem;
       var betrag = betragNum(z[iUms]);
       if (!(betrag > 0) || !isFinite(betrag)) return problem;
-      var sh = String(iSH >= 0 ? z[iSH] : 'S').toUpperCase().replace(/[^SH]/g, '') || 'S';
-      var konto = String(z[iKto] || '').replace(/\D/g, '');
-      var gegen = String(z[iGeg] || '').replace(/\D/g, '');
-      if (!konto || !gegen) return problem;
+      var sh = String(z[iSH] || '').trim().toUpperCase();
+      var konto = String(z[iKto] || '').trim(), gegen = String(z[iGeg] || '').trim();
+      if (!/^[SH]$/.test(sh) || !/^\d+$/.test(konto) || !/^\d+$/.test(gegen) || konto === gegen) return problem;
       /* Soll/Haben-Kennzeichen bezieht sich auf "Konto". */
       var soll = sh === 'H' ? gegen : konto;
       var haben = sh === 'H' ? konto : gegen;
@@ -144,16 +147,16 @@
       'Belegdatum', 'Belegfeld 1', 'Belegfeld 2', 'Skonto', 'Buchungstext']
       .map(q).join(';');
     var zeilen = [];
-    bu.forEach(function (b) {
-      if (!b || !b.betrag) return;
-      /* Belegdatum aus der Buchung (ISO), Fallback Wirtschaftsjahr-Ende (kompakt).
-       * ttmmAus toleriert beide Formate — ohne das ergäbe das kompakte Fallback
-       * ein verstümmeltes Belegdatum (Welle-2-Audit: '23' statt '3112'). */
-      var ttmm = ttmmAus(b.datum) || ttmmAus(bis);
-      var umsatz = (Math.round(Math.abs(Number(b.betrag)) * 100) / 100).toFixed(2)
-        .replace('.', ',');
+    bu.forEach(function (b, i) {
+      var wert = b && Number(b.betrag), tag = b && String(b.datum || '').replace(/-/g, '');
+      if (!b || !gueltig(b.datum) || tag < wjBeginn || tag > bis || !/^\d+$/.test(b.soll) ||
+          !/^\d+$/.test(b.haben) || String(b.soll) === String(b.haben) || !(wert > 0) ||
+          !Number.isSafeInteger(Math.round(wert * 100)) || Math.abs(wert * 100 - Math.round(wert * 100)) > 0.0001)
+        throw Error('DATEV – Datum, Konten und Betrag in Buchung ' + (i+1) + ' prüfen.');
+      var ttmm = ttmmAus(b.datum);
+      var umsatz = wert.toFixed(2).replace('.', ',');
       zeilen.push([umsatz, '"S"', '"EUR"', '', '', '', b.soll, b.haben, '',
-        ttmm, '', '', '', q(String(b.text || '').slice(0, 60))].join(';'));
+        ttmm, '', '', '', q(String(b.text || '').replace(/[\r\n\t]+/g,' ').slice(0, 60))].join(';'));
     });
     return '﻿' + kopf + '\r\n' + spalten + '\r\n' +
       zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');

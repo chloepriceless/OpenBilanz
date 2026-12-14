@@ -31,6 +31,7 @@ if (!fs.existsSync(SRC)) {
   console.error('FEHLT: ' + SRC + '\nDownload-URL siehe Datei-Header.');
   process.exit(1);
 }
+if(require('node:crypto').createHash('sha256').update(fs.readFileSync(SRC)).digest('hex')!=='f366c36a6a0029e3dc05e3ab16ab80bc264ef0c9c8d3a5b62f60b2eb503c0658')throw Error('Quellstand geändert. Zuordnung vor Freigabe prüfen.');
 var erp = JSON.parse(fs.readFileSync(SRC, 'utf8'));
 
 /* --- Baum -> echte 4-stellige Buchungs-Blätter (kein group, keine Kinder) --- */
@@ -112,7 +113,7 @@ function nrZuKat(nrS) {
   if (n >= 7500 && n <= 7599) return 'sonstaufwand';      // a.o. Aufwendungen
   if (n >= 7600 && n <= 7649) return 'ertragsteuer';
   if (n >= 7650 && n <= 7699) return 'sonststeuer';
-  if (n >= 7700 && n <= 7999) return 'sonstaufwand';
+  if (n >= 7700 && n <= 7999) return null; // Ergebnisverwendung nicht pauschal als Aufwand erfassen
   return null;
 }
 
@@ -123,6 +124,11 @@ var ERTRAG_KAT = { umsatz: 1, bestand: 1, eigenleistung: 1, sonstertrag: 1,
  * Sanity-Check unten verifiziert, dass danach KEINE Klasse/Name-vs-Seite-
  * Widersprüche mehr offen sind (ausser bewusst akzeptierten Verrechnungskonten). */
 var OVERRIDE = {
+  '3074': {seite:'PASSIV',pos:'P.B.3'},
+  '3075': {seite:'PASSIV',pos:'P.B.3'},
+  '3076': {seite:'PASSIV',pos:'P.B.3'},
+  '3077': {seite:'PASSIV',pos:'P.B.3'},
+
   '1181': { seite: 'AKTIV', pos: 'B.I' },    // geleistete Anz. auf Vorräte (ERPNext: A.I)
   '1184': { seite: 'AKTIV', pos: 'B.I' },
   '1185': { seite: 'AKTIV', pos: 'B.I' },
@@ -194,7 +200,7 @@ var body =
 '  \'use strict\';\n' +
 '  return ' + JSON.stringify(zusatz, null, 0).replace(/\},\{/g, '},\n    {').replace(/^\[/, '[\n    ').replace(/\]$/, '\n  ]') + ';\n' +
 '});\n';
-fs.writeFileSync(OUT, header + body);
+
 
 /* --- Report --- */
 console.log('=== SKR04-Voll-Generator ===');
@@ -229,3 +235,9 @@ zusatz.forEach(function (k) {
 console.log('Sanity-Check (Klasse/Name-vs-Seite) offene Verdachtsfälle: ' + verdacht.length);
 verdacht.forEach(function (v) { console.log('  ⚠ ' + v); });
 if (verdacht.length) { console.error('SANITY-CHECK NICHT SAUBER — Override/SANITY_OK ergänzen.'); process.exitCode = 2; }
+
+if (!process.exitCode) {
+  var temp = OUT+'.'+process.pid+'.tmp';
+  fs.writeFileSync(temp,header+body,{flag:'wx'});
+  fs.renameSync(temp,OUT);
+}

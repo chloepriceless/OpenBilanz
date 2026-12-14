@@ -91,6 +91,8 @@ pnpm run manage create firma-2027 "Meine GmbH" 2027
 
 Bei ungültigen Kalendertagen zeigt die Browser-Vorschau die betroffenen Zeilen an. Nur für offene Buchungen kann ein Ersatzdatum in der Kopie gewählt werden. Jede Korrektur erscheint im Protokoll. Die CLI sperrt den betroffenen Abschluss. Gültige Abschlüsse derselben Datei bleiben unabhängig verfügbar.
 
+Falls die Datenprüfung eine reguläre Sicherung blockiert, schreibt `pnpm run manage rescue mandant /sicherer/pfad/roh.json` den ungeprüften Datenbankinhalt in eine neue Klartextdatei. Den Befehl nur für den gewählten privaten Servermandanten verwenden. Die Datei ausschließlich auf einem verschlüsselten Datenträger sichern und vor einer Übernahme separat prüfen. Der Befehl verändert keine Buchungen.
+
 Bei verschlüsselten Dateien `OB_PASSWORD` aus einem Secret-Store bereitstellen und danach entfernen. Der letzte Parameter von restore ist der Index aus inspect. Beim Import eines V2-Abschlusses bleiben der Unternehmensdatensatz und der gewählte Abschluss als Original erhalten. Der Vergleich prüft Bilanzsummen und Jahresergebnis gegenüber der Journalberechnung. Manuelle Bilanzwerte, spezielle Konten und abweichende Geschäftsjahre erfordern besondere Prüfung. Die OBZ-Ausgabe des Originals enthält keine nachträglichen V3-Änderungen.
 
 Ein Einzelunternehmen legst du mit `pnpm run manage create werkstatt "Lena Muster" 2026 solo` an.

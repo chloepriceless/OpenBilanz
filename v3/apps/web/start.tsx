@@ -233,7 +233,7 @@ function ImportChoice({
         ))}
         {error && <p role="alert">{error}</p>}
         <Button
-          disabled={candidate.issues.some((x) => x.locked || !dates[x.row])}
+          disabled={candidate.blocked || candidate.issues.some((x) => x.locked || !dates[x.row])}
           onClick={() => {
             try {
               const state = candidate.prepare(dates)

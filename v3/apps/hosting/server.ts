@@ -17,7 +17,8 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
   const attempts = new Map<string, number>()
   function throttle(bucket: string, max: number) {
     const n = 1 + (attempts.get(bucket) ?? 0)
-    requireThat(n <= max && attempts.size < 25000, 429)
+    requireThat(n <= max, 429)
+    if (!attempts.has(bucket) && attempts.size >= 25000) attempts.delete(attempts.keys().next().value!)
     attempts.set(bucket, n)
   }
   function cleanup() {
@@ -53,6 +54,7 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
     'closeTicket',
     'invite',
     'resetMember',
+    'block',
     'revoke',
     'write',
     'report',
@@ -61,7 +63,12 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
   api.addHook('onResponse', async (req, reply) => {
     const op = (req.body as { op?: string } | undefined)?.op
     if (reply.statusCode >= 400 || (op && audited.has(op)))
-      securityEvent('vault', op && audited.has(op) ? op : 'rejected', reply.statusCode, req.hostname)
+      securityEvent(
+        'vault',
+        reply.statusCode >= 500 ? 'service-error' : op && audited.has(op) ? op : 'rejected',
+        reply.statusCode,
+        req.hostname
+      )
   })
   api.addHook('onRequest', async (req, reply) => {
     reply.headers({
@@ -96,7 +103,19 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
     }
   })
   api.setErrorHandler((e, _, reply) => {
-    const status = e instanceof Failure ? e.status : 400
+    const status =
+      e instanceof Failure
+        ? e.status
+        : e instanceof z.ZodError
+          ? 400
+          : typeof e === 'object' &&
+              e &&
+              'statusCode' in e &&
+              typeof e.statusCode === 'number' &&
+              e.statusCode >= 400 &&
+              e.statusCode < 500
+            ? e.statusCode
+            : 500
     reply.code(status).send({ status })
   })
   api.options('/_vault', async (_, r) => r.code(204).send())
@@ -122,10 +141,11 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
       requireThat(!desktop)
       return op === 'begin' ? access.begin(org, origin, args) : access.finish(org, origin, args)
     }
-    if (op !== 'heartbeat') throttle('requests:' + org.domain, 1200)
+
     const bearer = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] ?? ''
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
+    if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
     if (op === 'upgrade') return access.upgrade(org, user, bearer, args)
     if (op === 'endAll') {
       access.expire(org.domain, user.uid)

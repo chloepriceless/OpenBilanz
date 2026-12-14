@@ -183,6 +183,30 @@ async function pruefe(browser, website, url) {
   await sichtbar('[data-journal]');
   assert.match(await page.textContent('h1'), /Test & Prüfung/);
   assert.match(await page.textContent('[data-ziel=offen]'), /0 von 2/);
+  // Neue Rechnung inklusive Nummernvergabe und kombinierter Speicherung.
+  await page.evaluate(() => {
+    S.unternehmen.kunden = [{id:'k1',name:'Testkunde',strasse:'Weg 1',plz:'12345',ort:'Testort'}];
+    S.unternehmen.rechnungsAngaben = {name:'Testbetrieb',strasse:'Weg 2',plz:'12345',ort:'Testort',stNr:'123'};
+    setView('rechnungen');
+  });
+  await klick('#arNeu');
+  await page.selectOption('[data-r=kundeId]', 'k1');
+  for (const f of ['datum','leistungsdatum']) await feld('[data-r='+f+']','2026-12-01');
+  await feld('[data-pf=bezeichnung]', 'Montage');
+  await page.selectOption('[data-pf=einheit]', 'HUR');
+  await feld('[data-pf=menge]', '1.125');
+  await feld('[data-pf=einzelpreis]', '80');
+  await klick('#arSenden');
+  await sichtbar('[data-ar-edit]');
+  const rechnung = await page.evaluate(() => S.aktiv.ausgangsrechnungen[0]);
+  assert.equal(rechnung.netto, 90);
+  assert.equal(rechnung.fest, true);
+  assert.ok(rechnung.nummer && rechnung.buchungId);
+  assert.equal(rechnung.ausstellerSnapshot.name, 'Testbetrieb');
+  assert.equal(rechnung.kundeSnapshot.name, 'Testkunde');
+  await page.reload();
+  await page.waitForFunction(() => window.S?.aktiv?.ausgangsrechnungen?.[0]?.fest);
+  assert.equal(await page.evaluate(() => S.aktiv.ausgangsrechnungen[0].nummer), rechnung.nummer);
   assert.deepEqual(fehler, []);
   await page.close();
   console.log(website ? 'Website und Offline-Start OK' : 'Selbsthosting und Speicherwiederholung OK');

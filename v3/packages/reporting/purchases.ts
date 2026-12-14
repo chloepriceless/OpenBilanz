@@ -171,6 +171,7 @@ export function purchaseChange(s: State, b: Settings, a: Command, ref: string) {
     order.cancel = a.reason
     return 'Rest storniert · ' + order.number + ' · ' + a.reason
   }
+  check(a.date <= today(), 'Wareneingänge dürfen nicht in der Zukunft liegen.')
   check(
     !order.priorReferences?.includes(a.reference.toLowerCase()) &&
       !b.moves.some(

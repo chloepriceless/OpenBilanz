@@ -49,7 +49,11 @@
     if (!ntrys.length) {
       return { fehler: 'Keine Umsätze (Ntry) gefunden — ist das eine CAMT.053-Datei?' };
     }
+    var problem=false;
     var tx = ntrys.map(function (n) {
+      var element=first(n,'Amt'), ccy=element&&element.getAttribute&&element.getAttribute('Ccy');
+      if(!/^(?:CRDT|DBIT)$/.test(txt(first(n,'CdtDbtInd'))) ||
+        (ccy&&ccy!=='EUR') || !/^\d+(?:[,.]\d{1,2})?$/.test(txt(element))||!(Number(txt(element).replace(',','.'))>0))problem=true;
       var dtRoot = first(n, 'BookgDt') || first(n, 'ValDt') || n;
       return {
         datum: txt(first(dtRoot, 'Dt')).slice(0, 10),
@@ -59,6 +63,7 @@
         partner: txt(first(n, 'Nm'))
       };
     });
+    if(problem)return {fehler:'CAMT – Richtung, EUR und Beträge aller Positionen prüfen.'};
     return { tx: tx };
   }
 
@@ -77,9 +82,14 @@
       for (i = 0; i < els.length; i++) if (els[i].localName === name) out.push(els[i]);
       return out;
     }
-    var tx = [];
+    var tx = [], error=false;
+    function cash(e,field){
+      var s=attr(e,field);
+      if(!/^[+-]?\d+(?:\.\d+)?$/.test(s)||!isFinite(Number(s))||(attr(e,'currency')&&attr(e,'currency')!=='EUR'))error=true;
+      return Number(s);
+    }
     tagAll('Trade').forEach(function (t) {
-      var netCash = parseFloat(attr(t, 'netCash')) || 0;
+      var netCash = cash(t,'netCash');
       if (!netCash) return;
       var bs = (attr(t, 'buySell') || '').toUpperCase();
       tx.push({ datum: isoDat(attr(t, 'tradeDate') || attr(t, 'dateTime')),
@@ -88,7 +98,7 @@
         partner: attr(t, 'symbol'), kontoHint: '1510' });
     });
     tagAll('CashTransaction').forEach(function (c) {
-      var amount = parseFloat(attr(c, 'amount')) || 0;
+      var amount = cash(c,'amount');
       if (!amount) return;
       var typ = attr(c, 'type');
       var hint = /dividend/i.test(typ) ? '7010'
@@ -103,6 +113,7 @@
         zweck: typ + ' ' + attr(c, 'description'),
         partner: attr(c, 'symbol') || typ, kontoHint: hint });
     });
+    if(error)return {fehler:'IBKR – ungültiger Betrag oder Fremdwährung. Keine Zeilen übernommen.'};
     if (!tx.length) {
       return { fehler: 'Keine Trades oder Cash-Transaktionen gefunden — ist das ein ' +
         'Interactive-Brokers-Flex-Bericht?' };

@@ -37,7 +37,7 @@ function eingabeWert(n) {
   return String(n).replace('.', ',');
 }
 function datumDe(iso) {
-  if (!iso) return '–';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return '–';
   var t = String(iso).split('-');
   return t.length === 3 ? t[2] + '.' + t[1] + '.' + t[0] : iso;
 }
@@ -1052,11 +1052,20 @@ async function speichereStill(beiErfolg) {
       '</p><p>Die Änderungen sind nur im Arbeitsspeicher. Eine JSON-Kopie enthält diesen Abschluss im Klartext.</p>' +
       '<div class="btn-reihe"><button class="btn btn-pri" id="erneut">Erneut speichern</button>' +
       '<button class="btn" id="retten">Stand als JSON sichern</button>' +
-      '<button class="btn" id="bearbeiten">Zurück zur Bearbeitung</button></div>');
+      '<button class="btn" id="neuLaden">Gespeicherten Stand laden</button><button class="btn" id="bearbeiten">Zurück zur Bearbeitung</button></div>');
     document.getElementById('retten').onclick = function () {
       ladeDatei(JSON.stringify(a, null, 2), 'OpenBilanz-Rettung.json', 'application/json');
     };
     document.getElementById('erneut').onclick = function () { dialogZu(); speichereStill(beiErfolg); };
+    document.getElementById('neuLaden').onclick = async function(){
+      if(!confirm('Nicht gespeicherte Änderungen verwerfen und den gespeicherten Stand öffnen?'))return;
+      try {
+        var stand=await Store.ladeAbschluss(a.id);
+        if(!stand||stand.id!==a.id)throw Error('Kein gespeicherter Stand verfügbar.');
+        S.aktiv=stand;abschlussGeaendert=false;document.getElementById('ungespeichert').hidden=true;
+        dialogZu();setView(S.view);
+      } catch(error){fehlerToast(error);}
+    };
     document.getElementById('bearbeiten').onclick = function () { dialogZu(); setView(S.view); };
     return;
   } finally {
@@ -1403,14 +1412,14 @@ function renderKapst(m) {
     'Gewinnausschüttung fallen 25 % Kapitalertragsteuer zzgl. 5,5 % Solidaritäts' +
     'zuschlag auf die Kapitalertragsteuer an (§§ 43, 43a EStG). Die GmbH behält ' +
     'den Betrag ein, zahlt nur den Nettobetrag aus und meldet die Steuer ' +
-    'elektronisch über ELSTER an — bis zum 10. des auf den Zufluss folgenden ' +
-    'Monats. Eine etwaige Kirchensteuer der Gesellschafter ist hier nicht ' +
+    'elektronisch über ELSTER an. Bei regulären GmbH-Ausschüttungen den steuerlichen Zufluss nach § 44 Abs. 1 und 2 EStG anhand von Beschluss und Fälligkeit prüfen. Die Steuer ist grundsätzlich zu diesem Zeitpunkt abzuführen. ' +
+    'Eine etwaige Kirchensteuer der Gesellschafter ist hier nicht ' +
     'abgebildet.</div>';
   html += '<div class="karte"><h2>Angaben</h2><div class="gitter g2">' +
     feldWrap('Ausschüttungsbetrag brutto (EUR)', 'beschlossene Ausschüttung',
       '<input class="zahl" type="text" inputmode="decimal" id="ksBrutto" value="' +
       eingabeWert(a.kapst.brutto) + '">') +
-    feldWrap('Tag des Zuflusses / der Auszahlung', '',
+    feldWrap('Steuerlicher Zuflusstag (§ 44 EStG)', '',
       '<input type="date" id="ksDatum" value="' + esc(a.kapst.datum || '') + '">') +
     '</div></div><div id="ksErgebnis"></div>';
   m.innerHTML = html;
@@ -1429,14 +1438,7 @@ function renderKapst(m) {
     var kapst = Berechnung.cent(brutto * 0.25);
     var soli = Berechnung.cent(kapst * 0.055);
     var abzug = Berechnung.cent(kapst + soli);
-    var frist = '';
-    if (datum) {
-      var d = new Date(datum);
-      if (!isNaN(d.getTime())) {
-        d.setMonth(d.getMonth() + 1); d.setDate(10);
-        frist = d.toISOString().slice(0, 10);
-      }
-    }
+    var frist = datum;
     var h = '<div class="karte"><h2>Berechnung</h2><table class="pos-tab">' +
       zeile('Ausschüttung brutto', brutto) +
       zeile('Kapitalertragsteuer 25 %', kapst) +
@@ -1444,8 +1446,7 @@ function renderKapst(m) {
       zeile('= einzubehaltender Steuerabzug', abzug, true) +
       zeile('= Nettoauszahlung an die Gesellschafter', Berechnung.cent(brutto - abzug), true) +
       '</table><div class="karte-hint" style="margin-top:8px">' +
-      (frist ? 'Anmeldung und Abführung bis spätestens <b>' + datumDe(frist) +
-        '</b> (10. des Folgemonats) elektronisch über ELSTER. ' : '') +
+      (frist ? 'Abführung bei bestätigtem Zufluss am <b>' + datumDe(frist) + '</b>. ' : '') +
       'Buchung: der einbehaltene Steuerabzug auf Konto 3700 (Verbindlichkeiten aus ' +
       'Steuern), die Nettoauszahlung über das Bankkonto. Den ' +
       'Ergebnisverwendungsbeschluss erzeugt der Reiter „Gesellschafterbeschlüsse".' +
@@ -3144,15 +3145,25 @@ function persistAnfordern() {
 }
 
 /* Erzeugt die .obz-Bytes und schreibt sie (handle bekannt -> lautlos). */
+var backupWarteschlange=Promise.resolve();
 function schreibeBackup(handle) {
+  function ausfuehren(){return schreibeAktuellenStand(handle);}
+  if(navigator.locks&&navigator.locks.request)return navigator.locks.request('openbilanz-backup',ausfuehren);
+  var lauf=backupWarteschlange.then(ausfuehren,ausfuehren);
+  backupWarteschlange=lauf.catch(function(){});
+  return lauf;
+}
+function schreibeAktuellenStand(handle) {
+  var stand;
   return Store.leseSnapshot().then(function (snap) {
+    stand=snap.stand;
     return OBZ.packen(snap, SitzungsPasswort);
   }).then(function (bytes) {
     return FileIO.exportieren(bytes, 'openbilanz-backup.obz', handle);
   }).then(function (neuHandle) {
     if (neuHandle) BackupHandle = neuHandle;
   }).then(function () {
-    return Store.markiereExport();
+    return Store.markiereExport(stand);
   });
 }
 
@@ -3195,9 +3206,9 @@ function importiereBackup() {
         }
         hinweisToast('Backup importiert.');
         boot();
-      });
+      }).catch(fehlerToast);
     });
-  }, fehlerToast);
+  }).catch(fehlerToast);
 }
 
 /* ---- Backup-Dialoge ---------------------------------------------------- */
@@ -3234,6 +3245,7 @@ function dialogPasswortAbfrage(weiter) {
   };
 }
 function dialogImportBestaetigen(snapshot, weiter) {
+  var luecken = Pruefkette.pruefeImport(snapshot);
   var anz = (snapshot.abschluesse || []).length;
   /* v1-Sicherung: unternehmen = Objekt; v2 (mandantenfähig): Array je Mandant. */
   var uref = Array.isArray(snapshot.unternehmen) ? snapshot.unternehmen[0] : snapshot.unternehmen;
@@ -3244,6 +3256,7 @@ function dialogImportBestaetigen(snapshot, weiter) {
     '<p>Sicherung vom <b>' + esc(datum) + '</b> &ndash; ' + esc(firma) + ', ' +
     anz + (anz === 1 ? ' Abschluss' : ' Abschlüsse') +
     (mAnz > 1 ? ' aus ' + mAnz + ' Mandanten' : '') + '.</p>' +
+    (luecken ? '<div class="box box-warn">' + luecken + ' festgeschriebene Buchung(en) ohne Prüfwert. Ursprungsnachweis fehlt.</div>' : '') +
     '<div class="box box-warn"><b>Achtung</b>Der Import ersetzt alle aktuell in ' +
     'diesem Browser gespeicherten Daten.</div>' +
     '<div class="btn-reihe"><button class="btn btn-pri" id="ibOk">Importieren</button>' +

@@ -137,8 +137,9 @@ export function Work({
                 <details>
                   <summary>{v.payload.length} Bankumsätze anzeigen</summary>
                   <p>
-                    Identische Referenzen oder gleiche Umsätze ohne Referenz werden nur einmal
-                    übernommen.
+                    Gleiche Referenz, Datum, Betrag und Richtung zählen einmal. Ohne Referenz bleibt die
+                    Anzahl identischer Zeilen eines Auszugs erhalten. Getrennte Auszüge mit
+                    gleichlautenden Zahlungen bitte vor der Freigabe auf Überschneidungen prüfen.
                   </p>
                   {v.payload.map((r, j) => (
                     <p key={j}>

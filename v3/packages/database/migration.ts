@@ -17,6 +17,7 @@ const legacyRow = z.object({
 })
 type Issue = { row: number; reference: string; date: string; locked: boolean }
 export type Candidate = {
+  blocked?: boolean
   title: string
   issues: Issue[]
   prepare: (dates?: Record<number, string>) => State
@@ -51,78 +52,93 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
       })
       .parse(input)
   )
-  return source.abschluesse.map((a) => {
-    const m = String(a.mandantId)
-    const firms = source.unternehmen.filter((u) => u.mandantId === m)
-    check(firms.length <= 1, 'Mehrdeutige Mandanten-ID')
-    const firm = firms[0] || { mandantId: m }
-    const year = Number(z.iso.date().parse(a.stichtag).slice(0, 4))
-    const company = String(firm.name || a.bezeichnung || m)
-    const entries = z.array(raw).parse(a.buchungen ?? [])
-    const chain = legacy.audit.pruefe(entries)
-    check(!chain.bruchId, 'Prüfkette ist unterbrochen')
-    const issues = entries.flatMap((e, row) =>
-      z.iso.date().safeParse(e.datum).success
-        ? []
-        : [
-            {
-              row,
-              reference: String(e.id || row + 1) + ' · ' + String(e.text || ''),
-              date: String(e.datum || 'fehlt'),
-              locked: !!e.fest,
-            },
-          ]
-    )
-    return {
-      title:
-        company +
-        ' · ' +
-        String(a.bezeichnung || year) +
-        (chain.ohneHash ? ' · ' + chain.ohneHash + ' gesperrt ohne Prüfwert' : ''),
-      issues,
-      prepare(dates = {}) {
-        const state = empty(company, year)
-        const changes = new Map<number, string>()
-        for (const issue of issues) {
-          check(!issue.locked, 'Festgeschriebene Buchung mit ungültigem Datum. Original prüfen.')
-          const replacement = dates[issue.row]
-          check(
-            replacement &&
-              z.iso.date().safeParse(replacement).success &&
-              replacement.startsWith(String(year) + '-'),
-            'Gültiges Ersatzdatum im Geschäftsjahr wählen'
-          )
-          changes.set(issue.row, replacement)
-          state.log.push({
-            at: new Date().toISOString(),
-            by: 'Import',
-            action: 'Datum in Kopie korrigiert · ' + issue.date.slice(0, 20) + ' → ' + replacement,
-            ref: issue.reference,
-            revision: ++state.revision,
-          })
-        }
-        state.entries = entries.map((e, row) => {
-          const b = legacyRow.parse(changes.has(row) ? { ...e, datum: changes.get(row) } : e)
-          check(
-            Math.abs(b.betrag * 100 - Math.round(b.betrag * 100)) < 0.0001,
-            'Ungültige Nachkommastellen'
-          )
-          return {
-            id: id(),
-            date: b.datum,
-            debit: b.soll,
-            credit: b.haben,
-            text: b.text?.trim() || 'Übernahme',
-            cents: Math.round(b.betrag * 100),
-            locked: !!b.fest,
-            legacy: true,
-            legacyId: b.id,
-            proof: b.beleg?.name,
+  return source.abschluesse.map((a, index): Candidate => {
+    try {
+      const m = String(a.mandantId)
+      const firms = source.unternehmen.filter((u) => u.mandantId === m)
+      check(firms.length <= 1, 'Mehrdeutige Mandanten-ID')
+      const firm = firms[0] || { mandantId: m }
+      const year = Number(z.iso.date().parse(a.stichtag).slice(0, 4))
+      const company = String(firm.name || a.bezeichnung || m)
+      const entries = z.array(raw).parse(a.buchungen ?? [])
+      const chain = legacy.audit.pruefe(entries)
+      check(!chain.bruchId, 'Prüfkette ist unterbrochen')
+      const issues = entries.flatMap((e, row) =>
+        z.iso.date().safeParse(e.datum).success
+          ? []
+          : [
+              {
+                row,
+                reference: String(e.id || row + 1) + ' · ' + String(e.text || ''),
+                date: String(e.datum || 'fehlt'),
+                locked: !!e.fest,
+              },
+            ]
+      )
+      const candidate: Candidate = {
+        title:
+          company +
+          ' · ' +
+          String(a.bezeichnung || year) +
+          (chain.ohneHash ? ' · ' + chain.ohneHash + ' gesperrt ohne Prüfwert' : ''),
+        issues,
+        prepare(dates = {}) {
+          const state = empty(company, year)
+          const changes = new Map<number, string>()
+          for (const issue of issues) {
+            check(!issue.locked, 'Festgeschriebene Buchung mit ungültigem Datum. Original prüfen.')
+            const replacement = dates[issue.row]
+            check(
+              replacement &&
+                z.iso.date().safeParse(replacement).success &&
+                replacement.startsWith(String(year) + '-'),
+              'Gültiges Ersatzdatum im Geschäftsjahr wählen'
+            )
+            changes.set(issue.row, replacement)
+            state.log.push({
+              at: new Date().toISOString(),
+              by: 'Import',
+              action: 'Datum in Kopie korrigiert · ' + issue.date.slice(0, 20) + ' → ' + replacement,
+              ref: issue.reference,
+              revision: ++state.revision,
+            })
           }
-        })
-        state.original = { firm, closing: a }
-        return schema.parse(state)
-      },
+          state.entries = entries.map((e, row) => {
+            const b = legacyRow.parse(changes.has(row) ? { ...e, datum: changes.get(row) } : e)
+            check(
+              Math.abs(b.betrag * 100 - Math.round(b.betrag * 100)) < 0.0001,
+              'Ungültige Nachkommastellen'
+            )
+            return {
+              id: id(),
+              date: b.datum,
+              debit: b.soll,
+              credit: b.haben,
+              text: b.text?.trim() || 'Übernahme',
+              cents: Math.round(b.betrag * 100),
+              locked: !!b.fest,
+              legacy: true,
+              legacyId: b.id,
+              proof: b.beleg?.name,
+            }
+          })
+          state.original = { firm, closing: a }
+          return schema.parse(state)
+        },
+      }
+      if (!issues.length) candidate.prepare()
+      return candidate
+    } catch (error) {
+      const reason =
+        error instanceof Error && error.name === 'Error' ? error.message : 'Abschlussdaten prüfen.'
+      return {
+        blocked: true,
+        title: 'Abschluss ' + (index + 1) + ' gesperrt · ' + reason,
+        issues: [],
+        prepare() {
+          throw Error(reason)
+        },
+      }
     }
   })
 }
@@ -130,7 +146,10 @@ export function comparison(s: State) {
   const source = s.original?.closing
   if (!source) return null
   const before = legacy.calc.berechne(source),
-    after = balance(s)
+    after = balance({
+      ...s,
+      entries: s.entries.slice(0, Array.isArray(source.buchungen) ? source.buchungen.length : 0),
+    })
   return {
     previous: before.bilanz.summeAktiva,
     journal: after.bilanz.summeAktiva,

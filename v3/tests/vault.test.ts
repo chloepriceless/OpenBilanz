@@ -1,3 +1,4 @@
+import { securityEvent } from '../apps/security-log.ts'
 import { message, policyText, registration } from '../packages/vault/types.ts'
 import { hash } from '../apps/hosting/storage.ts'
 import { signed } from '../apps/hosting/access.ts'
@@ -96,8 +97,17 @@ it('rejects stale commits, unauthorized cross-company operations, and grants onl
   expect(() => send(other, other.users[0], 'read', { box: s.box })).toThrow()
   expect(() => send(first, person, 'read', { box: s.box })).toThrow()
   const next = await snapshot(owner, state, await pointer(s, []), true)
-  const share = await grants(owner, next, [{ uid: person.uid, access: 'read' }])
+  const share = await grants({ ...owner, author: sk.verifier }, next, [
+    { uid: person.uid, access: 'read' },
+  ])
   send(first, first.users[0], 'write', { snapshot: next, grants: share, sig: await sign(next, share) })
+  const year = await snapshot(owner, empty('Nord GmbH', 2027))
+  const yearSig = await sign(year)
+  const base = { box: s.box, seq: s.seq, digest: hash(s.data) }
+  expect(() =>
+    send(first, first.users[0], 'write', { snapshot: year, sig: yearSig, source: base })
+  ).toThrow()
+  expect(db.get(first.domain)!.files).toHaveLength(1)
   expect(send(first, person, 'read', { box: s.box })).toEqual(next)
   expect(() => send(first, person, 'read', { box: s.box, version: 1 })).toThrow()
   const update = await snapshot(owner, state, await pointer(next, share))
@@ -107,6 +117,11 @@ it('rejects stale commits, unauthorized cross-company operations, and grants onl
   ).toThrow()
   expect(() => send(first, first.users[0], 'revoke', { uid: person.uid })).toThrow()
   const rotated = await snapshot(owner, state, await pointer(next, share), true)
+  send(first, first.users[0], 'block', { uid: person.uid })
+  expect(db.get(first.domain)?.users.find((u) => u.uid === person.uid)).toMatchObject({
+    blocked: true,
+    credentials: [],
+  })
   send(first, first.users[0], 'write', { snapshot: rotated, grants: [], sig: await sign(rotated) })
   expect(() => send(first, person, 'read', { box: s.box })).toThrow()
   send(first, first.users[0], 'revoke', { uid: person.uid })
@@ -256,5 +271,20 @@ it('pairs once for the same tenant, inherits expiry and supports revocation', ()
     expect(() => access.redeem(org, secret)).toThrow()
   } finally {
     vi.useRealTimers()
+  }
+})
+
+it('schreibt keine Klartextkennungen, Schlüssel oder Belegnamen ins Sicherheitslog', () => {
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {})
+  try {
+    const values = ['Mandant GmbH', randomKey(), 'Lohnbeleg.pdf'] as const
+    securityEvent('private', 'share-create', 200, ...values)
+    securityEvent('private', 'share-revoke', 200, ...values)
+    const [first, second] = log.mock.calls.map((row) => String(row[0]))
+    for (const value of values) expect(first + second).not.toContain(value)
+    expect(JSON.parse(first).subject).toBeTruthy()
+    expect(JSON.parse(first).subject).toBe(JSON.parse(second).subject)
+  } finally {
+    log.mockRestore()
   }
 })

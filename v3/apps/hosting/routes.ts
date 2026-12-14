@@ -24,7 +24,12 @@ const file = z.strictObject({
   prior: z.union([z.literal(''), opaque]),
   data: cipher,
 })
-const grant = z.strictObject({ uid: id, access: z.literal('read'), wrap: cipher.max(160) })
+const grant = z.strictObject({
+  uid: id,
+  access: z.literal('read'),
+  wrap: cipher.max(160),
+  author: opaque.optional(),
+})
 const domain = z.string().max(253)
 const activeTickets = (org: Org) => org.tickets.filter((t) => t.expires > Date.now())
 
@@ -118,7 +123,12 @@ export function tenant(
           .filter((p) => allowed(p, user))
           .map((p) => ({ ...p, grants: p.grants.filter((g) => user.owner || g.uid === user.uid) })),
         users: user.owner
-          ? org.users.map((u) => ({ uid: u.uid, owner: u.owner, enrolled: !!u.credentials.length }))
+          ? org.users.map((u) => ({
+              uid: u.uid,
+              owner: u.owner,
+              enrolled: !!u.credentials.length,
+              blocked: u.blocked,
+            }))
           : [],
         devices: user.credentials.map((c) => ({ id: c.id, created: c.created })),
         tickets: user.owner ? activeTickets(org) : [],
@@ -133,13 +143,23 @@ export function tenant(
       persist()
       return { code }
     }
+    case 'block':
     case 'resetMember':
     case 'revoke': {
       own()
       const { uid } = z.strictObject({ uid: id }).parse(args)
       const member = org.users.find((u) => u.uid === uid && !u.owner)
       requireThat(member)
+      if (op === 'block') {
+        member.blocked = true
+        member.credentials = []
+        delete member.invite
+        access.expire(name, uid)
+        persist()
+        return {}
+      }
       if (op === 'resetMember') {
+        requireThat(!member.blocked)
         const code = issue(member)
         persist()
         return { code }
@@ -162,12 +182,27 @@ export function tenant(
       own()
       const {
         snapshot: s,
+        source,
         grants,
         sig,
       } = z
-        .strictObject({ snapshot: file, sig: signature, grants: z.array(grant).max(99).optional() })
+        .strictObject({
+          snapshot: file,
+          source: z.strictObject({ box: id, seq, digest: opaque }).optional(),
+          sig: signature,
+          grants: z.array(grant).max(99).optional(),
+        })
         .parse(args)
       const p = org.files.find((f) => f.box === s.box)
+      if (source)
+        requireThat(
+          !p &&
+            !org.files.some((x) => x.fromBox === source.box) &&
+            org.files.some(
+              (x) => x.box === source.box && x.seq === source.seq && x.digest === source.digest
+            ),
+          409
+        )
       requireThat(user.verifier)
       requireThat(s.seq === (p?.seq ?? 0) + 1 && s.prior === (p?.digest ?? ''), 409)
       if (grants) {
@@ -175,10 +210,19 @@ export function tenant(
         requireThat(
           p && s.generation !== p.generation && new Set(grants.map((g) => g.uid)).size === grants.length
         )
-        for (const g of grants) requireThat(org.users.some((u) => !u.owner && u.uid === g.uid))
+        for (const g of grants)
+          requireThat(
+            g.author === user.verifier &&
+              org.users.some((u) => !u.owner && !u.blocked && u.uid === g.uid)
+          )
       } else requireThat(!p || s.generation === p.generation)
+      requireThat(
+        !(grants ?? p?.grants ?? []).some((g) => org.users.some((u) => u.uid === g.uid && u.blocked)),
+        409
+      )
       requireThat(p || org.files.length < 200)
       const next: Pointer = {
+        fromBox: source?.box ?? p?.fromBox,
         box: s.box,
         generation: s.generation,
         seq: s.seq,

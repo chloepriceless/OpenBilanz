@@ -6,15 +6,15 @@
 # (PDF mit eingebetteter CII-XML) im Browser erzeugen kann. Die Assets landen
 # in public/vendor/ und werden NICHT zur Laufzeit aus dem Netz nachgeladen.
 #
-# Geladen wird:
+# Bereitgestellt wird:
 #   - pdf-lib (MIT, ca. 1 MB unminified / 300 KB gzipped)
 #   - sRGB-IEC61966-2.1 ICC-Profil (Public Domain, ca. 3 KB)
 #   - Liberation Sans (SIL-OFL, freie Schrift, ca. 200 KB pro Schnitt)
 #
-# Voraussetzungen: curl, tar, sha256sum (oder shasum -a 256).
+# Voraussetzungen: curl, sha256sum (oder shasum -a 256).
 # Aufruf:  ./tools/setup-pdf-lib.sh
 # ===========================================================================
-set -eu
+set -euo pipefail
 
 PDFLIB_VERSION="1.17.1"
 # SHA-256 des erwarteten Downloads (Supply-Chain-Schutz gegen kompromittiertes CDN/MITM).
@@ -36,99 +36,29 @@ echo ""
 echo "  OpenBilanz - pdf-lib + ICC + Schrift fuer ZUGFeRD-Hybrid-PDF"
 echo ""
 
-# --- 1. pdf-lib (MIT) ------------------------------------------------------
-PDFLIB_JS="$VENDOR_DIR/pdf-lib.min.js"
-if [ -f "$PDFLIB_JS" ]; then
-  echo "  pdf-lib bereits vorhanden — uebersprungen."
-else
-  echo "  Lade pdf-lib $PDFLIB_VERSION ..."
-  curl -L --fail -o "$PDFLIB_JS" \
-    "https://unpkg.com/pdf-lib@$PDFLIB_VERSION/dist/pdf-lib.min.js"
-  size=$(wc -c < "$PDFLIB_JS")
-  if [ "$size" -lt 100000 ]; then
-    echo "  FEHLER: pdf-lib.min.js ist verdaechtig klein ($size Byte)." >&2
-    rm -f "$PDFLIB_JS"; exit 1
+stage="$(mktemp -d "$VENDOR_DIR/.assets.XXXXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+asset() {
+  local target="$VENDOR_DIR/$1" source="$3" candidate="$VENDOR_DIR/$1"
+  if [ ! -f "$target" ]; then
+    candidate="$stage/$1"
+    case "$source" in
+      https://*) curl -fSL -o "$candidate" "$source" ;;
+      *) cp "$source" "$candidate" ;;
+    esac
   fi
-  got=$(sha256 "$PDFLIB_JS")
-  if [ "$got" != "$PDFLIB_SHA256" ]; then
-    echo "  FEHLER: SHA-256 von pdf-lib.min.js stimmt nicht (Supply-Chain-Schutz)." >&2
-    echo "    erwartet: $PDFLIB_SHA256" >&2
-    echo "    erhalten: $got" >&2
-    rm -f "$PDFLIB_JS"; exit 1
-  fi
-  echo "  pdf-lib geladen + SHA-256 verifiziert ($(($size / 1024)) KB)."
-fi
-
-# --- 2. sRGB-ICC-Profil (Public Domain) ------------------------------------
-ICC_FILE="$VENDOR_DIR/sRGB.icc"
-if [ -f "$ICC_FILE" ]; then
-  echo "  sRGB-ICC bereits vorhanden — uebersprungen."
-else
-  echo "  Lade sRGB IEC61966-2.1 ICC-Profil ..."
-  curl -L --fail -o "$ICC_FILE" \
-    "https://github.com/saucecontrol/Compact-ICC-Profiles/raw/refs/heads/master/profiles/sRGB-v2-micro.icc"
-  size=$(wc -c < "$ICC_FILE")
-  if [ "$size" -lt 200 ] || [ "$size" -gt 200000 ]; then
-    echo "  FEHLER: sRGB.icc Groesse plausibilitaets-untauglich ($size Byte)." >&2
-    rm -f "$ICC_FILE"; exit 1
-  fi
-  echo "  sRGB ICC geladen ($size Byte)."
-fi
-
-# --- 3. Freie Schrift (Liberation Sans, SIL-OFL) ---------------------------
-# Unter src/ im Repo liegen nur die Font-Quellen (raw/main/src/*.ttf = 404,
-# Issue #2). Gebaute TTFs gibt es nur im Release-Tarball; der wird wie pdf-lib
-# per SHA-256 gepinnt. Link aus den Release-Notes:
-# https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5
-FONT_FILE="$VENDOR_DIR/LiberationSans-Regular.ttf"
-FONT_BOLD="$VENDOR_DIR/LiberationSans-Bold.ttf"
-LIB_VERSION="2.1.5"
-LIB_TGZ_URL="https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-$LIB_VERSION.tar.gz"
-LIB_TGZ_SHA256="7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0"
-FONT_LIZENZ="$VENDOR_DIR/LiberationSans-LICENSE.txt"
-LIB_DIR="liberation-fonts-ttf-$LIB_VERSION"
-# Laedt den Release-Tarball nach $LIB_TMP und prueft den SHA-256-Pin.
-# Rueckgabe: 0 = ok, 1 = Download fehlgeschlagen. Ein falscher Hash bricht
-# immer ab (Supply-Chain-Schutz). Explizite Returns, weil set -e in einer
-# Funktion im if-Kontext nicht greift.
-lade_liberation() {
-  LIB_TMP="$(mktemp -d)"
-  trap 'rm -rf "$LIB_TMP"' EXIT
-  curl -L --fail -o "$LIB_TMP/fonts.tar.gz" "$LIB_TGZ_URL" || return 1
-  got=$(sha256 "$LIB_TMP/fonts.tar.gz")
-  if [ "$got" != "$LIB_TGZ_SHA256" ]; then
-    echo "  FEHLER: SHA-256 des Liberation-Tarballs stimmt nicht (Supply-Chain-Schutz)." >&2
-    echo "    erwartet: $LIB_TGZ_SHA256" >&2
-    echo "    erhalten: $got" >&2
+  if [ "$(sha256 "$candidate")" != "$2" ]; then
+    echo "FEHLER: Unerwartete SHA-256 für $1." >&2
     exit 1
   fi
-  tar -xzf "$LIB_TMP/fonts.tar.gz" -C "$LIB_TMP" \
-    "$LIB_DIR/LiberationSans-Regular.ttf" "$LIB_DIR/LiberationSans-Bold.ttf" "$LIB_DIR/LICENSE" ||
-    return 1
+  if [ "$candidate" != "$target" ]; then mv "$candidate" "$target"; fi
 }
-if [ -f "$FONT_FILE" ] && [ -f "$FONT_BOLD" ] && [ -f "$FONT_LIZENZ" ]; then
-  echo "  Liberation Sans bereits vorhanden — uebersprungen."
-elif [ -f "$FONT_FILE" ] && [ -f "$FONT_BOLD" ]; then
-  # Schriften da (Alt-Installation oder von Hand abgelegt), nur der OFL-Volltext
-  # fehlt: nur die Lizenz nachladen, vorhandene TTFs nicht anfassen. Ohne Netz
-  # kein Abbruch - die Schriften funktionieren, es fehlt nur der Volltext.
-  echo "  Liberation Sans vorhanden, OFL-Lizenztext fehlt — lade nach ..."
-  if lade_liberation; then
-    cp "$LIB_TMP/$LIB_DIR/LICENSE" "$FONT_LIZENZ"
-    echo "  OFL-Lizenztext abgelegt (SHA-256 verifiziert)."
-  else
-    echo "  WARNUNG: Download fehlgeschlagen — $FONT_LIZENZ fehlt weiter." >&2
-    echo "    Die OFL verlangt den Lizenztext neben der Schrift; spaeter erneut ausfuehren." >&2
-  fi
-else
-  echo "  Lade Liberation Sans $LIB_VERSION (SIL-OFL) ..."
-  lade_liberation || { echo "  FEHLER: Download von $LIB_TGZ_URL fehlgeschlagen." >&2; exit 1; }
-  cp "$LIB_TMP/$LIB_DIR/LiberationSans-Regular.ttf" "$FONT_FILE"
-  cp "$LIB_TMP/$LIB_DIR/LiberationSans-Bold.ttf" "$FONT_BOLD"
-  # Die OFL verlangt, dass die Lizenz die Schrift begleitet.
-  cp "$LIB_TMP/$LIB_DIR/LICENSE" "$FONT_LIZENZ"
-  echo "  Liberation Sans geladen + SHA-256 verifiziert."
-fi
+
+asset pdf-lib.min.js "$PDFLIB_SHA256" "https://unpkg.com/pdf-lib@$PDFLIB_VERSION/dist/pdf-lib.min.js"
+asset sRGB.icc 0a8a33aea66a6f154a5642ebe168ef287e73265d9f7b51c42a45e6eedbacda7a "https://github.com/saucecontrol/Compact-ICC-Profiles/raw/refs/heads/master/profiles/sRGB-v2-micro.icc"
+asset LiberationSans-Bold.ttf 788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173 "$ROOT/v3/apps/web/fonts/LiberationSans-Bold.ttf"
+asset LiberationSans-LICENSE.txt 93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b "$ROOT/v3/apps/web/fonts/LiberationSans-LICENSE.txt"
+asset LiberationSans-Regular.ttf 76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8 "$ROOT/v3/apps/web/fonts/LiberationSans-Regular.ttf"
 
 # --- 4. Lizenzhinweise mit ablegen -----------------------------------------
 cat > "$VENDOR_DIR/LIZENZEN.md" <<'EOF'

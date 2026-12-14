@@ -24,7 +24,7 @@ externe Toolchecks, README-Statusübergänge von 🟡 zu ✅.
       Beispieldaten gegenprüfen.
 - [ ] Buchungsautomat: nach „Versenden" muss in der Buchhaltung
       Forderung 1200 an Erlöse 4400 + USt 3806 mit den passenden Beträgen
-      stehen; bei § 13b nur die Erlös-Buchung gegen 4336.
+      stehen; bei inländischen § 13b-Umsätzen Erlös-Buchung gegen 4337.
 - [ ] Rechnungsnummernkreis: lückenlos über mindestens drei Rechnungen,
       Jahreswechsel-Test (Datum 31.12. → 02.01. → reset).
 - [ ] README-Zeilen „Ausgangsrechnungen schreiben" und „XRechnung erzeugen"

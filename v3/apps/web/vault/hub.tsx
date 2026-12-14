@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Button, download } from '../../../packages/ui/index.tsx'
 import { empty, type State } from '../../../packages/core/schema.ts'
-import { inspect } from '../../../packages/database/migration.ts'
+import { preview, type Candidate } from '../../../packages/database/migration.ts'
 import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
 import { memberKey, signer } from '../../../packages/vault/crypto.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
-import type { Vault, Login, Opened } from './client.ts'
+import { RetryLater, type Vault, type Login, type Opened } from './client.ts'
 import { Devices, Secret, useTask } from './common.tsx'
 import { Reports } from './support.tsx'
 import { SupportReport } from '../support.tsx'
@@ -30,7 +30,7 @@ export function Hub({
   const [solo, mode] = useState(false)
   const [year, date] = useState(new Date().getFullYear())
   const [pass, pw] = useState('')
-  const [copies, options] = useState<State[]>([])
+  const [copies, options] = useState<Candidate[]>([])
   const [focus, choose] = useState<FileInfo>()
   const [policy, set] = useState<Record<string, Access | ''>>({})
   const [version, select] = useState(0)
@@ -54,7 +54,13 @@ export function Hub({
       try {
         const s = await vault.load(p)
         files.push({ p, name: s.company + ' · ' + s.year })
-      } catch {
+      } catch (e) {
+        if (
+          e instanceof RetryLater ||
+          e instanceof TypeError ||
+          (e instanceof DOMException && e.name === 'TimeoutError')
+        )
+          throw Error('Verbindung unterbrochen. Bitte später aktualisieren.')
         failures.push(p)
       }
     }
@@ -193,16 +199,18 @@ export function Hub({
               {team.map((u) => (
                 <section key={u.uid}>
                   <b>
-                    {u.uid.slice(0, 8)} · {u.enrolled ? 'Aktiv' : 'Eingeladen'}
+                    {u.uid.slice(0, 8)} · {u.blocked ? 'Gesperrt' : u.enrolled ? 'Aktiv' : 'Eingeladen'}
                   </b>
                   <p>
-                    {rows
-                      .filter((r) => r.p.grants.some((g) => g.uid === u.uid))
-                      .map((r) => r.name)
+                    {index?.files
+                      .filter((p) => p.grants.some((g) => g.uid === u.uid))
+                      .map(
+                        (p) => rows.find((r) => r.p.box === p.box)?.name ?? 'Gesperrte Firma · ' + p.box
+                      )
                       .join(', ') || 'Kein Zugriff'}
                   </p>
                   <Button
-                    disabled={busy}
+                    disabled={busy || u.blocked}
                     onClick={() =>
                       run(async () => {
                         if (
@@ -217,7 +225,25 @@ export function Hub({
                     Zugang erneuern
                   </Button>
                   <Button
-                    disabled={busy || rows.some((r) => r.p.grants.some((g) => g.uid === u.uid))}
+                    disabled={busy || u.blocked}
+                    onClick={() =>
+                      run(async () => {
+                        if (
+                          window.confirm(
+                            'Konto sofort dauerhaft sperren? Anschließend Firmenrechte neu speichern, um die Schlüssel zu erneuern.'
+                          )
+                        ) {
+                          await call('block', { uid: u.uid })
+                          give(undefined)
+                          await reload()
+                        }
+                      })
+                    }
+                  >
+                    Sofort sperren
+                  </Button>
+                  <Button
+                    disabled={busy || index?.files.some((p) => p.grants.some((g) => g.uid === u.uid))}
                     onClick={() =>
                       run(async () => {
                         if (window.confirm('Konto entfernen?')) {
@@ -253,7 +279,8 @@ export function Hub({
                       <label key={u.uid}>
                         Konto {u.uid.slice(0, 8)}
                         <select
-                          value={policy[u.uid] ?? ''}
+                          disabled={u.blocked}
+                          value={u.blocked ? '' : (policy[u.uid] ?? '')}
                           onChange={(e) => set({ ...policy, [u.uid]: e.target.value as Access | '' })}
                         >
                           <option value="">Kein Zugriff</option>
@@ -270,7 +297,7 @@ export function Hub({
                       onClick={() =>
                         run(async () => {
                           const changes = team.flatMap((u) => {
-                            const access = policy[u.uid]
+                            const access = u.blocked ? undefined : policy[u.uid]
                             return access ? [{ uid: u.uid, access }] : []
                           })
                           await vault.commit(await vault.load(p), p, changes)
@@ -288,6 +315,13 @@ export function Hub({
                   Stände zusätzlich außerhalb des Geräts.
                 </p>
                 <label>
+                  {!local &&
+                    version &&
+                    !(version === p.seq
+                      ? p.signature
+                      : p.history?.find((h) => h.seq === version)?.signature) && (
+                      <p>Altstand ohne Inhabersignatur. Herkunft anhand der Sicherung prüfen.</p>
+                    )}
                   Arbeitsstand
                   <select value={version} onChange={(e) => select(Number(e.target.value))}>
                     {Array.from({ length: Math.min(20, p.seq) }, (_, i) => (
@@ -415,15 +449,33 @@ export function Hub({
                       options([])
                       if (file)
                         run(async () => {
-                          if (file.size > 25000000) throw Error('Datei zu groß.')
-                          options(await inspect(new Uint8Array(await file.arrayBuffer()), pass))
+                          if (!local && file.size > 25000000)
+                            throw Error('Für Hosting zu groß. In einen lokalen Tresor importieren.')
+                          if (
+                            local &&
+                            file.size > 25000000 &&
+                            !window.confirm(
+                              'Große Sicherung. Zum Öffnen wird zusätzlicher Arbeitsspeicher benötigt. Fortfahren?'
+                            )
+                          )
+                            return
+                          options(await preview(new Uint8Array(await file.arrayBuffer()), pass))
                           pw('')
                         })
                     }}
                   />
                   {copies.map((s, i) => (
-                    <Button disabled={busy} key={i} onClick={() => run(() => add(s))}>
-                      {s.company} · {s.year} als Kopie übernehmen
+                    <Button
+                      disabled={busy || !!s.blocked || s.issues.length > 0}
+                      key={i}
+                      onClick={() => run(() => add(s.prepare()))}
+                    >
+                      {s.title}
+                      {s.blocked
+                        ? ''
+                        : s.issues.length
+                          ? ' · Datumsprüfung erforderlich'
+                          : ' als Kopie übernehmen'}
                     </Button>
                   ))}
                 </details>

@@ -7,7 +7,10 @@ import { hosting } from './server.ts'
 
 process.umask(0o077)
 const cmd = process.argv[2]
-if (cmd && !['support-fingerprint', 'init', 'support-keys', 'recover-admin', 'backup'].includes(cmd))
+if (
+  cmd &&
+  !['verify', 'support-fingerprint', 'init', 'support-keys', 'recover-admin', 'backup'].includes(cmd)
+)
   throw Error('Unbekannter Befehl.')
 const home = process.env.OB_VAULT_DIR ?? '.runtime'
 const file = (name: string) => resolve(home, name)
@@ -36,15 +39,30 @@ if (cmd === 'support-keys') {
   )
 }
 if (cmd === 'support-keys' || cmd === 'support-fingerprint') {
-  console.log(hash(readFileSync(file('support.public'), 'utf8').trim()))
+  console.log(
+    hash(
+      readFileSync(
+        cmd === 'support-keys'
+          ? file('support.public')
+          : (process.env.OB_SUPPORT_PUBLIC ?? file('support.public')),
+        'utf8'
+      ).trim()
+    )
+  )
   process.exit(0)
 }
 if (cmd === 'init') {
-  if (existsSync(database)) throw Error('Installation existiert bereits.')
+  if (existsSync(file('bootstrap.txt'))) throw Error('Bootstrap-Datei bereits vorhanden.')
+  if (existsSync(database) && !existsSync(keyfile)) throw Error('Betriebsschlüssel fehlt.')
   if (!existsSync(keyfile)) write(keyfile, randomBytes(32))
 } else if (!existsSync(database)) throw Error('Zuerst init ausführen.')
 const db = new Storage(database, readFileSync(keyfile))
-if (cmd === 'backup') {
+if (cmd === 'verify') {
+  db.verify()
+  if (!db.get(admin)) throw Error('Anbieter fehlt.')
+  db.close()
+  console.log('Datenbank und Versionsketten geprüft.')
+} else if (cmd === 'backup') {
   const path = process.env.OB_VAULT_BACKUP
   if (!path || existsSync(path)) throw Error('Neuen Sicherungspfad wählen.')
   await db.backup(path)
@@ -59,6 +77,7 @@ if (cmd === 'backup') {
   db.close()
 } else if (cmd === 'init' || cmd === 'recover-admin') {
   const current = db.get(admin)
+  if (cmd === 'init' && db.domains().length) throw Error('Installation existiert bereits.')
   if (cmd === 'recover-admin' && !current) throw Error('Anbieter fehlt.')
   const { org, code } = current
     ? { org: current, code: issue(current.users[0]) }

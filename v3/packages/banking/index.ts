@@ -3,13 +3,19 @@ import legacy from '../accounting/legacy.cjs'
 import { bankRow, check, cents, type State, type Row } from '../core/schema.ts'
 import { matches } from '../accounting/index.ts'
 export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr') {
-  if (format === 'csv')
+  if (format === 'csv') {
+    check(
+      /^Datum;Text;Betrag(?:;Referenz)?$/i.test(text.trim().split(/\r?\n/)[0]),
+      'CSV-Kopfzeile Datum;Text;Betrag;Referenz prüfen.'
+    )
     return text
       .trim()
       .split(/\r?\n/)
       .slice(1)
       .map((line) => {
-        const [date, description, money, sourceId] = line.split(';')
+        const parts = line.split(';')
+        check(parts.length === 3 || parts.length === 4, 'CSV-Spalten prüfen.')
+        const [date, description, money, sourceId] = parts.map((x) => x.trim())
         check(money, 'CSV erwartet Datum;Text;Betrag;Referenz')
         return bankRow.parse({
           date,
@@ -19,6 +25,7 @@ export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr
           sourceId: sourceId || undefined,
         })
       })
+  }
   check(!/<!DOCTYPE|<!ENTITY/i.test(text), 'XML mit externen Definitionen nicht unterstützt')
   check(
     !/(?:Ccy|currency)=["'](?!EUR)[A-Z]{3}["']|:6[02][FM]:[CD]\d{6}(?!EUR)[A-Z]{3}/i.test(text),
@@ -41,7 +48,7 @@ export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr
   )
 }
 export function fingerprint(r: Omit<Row, 'id'>) {
-  return r.sourceId || JSON.stringify([r.date, r.text, r.cents, r.incoming])
+  return JSON.stringify([r.sourceId ?? null, r.date, r.sourceId ? null : r.text, r.cents, r.incoming])
 }
 export function candidates(s: State, r: Row) {
   const ignore = corrections(s)

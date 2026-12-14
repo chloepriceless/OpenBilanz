@@ -359,10 +359,10 @@
      * den Kundennamen als Fallback (XRechnung-Schema verlangt ein
      * BuyerReference-Element, akzeptiert aber freie Strings). */
     body += tag('cbc:BuyerReference', esc(rechnung.leitwegId || k.name || ''));
+    body += renderInvoicePeriod(rechnung);
     if (rechnung.bestellnr) {
       body += tag('cac:OrderReference', tag('cbc:ID', esc(rechnung.bestellnr)));
     }
-    body += renderInvoicePeriod(rechnung);
     body += tag('cac:AccountingSupplierParty', renderSeller(eigene));
     body += tag('cac:AccountingCustomerParty', renderBuyer(k));
     body += renderPayment(rechnung, eigene);

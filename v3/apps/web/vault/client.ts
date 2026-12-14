@@ -145,6 +145,7 @@ export async function unlock(login: Login, manual: string, remember: boolean): P
     })
   }
   if (prf && remember) localStorage.setItem(slot, await seal(prf, context, key))
+  else if (prf && !remember) localStorage.removeItem(slot)
   return { org, uid, owner, key, author: owner ? sk?.verifier : login.session.author }
 }
 export type Opened = {
@@ -168,10 +169,10 @@ export class Vault {
   list() {
     return this.call<Index>('index')
   }
-  private async pin(p: Pointer, update = false) {
+  private async pin(p: Pointer, update = false, recovery = false, historical = false) {
     const k = 'ob-head-' + this.principal.org + ':' + p.box
     const last = localStorage.getItem(k)
-    let prev = last ? (JSON.parse(last) as { seq: number; digest: string }) : undefined
+    let prev = !recovery && last ? (JSON.parse(last) as { seq: number; digest: string }) : undefined
     const author = this.principal.author
     async function verifyLink(org: string, h: Link) {
       if (
@@ -189,9 +190,10 @@ export class Vault {
     const { org, owner } = this.principal
     if (!this.local && (p.signature || p.policy || (last && JSON.parse(last).signed))) {
       await verifyLink(org, p)
-      if (owner && (await digest(policyText(p.grants))) !== p.policy)
+      if (owner && !historical && (await digest(policyText(p.grants))) !== p.policy)
         throw Error('Freigaben weichen ab.')
     }
+    if (recovery) return
     if (prev && p.seq - prev.seq > 129) throw Error('Versionsnachweis fehlt.')
     while (prev && prev.seq + 1 < p.seq) {
       const version: number = prev.seq + 1
@@ -223,13 +225,29 @@ export class Vault {
     if (version === undefined || version === p.seq) {
       if (actual.digest !== p.digest || actual.generation !== p.generation || actual.prior !== p.prior)
         throw Error('Abweichender Datenstand.')
-      if (version === undefined) await this.pin(p)
+      await this.pin(p, false, version !== undefined)
+    } else {
+      await this.pin(p)
+      if (!this.local) {
+        const link = p.history?.find((h) => h.seq === version)
+        if (link) {
+          if (
+            !link.signature ||
+            link.box !== p.box ||
+            link.digest !== actual.digest ||
+            link.generation !== actual.generation ||
+            link.prior !== actual.prior
+          )
+            throw Error('Versionsnachweis weicht ab.')
+          await this.pin({ ...link, grants: [] }, false, true, true)
+        } else if (p.history?.some((h) => h.seq < version)) throw Error('Versionsnachweis fehlt.')
+      }
     }
     const state = await readSnapshot(this.principal, f, p.grants)
     if (version === undefined) await this.pin(p, true)
     return state
   }
-  async commit(s: State, prev?: Pointer, members?: Omit<Grant, 'wrap'>[]) {
+  async commit(s: State, prev?: Pointer, members?: Omit<Grant, 'wrap'>[], source?: Pointer) {
     if (!this.principal.owner) throw Error('Nur der Inhaber darf speichern.')
     if (prev) await this.pin(prev)
     const f = await snapshot(this.principal, s, prev, !!members)
@@ -244,6 +262,7 @@ export class Vault {
       snapshot: f,
       grants: access,
       sig: next.signature,
+      source: source ? { box: source.box, seq: source.seq, digest: source.digest } : undefined,
     })
     if (result.digest !== next.digest) throw Error('Speicherung nicht bestätigt.')
     await this.pin(next, true)
@@ -279,7 +298,7 @@ export class Vault {
         return next
       },
       rollover: async (state) => {
-        await this.commit(state)
+        await this.commit(state, undefined, undefined, head)
         exit()
       },
     }

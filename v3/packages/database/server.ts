@@ -6,7 +6,12 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { sql } from 'drizzle-orm'
 import { schema, check } from '../core/schema.ts'
 import type { Store } from '../core/index.ts'
-export type ServerStore = Store & { links: Links; directory: Directory; close(): Promise<void> }
+export type ServerStore = Store & {
+  rescue: (tenant: string) => Promise<string | null>
+  links: Links
+  directory: Directory
+  close(): Promise<void>
+}
 const ddl =
   'CREATE TABLE IF NOT EXISTS ob_workspaces(tenant TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)'
 const conflict = 'Daten geändert – bitte aktualisieren'
@@ -16,6 +21,10 @@ export function sqlite(file: string): ServerStore {
   return {
     links: sqliteLinks(db),
     directory: sqliteDirectory(db),
+    async rescue(tenant) {
+      const r = db.prepare('SELECT body FROM ob_workspaces WHERE tenant=?').get(tenant)
+      return r ? String(r.body) : null
+    },
     async read(tenant) {
       const r = db.prepare('SELECT body FROM ob_workspaces WHERE tenant=?').get(tenant)
       return r ? schema.parse(JSON.parse(String(r.body))) : null
@@ -62,6 +71,10 @@ export async function database(): Promise<ServerStore> {
   return {
     links: pgLinks(client),
     directory: pgDirectory(client),
+    async rescue(tenant) {
+      const [row] = await db.execute(sql`SELECT body FROM ob_workspaces WHERE tenant=${tenant}`)
+      return row ? String(row.body) : null
+    },
     async read(tenant) {
       const [row] = await db.execute(sql`SELECT body FROM ob_workspaces WHERE tenant=${tenant}`)
       return row ? schema.parse(JSON.parse(String(row.body))) : null

@@ -19,7 +19,9 @@ ARELLE_VERSION="2.41.0"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PYODIDE_DIR="$ROOT/public/pyodide"
-WHEELS_DIR="$ROOT/public/wheels"
+TMP_DIR="$(mktemp -d "$ROOT/public/.setup.XXXXXXXX")"
+trap 'rm -rf "$TMP_DIR"' EXIT
+WHEELS_DIR="$TMP_DIR/wheels"
 TAX_DIR="$ROOT/public/taxonomie"
 
 echo ""
@@ -27,15 +29,10 @@ echo "  OpenBilanz - Pyodide/Arelle-Setup (experimentell)"
 echo ""
 
 # --- 1. Pyodide-Laufzeit + Python-Pakete -----------------------------------
-if [ -f "$PYODIDE_DIR/pyodide.js" ]; then
-  echo "  Pyodide bereits vorhanden - uebersprungen."
-else
-  mkdir -p "$PYODIDE_DIR"
+if [ ! -e "$PYODIDE_DIR" ]; then
   TARBALL="pyodide-$PYODIDE_VERSION.tar.bz2"
   URL="https://github.com/pyodide/pyodide/releases/download/$PYODIDE_VERSION/$TARBALL"
   echo "  Lade Pyodide $PYODIDE_VERSION (mehrere hundert MB) ..."
-  TMP_DIR="$(mktemp -d)"
-  trap 'rm -rf "$TMP_DIR"' EXIT
   curl -L --fail -o "$TMP_DIR/$TARBALL" "$URL"
   python3 - "$TMP_DIR/$TARBALL" "$PYODIDE_SHA256" <<'PYHASH'
 import hashlib, sys
@@ -48,17 +45,38 @@ if digest.hexdigest() != sys.argv[2]:
 PYHASH
   echo "  Entpacke ..."
   tar -xjf "$TMP_DIR/$TARBALL" -C "$TMP_DIR"
-  cp -r "$TMP_DIR/pyodide/." "$PYODIDE_DIR/"
+  mv "$TMP_DIR/pyodide" "$PYODIDE_DIR/"
   echo "  Pyodide -> public/pyodide/"
 fi
 echo ""
 
+python3 - "$PYODIDE_DIR" <<'PYVERIFY'
+import hashlib, pathlib, sys
+expected = {'pyodide.js': '7be9e63eddf6bd8786a5ab71c8689c35731d187e3415fe58d7cb95423b50421a',
+            'pyodide.asm.js': 'fe75e97ef2c7a10c41f23b96344c553c7c1c62821bb206080dbb24941c06d5f3',
+            'pyodide.asm.wasm': '10090fe41e019ae669d512e1f747021a8db2aaab0f6dd6f85fa9368c55d681e3',
+            'pyodide-lock.json': '14d2c2dba101277999e17135e653d8f15389ad1437f53eae213bf0c3cdff723d',
+            'python_stdlib.zip': '92cb24faa546818f3ef4050fd5bd2b6487bd2042efed2113af141d035f30efb4'}
+for name, sha in expected.items():
+    path = pathlib.Path(sys.argv[1]) / name
+    if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+        sys.exit("Pyodide unvollständig oder verändert: " + name)
+PYVERIFY
+
 # --- 2. Arelle + reine Python-Abhaengigkeiten (Wheels) ---------------------
 echo "  Lade Arelle $ARELLE_VERSION und Abhaengigkeiten ..."
 mkdir -p "$WHEELS_DIR"
-python3 -m pip download --no-deps --only-binary=:all: --dest "$WHEELS_DIR" \
-  "arelle-release==$ARELLE_VERSION" isodate bottle jaconv truststore filelock \
-  openpyxl et-xmlfile
+cat > "$TMP_DIR/requirements.txt" <<'PINS'
+arelle_release==2.41.0 --hash=sha256:9b480545e72064ce0ac955e7a38107c2985d6141f76da8c8f467f25863189c82
+bottle==0.13.4 --hash=sha256:045684fbd2764eac9cdeb824861d1551d113e8b683d8d26e296898d3dd99a12e
+et_xmlfile==2.0.0 --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa
+filelock==3.29.0 --hash=sha256:96f5f6344709aa1572bbf631c640e4ebeeb519e08da902c39a001882f30ac258
+isodate==0.7.2 --hash=sha256:28009937d8031054830160fce6d409ed342816b543597cece116d966c6d99e15
+jaconv==0.5.0 --hash=sha256:2914114fe761ca49fc7089e25e6ad4a400c26f262ffce84e13b176916b71610a
+openpyxl==3.1.5 --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
+truststore==0.10.4 --hash=sha256:adaeaecf1cbb5f4de3b1959b42d41f6fab57b2b1666adb59e89cb0b53361d981
+PINS
+python3 -m pip download --require-hashes --no-deps --only-binary=:all: --dest "$WHEELS_DIR" -r "$TMP_DIR/requirements.txt"
 # Native GUI-Bibliotheken aus dem Arelle-Wheel entfernen (TkTable o. ae.):
 # reine Linux/Mac/Windows-Binaries, die Pyodide nicht laden kann und die fuer
 # die kopflose Validierung nicht gebraucht werden.
@@ -83,27 +101,19 @@ if treffer:
     print('  Arelle-Wheel bereinigt (native GUI-Bibliotheken entfernt)')
 PY
 # Manifest fuer den Web-Worker (Liste der .whl-Dateien)
-python3 -c "import json, glob, os; os.chdir('$WHEELS_DIR'); \
-open('wheels.json','w').write(json.dumps(sorted(glob.glob('*.whl'))))"
-echo "  Wheels -> public/wheels/"
-echo ""
+python3 - "$WHEELS_DIR" <<'PYLIST'
+import sys, json, pathlib
+root = pathlib.Path(sys.argv[1])
+(root / "wheels.json").write_text(json.dumps(sorted(p.name for p in root.glob("*.whl"))))
+PYLIST
+mkdir -p "$ROOT/public/wheels"
+mv "$WHEELS_DIR"/*.whl "$ROOT/public/wheels/"
+mv "$WHEELS_DIR/wheels.json" "$ROOT/public/wheels/"
 
-# --- 3. Amtliche Taxonomie -------------------------------------------------
+bash "$ROOT/tools/setup-taxonomie.sh"
 mkdir -p "$TAX_DIR"
-if [ -f "$TAX_DIR/taxonomie.zip" ]; then
-  echo "  Taxonomie bereits vorhanden."
-else
-  FOUND="$(ls "$ROOT"/taxonomie/*.zip 2>/dev/null | head -n1 || true)"
-  if [ -n "$FOUND" ]; then
-    cp "$FOUND" "$TAX_DIR/taxonomie.zip"
-    echo "  Taxonomie uebernommen -> public/taxonomie/taxonomie.zip"
-  else
-    echo "  HINWEIS: keine Taxonomie gefunden. Zuerst ./tools/setup-taxonomie.sh"
-    echo "  ausfuehren, dann dieses Skript erneut starten - oder das amtliche"
-    echo "  ZIP manuell als public/taxonomie/taxonomie.zip ablegen."
-  fi
-fi
-echo ""
+cp "$ROOT/taxonomie/taxonomy-6.9.zip" "$TMP_DIR/taxonomie.zip"
+mv "$TMP_DIR/taxonomie.zip" "$TAX_DIR/taxonomie.zip"
 echo "  Fertig. Die vollstaendige Taxonomie-Pruefung (Arelle) steht nun"
 echo "  experimentell in der E-Bilanz-Ansicht des Website-Modus bereit."
 echo ""

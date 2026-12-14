@@ -27,6 +27,32 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
         .then(known)
         .catch(() => known(undefined))
   }, [local])
+  function cancel() {
+    if (login) void login.call('logout').catch(() => {})
+    location.reload()
+  }
+  useEffect(() => {
+    if (!login && !flow && !key && !code && !pair && !(local && exists === false)) return
+    const limit = 120000
+    let last = Date.now()
+    const active = () => {
+      if (Date.now() - last >= limit) cancel()
+      else last = Date.now()
+    }
+    const check = () => {
+      if (Date.now() - last >= limit) cancel()
+    }
+    const timer = setInterval(check, 1000)
+    window.addEventListener('keydown', active)
+    window.addEventListener('pointerdown', active)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('keydown', active)
+      window.removeEventListener('pointerdown', active)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [login, flow, !!key, !!code, !!pair, local, exists])
   const fresh = local ? exists === false : flow?.newOwner && !flow.provider
   const needKey = local || !!login || (!!flow && !flow.provider)
   async function finish() {
@@ -208,7 +234,7 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
                       ? 'Einmalcode prüfen'
                       : 'Mit Passkey anmelden'}
         </Button>
-        {(flow || login) && <Button onClick={() => location.reload()}>Abbrechen</Button>}
+        {(flow || login) && <Button onClick={cancel}>Abbrechen</Button>}
         {localOnly && !desktop && <a href={location.pathname}>Zur Browser-App</a>}
       </section>
     </div>

@@ -77,10 +77,12 @@ type Discount = Contact['discount']
 function rebate(r: Input, d: Discount) {
   return r.rebate ?? numberText((d && (!r.labor || d.labor) ? d.bps : 0) / 100)
 }
+import { decimalInput } from '../../packages/core/schema.ts'
 export function parseLines(lines: Input[], discount?: Discount, outgoing = true, small = false) {
   if (!lines.length) return null
   try {
-    const items = lines.map((r) => {
+    const items = lines.map((raw) => {
+      const r = { ...raw, unit: decimalInput(raw.unit), quantity: decimalInput(raw.quantity) }
       const travel = r.travel ? parseTravel(r.travel) : undefined
       if (r.travel && !travel) throw Error('Anfahrt prüfen')
       const bps = outgoing && !travel ? discountRate(rebate(r, discount)) : 0

@@ -1425,15 +1425,11 @@ test('DATEV-Export: Rückimport ergibt dieselbe Buchung (Roundtrip)', function (
   eq(r.buchungen[0].betrag, 1190, 'Betrag erhalten');
   eq(r.buchungen[0].datum, '2026-03-15', 'Belegdatum erhalten');
 });
-test('DATEV-Export: Buchung ohne Belegdatum nutzt Wirtschaftsjahr-Ende als TTMM (statt verstümmelt)', function () {
-  var a = { bezeichnung: 'JA 2026', gjVon: '2026-01-01', gjBis: '2026-12-31',
-    buchungen: [ { datum: '', soll: '1800', haben: '4400', betrag: 500, text: 'Ohne Datum' } ] };
-  var zeile = Datev.erzeuge(a, {}).replace(/^﻿/, '').replace(/\r\n$/, '').split('\r\n')[2];
-  eq(zeile.split(';')[9], '3112', 'Belegdatum = TTMM des Wirtschaftsjahr-Endes (31.12.), nicht "23"');
-  /* Roundtrip: das Fallback-Datum liest sich als 31.12. des Wirtschaftsjahres zurück. */
-  var r = Datev.parse(Datev.erzeuge(a, {}));
-  ok(!r.fehler && r.buchungen.length === 1, 'Stapel mit Fallback-Datum bleibt einlesbar');
-  eq(r.buchungen[0].datum, '2026-12-31', 'Fallback-Belegdatum = Wirtschaftsjahr-Ende');
+test('DATEV-Export meldet fehlendes Belegdatum statt Ersatzdatum',function(){
+  var problem = false;
+  try { Datev.erzeuge({gjVon:'2026-01-01',gjBis:'2026-12-31',buchungen:[{betrag:500,soll:'1800',haben:'4400'}]},{}); }
+  catch(e) { problem = /Buchung 1/.test(e.message); }
+  ok(problem);
 });
 
 /* ---- Journal-Export CSV / JSON --------------------------------------- */
@@ -2029,7 +2025,7 @@ test('Ausgangsrechnung: Buchungssatz §13b — Forderung an Erlöse §13b, kein 
   var bu = Ausgangsrechnung.buchungenAusRechnung(r, 'TS');
   eq(bu.length, 1, 'eine Buchung, keine USt');
   eq(bu[0].soll, '1200', 'Forderung');
-  eq(bu[0].haben, '4336', 'Erlöse §13b');
+  eq(bu[0].haben, '4337', 'Erlöse §13b');
   eq(bu[0].betrag, 100, 'Netto = Brutto');
 });
 
@@ -2040,7 +2036,7 @@ test('Ausgangsrechnung: Buchungssatz §19 Kleinunternehmer — keine USt-Trennun
   var bu = Ausgangsrechnung.buchungenAusRechnung(r, 'TS');
   eq(bu.length, 1, 'eine Buchung');
   eq(bu[0].betrag, 100, 'Volle Summe als Erlös');
-  eq(bu[0].haben, '4400', 'Erlöse-Konto');
+  eq(bu[0].haben, '4185', 'Erlöse-Konto');
 });
 
 test('Ausgangsrechnung: innergem. Lieferung auf 4125, sonstige steuerfreie auf 4150 (nicht §24-Konto 4180)', function () {
@@ -3504,6 +3500,15 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
     assertNeu.deepEqual(await StoreIDB.listeMandanten(),snap.mandanten);
   });
 
+  test('IDB: Nummernkreis und Abschluss wechseln gemeinsam, veraltete Bearbeitung wird abgewiesen', async function(){
+    await frischeIDB({unternehmen:{name:'Beispiel'},abschluesse:[{id:'alt',buchungen:[]}]});
+    var u=await StoreIDB.ladeUnternehmen('standard'),a=await StoreIDB.ladeAbschluss('alt','standard');
+    var pair=await StoreIDB.speichereRechnung(u,a,'standard');
+    await assertNeu.rejects(StoreIDB.speichereRechnung(u,pair.abschluss,'standard'));
+    await assertNeu.rejects(StoreIDB.speichereRechnung(pair.unternehmen,a,'standard'));
+    assertNeu.deepEqual(await StoreIDB.ladeAbschluss('alt','standard'),pair.abschluss);
+    assertNeu.deepEqual(await StoreIDB.ladeUnternehmen('standard'),pair.unternehmen);
+  });
   test('IDB: ungültige Sicherung und doppelte IDs lassen den Bestand unverändert', async function () {
     await frischeIDB({unternehmen:{name:'Unverändert'},abschluesse:[{id:'original'}]});
     var vorher = await StoreIDB.leseSnapshot();
@@ -3924,11 +3929,24 @@ test('Sortieren mit Filter behält die ursprünglichen Indizes und die Buchungsf
 /* Sequenziell laufen lassen, async-Tests (Promise-Rückgabewert) werden
  * abgewartet, ohne dass synchrone Tests darauf umgeschrieben werden müssen. */
 console.log('OpenBilanz - Test-Suite\n');
+test('Später festgeschriebene Altbuchung erweitert die bestehende Kette',function(){
+  var reihen=[{id:'a',betrag:2},{id:'r',fest:true,betrag:6}];
+  Pruefkette.fortschreiben(reihen);
+  var alt=JSON.parse(JSON.stringify({id:'s',buchungen:reihen}));
+  reihen[0].fest=true;
+  Pruefkette.fortschreiben(reihen);
+  Pruefkette.pruefeStand(alt,{id:'s',buchungen:reihen},'standard');
+  ok(Pruefkette.pruefe(reihen).ok);
+});
 test('Speichergrenze schützt gesperrte Daten und meldet veraltete Stände', function () {
   var a={id:'a',mandantId:'m',geaendertAm:'2026-03-01T10:00:00Z',buchungen:[{id:'b',betrag:5,fest:true}]};
   ok(!Pruefkette.pruefe(a.buchungen).ok);
   Pruefkette.fortschreiben(a.buchungen);
   var kopie=JSON.parse(JSON.stringify(a));
+  var defekt=JSON.parse(JSON.stringify(a)),abbruch=false;
+  defekt.buchungen[0].betrag=7;
+  try{Pruefkette.pruefeImport({abschluesse:[a,defekt]});}catch(e){abbruch=true;}
+  ok(abbruch);
   Pruefkette.pruefeStand(a,kopie,'m');
   var fails=0;
   [function(){Pruefkette.pruefeStand(kopie,a,'m');},
@@ -3939,9 +3957,17 @@ test('Speichergrenze schützt gesperrte Daten und meldet veraltete Stände', fun
   ok(fails===4);
 });
 test('DATEV prüft Kalenderdatum und abweichenden Geschäftsjahresbeginn',function(){
-  var csv=['EXTF;700;21;Buchungsstapel;13;20260101;;;;;;;20250701;4','Umsatz;Konto;Gegenkonto;Belegdatum','1;1800;4000;0101'].join('\n');
+  var csv=['EXTF;700;21;Buchungsstapel;13;20260101;;;;;;;20250701;4','Umsatz;Konto;Gegenkonto;Belegdatum;Soll/Haben-Kennzeichen','1;1800;4000;0101;S'].join('\n');
   ok(Datev.parse(csv).buchungen[0].datum==='2026-01-01');
-  ok(Datev.parse(csv+'\n2;1800;4000;3102').fehler);
+  ['2;1800;4000;3102;S','2;1800;4000;0102;','2.50;1800;4000;0102;S','2x;1800;4000;0102;H'].forEach(function(row){ok(Datev.parse(csv+'\n'+row).fehler);});
+});
+test('Bankdateien werden nur als vollständige Stapel übernommen',function(){
+  ok(Importe.parseCamt(CAMT_FIXTURE.replace('CRDT','FEHLT')).fehler);
+  ok(Importe.parseIbkrFlex('<Flex><Trade tradeDate="20240101" netCash="15"/><Trade netCash="falsch"/></Flex>').fehler);
+  ok(require('../public/shared/mt940.js').parse(':61:260101C1,00NTRF\n:61:260102Y1,00NTRF').fehler);
+});
+test('Sonstige Rückstellungen sind keine Steuerrückstellungen',function(){
+  ['3074','3075','3076','3077'].forEach(function(nr){eq(SKR04.kontoFinden(nr).pos,'P.B.3',nr);});
 });
 (function run() {
   var idx = 0;

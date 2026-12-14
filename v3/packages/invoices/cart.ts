@@ -1,5 +1,5 @@
 import { parse } from 'csv-parse/browser/esm/sync'
-import { check } from '../core/schema.ts'
+import { check, decimalInput } from '../core/schema.ts'
 import { unitEUR, units, type Line, type Invoice } from './ledger.ts'
 
 export const columns = {
@@ -341,7 +341,12 @@ export function cartItems(sheet: Sheet): CartItem[] {
   check(map.name >= 0 && map.qty >= 0, 'Bezeichnung und Menge zuordnen.')
   return sheet.rows.map((row, index) => {
     try {
-      const field = (k: Field) => row[map[k]]?.trim() ?? ''
+      const field = (k: Field) => {
+        const value = row[map[k]]?.trim() ?? ''
+        return sheet.format === 'CSV' && ['qty', 'price', 'total', 'base'].includes(k)
+          ? decimalInput(value.replace(/\s*(EUR|€)$/i, ''))
+          : value
+      }
       const sku = field('sku'),
         text = field('name'),
         quantity = decimal(field('qty'), 3)

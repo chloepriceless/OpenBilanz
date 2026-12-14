@@ -101,12 +101,14 @@
   /* Weist festgeschriebenen Buchungen ohne Hash einen Ketten-Hash zu; bereits
    * verkettete Buchungen behalten ihren Hash. Liefert den Ketten-Kopf-Hash. */
   function fortschreiben(buchungen) {
-    var vor = '';
-    (buchungen || []).forEach(function (b) {
-      if (!b || !b.fest) return;
-      if (b.hash) { vor = b.hash; return; }
-      b.hash = hashFuer(vor, b);
-      vor = b.hash;
+    var stand=pruefe(buchungen);
+    if(stand.bruchId) throw Error('Prüfkette ist unterbrochen.');
+    var vor=stand.kopf, nr=stand.anzahl;
+    (buchungen||[]).forEach(function(b){
+      if(!b||!b.fest||b.hash)return;
+      b.ketteNr=++nr;
+      b.hash=hashFuer(vor,b);
+      vor=b.hash;
     });
     return vor;
   }
@@ -114,10 +116,11 @@
   /* Prüft die Kette nach. Liefert { ok, anzahl, ohneHash, kopf, bruchId }. */
   function pruefe(buchungen) {
     var fest = (buchungen || []).filter(function (b) { return b && b.fest; });
-    var verkettet = fest.filter(function (b) { return b.hash; });
+    var verkettet = fest.filter(function (b) { return b.hash; })
+      .sort(function(a,b){return (a.ketteNr||0)-(b.ketteNr||0);});
     var vor = '', bruchId = null, i;
     for (i = 0; i < verkettet.length && !bruchId; i++) {
-      if (hashFuer(vor, verkettet[i]) !== verkettet[i].hash) {
+      if ((verkettet[i].ketteNr != null && verkettet[i].ketteNr !== i+1) || hashFuer(vor, verkettet[i]) !== verkettet[i].hash) {
         bruchId = verkettet[i].id || ('#' + (i + 1));
       }
       vor = verkettet[i].hash;
@@ -138,19 +141,47 @@
     if (alt && neu && (alt.id !== neu.id || alt.geaendertAm !== neu.geaendertAm))
       throw Error('Stand wurde geändert. Bitte neu laden.');
     if (pruefe(nachher).bruchId) throw Error('Prüfkette ist beschädigt.');
-    var fest = nachher.filter(function (b) { return b.fest; }), pos = 0;
+    var fest = new Map();
+    nachher.forEach(function (b) {
+      if(b.fest){if(fest.has(b.id))throw Error('Doppelte festgeschriebene Buchungs-ID.');fest.set(b.id,b);}
+    });
     function werte(b) {
       return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon]);
     }
     vorher.forEach(function (b) {
       if (!b.fest) return;
-      var n = fest[pos++];
-      if (!n || werte(b) !== werte(n) || (b.hash && n.hash !== b.hash) ||
+      var n = fest.get(b.id);
+      if (!n || werte(b) !== werte(n) || (b.hash && (n.hash !== b.hash || b.ketteNr !== n.ketteNr)) ||
+          (b.beleg && b.beleg.sha256 && (!n.beleg||n.beleg.sha256!==b.beleg.sha256)) ||
           (alt && neu && (alt.stichtag !== neu.stichtag || alt.gjVon !== neu.gjVon || alt.gjBis !== neu.gjBis)))
         throw Error('Festgeschriebene Buchung muss erhalten bleiben. Bitte stornieren.');
     });
+    if(alt)(alt.ausgangsrechnungen||[]).forEach(function(r,i){
+      if(!r.fest)return;
+      var n=neu&&(neu.ausgangsrechnungen||[]).find(function(x){return x.nummer===r.nummer&&x.fest;});
+      var fields=['nummer','datum','leistungsdatum','positionen','kundeSnapshot','ausstellerSnapshot','besonderheit','buchungId','art','brutto','netto','ust'];
+      if(!n||fields.some(function(k){return JSON.stringify(n[k])!==JSON.stringify(r[k]);}))
+        throw Error('Festgeschriebene Rechnung muss erhalten bleiben.');
+    });
     if (neu) neu.geaendertAm = new Date(Math.max(Date.now(), (Date.parse(alt && alt.geaendertAm) || 0) + 1)).toISOString();
   }
-  return { pruefeStand: pruefeStand, sha256: sha256, kanonisch: kanonisch,
+  function pruefeImport(snapshot) {
+    var luecken = 0;
+    (snapshot.abschluesse || []).forEach(function (a, i) {
+      var rows = a && a.buchungen != null ? a.buchungen : [];
+      if (!a || !Array.isArray(rows) || rows.some(function (b) { return !b || typeof b !== 'object'; }))
+        throw Error('Buchungen in Abschluss ' + (i+1) + ' prüfen.');
+      var test = pruefe(rows);
+      if (test.bruchId) throw Error('Prüfkette in Abschluss ' + (i+1) + ' beschädigt. Keine Daten ersetzt.');
+      luecken += test.ohneHash;
+    });
+    return luecken;
+  }
+  function firma(alt,neu,m){
+    if(!neu || (neu.mandantId&&neu.mandantId!==m) || ((alt&&alt.obStand)||0)!==(neu.obStand||0))
+      throw Error('Unternehmensstand geändert. Bitte neu laden.');
+    neu.obStand=(alt&&alt.obStand||0)+1;
+  }
+  return { firma:firma, pruefeImport: pruefeImport, pruefeStand: pruefeStand, sha256: sha256, kanonisch: kanonisch,
            fortschreiben: fortschreiben, pruefe: pruefe };
 });

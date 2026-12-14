@@ -115,7 +115,7 @@ function erzeugeSteuerberaterPaket(a, u, r) {
   if (a.buchungen && a.buchungen.length) {
     dateien.push({ name: 'journal.csv', content: JournalExport.csv(a) });
     dateien.push({ name: 'journal.json', content: JournalExport.json(a) });
-    dateien.push({ name: 'datev-extf.csv', content: Datev.erzeuge(a, {}) });
+    try { dateien.push({ name: 'datev-extf.csv', content: Datev.erzeuge(a, {}) }); } catch(e) { fehlerToast(e); return; }
   }
 
   var zip = StbPaket.baueZip(dateien);

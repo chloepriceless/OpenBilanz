@@ -64,7 +64,7 @@ OpenBilanz erzeugt automatisch:
 > abweichende oder zusätzliche Inhalte enthält (z. B. ein ZUGFeRD-Hybrid-PDF mit
 > Mehrinformation im Sichtteil). OpenBilanz hält den SHA-256-Hash der eingelesenen
 > XML in der Prüfkette fest; die Datei selbst legst du revisionssicher ab
-> (10 Jahre, § 147 AO).
+> (grundsätzlich acht Jahre nach [§ 14b UStG](https://www.gesetze-im-internet.de/ustg_1980/__14b.html), abweichende oder längere Aufbewahrungspflichten gesondert prüfen).
 
 ---
 
@@ -97,8 +97,7 @@ Du konfigurierst:
 
 - **Schema** — Platzhalter `{JAHR}` und `{NR:NN}` (`NN` = Anzahl der
   führenden Nullen). Default: `RE-{JAHR}-{NR:04}` → ergibt `RE-2026-0001`.
-- **Nächste Nummer** — Zähler. Setzt sich beim Jahreswechsel automatisch
-  zurück.
+- **Nächste Nummer** — Mit `{JAHR}` bleibt der Zähler je Kalenderjahr erhalten. Ohne Jahresplatzhalter läuft er durch.
 
 > Manuell an der „Nächsten Nummer" zu drehen ist nur dann sinnvoll, wenn
 > du gerade aus einem anderen System migrierst und den dort vergebenen
@@ -185,19 +184,21 @@ Mit ermäßigtem Satz (7 %): analog `4300` und `3801`.
 § 13b Reverse-Charge: **keine** USt-Buchung, dafür eigenes Erlöskonto:
 
 ```
-1200 / 4336   Forderung aLuL gegen Erlöse § 13b (gesamter Betrag)
+1200 / 4337   Inländische Erlöse nach § 13b
+1200 / 4336   Sonstige Leistungen an Unternehmen im EU-Ausland
 ```
 
 Innergemeinschaftliche Lieferung / § 4 steuerfrei:
 
 ```
-1200 / 4180   Forderung aLuL gegen steuerfreie Erlöse (innergem.)
+1200 / 4125   Steuerfreie innergemeinschaftliche Lieferung
+1200 / 4150   Sonstige steuerfreie Umsätze nach § 4
 ```
 
 § 19 Kleinunternehmer (keine USt-Trennung, da kein Steuerausweis):
 
 ```
-1200 / 4400   Forderung aLuL gegen Erlöse (Bruttosumme)
+1200 / 4185   Kleinunternehmererlöse
 ```
 
 Wenn deine Rechnung Positionen mit **gemischten USt-Sätzen** hat (z. B.

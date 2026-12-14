@@ -1,5 +1,5 @@
 import { purchaseChange, purchases, validatePurchases, carryOrders } from './purchases.ts'
-import { check, id, sum, type State, type Action } from '../core/schema.ts'
+import { check, today, id, sum, type State, type Action } from '../core/schema.ts'
 import { lookup, valid } from '../accounting/index.ts'
 import { corrections, monthOf } from '../accounting/seal.ts'
 import { review } from '../automation/review.ts'
@@ -267,6 +267,7 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
       note = purchaseChange(s, b, a, ref)
       break
     case 'movement':
+      check(a.payload.date <= today(), 'Lagerbewegungen dürfen nicht in der Zukunft liegen.')
       b.moves.push({ ...a.payload, id: ref })
       note = 'Lager · ' + a.payload.reason
       break

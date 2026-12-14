@@ -60,9 +60,24 @@ function bindeJournal(m, buchungen) {
  * LAZY befüllt: initial nur die vorausgewählte Option, die volle Liste (~1024
  * Konten) wird erst beim Öffnen injiziert — so entsteht kein DOM-Bloat, wenn
  * viele Felder gleichzeitig gerendert werden (z.B. eine Zeile je Bankumsatz). */
+function importZeilen(a,rows){
+  var warnungen=new Set();
+  for(var i=0;i<rows.length;i++){
+    var b=rows[i], ende=a.gjBis||a.stichtag;
+    var pr=BuchungsPruefung.pruefe(b,{beginn:a.gjVon,stichtag:ende,erlaubeEbk:false});
+    if(!pr.ok || (ende&&b.datum>ende)||(a.gjVon&&b.datum<a.gjVon) ||
+      !SKR04.kontoFinden(b.soll)||!SKR04.kontoFinden(b.haben)){
+      alert('Zeile '+(i+1)+' prüfen. '+(pr.fehler.join(' · ')||'Geschäftsjahr oder Konto ungültig.'));return false;
+    }
+    pr.warnungen.forEach(function(w){warnungen.add(w);});
+  }
+  if(warnungen.size&&!confirm(Array.from(warnungen).join('\n')+'\nTrotzdem übernehmen?'))return false;
+  a.buchungen.push.apply(a.buchungen,rows);
+  return true;
+}
 function kontoOptionenHtml() {
   return SKR04.alleKonten().map(function (k) {
-    return '<option value="' + k.nr + '">' + k.nr + ' &ndash; ' + esc(k.name) + '</option>';
+    return '<option value="' + esc(k.nr) + '">' + esc(k.nr) + ' &ndash; ' + esc(k.name) + '</option>';
   }).join('');
 }
 function kontoDropdown(attrs, vorNr) {
@@ -169,6 +184,7 @@ function eRechnungVorschau(m, a, parsed) {
     '<div style="display:flex;align-items:flex-end"><button class="btn btn-pri" ' +
     'id="erUebernehmen">Als Eingangsrechnung buchen</button></div></div>';
   box.querySelector('#erUebernehmen').onclick = function () {
+    var vorgemerkt=[];
     if (dup && dup.length) {
       if (!confirm('Diese E-Rechnung ist bereits als Buchung erfasst. Trotzdem ' +
         'erneut übernehmen? (Erzeugt doppelte Buchungen.)')) return;
@@ -176,16 +192,17 @@ function eRechnungVorschau(m, a, parsed) {
     var konto = box.querySelector('#erKonto').value, stamp = Date.now();
     var basis = 'Eingangsrechnung ' + (r.verkaeufer ? r.verkaeufer + ' ' : '') + (r.nummer || '');
     var hash = parsed.dateiHash || null;
-    a.buchungen.push({ id: 'B-ER-' + stamp + '-0', datum: r.datum,
+    vorgemerkt.push({ id: 'B-ER-' + stamp + '-0', datum: r.datum,
       betrag: Berechnung.cent(r.netto), text: basis.slice(0, 90),
       soll: konto, haben: '3300', eRechnungHash: hash });
     var n = 1;
     if (r.ust > 0.005) {
-      a.buchungen.push({ id: 'B-ER-' + stamp + '-1', datum: r.datum,
+      vorgemerkt.push({ id: 'B-ER-' + stamp + '-1', datum: r.datum,
         betrag: Berechnung.cent(r.ust), text: ('Vorsteuer ' + (r.nummer || '')).slice(0, 90),
         soll: '1406', haben: '3300', eRechnungHash: hash });
       n = 2;
     }
+    if(!importZeilen(a,vorgemerkt))return;
     speichereStill(function () {
       hinweisToast(n + ' Buchung(en) aus der E-Rechnung übernommen.');
       renderBuchhaltung(m);
@@ -241,13 +258,14 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
     };
   });
   box.querySelector('#camtUebernehmen').onclick = function () {
+    var vorgemerkt=[];
     var n = 0, stamp = Date.now();
     var bankKonto = (box.querySelector('#impBankkonto') || {}).value || '1800';
     box.querySelectorAll('.camtChk').forEach(function (chk) {
       if (!chk.checked) return;
       var i = parseInt(chk.dataset.i, 10), t = tx[i];
       var konto = box.querySelector('.camtKonto[data-i="' + i + '"]').value;
-      a.buchungen.push({
+      vorgemerkt.push({
         id: 'B-' + quelle + '-' + stamp + '-' + i, datum: t.datum,
         betrag: Berechnung.cent(t.betrag),
         text: ((t.partner ? t.partner + ' — ' : '') + (t.zweck || 'Umsatz')).slice(0, 90),
@@ -256,6 +274,7 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
       n++;
     });
     if (!n) { alert('Keine Zeile ausgewählt.'); return; }
+    if(!importZeilen(a,vorgemerkt))return;
     var fmtLabel = quelle === 'CAMT' ? 'CAMT.053'
       : quelle === 'IBKR' ? 'Broker (IBKR Flex)' : quelle;
     a.importLog = ImportProtokoll.anhaengen(a.importLog,
@@ -293,11 +312,12 @@ function datevVorschau(m, a, parsed, boxId) {
     'id="dtvImpUebernehmen">Ausgewählte Buchungen übernehmen</button></div>';
   box.innerHTML = h;
   box.querySelector('#dtvImpUebernehmen').onclick = function () {
+    var vorgemerkt=[];
     var n = 0, stamp = Date.now();
     box.querySelectorAll('.dtvImpChk').forEach(function (chk) {
       if (!chk.checked) return;
       var b = bu[parseInt(chk.dataset.i, 10)];
-      a.buchungen.push({
+      vorgemerkt.push({
         id: 'B-DATEV-' + stamp + '-' + n, datum: b.datum,
         betrag: Berechnung.cent(b.betrag), text: String(b.text || '').slice(0, 90),
         soll: b.soll, haben: b.haben
@@ -305,6 +325,7 @@ function datevVorschau(m, a, parsed, boxId) {
       n++;
     });
     if (!n) { alert('Keine Zeile ausgewählt.'); return; }
+    if(!importZeilen(a,vorgemerkt))return;
     a.importLog = ImportProtokoll.anhaengen(a.importLog,
       ImportProtokoll.eintrag('DATEV', bu, { uebernommen: n }));
     speichereStill(function () {
@@ -1108,12 +1129,15 @@ function renderBuchhaltung(m) {
         if (a.buchungen[k].id === el.dataset.storno) { orig = a.buchungen[k]; break; }
       }
       if (!orig || orig.storniert) return;
-      orig.storniert = true;
-      a.buchungen.push({
-        id: 'B-' + Date.now(), datum: new Date().toISOString().slice(0, 10),
+      var tag = prompt('Stornodatum im Geschäftsjahr (JJJJ-MM-TT)',orig.datum);
+      if(!tag)return;
+      if(tag<orig.datum){alert('Storno vor Originaldatum nicht möglich.');return;}
+      if(!importZeilen(a,[{
+        id: 'B-' + Date.now(), datum: tag,
         betrag: orig.betrag, text: 'Storno: ' + (orig.text || orig.id),
         soll: orig.haben, haben: orig.soll, stornoVon: orig.id
-      });
+      }]))return;
+      orig.storniert=true;
       a.protokoll.push({ zeit: new Date().toISOString(),
         text: 'Stornobuchung zu „' + (orig.text || orig.id) + '" erstellt' });
       speichereStill(function () { renderBuchhaltung(m); });
@@ -1147,13 +1171,11 @@ function renderBuchhaltung(m) {
   };
   var dtv = m.querySelector('#dtvExport');
   if (dtv) dtv.onclick = function () {
-    var txt = Datev.erzeuge(a, {
+    try { var txt = Datev.erzeuge(a, {
       datevBeraterNr: (m.querySelector('#dtvBerater') || {}).value,
       datevMandantNr: (m.querySelector('#dtvMandant') || {}).value
-    });
-    var anzahl = (a.buchungen || []).filter(function (b) {
-      return !b.storniert;
-    }).length;
+    }); } catch(e) { fehlerToast(e); return; }
+    var anzahl = (a.buchungen || []).length;
     Belege.sha256Hex(txt).then(function (hash) {
       var letzter = a.letzterDatevExport;
       var diffText = '';

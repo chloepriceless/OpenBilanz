@@ -1,3 +1,4 @@
+import { securityEvent } from '../security-log.ts'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import type { Directory } from '../../packages/database/team.ts'
 import { active, type Member, type TeamAction, type TeamView } from '../../packages/permissions/team.ts'
@@ -38,7 +39,12 @@ export async function team(
   })
   return { configured, members: await directory.list(tenant), external }
 }
-export async function modifyTeam(directory: Directory, input: TeamAction, external: boolean) {
+export async function modifyTeam(
+  directory: Directory,
+  input: TeamAction,
+  external: boolean,
+  actor?: string
+) {
   if (input.type === 'create') {
     const { tenant, name, channel, role, expires } = input
     check(channel !== 'MCP' || (!external && role !== 'approve'), 'MCP-Freigabe prüfen')
@@ -54,6 +60,7 @@ export async function modifyTeam(directory: Directory, input: TeamAction, extern
     check(active(m), 'Ablaufdatum liegt in der Vergangenheit')
     const token = 'ob3_' + randomBytes(32).toString('base64url')
     await directory.add(m, digest(token))
+    securityEvent('private', 'member-created-' + role, 200, tenant, actor, m.id)
     return { token }
   }
   const m = (await directory.list(input.tenant)).find((m) => m.id === input.id)
@@ -67,6 +74,14 @@ export async function modifyTeam(directory: Directory, input: TeamAction, extern
       input.type === 'role' ? { role: input.role } : { revoked: new Date().toISOString() }
     ),
     'Zugang nicht verfügbar'
+  )
+  securityEvent(
+    'private',
+    input.type === 'role' ? 'role-' + m.role + '-to-' + input.role : 'revoked-' + m.role,
+    200,
+    input.tenant,
+    actor,
+    m.id
   )
   return { ok: true }
 }

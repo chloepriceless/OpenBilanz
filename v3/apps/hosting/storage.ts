@@ -8,6 +8,7 @@ export type Account = {
   uid: string
   owner: boolean
   credentials: Credential[]
+  blocked?: boolean
   verifier?: string
   proof: string
   invite?: { digest: string; expires: number; extra?: boolean }

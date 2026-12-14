@@ -118,6 +118,7 @@ it('verteilt Centbeträge über Rumpfjahre, verknüpft die AfA und verhindert Do
   const tracked = run(s, asset)
   expect(() => run(tracked, asset)).toThrow()
   const a = { type: 'depreciate', id: tracked.assets[0].id } as const
+  expect(() => run(tracked, { type: 'finalizeMonth', month: 12, confirm: true })).toThrow()
   const pending = run(tracked, a)
   expect(() => run(pending, a)).toThrow()
   expect(() => run(pending, { type: 'closeMonth', month: 12 })).toThrow()

@@ -12,6 +12,6 @@ PORT="${PORT:-3000}"
 # Standardmaessig nur lokal erreichbar (keine Authentifizierung im Tool).
 # Fuer bewussten Netzwerk-Zugriff:  HOST=0.0.0.0 ./start.sh
 HOST="${HOST:-127.0.0.1}"
-echo "OpenBilanz startet auf http://localhost:${PORT}"
+echo "OpenBilanz startet auf http://$HOST:${PORT}"
 echo "Zum Beenden: Strg+C"
 PORT="$PORT" HOST="$HOST" node server.js

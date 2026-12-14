@@ -39,7 +39,7 @@ export function draftMail(
     'X-Unsent: 1',
     'To: ' + to,
     'Subject: ' + encodedWords(subject),
-    'MIME-Version: 1',
+    'MIME-Version: 1.0',
     'Content-Type: multipart/mixed; boundary="' + boundary + '"',
     '',
     '--' + boundary,

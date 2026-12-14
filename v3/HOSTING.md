@@ -68,6 +68,8 @@ Der Dienst lauscht standardmäßig auf Loopback. Öffne [die lokale Verwaltung](
 
 ### Docker
 
+Für die Rücksicherung eine isolierte Kopie des Datenverzeichnisses und den zugehörigen Schlüssel verwenden. Mit den passenden Werten für `OB_VAULT_DIR`, `OB_VAULT_KEY_FILE` und `OB_VAULT_DOMAIN` prüft `node dist/hosting/index.mjs verify` die Datenbank, die Versionsketten und den Anbieterzugang. Anschließend die Wiederherstellung im Client mit einem Testmandanten erproben. Die serverseitige Prüfung kann verschlüsselte Buchhaltungsinhalte nicht fachlich bewerten.
+
 [Compose](docker/vault.yaml) baut nur den isolierten Tresordienst und den Webclient. Verzeichnisse `data`, `backups` und `keys` außerhalb des Git-Arbeitsbaums neben `docker` im Deployment anlegen. UID 1000 benötigt Schreibzugriff auf Daten und Sicherungen sowie Lesezugriff auf die separat erzeugte Datei `keys/storage.key`. Der reguläre Container bindet das Schlüsselverzeichnis nur lesend ein und hat keinen Zugriff auf das Backupverzeichnis. Der Dienst verwendet genau einen Prozess und eine lokale SQLite-Datenbank. Keine parallelen schreibenden Replikate starten.
 
 ```sh

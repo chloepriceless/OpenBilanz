@@ -89,6 +89,19 @@ it('Trennung von Entwurf und Buchung, einmalige Freigabe und Sperre', () => {
 })
 it('Bankimport, Zuordnung und Schutz vor erneuter Zuordnung', () => {
   const rows = parseBank('Datum;Text;Betrag;Referenz\n2026-01-01;Miete;-100,00;ref', 'csv')
+  const payloads = [
+    rows[0],
+    { ...rows[0], cents: 500 },
+    { ...rows[0], sourceId: undefined },
+    { ...rows[0], sourceId: undefined },
+  ]
+  const proposed = change(empty('Bank', 2026), { type: 'bank', payload: payloads }, draft)
+  const imported = change(proposed, { type: 'approve', id: proposed.drafts[0].id }, owner)
+  expect(imported.bank).toHaveLength(4)
+  const again = change(imported, { type: 'bank', payload: payloads }, draft)
+  expect(() => change(again, { type: 'approve', id: again.drafts[0].id }, owner)).toThrow(
+    'bereits vorhanden'
+  )
   const s = change(demo(2026), { type: 'bank', payload: [...rows, ...rows] }, draft)
   const bank = change(s, { type: 'approve', id: s.drafts.at(-1)!.id }, owner)
   expect(bank.bank).toHaveLength(3)

@@ -62,11 +62,12 @@ export async function auditZip(
   extras: ReadonlySet<string> = new Set(),
   fonts?: Uint8Array[]
 ) {
+  check(new Set(s.documents.map((d) => d.id)).size === s.documents.length, 'Doppelte Beleg-ID')
   check(intact(s), 'Journal oder Festschreibung prüfen')
   const a = auditSelection(s, extras)
   check(a.rows.length === s.entries.length, 'Buchung außerhalb des Geschäftsjahres')
   check(!a.broken.length, 'Verknüpfter Beleg fehlt · ' + a.broken.join(', '))
-  check(new Set(s.documents.map((d) => d.id)).size === s.documents.length, 'Doppelte Beleg-ID')
+
   const files: Files = {}
   const { table, finish } = dataSet(s, files)
   const paths = new Map<string, string>()

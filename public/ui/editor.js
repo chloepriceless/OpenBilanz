@@ -91,7 +91,7 @@ function renderEditor(m) {
       esc(a.gjBis) + '">');
     var vjOpt = '<option value="">– kein Vorjahr –</option>' +
       S.abschluesse.filter(function (x) { return x.id !== a.id; }).map(function (x) {
-        return '<option value="' + x.id + '"' + (a.vorjahrId === x.id ? ' selected' : '') + '>' +
+        return '<option value="' + esc(x.id) + '"' + (a.vorjahrId === x.id ? ' selected' : '') + '>' +
           esc(x.bezeichnung) + '</option>';
       }).join('');
     html += feldWrap('Vorjahres-Abschluss', 'für die Vorjahresspalte (§ 265 Abs. 2 HGB)',

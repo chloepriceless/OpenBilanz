@@ -105,11 +105,20 @@ export function change(state: State, input: Action, actor: Actor) {
           case 'bank': {
             validateBank(s, v.payload)
             const before = s.bank.length
-            const seen = new Set(s.bank.map(fingerprint))
+            const seen = new Map<string, number>()
+            for (const r of s.bank) {
+              const k = fingerprint(r)
+              seen.set(k, (seen.get(k) ?? 0) + 1)
+            }
+            const counted = new Map<string, number>()
             for (const row of v.payload) {
               const hash = fingerprint(row)
-              if (!seen.has(hash)) s.bank.push({ ...row, id: id() })
-              seen.add(hash)
+              const n = row.sourceId ? 1 : (counted.get(hash) ?? 0) + 1
+              counted.set(hash, n)
+              if (n > (seen.get(hash) ?? 0)) {
+                s.bank.push({ ...row, id: id() })
+                seen.set(hash, n)
+              }
             }
             check(s.bank.length > before, 'Alle Bankumsätze bereits vorhanden')
             description += ' ' + (s.bank.length - before) + '/' + v.payload.length
@@ -319,6 +328,7 @@ export function change(state: State, input: Action, actor: Actor) {
         description = 'Bankabgleich · ' + a.rows.length + ' Zuordnungen'
         break
       case 'asset':
+        check(!s.seals.some((x) => x.month === 12), 'Dezember ist bereits festgeschrieben.')
         check(
           acquisitions(s).some((e) => e.id === a.payload.entry),
           'Anschaffung fehlt oder bereits zugeordnet'
@@ -436,6 +446,7 @@ export function change(state: State, input: Action, actor: Actor) {
           credit: base.debit,
         }
         valid(s, opposite)
+        if (base.bank) delete get(s.bank, base.bank).entry
         s.entries.push({ ...opposite, locked: false, id: id(), reversalOf: base.id })
         description = 'Storno · ' + a.reason
         break

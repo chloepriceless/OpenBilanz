@@ -77,6 +77,8 @@ it('calculates an offline estimate with explicit assumptions, rejecting identica
   expect(r.minutes).toBeGreaterThan(120)
   expect(postalEstimate(data, '24103', '20457', 1.25, 50)).toEqual(r)
   expect(() => postalEstimate(data, '24103', '24103', 1.25, 50)).toThrow()
+  for (const code of ['20083', '04160', '47789', '60647', '03075', '10910', '22033'])
+    expect(() => postalEstimate(data, code, '24103', 1.25, 50)).toThrow()
   expect(() => postalEstimate(data, '00000', '24103', 1.25, 50)).toThrow()
   expect(() => postalEstimate(data, '20457', '24103', 1.25, 0)).toThrow()
 })

@@ -1,3 +1,4 @@
+import { securityEvent } from '../security-log.ts'
 import { randomBytes, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { z } from 'zod'
@@ -153,6 +154,7 @@ export function services(
     }
     if (r.type === 'revoke') {
       check(await db.links?.revoke(actor.tenant, r.id), 'Freigabe fehlt')
+      securityEvent('private', 'share-revoke', 200, actor.tenant, actor.name, r.id)
       return { message: 'Zugang widerrufen.' }
     }
     check(s.revision === data.revision, 'Stand prüfen')
@@ -161,9 +163,10 @@ export function services(
       const { title, signature, file } = document(s, r.scope)
       await file()
       const token = randomBytes(32).toString('base64url')
+      const grantId = id()
       await db.links.add(
         {
-          id: id(),
+          id: grantId,
           tenant: actor.tenant,
           title,
           signature,
@@ -172,6 +175,7 @@ export function services(
         },
         digest(token)
       )
+      securityEvent('private', 'share-create', 200, actor.tenant, actor.name, grantId)
       return { token }
     }
     check(enabled, 'Anbindung fehlt')
@@ -244,7 +248,11 @@ export function services(
       status: d.status,
       until: d.until,
     }
-    if (r.type === 'download') return { data: Buffer.from(await d.file()), zip: info.advisor }
+    if (r.type === 'download') {
+      const data = Buffer.from(await d.file())
+      securityEvent('private', 'share-download', 200, g.tenant, undefined, g.id)
+      return { data, zip: info.advisor }
+    }
     if (r.type === 'decision') {
       check(d.decision && g.scope.kind === 'quote', 'Angebot nicht offen')
       await execute(db, { name: 'Kundenportal', tenant: g.tenant, role: 'approve' }, s.revision, {
@@ -255,6 +263,14 @@ export function services(
       info.decision = false
       info.status = r.status
     }
+    securityEvent(
+      'private',
+      r.type === 'decision' ? 'share-decision' : 'share-preview',
+      200,
+      g.tenant,
+      undefined,
+      g.id
+    )
     return { info }
   }
   return { owner, exchange, inbox, minutes }

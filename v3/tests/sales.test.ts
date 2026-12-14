@@ -68,6 +68,7 @@ it('normalizes price units, CSV quoting and OCI fields and rejects ambiguous inp
     quantity: '2,5',
     purchase: 2.4,
   })
+  expect(cartItems(readCart(header + 'A;1;ST;1.250,00;1;EUR'))[0].purchase).toBe(1250)
   const form = 'NEW_ITEM-DESCRIPTION%5B1%5D=Rohr&NEW_ITEM-QUANTITY[1]=1'
   expect(cartItems(readCart(form))[0].purchase).toBeUndefined()
   expect(() => readCart(form + '&NEW_ITEM-QUANTITY[1]=2')).toThrow()
@@ -76,7 +77,7 @@ it('normalizes price units, CSV quoting and OCI fields and rejects ambiguous inp
     'A;1;ST;1;1;USD',
     'A;1;Unknown;2;1;EUR',
     'A;1,0023;m;1;1;EUR',
-    'A;1;ST;1.000,00;1;EUR',
+    'A;1;ST;1.250;1;EUR',
   ]) {
     expect(() => cartItems(readCart(header + row))).toThrow()
   }

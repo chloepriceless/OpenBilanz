@@ -36,11 +36,13 @@
     if (/^\d{4}/.test(rest)) rest = rest.slice(4);
     /* Soll/Haben-Kennzeichen: C, D, RC (Storno Gutschrift), RD (Storno Last). */
     var mk = rest.match(/^(RC|RD|C|D)/);
-    var mark = mk ? mk[1] : 'C';
+    if(!mk)return null;
+    var mark = mk[1];
     rest = rest.slice(mark.length);
     /* optionaler Währungs-/Funds-Code (ein Buchstabe) vor dem Betrag */
     if (/^[A-Za-z]/.test(rest)) rest = rest.slice(1);
-    var am = rest.match(/^([\d.]*\d,\d{1,2}|\d+)/);
+    var am = rest.match(/^(\d+(?:,\d{0,2})?)(?=[A-Za-z]|$)/);
+    if(!am||!(Number(am[1].replace(',','.'))>0))return null;
     var betrag = am ? parseFloat(am[1].replace(/\./g, '').replace(',', '.')) : 0;
     return {
       datum: isoDatum(valuta),
@@ -73,11 +75,13 @@
       if (m) { cur = { tag: m[1].replace(/[A-Z]$/, ''), inhalt: m[2] }; bloecke.push(cur); }
       else if (cur && ln !== '-') { cur.inhalt += '\n' + ln; }
     });
-    var tx = [], offen = null;
+    var tx = [], offen = null, fehler=false;
     bloecke.forEach(function (b) {
+      if((b.tag==='60'||b.tag==='62')&&/^[CD]\d{6}(?!EUR)[A-Z]{3}/i.test(b.inhalt))fehler=true;
       if (b.tag === '61') {
         if (offen) tx.push(offen);
         offen = parse61(b.inhalt);
+        if(!offen)fehler=true;
       } else if (b.tag === '86' && offen) {
         var info = parse86(b.inhalt);
         offen.zweck = info.zweck;
@@ -85,6 +89,7 @@
       }
     });
     if (offen) tx.push(offen);
+    if(fehler)return {fehler:'MT940 – Richtung, Betrag oder Währung prüfen. Keine Zeilen übernommen.'};
     if (!tx.length) {
       return { fehler: 'Keine Umsätze (:61:) gefunden — ist das eine MT940-Datei?' };
     }

@@ -248,6 +248,7 @@
         'bebucht - sie können keiner Vordruckzeile automatisch zugeordnet werden. ' +
         'Auf 3804/1404 (19 %) umbuchen oder in ELSTER manuell ergänzen.');
     }
+    if (hs('4337') !== 0) hinweise.push('Inländische § 13b-Umsätze auf Konto 4337 gesondert prüfen und in der Voranmeldung berücksichtigen.');
     if (hs('4336') !== 0) {
       hinweise.push('Erlöse auf Konto 4336 (sonstige Leistungen nach § 3a Abs. 2 UStG ' +
         'an EU-Unternehmer): gehören in Kz 21 und in die Zusammenfassende Meldung ' +

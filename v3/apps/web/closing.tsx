@@ -325,6 +325,10 @@ export function Closing({
                     {statusLabel(info)}
                   </span>
                 </div>
+                {!info.ended && <p>Die Festschreibung ist erst nach Monatsende möglich.</p>}
+                {info.depreciationDue && (
+                  <p>Vor der Festschreibung die offenen Abschreibungen buchen.</p>
+                )}
                 <div className="month-volume">
                   <div>
                     <small>Buchungsvolumen</small>

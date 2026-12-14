@@ -51,7 +51,7 @@ Jeder Abschluss braucht eine eigene, über alle Mandanten eindeutige `id`.
 | `geschaeftsfuehrer` | String[] | Namen der Geschäftsführer |
 | `kunden` | Object[] | Kunden-Stammdaten (Ausgangsrechnungs-Adressaten) — siehe unten |
 | `rechnungsAngaben` | Object | Eigene Angaben für Ausgangsrechnungen (überschreibt ggf. Felder aus dem Haupt-Datensatz für die Rechnung) — siehe unten |
-| `rechnungsnummern` | Object | Lückenloser Nummernkreis: `{ schema, naechste, jahr }` |
+| `rechnungsnummern` | Object | Nummernkreis mit `{ schema, zaehler }` |
 
 ### `kunde`
 
@@ -76,14 +76,12 @@ Jeder Abschluss braucht eine eigene, über alle Mandanten eindeutige `id`.
 ### `rechnungsnummern`
 
 ```jsonc
-{ "schema": "RE-{JAHR}-{NR:04}", "naechste": 1, "jahr": 2026 }
+{ "schema": "RE-{JAHR}-{NR:04}", "zaehler": { "2026": 1 } }
 ```
 
 `{JAHR}` wird durch das Jahr aus dem Rechnungsdatum ersetzt, `{NR:04}` durch die
 nächste freie Nummer mit so vielen führenden Nullen wie hinter dem Doppelpunkt
-angegeben (`{NR:04}` → `0001`). Jahreswechsel setzt den Zähler zurück, sobald
-eine neue Rechnung im neuen Kalenderjahr ausgestellt wird (`jahr` ändert sich
-mit; bestehende Rechnungen bleiben unberührt).
+angegeben (`{NR:04}` → `0001`). Mit Jahresplatzhalter verwaltet die Anwendung je Jahr einen eigenen Zähler. Ohne Jahresplatzhalter gibt es einen fortlaufenden Nummernkreis.
 
 ### `abschluss`
 

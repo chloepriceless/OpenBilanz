@@ -77,6 +77,11 @@
           body: JSON.stringify({ name: name, id: id }) });
       },
       ladeState: function () { return jfetch('/api/state?' + mq()); },
+      leereMandant: function(){return jfetch('/api/mandant/leeren?'+mq(),{method:'DELETE'});},
+      speichereRechnung: function(u,a) {
+        return jfetch('/api/rechnung?'+mq(),{method:'PUT',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({unternehmen:u,abschluss:a})});
+      },
       speichereUnternehmen: function (o) {
         return jfetch('/api/unternehmen?' + mq(), { method: 'PUT',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
@@ -148,6 +153,7 @@
           };
         });
       },
+      speichereRechnung: function(u,a){return S.speichereRechnung(u,a,aktiv);},
       speichereUnternehmen: function (o) { return S.speichereUnternehmen(o, aktiv); },
       ladeAbschluss: function (id) { return S.ladeAbschluss(id, aktiv); },
       speichereAbschluss: function (o) { return S.speichereAbschluss(o, aktiv); },
@@ -175,7 +181,7 @@
       leseSnapshot:   function ()       { return S.leseSnapshot(); },
       schreibeSnapshot: function (snap) { return S.schreibeSnapshot(snap); },
       backupStatus:   function ()       { return S.backupStatus(); },
-      markiereExport: function ()       { return S.markiereExport(); },
+      markiereExport: function (stand) { return S.markiereExport(stand); },
       getMeta:        function (k)      { return S.getMeta(k); },
       setMeta:        function (k, v)   { return S.setMeta(k, v); }
     });

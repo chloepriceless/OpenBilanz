@@ -59,6 +59,16 @@ export function corrections(s: State) {
 export function intact(s: State) {
   const entries = new Map(s.entries.map((e) => [e.id, e]))
   if (entries.size !== s.entries.length) return false
+  const documents = new Map(s.documents.map((d) => [d.id, d.hash]))
+  if (documents.size !== s.documents.length) return false
+  for (const event of s.log)
+    for (const link of event.links ?? []) {
+      if (
+        entries.get(link.entry)?.document !== link.document ||
+        documents.get(link.document) !== link.hash
+      )
+        return false
+    }
   const reversed = new Set<string>()
   for (const e of s.entries) {
     if (!e.reversalOf) continue

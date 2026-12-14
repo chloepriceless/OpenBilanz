@@ -27,6 +27,10 @@ function beispielSpeicher() {
   var adapter = StoreAdapter.IdbAdapter({
     listeMandanten: async function () { return [{id:'standard',name:'Beispiel'}]; },
     ladeUnternehmen: async function () { return structuredClone(firma); },
+    speichereRechnung: async function(u,a){
+      var ab=await this.speichereAbschluss(a);
+      firma=structuredClone(u);return {unternehmen:u,abschluss:ab};
+    },
     speichereUnternehmen: async function (u) { firma = structuredClone(u); return u; },
     listeAbschluesse: async function () { return Array.from(liste.values()); },
     ladeAbschluss: async function (id) { return structuredClone(liste.get(id)); },

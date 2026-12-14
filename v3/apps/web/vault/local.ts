@@ -72,7 +72,21 @@ export async function localLogin(key: string, create: boolean): Promise<Login> {
           result = { files: state.files, users: [], tickets: [], devices: [] }
           return
         }
+        const source = args.source as { box: string; seq: number; digest: string } | undefined
+        if (source) {
+          if (state.files.some((p) => p.fromBox === source.box))
+            throw Error('Folgejahr existiert bereits.')
+          next.fromBox = source.box
+        }
+        if (
+          source &&
+          !state.files.some(
+            (p) => p.box === source.box && p.seq === source.seq && p.digest === source.digest
+          )
+        )
+          throw Error('Ausgangsjahr geändert. Bitte neu öffnen.')
         const p = state.files.find((s) => s.box === f.box)
+        if (p?.fromBox) next.fromBox = p.fromBox
         if ((p?.seq ?? 0) + 1 !== f.seq || (p?.digest ?? '') !== f.prior)
           throw Error('Anderer Stand gespeichert. Neu öffnen.')
         store.add(f, f.box + ':' + f.seq)

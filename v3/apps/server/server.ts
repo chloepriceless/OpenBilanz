@@ -253,6 +253,7 @@ export async function createServer(
     if (!s || String(s.year) !== period.slice(0, 4))
       return reply.code(404).send({ error: 'Zeitraum fehlt' })
     const bytes = await advisorZip(s, Number(period.slice(5)))
+    securityEvent('private', 'advisor-download', 200, tenant)
     return reply
       .type('application/zip')
       .header('Content-Disposition', 'attachment; filename="Kanzlei-' + period + '.zip"')
@@ -291,13 +292,17 @@ export async function createServer(
         if (req.method === 'GET') return team(db.directory, actor.tenant, auth, !!external)
         const input = teamAction.parse(req.body)
         if (input.tenant !== actor.tenant) return reply.code(403).send({ error: 'Firma prüfen' })
-        return modifyTeam(db.directory, input, !!external)
+        return modifyTeam(db.directory, input, !!external, actor.name)
       }
       if (route === 'workspaces' && req.method === 'GET') {
         const results = []
         for (const a of access) {
-          const state = await db.read(a.tenant)
-          if (state) results.push(workspaceSummary(state, a))
+          try {
+            const state = await db.read(a.tenant)
+            if (state) results.push(workspaceSummary(state, a))
+          } catch {
+            securityEvent('private', 'workspace-unavailable', 500, a.tenant)
+          }
         }
         return results
       }
@@ -348,6 +353,11 @@ export async function createServer(
         )
           return reply.code(409).send({ error: 'Vorschau nicht mehr aktuell' })
         try {
+          const key = 'assistant:' + actor.tenant
+          const calls = allowance.get(key) ?? 0
+          if (calls >= 10)
+            return reply.code(429).send({ error: 'Modelllimit erreicht. Bitte kurz warten.' })
+          allowance.set(key, calls + 1)
           return { text: await explain(model, report) }
         } catch {
           return reply.code(502).send({ error: 'Modell nicht erreichbar oder Antwort ungültig.' })

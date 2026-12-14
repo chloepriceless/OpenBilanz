@@ -62,17 +62,17 @@ export async function qontoRows(
       const date = berlin.format(new Date(t.settled_at))
       if (!date.startsWith(period + '-')) continue
       const sourceId = 'qonto:' + t.transaction_id
-      if (seen.has(sourceId)) continue
-      rows.push(
-        bankRow.parse({
-          date,
-          text: ([t.label, t.reference].filter(Boolean).join(' · ') || t.transaction_id).slice(0, 400),
-          sourceId,
-          cents: t.amount_cents,
-          incoming: t.side === 'credit',
-        })
-      )
-      seen.add(sourceId)
+      const row = bankRow.parse({
+        date,
+        text: ([t.label, t.reference].filter(Boolean).join(' · ') || t.transaction_id).slice(0, 400),
+        sourceId,
+        cents: t.amount_cents,
+        incoming: t.side === 'credit',
+      })
+      const key = fingerprint(row)
+      if (seen.has(key)) continue
+      rows.push(row)
+      seen.add(key)
       check(rows.length <= 2000, 'Mehr als 2.000 neue Umsätze')
     }
     if (meta.next_page === null) return rows

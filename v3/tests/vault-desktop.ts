@@ -1,6 +1,10 @@
 import { _electron } from 'playwright'
 import { createRequire } from 'node:module'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { empty } from '../packages/core/schema.ts'
+import { receiptBytes } from './receipt.ts'
+import { encryptBackup } from '../packages/database/encrypted-backup.ts'
+import { inspect } from '../packages/database/migration.ts'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { strict as assert } from 'node:assert'
@@ -39,6 +43,38 @@ try {
     return JSON.stringify([rows, localStorage, sessionStorage])
   })
   assert.ok(!disk.includes(name) && !disk.includes(key))
+  if (process.env.OB_LARGE_TEST === '1') {
+    page.setDefaultTimeout(90000)
+    const s = empty('Großprobe', 2026)
+    for (let i = 0; i < 4; i++) {
+      const b = Buffer.alloc(4800000, 65 + i)
+      b.write('%PDF-1.6')
+      s.documents.push({
+        id: 'doc' + i,
+        name: 'Probe' + i + '.pdf',
+        mime: 'application/pdf',
+        text: '',
+        ...receiptBytes(b),
+      })
+    }
+    const password = 'Lokaler Testlauf 2026'
+    const bytes = await encryptBackup(s, password)
+    assert.ok(bytes.length > 25000000)
+    const [copy] = await inspect(bytes, password)
+    assert.deepEqual(
+      copy.documents.map((d) => d.hash),
+      s.documents.map((d) => d.hash)
+    )
+    const file = join(dir, 'Probe.ob3')
+    await writeFile(file, bytes)
+    await page.getByText('Vorhandene Sicherung importieren').click()
+    await page.getByLabel('Dateipasswort').fill(password)
+    page.once('dialog', (d) => d.accept())
+    await page.getByLabel('Sicherungsdatei').setInputFiles(file)
+    await page.getByRole('button', { name: /Großprobe.*Kopie/ }).click()
+    await page.locator('.vk-company').filter({ hasText: 'Großprobe' }).waitFor()
+    console.log('Große OB3-Sicherung lokal wiederhergestellt', bytes.length)
+  }
   console.log('Desktop · lokaler Tresor, Sperre und Wiederherstellung OK')
 } finally {
   await app.close()

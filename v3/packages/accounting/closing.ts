@@ -1,5 +1,6 @@
 import { payments } from '../invoices/ledger.ts'
-import { check, sum, type State, type Entry, type Row } from '../core/schema.ts'
+import { assetRegister } from './assets.ts'
+import { check, today, sum, type State, type Entry, type Row } from '../core/schema.ts'
 import { lookup, missing } from './index.ts'
 import { monthOf, corrections, period } from './seal.ts'
 
@@ -24,6 +25,8 @@ export function monthStatus(s: State, month: number) {
   ).length
   const seal = s.seals.find((x) => x.month === month)
   const closed = s.closed.includes(month)
+  const depreciationDue = month === 12 && assetRegister(s).some((a) => !a.posted && !!a.booking.cents)
+  const ended = period(s.year, month) < today().slice(0, 7)
   const clear = !unmatched && !drafts && !invalid
   return {
     month,
@@ -37,7 +40,9 @@ export function monthStatus(s: State, month: number) {
     closed,
     hash: seal?.hash,
     canClose: clear && !closed,
-    canFinalize: clear && !seal && entries.length > 0,
+    ended,
+    depreciationDue,
+    canFinalize: clear && ended && !depreciationDue && !seal && entries.length > 0,
   }
 }
 
@@ -53,8 +58,13 @@ export function reversalBlock(s: State, e: Entry) {
   if (s.assets.some((a) => a.entry === e.id))
     return 'Diese Anschaffung ist mit dem Anlagenverzeichnis verknüpft.'
   if (
-    e.bank ||
-    s.bank.some((r) => r.entry === e.id) ||
+    (e.bank
+      ? !s.bank.some(
+          (r) => r.id === e.bank && r.entry === e.id && !s.closed.includes(monthOf(r.date))
+        ) ||
+        s.closed.includes(monthOf(e.date)) ||
+        e.locked
+      : s.bank.some((r) => r.entry === e.id)) ||
     s.invoices.some((i) => payments(i).includes(e.id))
   )
     return 'Bei verknüpften Bankumsätzen oder Zahlungen ist ein direktes Storno gesperrt.'

@@ -39,7 +39,8 @@
     erloese7:         '4300',  /* Erlöse 7 % USt */
     erloeseInnergem:  '4125',  /* Steuerfreie innergem. Lieferung § 4 Nr. 1b UStG */
     erloeseSteuerfrei:'4150',  /* Sonstige steuerfreie Umsätze (z. B. § 4 Nr. 2-7 UStG) */
-    erloese13b:       '4336',  /* Steuerschuldnerschaft des Leistungsempfängers */
+    erloeseEU:        '4336',
+    erloese13b:       '4337',  /* Steuerschuldnerschaft des Leistungsempfängers */
     ust19:            '3806',  /* Umsatzsteuer 19 % (SKR04) */
     ust7:             '3801'   /* Umsatzsteuer 7 % (SKR04) */
   };
@@ -155,7 +156,8 @@
   /* Wählt das passende Erlös-/USt-Konto für eine Position abhängig von der
    * Steuerlogik der Rechnung und vom Steuersatz der Position. */
   function konten(besonderheit, ustSatz) {
-    if (besonderheit === 'REVERSE_CHARGE_13b' || besonderheit === 'INNERGEM_LEISTUNG') {
+    if (besonderheit === 'INNERGEM_LEISTUNG') return { erlos: KTO.erloeseEU, ust: null };
+    if (besonderheit === 'REVERSE_CHARGE_13b') {
       return { erlos: KTO.erloese13b, ust: null };
     }
     if (besonderheit === 'INNERGEM_LIEFERUNG') {
@@ -165,7 +167,7 @@
       return { erlos: KTO.erloeseSteuerfrei, ust: null };
     }
     if (besonderheit === 'KLEINUNTERNEHMER_19') {
-      return { erlos: KTO.erloese19, ust: null };
+      return { erlos: '4185', ust: null };
     }
     /* NORMAL: Satz entscheidet. 19 → 4400/3806; 7 → 4300/3801. */
     if (Math.abs(num(ustSatz) - 7) < 0.001) {
@@ -229,6 +231,7 @@
         });
       }
     });
+    if(r.art==='GUTSCHRIFT') throw Error('Gutschrift fachlich prüfen und getrennt buchen. Keine automatische Erlösbuchung.');
     return out;
   }
 

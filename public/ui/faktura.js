@@ -347,7 +347,7 @@ var AR_STEUERFAELLE = [
 /* Gebräuchliche UN/ECE-Recommendation-20-Einheiten für die Schnellauswahl. */
 var AR_EINHEITEN = [
   ['C62', 'Stück'], ['HUR', 'Stunde'], ['DAY', 'Tag'], ['MTR', 'Meter'],
-  ['MTQ', 'm²'], ['MTK', 'm³'], ['KGM', 'kg'], ['LTR', 'Liter'],
+  ['MTK', 'm²'], ['MTQ', 'm³'], ['KGM', 'kg'], ['LTR', 'Liter'],
   ['EA',  'Einheit'], ['MIN', 'Minute'], ['MON', 'Monat']
 ];
 
@@ -550,6 +550,7 @@ function arEditor(m, idx) {
 
   /* Sync von Eingaben in das Modell + Live-Vorschau */
   function lese() {
+    if(fest)return;
     box.querySelectorAll('[data-r]').forEach(function (el) {
       if (el.disabled) return;
       r[el.dataset.r] = el.value;
@@ -561,7 +562,7 @@ function arEditor(m, idx) {
         if (el.disabled) return;
         var f = el.dataset.pf;
         if (f === 'menge' || f === 'einzelpreis' || f === 'ustSatz') {
-          p[f] = Berechnung.num(el.value);
+          p[f] = Number.isFinite(el.valueAsNumber)?el.valueAsNumber:0;
         } else {
           p[f] = el.value;
         }
@@ -570,17 +571,17 @@ function arEditor(m, idx) {
     /* Kunde-Snapshot synchron halten, solange Entwurf */
     if (r.kundeId) {
       var k = u.kunden.find(function (x) { return x.id === r.kundeId; });
-      if (k) r.kundeSnapshot = JSON.parse(JSON.stringify(k));
+      r.kundeSnapshot = k ? JSON.parse(JSON.stringify(k)) : {};
     } else {
-      r.kundeSnapshot = r.kundeSnapshot || {};
+      r.kundeSnapshot = {};
     }
     var s = XRechnungUBL.summen(r);
     r.netto = s.netto; r.ust = s.ust; r.brutto = s.brutto;
   }
   function aktualisiereVorschau() {
     lese();
-    var eigene = Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
-    var pr = XRechnungUBL.pruefe(r, eigene);
+    var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
+    var pr = XRechnungUBL.pruefe(Object.assign({}, r, {nummer:r.nummer||Ausgangsrechnung.naechsteNummer(u,r.datum)}), eigene);
     var v = box.querySelector('#arVorschau');
     var vp = '<div class="gitter g2" style="gap:14px">';
     vp += '<div><b>Summen</b><br>' +
@@ -653,57 +654,63 @@ function arEditor(m, idx) {
   };
 
   var sendBtn = box.querySelector('#arSenden');
-  if (sendBtn) sendBtn.onclick = function () {
+  if (sendBtn) sendBtn.onclick = async function () {
     lese();
-    var eigene = Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
-    var pr = XRechnungUBL.pruefe(r, eigene);
+    var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
+    var pr = XRechnungUBL.pruefe(Object.assign({}, r, {nummer:r.nummer||Ausgangsrechnung.naechsteNummer(u,r.datum)}), eigene);
     if (!pr.ok) {
       alert('Pflichtcheck fehlgeschlagen:\n\n' + pr.fehler.join('\n'));
       return;
     }
-    if (!confirm('Rechnung versenden und festschreiben?\n' +
-                 'Es wird eine lückenlose Rechnungsnummer aus dem Nummernkreis vergeben, ' +
-                 'der Buchungssatz wird der Buchhaltung hinzugefügt und beides GoBD-fest markiert.')) return;
+    if (!confirm('Rechnung festschreiben und als versendet markieren?\n' +
+                 'Es wird eine Rechnungsnummer vergeben, ' +
+                 'der Buchungssatz wird der Buchhaltung hinzugefügt und beides gesperrt. Die Datei selbst versendest du separat.')) return;
+    if(sendBtn.disabled || r.fest || speicherungLaeuft || mandantLaedt)return;
+    sendBtn.disabled=speicherungLaeuft=true;
+    var app=document.getElementById('app');
+    app.inert=true;
+    try{
+    var copy=JSON.parse(JSON.stringify(a)), invoice=JSON.parse(JSON.stringify(r));
     /* Tatsächlicher Vergabevorgang im Unternehmensobjekt — der Counter
      * wird in u (kopiert) gezogen, anschließend zurück nach S.unternehmen. */
     var un = JSON.parse(JSON.stringify(Ausgangsrechnung.defaults(S.unternehmen)));
-    var neueNr = Ausgangsrechnung.vergebeNummer(un, r.datum);
-    r.nummer = neueNr;
-    r.status = 'VERSENDET';
-    r.fest = true;
-    r.versandAm = new Date().toISOString();
-    r.protokoll = r.protokoll || [];
-    r.protokoll.push({ zeit: r.versandAm, was: 'Versendet — Nummer ' + neueNr + ' vergeben.' });
-    /* Buchungssätze erzeugen und in a.buchungen einfügen */
+    var neueNr = Ausgangsrechnung.vergebeNummer(un, invoice.datum);
+    if(copy.ausgangsrechnungen.some(function(x){return x.fest&&x.nummer===neueNr;}))throw Error('Rechnungsnummer bereits vergeben.');
+    invoice.ausstellerSnapshot=JSON.parse(JSON.stringify(eigene));
+    invoice.nummer = neueNr;
+    invoice.status = 'VERSENDET';
+    invoice.fest = true;
+    invoice.versandAm = new Date().toISOString();
+    invoice.protokoll = invoice.protokoll || [];
+    invoice.protokoll.push({ zeit: invoice.versandAm, was: 'Versendet — Nummer ' + neueNr + ' vergeben.' });
+    /* Buchungssätze erzeugen und in copy.buchungen einfügen */
     var stamp = Date.now();
-    var neueBu = Ausgangsrechnung.buchungenAusRechnung(r, String(stamp));
+    var neueBu = Ausgangsrechnung.buchungenAusRechnung(invoice, String(stamp));
     neueBu.forEach(function (b) { b.fest = true; });
-    a.buchungen = a.buchungen || [];
-    a.buchungen.push.apply(a.buchungen, neueBu);
-    r.buchungId = neueBu[0] ? neueBu[0].id : '';
+    copy.buchungen = copy.buchungen || [];
+    copy.buchungen.push.apply(copy.buchungen, neueBu);
+    invoice.buchungId = neueBu[0] ? neueBu[0].id : '';
     /* Rechnung in den Abschluss schreiben */
-    if (idx >= 0) a.ausgangsrechnungen[idx] = r;
-    else a.ausgangsrechnungen.push(r);
-    /* Prüfkette für die neu festgeschriebenen Buchungen fortschreiben */
-    try {
-      if (typeof Pruefkette !== 'undefined' && Pruefkette.fortschreiben) {
-        Pruefkette.fortschreiben(a.buchungen);
-      }
-    } catch (e) { /* Prüfkette ist Best-Effort */ }
-    /* Unternehmens-Counter persistieren */
-    Store.speichereUnternehmen(un).then(function (g) {
-      if (g && !g.fehler) S.unternehmen = g;
-      speichereStill(function () {
-        hinweisToast('Rechnung ' + neueNr + ' versendet und verbucht.');
-        renderNav();
-        renderRechnungen(m);
-      });
-    });
+    if (idx >= 0) copy.ausgangsrechnungen[idx] = invoice;
+    else copy.ausgangsrechnungen.push(invoice);
+
+    Pruefkette.fortschreiben(copy.buchungen);
+    var result=await Store.speichereRechnung(un,copy);
+    if(!result||!result.abschluss||result.abschluss.id!==a.id)throw Error('Speicherung nicht bestätigt.');
+    S.unternehmen=result.unternehmen;
+    Object.assign(a,result.abschluss);
+    S.abschluesse=S.abschluesse.map(function(x){return x.id===a.id?Journal.kurzinfo(a):x;});
+    abschlussGeaendert=false;
+    hinweisToast('Rechnung '+neueNr+' festgeschrieben und verbucht.');
+    renderNav();renderRechnungen(m);
+    nachSpeichern().catch(fehlerToast);
+    }catch(error){fehlerToast(error);}
+    finally{speicherungLaeuft=false;app.inert=false;sendBtn.disabled=false;}
   };
 
   function downloadXml(syntax) {
     lese();
-    var eigene = Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
+    var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
     /* Für Entwurfs-Download trotzdem rendern — die Nummer kann (Entwurf) sein.
      * Wir setzen für den Download eine Platzhalter-Nummer, falls keine da. */
     var rExport = JSON.parse(JSON.stringify(r));
@@ -729,7 +736,7 @@ function arEditor(m, idx) {
       pdfBtn.hidden = false;
       pdfBtn.onclick = function () {
         lese();
-        var eigene = Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
+        var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
         var rExport = JSON.parse(JSON.stringify(r));
         if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
         var ciiXml = XRechnungCII.render(rExport, eigene);
@@ -788,7 +795,7 @@ function arXmlDownload(idx) {
   var a = S.aktiv;
   var r = a && a.ausgangsrechnungen && a.ausgangsrechnungen[idx];
   if (!r) return;
-  var eigene = Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
+  var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
   var rExport = JSON.parse(JSON.stringify(r));
   if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
   var xml = XRechnungUBL.render(rExport, eigene);

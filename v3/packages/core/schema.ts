@@ -718,8 +718,17 @@ export function today(d = new Date()) {
 export function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw Error(message)
 }
+export function decimalInput(value: string) {
+  const text = value.trim()
+  check(
+    !/^\d+\.\d{3}$/.test(text),
+    'Mehrdeutige Zahl. Dezimalkomma oder Ziffern ohne Tausenderpunkt verwenden.'
+  )
+  if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(text)) return text.replaceAll('.', '')
+  return text
+}
 export function cents(value: string) {
-  const s = value.trim().replace(/\s|€/g, '')
+  const s = decimalInput(value.trim().replace(/\s|€/g, ''))
   check(
     /^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$/.test(s) || /^\d+\.\d{1,2}$/.test(s),
     'Betrag mit höchstens zwei Nachkommastellen eingeben.'

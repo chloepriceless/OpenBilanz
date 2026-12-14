@@ -1,9 +1,12 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi, afterEach } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
 import { inventory } from '../packages/reporting/business.ts'
 import { purchases } from '../packages/reporting/purchases.ts'
 import { nextYear } from '../packages/accounting/rollover.ts'
+afterEach(() => {
+  vi.useRealTimers()
+})
 const owner = { name: 'Lena', tenant: 'werk', role: 'owner' } as const
 const run = (s: State, a: Action) => schema.parse(change(s, a, owner))
 const date = '2026-02-02'
@@ -64,6 +67,8 @@ it('zieht offene Bestellmengen genau einmal ab und prüft Teillieferungen', () =
   expect(done.entries).toHaveLength(0)
 })
 it('behält Lieferungen bei Storno und legt offene Mengen beim Jahreswechsel nicht doppelt ins Lager', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2027-01-03T10:00:00Z'))
   const partial = delivery(purchase(start()), 1750)
   const next = nextYear(partial, 'Lena')
   expect(inventory(next)[0]).toMatchObject({ units: 1750, reorder: 2000, ordered: 8250 })

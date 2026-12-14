@@ -10,6 +10,10 @@ const tenant = key.parse(tenantInput)
 if (cmd === 'inspect' || cmd === 'restore') {
   const candidates = await preview(await readFile(arg), process.env.OB_PASSWORD)
   const states = candidates.map((c, index) => {
+    if (c.blocked) {
+      console.warn('Index', index, c.title)
+      return null
+    }
     if (c.issues.length) {
       console.warn('Index', index, c.title, '– Ersatzdaten in der Browser-Vorschau prüfen')
       console.table(c.issues)
@@ -77,6 +81,15 @@ if (cmd === 'inspect' || cmd === 'restore') {
       case 'demo':
         await db.save(tenant, null, demo())
         break
+      case 'rescue': {
+        const raw = await db.rescue(tenant)
+        check(raw !== null, 'Mandant fehlt')
+        await writeFile(arg, raw, { flag: 'wx', mode: 0o600 })
+        console.warn(
+          'Ungeprüfte Klartextkopie. Vertraulich aufbewahren und vor Wiederherstellung prüfen.'
+        )
+        break
+      }
       case 'backup': {
         const s = await db.read(tenant)
         check(s, 'Mandant fehlt')
@@ -84,7 +97,7 @@ if (cmd === 'inspect' || cmd === 'restore') {
         break
       }
       default:
-        throw Error('create | demo | inspect | restore | backup | rollover')
+        throw Error('create | demo | inspect | restore | backup | rescue | rollover')
     }
   } finally {
     await db.close()

@@ -75,8 +75,29 @@ it('verknüpft Bank und Beleg erst nach Freigabe und gibt sie bei Ablehnung wied
     credit: '1800',
   })
   expect(done.log.at(-1)?.links).toEqual([{ entry: id, document: doc.id, hash: doc.hash }])
+  const damaged = structuredClone(done)
+  damaged.log.at(-1)!.links![0].hash = '0'.repeat(64)
+  expect(schema.safeParse(damaged).success).toBe(false)
+  delete damaged.log.at(-1)!.links
+  expect(schema.safeParse(damaged).success).toBe(true)
   expect(done.bank[0].entry).toBe(id)
   expect(review(done).bank).toEqual([])
+  const reversed = apply(done, { type: 'reverseEntry', id, date: row.date, reason: 'Fehlkontierung' })
+  expect(reversed.bank[0].entry).toBeUndefined()
+  expect(reversed.entries[0].bank).toBe('b')
+  const newDraft = apply(reversed, {
+    type: 'booking',
+    payload: {
+      date: row.date,
+      text: 'Korrektur',
+      debit: '6815',
+      credit: '1800',
+      bank: 'b',
+      cents: row.cents,
+    },
+  })
+  const repaired = apply(newDraft, { type: 'approve', id: newDraft.drafts[0].id })
+  expect(repaired.bank[0].entry).toBe(repaired.entries.at(-1)?.id)
   expect(monthReview(done, 3).tasks).toEqual([])
   done.documents.push({ ...doc, id: 'copy', ...receiptBytes('c') })
   done.bank.push({ ...row, id: 'another', date: '2026-03-04' })

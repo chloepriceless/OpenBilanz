@@ -92,7 +92,10 @@ function leseBody(req, res, cb) {
     try { body = JSON.parse(data); } catch (e) { return cb(e); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) return cb(new Error('Objekt erwartet'));
     try { cb(null, body); } catch (e) {
-      if (!res.headersSent) sendJSON(res, 500, { fehler: 'Speichern fehlgeschlagen' });
+      if(res.headersSent)return;
+      if(/^(Unternehmensstand geändert|Stand wurde geändert|Mandant stimmt|Festgeschriebene|Prüfkette |Abschluss zuerst)/.test(e.message))
+        return sendJSON(res,409,{fehler:e.message});
+      sendJSON(res,500,{fehler:'Speichern fehlgeschlagen'});
     }
   });
   req.on('error', function () { if (!fertig) { fertig = true; cb(new Error('Anfrage fehlerhaft')); } });
@@ -136,6 +139,13 @@ function statisch(res, urlPfad) {
 
 /* ---- API ---------------------------------------------------------------- */
 function api(req, res, pfad, query) {
+  var origin=req.headers.origin, site=req.headers['sec-fetch-site'];
+  if ((site && site!=='same-origin' && site!=='none') ||
+      (origin && origin!=='http://'+req.headers.host && origin!=='https://'+req.headers.host))
+    return sendJSON(res,403,{fehler:'Gleichen Ursprung verwenden.'});
+  if ((req.method==='POST'||req.method==='PUT') &&
+      String(req.headers['content-type']||'').split(';')[0].trim().toLowerCase()!=='application/json')
+    return sendJSON(res,415,{fehler:'JSON erwartet.'});
   // Aktiver Mandant aus der Query (Default 'standard') - Welle 7.
   var mandant = (query && query.mandant) || store.STANDARD;
   // Mandanten-Index
@@ -156,6 +166,15 @@ function api(req, res, pfad, query) {
       unternehmen: store.ladeUnternehmen(mandant),
       abschluesse: store.listeAbschluesse(mandant).map(Journal.kurzinfo)
     });
+  }
+  if (pfad === '/api/rechnung' && req.method === 'PUT') {
+    return leseBody(req,res,function(e,body){
+      if(e||!body)return sendJSON(res,400,{fehler:'Daten prüfen.'});
+      sendJSON(res,200,store.speichereRechnung(body.unternehmen,body.abschluss,mandant));
+    });
+  }
+  if(pfad==='/api/mandant/leeren' && req.method==='DELETE'){
+    return sendJSON(res,200,{geloescht:store.leereMandant(mandant)});
   }
   // Unternehmen speichern
   if (pfad === '/api/unternehmen' && req.method === 'PUT') {
@@ -219,20 +238,24 @@ function api(req, res, pfad, query) {
               encodeURIComponent(landP) + '/vat/' + encodeURIComponent(nrP);
     var https = require('https');
     var antwortAm = new Date().toISOString();
+    function antworte(code, data) {
+      if (!res.headersSent && !res.writableEnded && !res.destroyed) sendJSON(res,code,data);
+    }
     var anfrage = https.get(url, { timeout: 8000,
       headers: { 'Accept': 'application/json', 'User-Agent': 'OpenBilanz/1.0' }
     }, function (r) {
       var body = '';
+      r.on('error',function(){antworte(502,{fehler:'VIES-Antwort abgebrochen.'});});
       r.setEncoding('utf8');
       r.on('data', function (c) { body += c; });
       r.on('end', function () {
         try {
           if (r.statusCode < 200 || r.statusCode >= 300) {
-            return sendJSON(res, 502,
+            return antworte(502,
               { fehler: 'VIES antwortete mit HTTP ' + r.statusCode, antwortAm: antwortAm });
           }
           var d = JSON.parse(body);
-          sendJSON(res, 200, {
+          antworte(200, {
             gueltig:     !!d.isValid,
             land:        landP,
             ustid:       raw,
@@ -243,17 +266,17 @@ function api(req, res, pfad, query) {
             requestDate: d.requestDate || ''
           });
         } catch (e) {
-          sendJSON(res, 502, { fehler: 'VIES-Antwort nicht lesbar: ' + e.message,
+          antworte(502, { fehler: 'VIES-Antwort nicht lesbar: ' + e.message,
                                antwortAm: antwortAm });
         }
       });
     });
     anfrage.on('timeout', function () {
+      antworte(504, { fehler: 'Zeitüberschreitung bei VIES (8 s).', antwortAm: antwortAm });
       anfrage.destroy();
-      sendJSON(res, 504, { fehler: 'Zeitüberschreitung bei VIES (8 s).', antwortAm: antwortAm });
     });
     anfrage.on('error', function (err) {
-      sendJSON(res, 502, { fehler: 'VIES nicht erreichbar: ' + err.message,
+      antworte(502, { fehler: 'VIES nicht erreichbar: ' + err.message,
                             antwortAm: antwortAm });
     });
     return;
@@ -297,7 +320,7 @@ var server = http.createServer(function (req, res) {
   var u = require('url').parse(req.url, true);
   if (u.pathname.indexOf('/api/') === 0) {
     try { api(req, res, u.pathname, u.query); }
-    catch (e) { sendJSON(res, 500, { fehler: e.message }); }
+    catch (e) { if(!res.headersSent)sendJSON(res,409,{fehler:/^Festgeschriebene/.test(e.message)?e.message:'Gespeicherten Stand prüfen. Aktion wurde abgebrochen.'}); }
   } else {
     statisch(res, u.pathname);
   }

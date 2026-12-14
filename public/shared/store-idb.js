@@ -144,6 +144,7 @@
     s.get('backup').onsuccess = function (e) {
       var m = e.target.result ||
         { key: 'backup', value: { exportiertAm: null, aenderungen: 0 } };
+      m.value.stand=(m.value.stand||0)+1;
       m.value.aenderungen = (m.value.aenderungen || 0) + 1;
       s.put(m);
     };
@@ -180,9 +181,12 @@
       if (!indexBehalten) t.objectStore('mandanten').delete(m);
       t.objectStore('unternehmen').delete(m);
       var idx = t.objectStore('abschluesse').index('mandantId');
-      idx.openKeyCursor(IDBKeyRange.only(m)).onsuccess = function (e) {
+      idx.openCursor(IDBKeyRange.only(m)).onsuccess = function (e) {
         var c = e.target.result;
-        if (c) { t.objectStore('abschluesse').delete(c.primaryKey); c.continue(); }
+        if(c){
+          try{Kette.pruefeStand(c.value,null,m);c.delete();c.continue();}
+          catch(error){t.obError=error;t.abort();}
+        }
       };
       zaehleAenderung(t);
       return null;
@@ -200,12 +204,36 @@
       return rec;
     });
   }
+  function speichereRechnung(u,a,mandantId) {
+    var m=mid(mandantId), pair=JSON.parse(JSON.stringify({unternehmen:u,abschluss:a}));
+    var firma=pair.unternehmen, ab=pair.abschluss;
+    return tx(['unternehmen','abschluesse','mandanten','meta'],'readwrite',function(t){
+      var us=t.objectStore('unternehmen'), as=t.objectStore('abschluesse');
+      var old=us.get(m);
+      as.get(ab.id).onsuccess=function(e){
+        try {
+          var prior=e.target.result;
+          if(!prior||(prior.mandantId||STD)!==m)throw Error('Abschluss prüfen.');
+          Kette.pruefeStand(prior,ab,m);
+          Kette.firma(old.result,firma,m);
+          ab.mandantId=m;firma.mandantId=m;
+          as.put(ab);us.put(Object.assign({},firma,{_id:m}));
+          zaehleAenderung(t);
+        }catch(error){t.obError=error;t.abort();}
+      };
+      return pair;
+    });
+  }
   function speichereUnternehmen(obj, mandantId) {
     var m = mid(mandantId);
     var rec = JSON.parse(JSON.stringify(obj || {}));
     rec._id = m; rec.mandantId = m;
     return tx(['unternehmen', 'mandanten', 'meta'], 'readwrite', function (t) {
-      t.objectStore('unternehmen').put(rec);
+      var store=t.objectStore('unternehmen');
+      store.get(m).onsuccess=function(e){
+        try { Kette.firma(e.target.result,rec,m);store.put(rec); }
+        catch(error){t.obError=error;t.abort();}
+      };
       ensureMandant(t, m, rec.name || rec.firma);
       zaehleAenderung(t);
       return null;
@@ -301,7 +329,7 @@
   function leseSnapshot() {
     return offen().then(function (db) {
       return new Promise(function (resolve, reject) {
-        var t = db.transaction(['mandanten', 'unternehmen', 'abschluesse'], 'readonly');
+        var t = db.transaction(['mandanten', 'unternehmen', 'abschluesse','meta'], 'readonly');
         var out = { version: 2, mandanten: [], unternehmen: [], abschluesse: [] };
         t.objectStore('mandanten').getAll().onsuccess = function (e) { out.mandanten = e.target.result || []; };
         t.objectStore('unternehmen').getAll().onsuccess = function (e) {
@@ -312,6 +340,10 @@
           });
         };
         t.objectStore('abschluesse').getAll().onsuccess = function (e) { out.abschluesse = e.target.result || []; };
+        t.objectStore('meta').get('backup').onsuccess=function(e){
+          var b=e.target.result;
+          Object.defineProperty(out,'stand',{value:b&&b.value.stand||0});
+        };
         t.oncomplete = function () { resolve(out); };
         t.onerror = function () { reject(t.error); };
         t.onabort = function () { reject(t.error || new Error('Transaktion abgebrochen')); };
@@ -336,6 +368,7 @@
     }
     if (!snap || !Array.isArray(snap.abschluesse) ||
         !Object.prototype.hasOwnProperty.call(snap, 'unternehmen')) throw new Error('Sicherung unvollständig.');
+    Kette.pruefeImport(snap);
     eindeutig(snap.abschluesse, 'id');
     eindeutig(snap.mandanten || [], 'id');
     if (Array.isArray(snap.unternehmen)) eindeutig(snap.unternehmen, 'mandantId', STD);
@@ -357,7 +390,7 @@
         sa.put(rec);
       });
       t.objectStore('meta').put({ key: 'backup',
-        value: { exportiertAm: new Date().toISOString(), aenderungen: 0 } });
+        value: { stand:Date.now(),exportiertAm: new Date().toISOString(), aenderungen: 0 } });
       return null;
     });
   }
@@ -368,8 +401,15 @@
       return b || { exportiertAm: null, aenderungen: 0 };
     });
   }
-  function markiereExport() {                     /* nach erfolgreichem Export */
-    return setMeta('backup', { exportiertAm: new Date().toISOString(), aenderungen: 0 });
+  function markiereExport(stand) {
+    return tx(['meta'],'readwrite',function(t){
+      var s=t.objectStore('meta');
+      s.get('backup').onsuccess=function(e){
+        var b=e.target.result, aktuell=b&&b.value.stand||0;
+        if(stand!==undefined&&stand!==aktuell)return;
+        s.put({key:'backup',value:{stand:aktuell,exportiertAm:new Date().toISOString(),aenderungen:0}});
+      };
+    });
   }
 
   return {
@@ -382,6 +422,7 @@
     ladeUnternehmen: ladeUnternehmen, speichereUnternehmen: speichereUnternehmen,
     loescheUnternehmen: loescheUnternehmen,
     listeAbschluesse: listeAbschluesse, ladeAbschluss: ladeAbschluss,
+    speichereRechnung:speichereRechnung,
     speichereAbschluss: speichereAbschluss, loescheAbschluss: loescheAbschluss,
     leseSnapshot: leseSnapshot, schreibeSnapshot: schreibeSnapshot,
     backupStatus: backupStatus, markiereExport: markiereExport,

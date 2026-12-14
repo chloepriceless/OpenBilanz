@@ -109,13 +109,15 @@ const wrapInfo = (org: string, h: Header, g: Omit<Grant, 'wrap'>) => [
   h.generation,
   g.uid,
   g.access,
+  ...(g.author ? [g.author] : []),
 ]
 export async function grants(p: Principal, h: Header, team: Omit<Grant, 'wrap'>[]) {
   const secret = await ownerKey(p, h)
   return Promise.all(
     team.map(async ({ uid, access }) => {
       const member = await memberKey(p.key, p.org, uid)
-      return { uid, access, wrap: await seal(member, wrapInfo(p.org, h, { uid, access }), secret) }
+      const fields = { uid, access, author: p.author }
+      return { ...fields, wrap: await seal(member, wrapInfo(p.org, h, fields), secret) }
     })
   )
 }
@@ -123,6 +125,7 @@ async function fileKey(p: Principal, h: Header, access: Grant[]) {
   if (p.owner) return ownerKey(p, h)
   const g = access.find((g) => g.uid === p.uid)
   if (!g) throw Error('Freigabe fehlt.')
+  if (g.author && g.author !== p.author) throw Error('Inhaberschlüssel weicht ab.')
   return unseal(p.key, wrapInfo(p.org, h, g), g.wrap)
 }
 export async function snapshot(

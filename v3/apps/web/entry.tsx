@@ -90,6 +90,12 @@ export function EntryDetails({
                 Stornogrund
                 <input value={reason} maxLength={180} onChange={(e) => setReason(e.target.value)} />
               </label>
+              {entry.bank && (
+                <p>
+                  Der Bankumsatz wird für eine neue Zuordnung freigegeben. Die ursprüngliche Buchung
+                  bleibt nachvollziehbar.
+                </p>
+              )}
               {closed && <p role="alert">Bitte einen offenen Monat auswählen.</p>}
               {error && <p role="alert">{error}</p>}
               <Button
