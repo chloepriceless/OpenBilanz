@@ -83,12 +83,15 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
       new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers } })
     )
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).toHaveLength(25)
+    expect(names).toHaveLength(28)
     expect(names).toEqual(
       expect.arrayContaining([
         'get_tasks',
         'list_recurring',
         'suggest_documents',
+        'list_articles',
+        'list_invoice_series',
+        'list_partner_balances',
         'list_contacts',
         'list_scenarios',
         'list_assets',
@@ -175,7 +178,7 @@ it('stdio startet ohne Schreibwerkzeuge und bleibt im festgelegten Mandanten', a
         env: { OB_DB: path, OB_TENANT: 'b' },
       })
     )
-    expect((await client.listTools()).tools).toHaveLength(21)
+    expect((await client.listTools()).tools).toHaveLength(24)
     const r = await client.callTool({ name: 'get_company', arguments: {} })
     expect(JSON.stringify(r)).toContain('Lokale Firma')
   } finally {

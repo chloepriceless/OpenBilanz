@@ -1,11 +1,23 @@
 import type { State, Row } from '../core/schema.ts'
 export type Rule = Omit<State['rules'][number], 'id'>
 export function applies(r: Rule, text: string, incoming?: boolean) {
-  return (
-    !r.paused &&
-    (r.incoming === undefined || r.incoming === incoming) &&
-    text.toLowerCase().includes(r.contains.toLowerCase())
-  )
+  if (r.paused || (r.incoming !== undefined && r.incoming !== incoming)) return false
+  const source = text.toLowerCase()
+  const matches = [source.includes(r.contains.toLowerCase())]
+  for (const c of r.conditions ?? []) {
+    const term = c.text.toLowerCase()
+    if (c.op === 'exclude') {
+      if (source.includes(term)) return false
+    } else
+      matches.push(
+        c.op === 'starts'
+          ? source.startsWith(term)
+          : c.op === 'ends'
+            ? source.endsWith(term)
+            : source.includes(term)
+      )
+  }
+  return r.mode === 'any' ? matches.some(Boolean) : matches.every(Boolean)
 }
 export function inRange(r: Rule, cents: number) {
   return (r.minCents ?? 0) <= cents && cents <= r.maxCents

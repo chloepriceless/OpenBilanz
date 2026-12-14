@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 8
+# OpenBilanz 3.0 · Alpha 9
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,28 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 9
+
+### Material und Leistungen für eine Kundenrechnung zusammenstellen
+
+1. Unter **Rechnungen → Artikel** legst du Artikel mit Nummer, Einheit, Nettopreis und Steuersatz an. Für wiederkehrende Leistungen kannst du Vorlagen mit offenen Feldern oder Platzhaltern wie `Montage in {{Ort}}` speichern.
+2. Unter **Rechnungen → Posten → Posten erfassen** wählst du Forderung und Kunde. Mit **Warenkorb oder Rechnung importieren** öffnest du die Vorschau. Unter **Aus OpenBilanz** erscheinen bereits vollständig bezahlte Eingangsrechnungen mit Einzelpositionen im aktuellen Geschäftsjahr und PDFs aus dem Belegarchiv, sofern vorhanden. Alternativ eine Datei auswählen.
+3. Positionen für diesen Auftrag auswählen. Ein leerer Aufschlag lässt den Verkaufspreis offen. Mit 0 übernimmst du den Nettopreis und mit 25 berechnest du 25 % Aufschlag. Bei 240 € je 100 Meter ergibt das 3 € pro Meter. Prüfe Nettopreis, Preiseinheit, Währung und Umsatzsteuer für den Verkauf.
+4. Übernimm die Auswahl und passe Menge, Text, Artikelnummer und Preis an. Lieferanten-Artikelnummern sind auf der Rechnung sichtbar, solange du sie stehen lässt. Die Kalkulation und der Zahlungsstatus des Lieferanten werden nicht mitkopiert. Du kannst Artikel, Vorlagen und freie Einzelpositionen mischen, duplizieren und sortieren. Änderungen an einer Position lassen den Artikelstamm unverändert.
+5. Alle Platzhalter ersetzen, Summen kontrollieren und **Zur Prüfung vorlegen**. Nach Freigabe kannst du die Rechnung mit dem eingerichteten Briefpapier ausstellen. Die Übernahme verbucht keine zweite Ausgabe. Mehrfach übernommene Positionen werden nicht automatisch erkannt.
+
+**Dateien** werden im Browser gelesen. Unterstützt sind CSV und TSV mit Kopfzeile und anpassbaren Spalten, SAP-OCI-Formulardaten, cXML PunchOut, Peppol Punch Out, UBL Order, UBL- und CII-Rechnungen (Typ 380, EUR) sowie PDFs mit genau einer passenden Rechnungs-XML, etwa ZUGFeRD. [Beispiele](examples/carts) enthalten die für den Import relevanten Felder und sind keine vollständigen Rechnungen. Es gibt keine automatische Anmeldung beim Lieferanten, keine Zahlungsprüfung anhand von Dateien und keine Positionserkennung aus Scans.
+
+Maximal 100 Positionen, 1 MB pro Textdatei und 5 MB pro PDF. Mengen mit bis zu drei Nachkommastellen ohne Tausendertrennzeichen. Fehlende Einheiten gelten als Stück, fehlende Währungen in Warenkörben als EUR. Bei Zu- oder Abschlägen auf einer Rechnungsposition wird deren Nettosumme auf die Menge verteilt. Versand und Nachlässe auf Dokumentebene bei der Kalkulation separat berücksichtigen. Verkaufspreise werden auf Cent je Einheit gerundet.
+
+### Weitere Funktionen
+
+- **Rechnungsserien** übernehmen eine freigegebene Forderung als Vorlage für monatliche, vierteljährliche oder jährliche Entwürfe. Du wählst die Termine und gibst die Entwürfe einzeln frei. Serien lassen sich pausieren.
+- **Mahnwesen** zeigt Restbeträge, Zahlungserinnerung, zwei Mahnstufen und Wiedervorlage. Den Versand nach dem tatsächlichen Versenden manuell vermerken. Die Anwendung verschickt keine Nachrichten.
+- **Kontakte** zeigt offene und überfällige Beträge mit direktem Sprung zum Posten. **Automationen** verbindet Textbedingungen mit UND oder ODER. Ausschlüsse gelten in beiden Fällen.
+- **MCP** kann mit `list_articles`, `list_invoice_series` und `list_partner_balances` Artikel und Vorlagen, Serientermine und Partnersalden lesen. Für `create_invoice_draft` die passenden Felder der Vorlage ergänzen und nur die Rechnungspositionen übergeben.
+- Vor dem Aktualisieren sichern. Alte Sicherungen erhalten leere Listen für Artikel und Rechnungsserien. Für neue Sicherungen Alpha 9 oder neuer verwenden.
 
 ## Neu in Alpha 8
 
@@ -158,11 +180,11 @@ OB_DB = "/absoluter/pfad/v3/alpha.sqlite"
 OB_MCP_WRITE = "draft"
 ```
 
-Ohne `OB_MCP_WRITE` stehen 21 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
+Ohne `OB_MCP_WRITE` stehen 24 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
 
 | Zugriff | Werkzeuge |
 | --- | --- |
-| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents, list_contacts, list_scenarios |
+| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents, list_contacts, list_scenarios, list_articles, list_invoice_series, list_partner_balances, ask_finance |
 | Entwürfe | propose_booking, create_invoice_draft, propose_rule, import_bank_statement |
 
 Mit `get_tasks` die offenen Aufgaben abrufen, mit `list_recurring` die Serientermine prüfen und mit `suggest_documents` erkannte Werte und Zuordnungsvorschläge ohne vollständigen OCR-Text anzeigen. Weitere Werkzeuge liefern die Jahresprüfung (`get_annual_review`), Anlagepläne (`list_assets`) und Bankvorschläge (`suggest_bank_matches`). Die Listen für Anlagen, Bankabgleich, Serien und Belege nehmen `offset` und `limit` entgegen. `list_open_invoices` liefert die volle Summe als `cents` und den offenen Betrag als `outstanding`. Der folgende Beispielaufruf für `create_invoice_draft` nutzt zwei Positionen.

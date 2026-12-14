@@ -288,7 +288,16 @@ function App() {
       setError('')
       tell('Änderung übernommen')
       if (
-        ['booking', 'prepareBank', 'bank', 'rule', 'invoice', 'depreciate', 'schedule'].includes(a.type)
+        [
+          'booking',
+          'prepareBank',
+          'prepareInvoices',
+          'bank',
+          'rule',
+          'invoice',
+          'depreciate',
+          'schedule',
+        ].includes(a.type)
       )
         go('Posteingang')
       if (a.type === 'document' || a.type === 'documents') {
@@ -338,7 +347,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 8</small>
+              <small>OpenBilanz 3.0 · Alpha 9</small>
             </span>
           </button>
           <small>
@@ -500,6 +509,7 @@ function App() {
             />
           ) : page === 'Kontakte' ? (
             <Contacts
+              open={(id) => go('Rechnungen', 0, id)}
               key={scope}
               s={s}
               save={save}
@@ -556,6 +566,7 @@ function App() {
             />
           ) : (
             <Work
+              focus={filters.search}
               canDraft={actor.role !== 'read'}
               save={save}
               s={s}

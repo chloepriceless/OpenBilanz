@@ -1,3 +1,4 @@
+import { Partners } from './partners.tsx'
 import { useState } from 'react'
 import { Plus, Users } from 'lucide-react'
 import { Button, Panel, money } from '../../packages/ui/index.tsx'
@@ -10,11 +11,13 @@ export function Contacts({
   s,
   save,
   approve,
+  open,
   start,
 }: {
   s: State
   save: Save
   approve: boolean
+  open: (id: string) => void
   start?: (c: Contact) => void
 }) {
   const [edit, show] = useState<Contact | 'new'>(),
@@ -71,6 +74,7 @@ export function Contacts({
           </select>
         </div>
       </section>
+      <Partners s={s} open={open} />
       {error && !edit && <p role="alert">{error}</p>}
       {!visible.length && (
         <section>

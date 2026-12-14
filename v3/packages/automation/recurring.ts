@@ -1,6 +1,7 @@
 import { check, id, today, type State, type Booking } from '../core/schema.ts'
 import { lookup, valid } from '../accounting/index.ts'
-import { period, monthOf, corrections } from '../accounting/seal.ts'
+import { calendar } from './calendar.ts'
+import { monthOf, corrections } from '../accounting/seal.ts'
 
 type Series = State['series'][number]
 export function validateSeries(s: State, r: Omit<Series, 'id' | 'paused'>) {
@@ -26,16 +27,10 @@ export function validateSeries(s: State, r: Omit<Series, 'id' | 'paused'>) {
 }
 
 export function occurrences(s: State, r: Series, asOf = today()) {
-  const start = Number(r.date.slice(0, 4)) * 12 + monthOf(r.date)
-  const day = Number(r.date.slice(8))
   const ignored = corrections(s)
   const rows = []
-  for (let month = 1; month <= 12; month++) {
-    const distance = s.year * 12 + month - start
-    if (distance < 0 || distance % r.interval !== 0) continue
-    const last = new Date(Date.UTC(s.year, month, 0)).getUTCDate()
-    const date = period(s.year, month) + '-' + String(Math.min(day, last)).padStart(2, '0')
-    if (r.end && date > r.end) continue
+  for (const date of calendar(s.year, r)) {
+    const month = monthOf(date)
     const booking: Booking = { date, text: r.text, debit: r.debit, credit: r.credit, cents: r.cents }
     const same = (b: Booking) =>
       date === b.date && r.cents === b.cents && r.debit === b.debit && r.credit === b.credit

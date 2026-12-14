@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Catalogue xmlns="urn:oasis:names:specification:ubl:schema:xsd:Catalogue-2"
+ xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+ xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:CustomizationID>urn:fdc:peppol.eu:poacc:trns:punch_out:3</cbc:CustomizationID>
+  <cbc:ProfileID>urn:fdc:peppol.eu:poacc:bis:punch_out:3</cbc:ProfileID>
+  <cac:CatalogueLine>
+    <cbc:ID>1</cbc:ID>
+    <cac:RequiredItemLocationQuantity>
+      <cac:Price><cbc:PriceAmount currencyID="EUR">2.40</cbc:PriceAmount></cac:Price>
+      <cac:DeliveryUnit><cbc:BatchQuantity unitCode="MTR">2.5</cbc:BatchQuantity></cac:DeliveryUnit>
+    </cac:RequiredItemLocationQuantity>
+    <cac:Item>
+      <cbc:Name>Kabel blau</cbc:Name>
+      <cac:SellersItemIdentification><cbc:ID>K-42</cbc:ID></cac:SellersItemIdentification>
+    </cac:Item>
+  </cac:CatalogueLine>
+</Catalogue>

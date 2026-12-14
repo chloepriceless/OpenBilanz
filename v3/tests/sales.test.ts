@@ -1,0 +1,181 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { change } from '../packages/core/index.ts'
+import { empty, schema, invoiceLine } from '../packages/core/schema.ts'
+import { nextYear } from '../packages/accounting/rollover.ts'
+import { invoiceDates } from '../packages/invoices/plans.ts'
+import { lineNet, totals, type Invoice } from '../packages/invoices/ledger.ts'
+import { noticeStatus } from '../packages/invoices/notices.ts'
+import { readCart, cartItems, paidCart } from '../packages/invoices/cart.ts'
+import { partnerReport } from '../packages/reporting/partners.ts'
+import { applies, type Rule } from '../packages/automation/rules.ts'
+
+const actor = { name: 'Lena', tenant: 'probe', role: 'approve' } as const
+const line = {
+  text: 'Rohr',
+  quantity: 2.5,
+  measure: 'MTR',
+  sku: 'RO-42',
+  unitCents: 240,
+  rate: 19,
+} as const
+const invoice: Invoice = {
+  id: 'i',
+  customer: 'Dorf',
+  description: 'Reparatur',
+  direction: 'out',
+  cents: 714,
+  due: '2024-01-01',
+  lines: [line],
+}
+function fixture() {
+  const s = empty('GmbH', 2024)
+  s.invoices.push(structuredClone(invoice))
+  return s
+}
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+it('rounds fractional amounts by line, groups tax and refuses incomplete templates', () => {
+  expect(lineNet({ ...line, quantity: 1.005, unitCents: 100 })).toBe(101)
+  expect(totals([line, line])).toEqual({ net: 1200, tax: 228, gross: 1428 })
+  expect(invoiceLine.safeParse({ ...line, quantity: 1.0001 }).success).toBe(false)
+  const { id, ...payload } = invoice
+  expect(() =>
+    change(
+      fixture(),
+      { type: 'invoice', payload: { ...payload, lines: [{ ...line, text: '{{Ort}}' }] } },
+      actor
+    )
+  ).toThrow(/Bruttobetrag/)
+})
+it('copies paid purchase lines without altering the source and rejects other purchases', () => {
+  const purchase: Invoice = { ...invoice, direction: 'in', paidBy: 'p' }
+  const items = cartItems(paidCart(purchase))
+  expect(items).toEqual([
+    { quantity: '2,5', text: 'Rohr', sku: 'RO-42', measure: 'MTR', purchase: 2.4 },
+  ])
+  items[0].text = 'Verkauf'
+  expect(purchase.lines![0].text).toBe('Rohr')
+  expect(() => paidCart({ ...purchase, paidBy: undefined })).toThrow()
+  expect(() => paidCart({ ...purchase, direction: 'out' })).toThrow()
+})
+it('normalizes price units, CSV quoting and OCI fields and rejects ambiguous input', () => {
+  const header = 'Artikel;Anzahl;Einheit;Preis;Preiseinheit;Währung\n'
+  expect(cartItems(readCart(header + '"Rohr; rot";2,50;m;240;100;EUR'))[0]).toMatchObject({
+    text: 'Rohr; rot',
+    quantity: '2,5',
+    purchase: 2.4,
+  })
+  const form = 'NEW_ITEM-DESCRIPTION%5B1%5D=Rohr&NEW_ITEM-QUANTITY[1]=1'
+  expect(cartItems(readCart(form))[0].purchase).toBeUndefined()
+  expect(() => readCart(form + '&NEW_ITEM-QUANTITY[1]=2')).toThrow()
+  for (const row of [
+    'A;1;ST;1;0;EUR',
+    'A;1;ST;1;1;USD',
+    'A;1;Unknown;2;1;EUR',
+    'A;1,0023;m;1;1;EUR',
+    'A;1;ST;1.000,00;1;EUR',
+  ]) {
+    expect(() => cartItems(readCart(header + row))).toThrow()
+  }
+  expect(() => readCart(header + 'A;1;ST;1;1;EUR\n'.repeat(101))).toThrow()
+  expect(() => readCart('<!DOCTYPE Invoice [<!ENTITY x "x">]><Invoice/>')).toThrow()
+})
+it('preserves the article snapshot and validates recurring drafts again before approval', () => {
+  let s = change(
+    fixture(),
+    { type: 'article', payload: { ...line, kind: 'Artikel', name: 'Rohr' } },
+    actor
+  )
+  expect(() =>
+    change(s, { type: 'article', payload: { ...line, kind: 'Artikel', name: 'Andere' } }, actor)
+  ).toThrow()
+  s = change(
+    s,
+    {
+      type: 'invoicePlan',
+      invoice: 'i',
+      payload: { name: 'Wartung', date: '2024-01-31', terms: 10, interval: 1 },
+    },
+    actor
+  )
+  const p = s.invoicePlans[0]
+  expect(
+    invoiceDates(s, p)
+      .slice(0, 3)
+      .map((x) => x.date)
+  ).toEqual(['2024-01-31', '2024-02-29', '2024-03-31'])
+  const prepare = { type: 'prepareInvoices', id: p.id, dates: ['2024-02-29'] } as const
+  const run = () => change(s, { ...prepare, dates: [...prepare.dates] }, actor)
+  expect(() => change(s, { ...prepare, dates: [...prepare.dates, ...prepare.dates] }, actor)).toThrow()
+  s.closed = [2]
+  expect(run).toThrow()
+  s.closed = []
+  s = run()
+  expect(run).toThrow()
+  const approve = () => change(s, { type: 'approve', id: s.drafts[0].id }, actor)
+  s = change(s, { type: 'pauseInvoicePlan', id: p.id, paused: true }, actor)
+  expect(approve).toThrow()
+  s = change(s, { type: 'pauseInvoicePlan', id: p.id, paused: false }, actor)
+  s = approve()
+  expect(s.invoices.at(-1)?.due).toBe('2024-03-10')
+  expect(run).toThrow()
+  s = change(
+    s,
+    {
+      type: 'article',
+      id: s.articles[0].id,
+      payload: { ...line, kind: 'Artikel', name: 'Rohr', unitCents: 320 },
+    },
+    actor
+  )
+  expect(s.invoices.at(-1)?.lines?.[0].unitCents).toBe(240)
+  const n = nextYear(schema.parse(s), 'Lena')
+  expect(n.articles[0].unitCents).toBe(320)
+  expect(n.entries).toHaveLength(0)
+  expect(invoiceDates(n, n.invoicePlans[0])[1].date).toBe('2025-02-28')
+})
+it('records only due notices with the actual outstanding amount and stops after stage three', () => {
+  vi.useFakeTimers()
+  let s = fixture()
+  s.invoices[0].priorPaid = 200
+  const record = () => change(s, { type: 'remind', id: 'i' }, actor)
+  vi.setSystemTime(new Date('2024-01-01T12:00Z'))
+  expect(record).toThrow()
+  for (const day of ['02', '09', '16']) {
+    vi.setSystemTime(new Date('2024-01-' + day + 'T12:00Z'))
+    expect(() => change(s, { type: 'remind', id: 'i' }, { ...actor, role: 'draft' })).toThrow()
+    s = record()
+    expect(record).toThrow()
+  }
+  const i = schema.parse(s).invoices[0]
+  expect(i.notices?.map((x) => x.stage)).toEqual([1, 2, 3])
+  expect(i.notices?.[0]).toMatchObject({ cents: 514, by: 'Lena' })
+  expect(noticeStatus(i, '2024-03-01').ready).toBe(false)
+  expect(noticeStatus({ ...invoice, direction: 'in' }, '2024-03-01').ready).toBe(false)
+  expect(noticeStatus({ ...invoice, paidBy: 'p' }, '2024-03-01').ready).toBe(false)
+})
+it('separates free-text names from linked contacts and keeps payment directions distinct', () => {
+  const s = fixture()
+  s.contacts.push({ id: 'c', name: 'Dorf', kind: 'Beides', email: '', phone: '', notes: '' })
+  s.invoices.push({ ...invoice, id: 'b', contactId: 'c', direction: 'in', priorPaid: 100 })
+  expect(partnerReport(s, '2024-03-01').map((r) => [r.receivable, r.overduePayable])).toEqual([
+    [714, 0],
+    [0, 614],
+  ])
+})
+it('keeps negative conditions binding for OR rules', () => {
+  const r: Rule = {
+    contains: 'Wartung',
+    maxCents: 123,
+    account: '6815',
+    conditions: [
+      { op: 'starts', text: 'Kunde' },
+      { op: 'exclude', text: 'Rückgabe' },
+    ],
+  }
+  expect(applies(r, 'Kunde 1')).toBe(false)
+  expect(applies({ ...r, mode: 'any' }, 'Kunde 1')).toBe(true)
+  expect(applies({ ...r, mode: 'any' }, 'Kunde 1 Wartung Rückgabe')).toBe(false)
+})

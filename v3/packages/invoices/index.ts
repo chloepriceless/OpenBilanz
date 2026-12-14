@@ -1,3 +1,6 @@
+import { noticeStatus } from './notices.ts'
+import { remaining } from './ledger.ts'
+export { remaining } from './ledger.ts'
 import { corrections } from '../accounting/seal.ts'
 import { check, today, type State, type Entry } from '../core/schema.ts'
 import { reference, payments, totals, type Invoice } from './ledger.ts'
@@ -24,15 +27,6 @@ export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
         !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref),
       'Rechnungsnummer bereits vergeben'
     )
-}
-
-export function remaining(s: State, i: Invoice) {
-  if (i.paidBy) return 0
-  return (
-    i.cents -
-    (i.priorPaid ?? 0) -
-    (i.instalments || []).reduce((total, key) => total + s.entries.find((e) => e.id === key)!.cents, 0)
-  )
 }
 
 export function availablePayments(s: State) {
@@ -67,8 +61,10 @@ export function open(s: State) {
     .filter((i) => !i.paidBy)
     .map((i) => {
       const outstanding = remaining(s, i)
+      const { notices: history, ...data } = i
       return {
-        ...i,
+        ...data,
+        followUp: i.direction === 'out' && i.due < today() ? noticeStatus(i) : undefined,
         outstanding,
         overdue: i.due < today(),
         candidates: available
@@ -77,15 +73,23 @@ export function open(s: State) {
       }
     })
 }
+const day = (date: string) => date.split('-').reverse().join('.')
 export function reminder(s: State, i: Invoice) {
-  return (
-    'Guten Tag,\n\nfür ' +
-    [i.number, i.description].filter(Boolean).join(' · ') +
-    ' ist noch ein Betrag von ' +
-    (remaining(s, i) / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }) +
-    ' offen. Als Fälligkeit ist der ' +
-    i.due.split('-').reverse().join('.') +
-    ' hinterlegt. Bitte prüfen Sie den Zahlungseingang.\n\nVielen Dank\n' +
-    s.company
-  )
+  const { level, action } = noticeStatus(i)
+  const total = (remaining(s, i) / 100).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' })
+  return [
+    action + ' · ' + [i.number, i.description].filter(Boolean).join(' · '),
+    'Guten Tag,',
+    'von der Rechnung mit Fälligkeit am ' +
+      day(i.due) +
+      ' sind noch ' +
+      total +
+      ' offen.' +
+      (i.reminded ? ' Unsere letzte Nachricht hierzu war am ' + day(i.reminded) + '.' : ''),
+    level
+      ? 'Bitte überweisen Sie den offenen Betrag oder melden Sie sich bei Rückfragen bei uns.'
+      : 'Bitte prüfen Sie die Zahlung und überweisen Sie gegebenenfalls den offenen Betrag.',
+    'Falls sich Ihre Zahlung mit dieser Nachricht überschnitten hat, betrachten Sie diese bitte als gegenstandslos.',
+    'Freundliche Grüße\n' + s.company,
+  ].join('\n\n')
 }

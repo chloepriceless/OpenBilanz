@@ -16,6 +16,7 @@ import { months } from './months.ts'
 import { monthOf } from '../../packages/accounting/seal.ts'
 import { pending } from '../../packages/accounting/closing.ts'
 export function Work({
+  focus,
   save,
   s,
   page,
@@ -28,6 +29,7 @@ export function Work({
 }: {
   s: State
   save: (a: Action) => Promise<void>
+  focus: string
   page: string
   doIt: (a: Action) => void
   show: (kind: string, row?: Row, document?: string) => void
@@ -104,6 +106,12 @@ export function Work({
                     {v.payload.direction === 'in' ? 'Verbindlichkeit' : 'Forderung'} ·{' '}
                     {day(v.payload.due)}
                   </p>
+                  {d.slot && (
+                    <small>
+                      Serientermin {day(d.slot.date)} ·{' '}
+                      {s.invoicePlans.find((p) => p.id === d.slot?.plan)?.name}
+                    </small>
+                  )}
                   {v.payload.lines && <LineSummary lines={v.payload.lines} />}
                 </>
               )}
@@ -245,6 +253,8 @@ export function Work({
   if (page === 'Rechnungen')
     return (
       <Receivables
+        key={focus}
+        focus={focus}
         save={save}
         s={s}
         doIt={doIt}

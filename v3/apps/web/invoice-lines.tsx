@@ -1,16 +1,30 @@
-import { Plus, Trash2 } from 'lucide-react'
-import { cents, invoiceLine } from '../../packages/core/schema.ts'
-import { totals, type Line } from '../../packages/invoices/ledger.ts'
+import { useState } from 'react'
+import { CartImport } from './cart-import.tsx'
+import { measures, numberText } from './articles.tsx'
+import { Plus, Trash2, ArrowUp, ArrowDown, Copy, ShoppingCart } from 'lucide-react'
+import { cents, invoiceLine, type State } from '../../packages/core/schema.ts'
+import { totals, lineLabel, lineNet, units, type Line } from '../../packages/invoices/ledger.ts'
 import { Button, money } from '../../packages/ui/index.tsx'
-export const newLine = () => ({ text: '', quantity: '1', unit: '', rate: '' })
-type Input = ReturnType<typeof newLine>
+export const newLine = () => ({
+  text: '',
+  quantity: '1',
+  unit: '',
+  rate: '',
+  sku: '',
+  measure: 'C62' as NonNullable<Line['measure']>,
+})
+export type Input = ReturnType<typeof newLine>
 export function parseLines(lines: Input[]) {
   if (!lines.length) return null
   try {
     const items = lines.map((r) =>
       invoiceLine.parse({
         text: r.text,
-        quantity: Number(r.quantity),
+        quantity: /^\d+([.,]\d{1,3})?$/.test(r.quantity.trim())
+          ? Number(r.quantity.replace(',', '.'))
+          : NaN,
+        sku: r.sku.trim() || undefined,
+        measure: r.measure,
         unitCents: cents(r.unit),
         rate: r.rate === '' ? NaN : Number(r.rate),
       })
@@ -21,15 +35,133 @@ export function parseLines(lines: Input[]) {
     return null
   }
 }
-export function LineEditor({ lines, change }: { lines: Input[]; change: (v: Input[]) => void }) {
+export function LineEditor({
+  lines,
+  change,
+  s,
+  cart,
+  show,
+  outgoing,
+}: {
+  s: State
+  cart: boolean
+  show: (v: boolean) => void
+  outgoing: boolean
+  lines: Input[]
+  change: (v: Input[]) => void
+}) {
   const result = parseLines(lines)
+  const { articles } = s
+  const [query, search] = useState(''),
+    [picker, pick] = useState(false)
+  const blank =
+    lines.length === 1 &&
+    !lines[0].text &&
+    !lines[0].unit &&
+    !lines[0].rate &&
+    !lines[0].sku &&
+    lines[0].quantity === '1'
+  const capacity = 100 - lines.length + (blank ? 1 : 0)
+  function append(items: Input[]) {
+    change([...(blank ? [] : lines), ...items])
+    show(false)
+    pick(false)
+    search('')
+  }
+  function move(i: number, to: number) {
+    const next = lines.slice()
+    next.splice(to, 0, ...next.splice(i, 1))
+    change(next)
+  }
+  const matches = articles.filter(
+    (a) =>
+      !a.archived &&
+      [a.name, a.sku, a.text].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+  )
   return (
     <>
-      <Button aria-pressed={!!lines.length} onClick={() => change(lines.length ? [] : [newLine()])}>
-        {lines.length ? 'Zum Gesamtbetrag wechseln' : 'Einzelpositionen erfassen'}
-      </Button>
+      <div className="tools line-tools">
+        {!lines.length && (
+          <Button onClick={() => change([newLine()])}>Einzelpositionen erfassen</Button>
+        )}
+        <Button
+          disabled={!capacity}
+          aria-pressed={picker}
+          onClick={() => {
+            pick(!picker)
+            show(false)
+          }}
+        >
+          <Plus />
+          Artikel oder Vorlage
+        </Button>
+        <Button
+          disabled={!capacity}
+          aria-pressed={cart}
+          onClick={() => {
+            show(!cart)
+            pick(false)
+          }}
+        >
+          <ShoppingCart />
+          Warenkorb oder Rechnung importieren
+        </Button>
+      </div>
+      {picker && (
+        <div className="stack article-chooser">
+          <input
+            type="search"
+            aria-label="Artikel oder Vorlage suchen"
+            placeholder="Name, Nummer oder Rechnungstext"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          {!matches.length && (
+            <small>
+              Keine Treffer. Unter Rechnungen → Artikel kannst du Artikel und Vorlagen anlegen.
+            </small>
+          )}
+          {matches.map((a) => (
+            <button
+              type="button"
+              className="listline"
+              key={a.id}
+              onClick={() =>
+                append([
+                  {
+                    text: a.text,
+                    quantity: numberText(a.quantity),
+                    sku: a.sku ?? '',
+                    unit: a.unitCents ? numberText(a.unitCents / 100) : '',
+                    rate: String(a.rate ?? ''),
+                    measure: a.measure ?? 'C62',
+                  },
+                ])
+              }
+            >
+              <span>
+                {a.name}
+                <small>
+                  {a.sku} · {a.kind}
+                </small>
+              </span>
+              <b>{a.unitCents ? money(a.unitCents) : 'Preis offen'}</b>
+            </button>
+          ))}
+        </div>
+      )}
+      {cart && (
+        <CartImport
+          key={String(outgoing)}
+          s={s}
+          outgoing={outgoing}
+          capacity={capacity}
+          insert={append}
+          close={() => show(false)}
+        />
+      )}
       {lines.map((r, i) => {
-        function field(key: keyof Input, title: string) {
+        function field(key: Exclude<keyof Input, 'measure' | 'sku'>, title: string) {
           return (
             <label>
               {title}
@@ -48,14 +180,67 @@ export function LineEditor({ lines, change }: { lines: Input[]; change: (v: Inpu
           <div key={i} className="line-editor">
             <div className="row">
               <b>Position {i + 1}</b>
-              <Button
-                aria-label={'Position ' + (i + 1) + ' entfernen'}
-                onClick={() => change(lines.filter((_, j) => i !== j))}
-              >
-                <Trash2 />
-              </Button>
+              <div className="tools">
+                <Button
+                  disabled={!i}
+                  aria-label={'Position ' + (i + 1) + ' nach oben'}
+                  onClick={() => move(i, i - 1)}
+                >
+                  <ArrowUp />
+                </Button>
+                <Button
+                  disabled={i === lines.length - 1}
+                  aria-label={'Position ' + (i + 1) + ' nach unten'}
+                  onClick={() => move(i, i + 1)}
+                >
+                  <ArrowDown />
+                </Button>
+                <Button
+                  disabled={lines.length >= 100}
+                  aria-label={'Position ' + (i + 1) + ' kopieren'}
+                  onClick={() => change([...lines.slice(0, i + 1), { ...r }, ...lines.slice(i + 1)])}
+                >
+                  <Copy />
+                </Button>
+                <Button
+                  aria-label={'Position ' + (i + 1) + ' entfernen'}
+                  onClick={() => change(lines.filter((_, j) => i !== j))}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            </div>
+            <div className="pair">
+              <label>
+                Artikelnummer (optional)
+                <input
+                  maxLength={80}
+                  value={r.sku}
+                  onChange={(e) =>
+                    change(lines.map((x, j) => (j === i ? { ...r, sku: e.target.value } : x)))
+                  }
+                />
+              </label>
+              <label>
+                Einheit
+                <select
+                  value={r.measure}
+                  onChange={(e) =>
+                    change(
+                      lines.map((x, j) =>
+                        j === i ? { ...r, measure: e.target.value as Input['measure'] } : x
+                      )
+                    )
+                  }
+                >
+                  {measures}
+                </select>
+              </label>
             </div>
             {field('text', 'Bezeichnung')}
+            {(r.text.includes('{{') || r.text.includes('}}')) && (
+              <small>Platzhalter im Rechnungstext ersetzen.</small>
+            )}
             <div className="line-inputs">
               {field('quantity', 'Menge')}
               {field('unit', 'Einzelpreis netto (€)')}
@@ -78,7 +263,10 @@ export function LineEditor({ lines, change }: { lines: Input[]; change: (v: Inpu
               <strong>{money(result.gross)}</strong>
             </div>
           ) : (
-            <small>Ganze Mengen, Nettopreise in EUR und Steuersätze in ganzen Prozent eingeben.</small>
+            <small>
+              Platzhalter ersetzen, Menge mit bis zu drei Nachkommastellen, Nettopreis und ganzen
+              Steuersatz eingeben.
+            </small>
           )}
         </>
       )}
@@ -94,12 +282,13 @@ export function LineSummary({ lines }: { lines: Line[] }) {
       {lines.map((l, i) => (
         <div className="listline" key={i}>
           <span>
-            {l.text}
+            {lineLabel(l)}
             <small>
-              {l.quantity} × {money(l.unitCents)} · {l.rate} % USt
+              {numberText(l.quantity)} {units[l.measure ?? 'C62']} × {money(l.unitCents)} · {l.rate} %
+              USt
             </small>
           </span>
-          <b>{money(l.unitCents * l.quantity)} netto</b>
+          <b>{money(lineNet(l))} netto</b>
         </div>
       ))}
       <small>

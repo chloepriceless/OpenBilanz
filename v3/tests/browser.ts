@@ -1,3 +1,4 @@
+import { sales } from './sales-browser.ts'
 import { unzipSync, strFromU8 } from 'fflate'
 import { chromium } from 'playwright'
 import { strict as assert } from 'node:assert'
@@ -40,6 +41,25 @@ first.entries.push({
   debit: '6815',
   credit: '1800',
   locked: false,
+})
+first.entries.push({
+  id: 'pay',
+  text: 'Kabel',
+  date: '2024-12-14',
+  cents: 600,
+  debit: '6815',
+  credit: '1800',
+  locked: false,
+})
+first.invoices.push({
+  id: 'order',
+  description: 'Material',
+  customer: 'Lieferant',
+  due: '2024-12-14',
+  direction: 'in',
+  paidBy: 'pay',
+  cents: 600,
+  lines: [{ sku: 'K-42', quantity: 2.5, measure: 'MTR', unitCents: 240, rate: 0, text: 'Kabel blau' }],
 })
 await db.save('tests', null, { ...first, company: 'Server GmbH' })
 await db.save('second', null, { ...demo(), company: 'Zweite GmbH' })
@@ -91,8 +111,13 @@ try {
   await click('Regel erstellen')
   await page.getByRole('combobox', { name: 'Zahlungsrichtung' }).selectOption({ label: 'Ausgang' })
   await field('Banktext enthält').fill('Cloud')
+  await click('Bedingung hinzufügen')
+  await field('Bedingung 1').selectOption('exclude')
+  await field('Suchbegriff 1').fill('Hetzner')
   await field('Ab EUR (optional)').fill('10')
   await field('Maximalbetrag in EUR').fill('50')
+  await page.getByText(/Probelauf · 0 Treffer/).waitFor()
+  await field('Suchbegriff 1').fill('Gutschrift')
   await page.getByText(/Probelauf · 1 Treffer/).waitFor()
   await page.getByText(/1 mit vorrangiger Regel/).waitFor()
   await click('Zur Prüfung vorlegen')
@@ -552,6 +577,7 @@ try {
     await click('Zur Prüfung vorlegen')
     await page.getByText(/Büro · 800/).waitFor()
     assert.equal((await db.read('tests'))?.drafts.length, 2)
+    await sales(page)
   }
   assert.deepEqual(errors, [])
   console.log(

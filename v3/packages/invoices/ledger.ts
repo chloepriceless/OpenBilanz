@@ -1,14 +1,55 @@
+import { calendar, plusDays } from '../automation/calendar.ts'
 import type { State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
 
 export type Invoice = State['invoices'][number]
 export type Line = NonNullable<Invoice['lines']>[number]
 
+export const units = {
+  C62: 'Stk.',
+  HUR: 'Std.',
+  DAY: 'Tage',
+  MTR: 'm',
+  KGM: 'kg',
+  LTR: 'l',
+  MTK: 'm²',
+  MTQ: 'm³',
+  PK: 'Pack.',
+  SET: 'Set',
+  MON: 'Mon.',
+  MIN: 'Min.',
+  KMT: 'km',
+  TNE: 't',
+  GRM: 'g',
+  MMT: 'mm',
+  CMT: 'cm',
+  MLT: 'ml',
+}
+export function lineNet(line: Line) {
+  const milli = Math.round(line.quantity * 1000)
+  if (
+    !Number.isSafeInteger(milli) ||
+    milli / 1000 !== line.quantity ||
+    !Number.isSafeInteger(line.unitCents)
+  )
+    return NaN
+  return Number((BigInt(milli) * BigInt(line.unitCents) + 500n) / 1000n)
+}
+export function lineLabel(line: Line) {
+  return [line.sku, line.text].filter(Boolean).join(' · ')
+}
 export function totals(lines: Line[]) {
   const rates = new Map<number, number>()
   for (const line of lines) {
-    const value = line.unitCents * line.quantity
-    if (!Number.isSafeInteger(value) || value > 100_000_000_000) return null
+    const value = lineNet(line)
+    if (
+      value <= 0 ||
+      line.text.includes('{{') ||
+      line.text.includes('}}') ||
+      !Number.isSafeInteger(value) ||
+      value > 100_000_000_000
+    )
+      return null
     rates.set(line.rate, (rates.get(line.rate) || 0) + value)
   }
   let net = 0,
@@ -62,11 +103,49 @@ export function consistent(s: State) {
         return false
     }
   }
+  const skus = s.articles.flatMap((a) => (a.sku ? [a.sku.toLowerCase()] : []))
+  if (
+    new Set(skus).size !== skus.length ||
+    new Set(s.articles.map((a) => a.id)).size !== s.articles.length
+  )
+    return false
+  const plans = new Map(s.invoicePlans.map((p) => [p.id, p]))
+  if (plans.size !== s.invoicePlans.length) return false
+  for (const p of plans.values()) {
+    const t = p.template
+    if (
+      (p.end && p.end < p.date) ||
+      (t.contactId && !s.contacts.some((c) => c.id === t.contactId)) ||
+      (t.lines && totals(t.lines)?.gross !== t.cents)
+    )
+      return false
+  }
+  const slots = new Set<string>()
+  function validSlot(
+    slot: NonNullable<Invoice['slot']>,
+    i: Pick<Invoice, 'direction' | 'contactId' | 'description' | 'lines' | 'cents' | 'due'>
+  ) {
+    const plan = plans.get(slot.plan)
+    const pair = slot.plan + '@' + slot.date
+    if (!plan || slots.has(pair) || !calendar(+slot.date.slice(0, 4), plan).includes(slot.date))
+      return false
+    slots.add(pair)
+    const t = plan.template
+    return (
+      i.direction === 'out' &&
+      i.due === plusDays(slot.date, plan.terms) &&
+      i.cents === t.cents &&
+      i.description === t.description &&
+      i.contactId === t.contactId &&
+      JSON.stringify(i.lines) === JSON.stringify(t.lines)
+    )
+  }
   const seen = new Set<string>(),
     numbers = new Set<string>(),
     ignore = corrections(s)
   const entries = new Map(s.entries.map((e) => [e.id, e]))
-  for (const { value } of s.drafts) {
+  for (const { value, slot } of s.drafts) {
+    if (slot && (value.type !== 'invoice' || !validSlot(slot, value.payload))) return false
     if (
       value.type === 'invoice' &&
       value.payload.lines &&
@@ -75,6 +154,20 @@ export function consistent(s: State) {
       return false
   }
   for (const i of s.invoices) {
+    if (i.slot && !validSlot(i.slot, i)) return false
+    if (i.notices?.length) {
+      if (i.direction !== 'out' || i.reminded !== i.notices.at(-1)?.date) return false
+      for (const [index, n] of i.notices.entries()) {
+        const prior = i.notices[index - 1]
+        if (
+          n.cents > i.cents ||
+          n.date <= i.due ||
+          n.followUp <= n.date ||
+          (prior ? n.stage !== prior.stage + 1 || n.date < prior.followUp : n.stage > 2)
+        )
+          return false
+      }
+    }
     if (i.contactId && !s.contacts.some((c) => c.id === i.contactId)) return false
     const ref = reference(i)
     if (ref && numbers.has(ref)) return false
@@ -100,4 +193,12 @@ export function consistent(s: State) {
     if (!!i.paidBy !== (paid === i.cents)) return false
   }
   return true
+}
+export function remaining(s: State, i: Invoice) {
+  if (i.paidBy) return 0
+  return (
+    i.cents -
+    (i.priorPaid ?? 0) -
+    (i.instalments || []).reduce((total, key) => total + s.entries.find((e) => e.id === key)!.cents, 0)
+  )
 }

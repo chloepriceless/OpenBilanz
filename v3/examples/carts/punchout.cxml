@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<cXML>
+  <Message>
+    <PunchOutOrderMessage>
+      <ItemIn quantity="2.500">
+        <ItemID><SupplierPartID>K-42</SupplierPartID></ItemID>
+        <ItemDetail>
+          <UnitPrice><Money currency="EUR">2.40</Money></UnitPrice>
+          <Description xml:lang="de">Kabel blau</Description>
+          <UnitOfMeasure>MTR</UnitOfMeasure>
+        </ItemDetail>
+      </ItemIn>
+    </PunchOutOrderMessage>
+  </Message>
+</cXML>

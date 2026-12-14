@@ -1,3 +1,5 @@
+import { addPlan, prepareInvoices, validateSlot } from '../invoices/plans.ts'
+import { markNotice } from '../invoices/notices.ts'
 import { linkProofs, prepareBank } from '../automation/review.ts'
 import { issue } from '../invoices/issue.ts'
 import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
@@ -5,7 +7,7 @@ import { acquisitions, assetRegister } from '../accounting/assets.ts'
 import { applyPayment, validateInvoice } from '../invoices/index.ts'
 import { monthStatus, reversalBlock, validateBank } from '../accounting/closing.ts'
 import { digest, monthOf, corrections } from '../accounting/seal.ts'
-import { action, check, id, proposal, today, type State, type Action } from './schema.ts'
+import { action, check, id, proposal, type State, type Action } from './schema.ts'
 import { valid, lookup, matches } from '../accounting/index.ts'
 import { authorize, needed, type Actor } from '../permissions/index.ts'
 import { fingerprint, reconcile } from '../banking/index.ts'
@@ -54,7 +56,7 @@ export function change(state: State, input: Action, actor: Actor) {
     switch (a.type) {
       case 'approve':
       case 'reject': {
-        const { value: v, depreciation, series } = get(s.drafts, a.id)
+        const { value: v, depreciation, series, slot: invoiceSlot } = get(s.drafts, a.id)
         s.drafts = s.drafts.filter((d) => d.id !== a.id)
         description += ' ' + v.type
         if (a.type === 'reject') break
@@ -87,7 +89,8 @@ export function change(state: State, input: Action, actor: Actor) {
             break
           case 'invoice':
             validateInvoice(s, v.payload)
-            s.invoices.push({ id: ref, ...v.payload })
+            if (invoiceSlot) validateSlot(s, invoiceSlot, v.payload)
+            s.invoices.push({ id: ref, ...v.payload, ...(invoiceSlot ? { slot: invoiceSlot } : {}) })
             break
           case 'bank': {
             validateBank(s, v.payload)
@@ -104,6 +107,25 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'article': {
+        check(
+          !s.articles.some(
+            (x) =>
+              x.id !== a.id && a.payload.sku && x.sku?.toLowerCase() === a.payload.sku.toLowerCase()
+          ),
+          'Artikelnummer bereits vergeben.'
+        )
+        if (a.id) {
+          const old = get(s.articles, a.id)
+          s.articles[s.articles.indexOf(old)] = { ...a.payload, id: old.id, archived: old.archived }
+        } else s.articles.push({ ...a.payload, id: ref })
+        description = (a.id ? 'Artikel geändert · ' : 'Artikel angelegt · ') + a.payload.name
+        break
+      }
+      case 'archiveArticle':
+        get(s.articles, a.id).archived = a.archived
+        description = a.archived ? 'Artikel archiviert' : 'Artikel aktiviert'
+        break
       case 'contact': {
         check(
           !s.contacts.some(
@@ -159,6 +181,18 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'setDone':
         get(s.tasks, a.id).done = a.done
         description = a.done ? 'Aufgabe erledigt' : 'Aufgabe wieder geöffnet'
+        break
+      case 'invoicePlan':
+        addPlan(s, get(s.invoices, a.invoice), a.payload, ref)
+        description = 'Rechnungsserie angelegt · ' + a.payload.name
+        break
+      case 'pauseInvoicePlan':
+        get(s.invoicePlans, a.id).paused = a.paused
+        description = a.paused ? 'Rechnungsserie pausiert' : 'Rechnungsserie fortgesetzt'
+        break
+      case 'prepareInvoices':
+        prepareInvoices(s, get(s.invoicePlans, a.id), a.dates, actor.name)
+        description = 'Rechnungsentwürfe · ' + a.dates.join(', ')
         break
       case 'series':
         validateSeries(s, a.payload)
@@ -262,12 +296,9 @@ export function change(state: State, input: Action, actor: Actor) {
         description = (a.type === 'payment' ? 'Zahlung' : 'Teilzahlung') + ' · ' + a.entry
         break
       }
-      case 'remind': {
-        const i = get(s.invoices, a.id)
-        check(i.direction === 'out' && !i.paidBy && i.due < today(), 'Rechnung nicht überfällig')
-        i.reminded = today()
+      case 'remind':
+        description = markNotice(s, get(s.invoices, a.id), actor.name, a.followUp)
         break
-      }
       case 'item':
         s.items.push({ id: ref, ...a.payload })
         break

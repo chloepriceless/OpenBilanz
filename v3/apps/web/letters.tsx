@@ -225,7 +225,11 @@ export function PrintInvoice({
     [rendered, ready] = useState(false),
     [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>()
   const latest = i.due < s.year + '-12-31' ? i.due : s.year + '-12-31'
-  const date = today() <= latest && today().startsWith(s.year + '-') ? today() : latest
+  const date = i.slot?.date?.startsWith(s.year + '-')
+    ? i.slot.date
+    : today() <= latest && today().startsWith(s.year + '-')
+      ? today()
+      : latest
   function close() {
     show(false)
     set(undefined)

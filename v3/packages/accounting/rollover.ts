@@ -70,6 +70,7 @@ export function nextYear(s: State, by: string) {
   const n = empty(s.company, plan.year)
   n.previous = { year: s.year, revision: s.revision, hash: s.seals.at(-1)?.hash }
   n.entries = plan.rows.map((r) => ({ ...r, id: id(), locked: true, proof: 'Vortrag aus ' + s.year }))
+  n.articles = structuredClone(s.articles)
   n.contacts = structuredClone(s.contacts)
   n.stationery = structuredClone(s.stationery)
   n.letters = structuredClone(
@@ -77,6 +78,14 @@ export function nextYear(s: State, by: string) {
   )
   n.rules = structuredClone(s.rules)
   n.tasks = structuredClone(s.tasks.filter((t) => !t.done))
+  n.invoicePlans = structuredClone(
+    s.invoicePlans.filter(
+      (x) =>
+        !x.end ||
+        x.end >= n.year + '-01-01' ||
+        s.invoices.some((i) => !i.paidBy && i.slot?.plan === x.id)
+    )
+  )
   n.series = structuredClone(s.series.filter((x) => !x.end || x.end >= n.year + '-01-01'))
   n.items = structuredClone(
     s.items.filter(

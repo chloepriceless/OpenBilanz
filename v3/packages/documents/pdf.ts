@@ -59,3 +59,26 @@ export async function renderPage(data: Uint8Array, number: number) {
     await task.destroy()
   }
 }
+
+export async function invoiceXML(data: Uint8Array) {
+  GlobalWorkerOptions.workerSrc = new URL('./ocr/pdf.worker.min.js', location.href).href
+  const task = getDocument({ data, useWorkerFetch: false, disableFontFace: true })
+  try {
+    const pdf = await task.promise
+    const attachments = (await pdf.getAttachments()) as Record<
+      string,
+      { filename: string; content: Uint8Array }
+    > | null
+    const invoices = Object.values(attachments ?? {})
+      .filter((x) => /\.xml$/i.test(x.filename) && x.content.length <= 1000000)
+      .map((x) => new TextDecoder('utf-8', { fatal: true }).decode(x.content))
+      .filter((text) => /<(?:[\w.-]+:)?(?:CrossIndustryInvoice|Invoice)\b/.test(text))
+    if (invoices.length !== 1)
+      throw Error(
+        'Genau eine eingebettete XML-Rechnung bis 1 MB erforderlich. Bei einfachen PDFs bitte CSV oder XML verwenden.'
+      )
+    return invoices[0]
+  } finally {
+    await task.destroy()
+  }
+}

@@ -1,7 +1,7 @@
 {
   "name": "openbilanz-workspace",
   "private": true,
-  "version": "3.0.0-alpha.8",
+  "version": "3.0.0-alpha.9",
   "type": "module",
   "packageManager": "pnpm@10.34.10",
   "engines": {
@@ -26,6 +26,7 @@
     "@tanstack/react-table": "^8.21.3",
     "@tesseract.js-data/deu": "^1.0.0",
     "clsx": "^2.1.1",
+    "csv-parse": "^6.2.1",
     "drizzle-orm": "^0.45.4",
     "echarts": "^6.1.0",
     "fastify": "^5.12.9",

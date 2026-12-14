@@ -16,12 +16,48 @@ export const booking = z.strictObject({
   document: key.optional(),
   bank: key.optional(),
 })
+export const measure = z.enum([
+  'C62',
+  'HUR',
+  'DAY',
+  'MTR',
+  'KGM',
+  'LTR',
+  'MTK',
+  'MTQ',
+  'PK',
+  'SET',
+  'MON',
+  'MIN',
+  'KMT',
+  'TNE',
+  'GRM',
+  'MMT',
+  'CMT',
+  'MLT',
+])
+const quantity = z
+  .number()
+  .min(0.001)
+  .max(100000)
+  .refine((n) => Number(n.toFixed(3)) === n, 'Maximal drei Nachkommastellen')
 export const invoiceLine = z.strictObject({
+  sku: label.max(80).optional(),
+  measure: measure.optional(),
   text: label,
-  quantity: z.int().min(1).max(100000),
+  quantity,
   unitCents: amount,
   rate: z.int().min(0).max(100),
 })
+export const article = invoiceLine
+  .partial({ unitCents: true, rate: true })
+  .extend({ kind: z.enum(['Artikel', 'Vorlage']), name: label.max(100) })
+  .refine(
+    (v) =>
+      v.kind === 'Vorlage' ||
+      (!!v.sku && !!v.unitCents && v.rate !== undefined && !v.text.includes('{{')),
+    'Artikelnummer, Preis, Steuersatz und fertigen Text angeben'
+  )
 const short = label.max(120)
 const email = z.union([z.email().max(120), z.literal('')])
 export const address = z.strictObject({ street: short, zip: label.max(16), city: short })
@@ -79,9 +115,23 @@ export const invoice = z.strictObject({
   due: date,
   direction: z.enum(['in', 'out']),
 })
+const slot = z.strictObject({ plan: key, date })
+const notice = z.strictObject({
+  date,
+  stage: z.int().min(1).max(3),
+  cents: amount,
+  by: label,
+  followUp: date,
+})
+export const condition = z.strictObject({
+  op: z.enum(['contains', 'starts', 'ends', 'exclude']),
+  text: label.max(120),
+})
 export const rule = z
   .strictObject({
     contains: label,
+    conditions: z.array(condition).max(8).optional(),
+    mode: z.enum(['all', 'any']).optional(),
     account,
     maxCents: amount,
     minCents: amount.optional(),
@@ -137,12 +187,23 @@ export const proposal = z.discriminatedUnion('type', [
 ])
 const asset = z.strictObject({ entry: key, name: label.max(120), life: z.int().min(1).max(1200) })
 const task = z.strictObject({ title: label, due: date })
+const cadence = z.strictObject({
+  date,
+  end: date.optional(),
+  interval: z.union([z.literal(1), z.literal(3), z.literal(12)]),
+})
+const plan = cadence.extend({ terms: z.int().min(0).max(120), name: label.max(100) })
 export const series = booking
   .omit({ document: true, bank: true })
-  .extend({ interval: z.union([z.literal(1), z.literal(3), z.literal(12)]), end: date.optional() })
+  .extend(cadence.shape)
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('article'), id: key.optional(), payload: article }),
+  z.strictObject({ type: z.literal('archiveArticle'), id: key, archived: z.boolean() }),
+  z.strictObject({ type: z.literal('invoicePlan'), invoice: key, payload: plan }),
+  z.strictObject({ type: z.literal('pauseInvoicePlan'), id: key, paused: z.boolean() }),
+  z.strictObject({ type: z.literal('prepareInvoices'), id: key, dates: z.array(date).min(1).max(12) }),
   z.strictObject({ type: z.literal('contact'), id: key.optional(), payload: contact }),
   z.strictObject({ type: z.literal('archiveContact'), id: key, archived: z.boolean() }),
   z.strictObject({ type: z.literal('stationery'), payload: stationery }),
@@ -199,7 +260,7 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('link'), id: key, document: key }),
   z.strictObject({ type: z.literal('payment'), id: key, entry: key }),
   z.strictObject({ type: z.literal('match'), id: key, entry: key }),
-  z.strictObject({ type: z.literal('remind'), id: key }),
+  z.strictObject({ type: z.literal('remind'), id: key, followUp: date.optional() }),
   z.strictObject({ type: z.literal('closeMonth'), month: z.int().min(1).max(12) }),
   z.strictObject({ type: z.literal('reopenMonth'), month: z.int().min(1).max(12) }),
 ])
@@ -226,6 +287,16 @@ const snapshot = z.strictObject({
     .max(12)
     .default([]),
   tasks: z.array(task.extend({ ...record, done: z.boolean() })).default([]),
+  articles: z.array(article.safeExtend({ ...record, archived: z.boolean().optional() })).default([]),
+  invoicePlans: z
+    .array(
+      plan.extend({
+        ...record,
+        paused: z.boolean(),
+        template: invoice.omit({ number: true, due: true, direction: true }),
+      })
+    )
+    .default([]),
   series: z.array(series.safeExtend({ ...record, paused: z.boolean() })).default([]),
   previous: z.strictObject({ year: z.int(), revision: z.int(), hash: hash.optional() }).optional(),
   assets: z
@@ -261,6 +332,8 @@ const snapshot = z.strictObject({
       instalments: z.array(key).optional(),
       paidBy: key.optional(),
       reminded: date.optional(),
+      notices: z.array(notice).max(3).optional(),
+      slot: slot.optional(),
     })
   ),
   rules: z.array(rule.safeExtend({ ...record, paused: z.boolean().optional() })),
@@ -271,6 +344,7 @@ const snapshot = z.strictObject({
       series: key.optional(),
       depreciation: key.optional(),
       by: label,
+      slot: slot.optional(),
       value: proposal,
     })
   ),

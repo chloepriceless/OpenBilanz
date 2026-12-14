@@ -1,7 +1,7 @@
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { linesFor, type Letter } from './issue.ts'
-import { type Invoice, totals } from './ledger.ts'
+import { type Invoice, totals, lineNet, lineLabel, units } from './ledger.ts'
 import { check } from '../core/schema.ts'
 
 const day = (d: string) => d.split('-').reverse().join('.')
@@ -184,17 +184,18 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
   )
   const rates = new Map<number, number>()
   for (const row of lines) {
-    const desc = wrap(row.text, 212, 9.5)
+    const caption = lineLabel(row) + (row.measure ? ' · ' + units[row.measure] : '')
+    const desc = wrap(caption, 201, 9.5)
     const height = desc.length * 13 + 18
     if (y + height > end) {
       page()
       header()
     }
-    const net = row.unitCents * row.quantity
+    const net = lineNet(row)
     rates.set(row.rate, (rates.get(row.rate) ?? 0) + net)
     desc.forEach((v, k) => text(v, 52, y + 19 + k * 13, 9.5))
     for (const [value, x] of [
-      [String(row.quantity), 309],
+      [String(row.quantity).replace('.', ','), 309],
       [money(row.unitCents), 400],
       [row.rate + ' %', 445],
       [money(net), 543],

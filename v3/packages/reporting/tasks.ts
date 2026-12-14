@@ -1,3 +1,4 @@
+import { invoiceDates } from '../invoices/plans.ts'
 import { today, type State } from '../core/schema.ts'
 import { occurrences } from '../automation/recurring.ts'
 import { assetRegister } from '../accounting/assets.ts'
@@ -17,6 +18,13 @@ export function workload(s: State, asOf = today()) {
       page: 'Rechnungen',
       label: 'Überfällige Posten',
       count: s.invoices.filter((i) => !i.paidBy && i.due < asOf).length,
+    },
+    {
+      page: 'Rechnungen',
+      label: 'Fällige Rechnungsserien',
+      count: s.invoicePlans
+        .flatMap((p) => invoiceDates(s, p, asOf))
+        .filter((d) => d.status === 'Fällig').length,
     },
     { page: 'Posteingang', label: 'Entwürfe prüfen', count: s.drafts.length },
     { page: 'Automationen', label: 'Fällige Serientermine', count: due },

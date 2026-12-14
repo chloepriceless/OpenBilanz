@@ -1,9 +1,13 @@
+import { Dunning, Notice } from './notices.tsx'
+import { InvoicePlans } from './invoice-plans.tsx'
+import { Articles } from './articles.tsx'
+import { invoiceDates } from '../../packages/invoices/plans.ts'
 import { useState } from 'react'
 import { Plus, ArrowDownLeft, ArrowUpRight, Clock3 } from 'lucide-react'
 import { sum, today, type State, type Action } from '../../packages/core/schema.ts'
-import { availablePayments, directionFits, remaining, reminder } from '../../packages/invoices/index.ts'
+import { availablePayments, directionFits, remaining } from '../../packages/invoices/index.ts'
 import { payments, type Invoice } from '../../packages/invoices/ledger.ts'
-import { Button, money, day, download } from '../../packages/ui/index.tsx'
+import { Button, money, day } from '../../packages/ui/index.tsx'
 import { Stationery, PrintInvoice } from './letters.tsx'
 import type { Save } from './forms.tsx'
 import { InvoiceExport } from './invoice.tsx'
@@ -41,6 +45,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
         {i.direction === 'out' ? 'Forderung' : 'Verbindlichkeit'} · Fällig am {day(i.due)}
         {due < i.cents && ' · Gesamt ' + money(i.cents)}
       </p>
+      {i.slot && <small>Serientermin {day(i.slot.date)}</small>}
       {i.lines && <LineSummary lines={i.lines} />}
       {!!i.priorPaid && <small>Bis zum Vorjahr bezahlt · {money(i.priorPaid)}</small>}
       {payments(i).map((key) => {
@@ -104,31 +109,31 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
           i={i}
         />
       )}
-      {i.direction === 'out' && late && (
-        <details>
-          <summary>Zahlungserinnerung {i.reminded && ' · Vermerkt am ' + day(i.reminded)}</summary>
-          <pre>{reminder(s, i)}</pre>
-          <div className="tools">
-            <Button onClick={() => download(reminder(s, i), 'Erinnerung.txt', 'text/plain')}>
-              Text herunterladen
-            </Button>
-            {approve && (
-              <Button onClick={() => doIt({ type: 'remind', id: i.id })}>Als erinnert markieren</Button>
-            )}
-          </div>
-        </details>
-      )}
+      <Notice s={s} i={i} approve={approve} save={save} />
     </div>
   )
 }
-export function Receivables({ save, s, approve, doIt, add }: Props & { add?: () => void }) {
+export function Receivables({
+  focus,
+  save,
+  s,
+  approve,
+  doIt,
+  add,
+}: Props & { focus: string; add?: () => void }) {
   const [paper, setup] = useState(false)
-  const [filter, set] = useState('Offen'),
+  const [view, viewAs] = useState('Posten'),
+    [target, focusOn] = useState(focus)
+  const dueSeries = s.invoicePlans
+    .flatMap((p) => invoiceDates(s, p))
+    .filter((x) => x.status === 'Fällig').length
+  const [filter, set] = useState(focus ? 'Alle' : 'Offen'),
     [query, search] = useState('')
   const rows = s.invoices.map((i) => ({ i, due: remaining(s, i), late: !i.paidBy && i.due < today() }))
   const visible = rows
     .filter(
       ({ i, due, late }) =>
+        (!target || i.id === target) &&
         (filter === 'Alle' ||
           (filter === 'Überfällig'
             ? late
@@ -169,45 +174,76 @@ export function Receivables({ save, s, approve, doIt, add }: Props & { add?: () 
           </section>
         ))}
       </div>
-      <section>
-        <div className="row">
-          <h2>Rechnungen und Zahlungen</h2>
-          {approve && <Button onClick={() => setup(true)}>Briefpapier</Button>}
-          {paper && <Stationery s={s} save={save} close={() => setup(false)} />}
-          {add && (
-            <Button className="primary" onClick={add}>
-              <Plus />
-              Posten erfassen
+      <div className="segments invoice-tabs">
+        {['Posten', 'Artikel', 'Rechnungsserien', 'Mahnwesen'].map((k) => (
+          <Button key={k} aria-pressed={view === k} onClick={() => viewAs(k)}>
+            {k}
+          </Button>
+        ))}
+      </div>
+      {view === 'Artikel' ? (
+        <Articles s={s} approve={approve} save={save} />
+      ) : view === 'Rechnungsserien' ? (
+        <InvoicePlans s={s} approve={approve} save={save} />
+      ) : view === 'Mahnwesen' ? (
+        <Dunning s={s} approve={approve} save={save} />
+      ) : (
+        <section>
+          {!!dueSeries && (
+            <Button onClick={() => viewAs('Rechnungsserien')}>
+              Fällige Serientermine · {dueSeries}
             </Button>
           )}
-        </div>
-        <div className="tools invoice-search">
-          <input
-            type="search"
-            aria-label="Rechnungen suchen"
-            placeholder="Name, Nummer oder Leistung"
-            value={query}
-            onChange={(e) => search(e.target.value)}
-          />
-          <select aria-label="Zahlungsstatus" value={filter} onChange={(e) => set(e.target.value)}>
-            {['Offen', 'Teilbezahlt', 'Überfällig', 'Bezahlt', 'Alle'].map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </div>
-        {visible.map(({ i }) => (
-          <Account
-            save={save}
-            setup={() => setup(true)}
-            key={i.id}
-            s={s}
-            i={i}
-            approve={approve}
-            doIt={doIt}
-          />
-        ))}
-        {!visible.length && <p>Keine Rechnungen für diese Auswahl.</p>}
-      </section>
+          {target && <Button onClick={() => focusOn('')}>Alle Rechnungen anzeigen</Button>}
+          <div className="row">
+            <h2>Rechnungen und Zahlungen</h2>
+            {approve && <Button onClick={() => setup(true)}>Briefpapier</Button>}
+            {paper && <Stationery s={s} save={save} close={() => setup(false)} />}
+            {add && (
+              <Button className="primary" onClick={add}>
+                <Plus />
+                Posten erfassen
+              </Button>
+            )}
+          </div>
+          <div className="tools invoice-search">
+            <input
+              type="search"
+              aria-label="Rechnungen suchen"
+              placeholder="Name, Nummer oder Leistung"
+              value={query}
+              onChange={(e) => {
+                focusOn('')
+                search(e.target.value)
+              }}
+            />
+            <select
+              aria-label="Zahlungsstatus"
+              value={filter}
+              onChange={(e) => {
+                focusOn('')
+                set(e.target.value)
+              }}
+            >
+              {['Offen', 'Teilbezahlt', 'Überfällig', 'Bezahlt', 'Alle'].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </div>
+          {visible.map(({ i }) => (
+            <Account
+              save={save}
+              setup={() => setup(true)}
+              key={i.id}
+              s={s}
+              i={i}
+              approve={approve}
+              doIt={doIt}
+            />
+          ))}
+          {!visible.length && <p>Keine Rechnungen für diese Auswahl.</p>}
+        </section>
+      )}
     </>
   )
 }

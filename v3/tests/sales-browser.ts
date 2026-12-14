@@ -1,0 +1,113 @@
+import { PDFDocument } from 'pdf-lib'
+import { readFile } from 'node:fs/promises'
+import { strict as assert } from 'node:assert'
+import type { Page } from 'playwright'
+export async function sales(page: Page) {
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+  const field = (name: string) => page.locator('.panel').getByLabel(name, { exact: true })
+  await click('Rechnungen')
+  await click('Mahnwesen')
+  const late = page.locator('.block').filter({ hasText: 'Nordwerk' })
+  await late.locator('summary').click()
+  await click('Versand vermerken')
+  await late.getByText(/Letzter Vermerk/).waitFor()
+  await click('Rechnungsserien')
+  await click('Rechnungsserie anlegen')
+  await field('Name der Rechnungsserie').fill('Jahresvertrag')
+  await field('Erster Termin').fill('2024-01-31')
+  await click('Rechnungsserie speichern')
+  await page.locator('.plan-dates label').filter({ hasText: '29.02.2024' }).click()
+  await click('Rechnungsentwürfe vorbereiten (1)')
+  await page
+    .locator('.block')
+    .filter({ hasText: 'Serientermin 29.02.2024' })
+    .getByText('Freigeben')
+    .click()
+  await click('Rechnungen')
+  await click('Artikel')
+  for (const kind of ['Artikel', 'Vorlage']) {
+    await click(kind + ' anlegen')
+    await field('Interner Name').fill(kind === 'Artikel' ? 'Klemme' : 'Montagestunde')
+    if (kind === 'Artikel') await field('Artikelnummer').fill('KL-44')
+    await field('Rechnungstext').fill(kind === 'Artikel' ? 'Klemme' : 'Montage {{Ort}}')
+    await field('Verkaufspreis netto (€)').fill('10')
+    await field('USt (%)').fill('19')
+    await click(kind + ' speichern')
+    await page.locator('.panel').waitFor({ state: 'hidden' })
+  }
+  await click('Posten')
+  await click('Posten erfassen')
+  await field('Geschäftspartner').fill('Elbtal AG')
+  await field('Leistung oder Referenz').fill('Mischauftrag')
+  await field('Fällig am').fill('2024-12-30')
+  for (const item of ['Klemme', 'Montagestunde']) {
+    await click('Artikel oder Vorlage')
+    await page.locator('.article-chooser button').filter({ hasText: item }).click()
+  }
+  await click('Zur Prüfung vorlegen')
+  await page.locator('.panel [role=alert]').waitFor()
+  await field('Bezeichnung').nth(1).fill('Montage Hamburg')
+  const pdf = await PDFDocument.create()
+  pdf.addPage()
+  const input = field('Warenkorbdatei oder Rechnung')
+  await click('Warenkorb oder Rechnung importieren')
+  await input.setInputFiles({
+    name: 'scan.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(await pdf.save()),
+  })
+  await page
+    .locator('.cart-import [role=alert]')
+    .filter({ hasText: 'eingebettete XML-Rechnung' })
+    .waitFor()
+  await page.getByRole('combobox', { name: 'Aus OpenBilanz' }).selectOption({ value: 'invoice-order' })
+  await page.locator('.cart-rows').getByText(/K-42/).waitFor()
+  await page
+    .locator('.cart-rows')
+    .getByText(/VK offen/)
+    .waitFor()
+  await field('Aufschlag in %').fill('25')
+  await field('USt für Auswahl (%)').fill('19')
+  await click('Auswahl übernehmen (1)')
+  await pdf.attach(await readFile('examples/carts/zugferd.xml'), 'factur-x.xml', {
+    mimeType: 'application/xml',
+  })
+  for (const file of [
+    'rechnung.pdf',
+    'rechnung.xml',
+    'zugferd.xml',
+    'bestellung.xml',
+    'peppol.xml',
+    'punchout.cxml',
+    'oci.txt',
+    'warenkorb.csv',
+  ]) {
+    await click('Warenkorb oder Rechnung importieren')
+    await input.setInputFiles(
+      file.endsWith('pdf')
+        ? { name: file, mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) }
+        : 'examples/carts/' + file
+    )
+    assert.equal(await page.locator('.panel').getByText('Zur Prüfung vorlegen').isDisabled(), true)
+    await page.locator('.cart-rows').getByText(/K-42/).waitFor()
+    if (file.endsWith('csv')) {
+      await click('Alle abwählen')
+      await page.locator('.cart-rows input').first().check()
+    }
+    await field('Aufschlag in %').fill('25')
+    await field('USt für Auswahl (%)').fill('19')
+    await click('Auswahl übernehmen (1)')
+    assert.equal(await field('Einzelpreis netto (€)').last().inputValue(), '3')
+    assert.equal(await field('Menge').last().inputValue(), '2,5')
+  }
+  await click('Position 1 nach unten')
+  assert.equal(await field('Bezeichnung').first().inputValue(), 'Montage Hamburg')
+  await click('Zur Prüfung vorlegen')
+  const order = page.locator('.block').filter({ hasText: 'Mischauftrag' })
+  await order.getByText(/104,13/).waitFor()
+  await order.getByText('Freigeben').click()
+  await click('Kontakte')
+  await page.locator('.partner summary').filter({ hasText: 'Elbtal AG' }).click()
+  await page.locator('.partner button').filter({ hasText: 'Mischauftrag' }).click()
+  await page.getByText('11 Positionen anzeigen').waitFor()
+}

@@ -29,7 +29,7 @@ export function Tasks({
             <span className="pill">{pending.length} Bereiche</span>
           </div>
           {pending.map((t) => (
-            <button className="listline" key={t.page} onClick={() => go(t.page)}>
+            <button className="listline" key={t.label} onClick={() => go(t.page)}>
               <span className="datebox">{t.count}</span>
               <b>{t.label}</b>
               <ArrowRight />

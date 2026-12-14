@@ -1,11 +1,18 @@
 import { useState } from 'react'
-import { ArrowUp, ArrowDown, Plus, ChevronRight, Pause, Play } from 'lucide-react'
+import { Trash2, ArrowUp, ArrowDown, Plus, ChevronRight, Pause, Play } from 'lucide-react'
 import { type State, type Action, cents, rule } from '../../packages/core/schema.ts'
 import { accounts, lookup } from '../../packages/accounting/index.ts'
 import { type Rule, testRule } from '../../packages/automation/rules.ts'
 import { Button, day, money, Panel } from '../../packages/ui/index.tsx'
 import type { Save } from './forms.tsx'
 type Saved = State['rules'][number]
+const operators = {
+  contains: 'enthält',
+  starts: 'beginnt mit',
+  ends: 'endet mit',
+  exclude: 'enthält nicht',
+}
+type Condition = NonNullable<Rule['conditions']>[number]
 const euros = (n?: number) => (n ? (n / 100).toFixed(2).replace('.', ',') : '')
 const direction = (incoming?: boolean) =>
   incoming === undefined ? 'Beide Richtungen' : incoming ? 'Eingang' : 'Ausgang'
@@ -15,6 +22,12 @@ export function Route({ r }: { r: Rule }) {
       <span>
         <small>{direction(r.incoming)}</small>
         <b>{r.contains}</b>
+        {r.conditions?.map((c, j) => (
+          <small key={j}>
+            {c.op === 'exclude' ? 'und' : r.mode === 'any' ? 'oder' : 'und'} {operators[c.op]} „{c.text}
+            “
+          </small>
+        ))}
       </span>
       <ChevronRight />
       <span>
@@ -31,6 +44,11 @@ export function Route({ r }: { r: Rule }) {
   )
 }
 export function RuleForm({ s, save, original }: { s: State; save: Save; original?: Saved }) {
+  const [conditions, setConditions] = useState<Condition[]>(original?.conditions ?? []),
+    [any, allowAny] = useState(original?.mode === 'any')
+  function patch(i: number, value: Partial<Condition>) {
+    setConditions(conditions.map((c, j) => (i === j ? { ...c, ...value } : c)))
+  }
   const [text, change] = useState(original?.contains ?? ''),
     [side, setSide] = useState(direction(original?.incoming)),
     [min, lower] = useState(euros(original?.minCents)),
@@ -42,6 +60,7 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
     try {
       return rule.parse({
         contains: text,
+        ...(conditions.length ? { conditions, mode: any ? 'any' : 'all' } : {}),
         incoming: side === 'Beide Richtungen' ? undefined : side === 'Eingang',
         minCents: min.trim() ? cents(min) : undefined,
         maxCents: cents(max),
@@ -94,6 +113,57 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
               onChange={(e) => change(e.target.value)}
             />
           </label>
+          {!!conditions.length && (
+            <div className="segments">
+              <Button aria-pressed={!any} onClick={() => allowAny(false)}>
+                Alle Begriffe
+              </Button>
+              <Button aria-pressed={any} onClick={() => allowAny(true)}>
+                Einer genügt
+              </Button>
+            </div>
+          )}
+          {conditions.map((c, j) => (
+            <div className="condition-row" key={j}>
+              <select
+                aria-label={'Bedingung ' + (j + 1)}
+                value={c.op}
+                onChange={(e) => patch(j, { op: e.target.value as Condition['op'] })}
+              >
+                {Object.entries(operators).map(([v, n]) => (
+                  <option key={v} value={v}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+              <input
+                required
+                maxLength={120}
+                value={c.text}
+                placeholder="Text"
+                aria-label={'Suchbegriff ' + (j + 1)}
+                onChange={(e) => patch(j, { text: e.target.value })}
+              />
+              <Button
+                aria-label={'Bedingung ' + (j + 1) + ' entfernen'}
+                onClick={() => setConditions(conditions.filter((_, k) => j !== k))}
+              >
+                <Trash2 />
+              </Button>
+            </div>
+          ))}
+          <Button
+            disabled={conditions.length >= 8}
+            onClick={() => setConditions([...conditions, { op: 'contains', text: '' }])}
+          >
+            <Plus />
+            Bedingung hinzufügen
+          </Button>
+          {conditions.length > 0 && (
+            <small>
+              Ausschlüsse gelten immer. Richtung und Betragsgrenzen müssen ebenfalls passen.
+            </small>
+          )}
           <div className="pair">
             <label>
               Ab EUR (optional)
@@ -126,6 +196,7 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
           </small>
         </div>
       </div>
+      {value && <Route r={value} />}
       <div className="note">
         <b>Probelauf · {results.length} Treffer</b>
         {!value ? (

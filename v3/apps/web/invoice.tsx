@@ -1,3 +1,4 @@
+import { lineLabel } from '../../packages/invoices/ledger.ts'
 import { useState } from 'react'
 import { Button, download } from '../../packages/ui/index.tsx'
 import { today, cents, check, type State } from '../../packages/core/schema.ts'
@@ -10,8 +11,8 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
   const address = letter?.address ?? contact?.address
   const defaults: Record<string, string | number | undefined> = {
     number: i.number,
-    date: letter?.date ?? today(),
-    service: letter?.service,
+    date: letter?.date ?? i.slot?.date ?? today(),
+    service: letter?.service ?? i.slot?.date,
     street: paper?.address.street,
     zip: paper?.address.zip,
     city: paper?.address.city,
@@ -70,9 +71,9 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
                 land: 'DE',
               },
               positionen: i.lines?.map((l) => ({
-                bezeichnung: l.text,
+                bezeichnung: lineLabel(l),
                 menge: l.quantity,
-                einheit: 'C62',
+                einheit: l.measure ?? 'C62',
                 einzelpreis: l.unitCents / 100,
                 ustSatz: l.rate,
               })) ?? [

@@ -163,7 +163,7 @@ export function Integrations({
           </div>
           <h3>Lesen</h3>
           <p>
-            21 Werkzeuge für Berichte, Journal und offene Aufgaben. Je nach Client können Geschäftsdaten
+            24 Werkzeuge für Berichte, Journal und offene Aufgaben. Je nach Client können Geschäftsdaten
             an den KI-Anbieter gelangen.
           </p>
           <details>
@@ -176,6 +176,9 @@ export function Integrations({
               'Welche Bankumsätze haben laut suggest_bank_matches einen Beleg mit passender Rechnungsnummer und einen Kontovorschlag?',
               'Zeige mit get_annual_review die nächsten Schritte für den Jahresabschluss.',
               'Prüfe mit suggest_bank_matches, welche Umsätze eindeutig passen und welche Konten sich aus früheren Buchungen ergeben.',
+              'Zeige mit list_articles alle aktiven Artikel und Vorlagen. Prüfe die offenen Felder vor einem Rechnungsentwurf.',
+              'Welche Serientermine sind laut list_invoice_series fällig?',
+              'Zeige mit list_partner_balances die größten offenen Forderungen.',
               'Vergleiche mit list_scenarios die Planbestände und nenne Monate unter dem Mindestbestand.',
               'Zeige mir mit list_contacts die aktiven Lieferanten.',
               'Liste mit list_assets die geplanten und gebuchten Abschreibungen auf.',

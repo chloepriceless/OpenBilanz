@@ -1,3 +1,5 @@
+import { invoiceDates } from '../../packages/invoices/plans.ts'
+import { partnerReport } from '../../packages/reporting/partners.ts'
 import { projection } from '../../packages/reporting/plan.ts'
 import { answer, askSchema } from '../../packages/reporting/assistant.ts'
 import { workload } from '../../packages/reporting/tasks.ts'
@@ -112,6 +114,33 @@ export function tools(store: Store, actor: Actor) {
     annualReview
   )
   const slice = page.pick({ offset: true, limit: true })
+  query(
+    'list_articles',
+    'Aktive Artikel und Freitextvorlagen. unitCents ist der Nettoverkaufspreis. Platzhalter und fehlende Felder vor dem Entwurf ausfüllen.',
+    slice,
+    (s, p) => s.articles.filter((a) => !a.archived).slice(p.offset, p.offset + p.limit)
+  )
+  query(
+    'list_invoice_series',
+    'Rechnungsserien mit Terminstatus und Bruttobetrag in EUR-Cent.',
+    slice,
+    (s, p) =>
+      s.invoicePlans.slice(p.offset, p.offset + p.limit).map((plan) => ({
+        id: plan.id,
+        name: plan.name,
+        cents: plan.template.cents,
+        dates: invoiceDates(s, plan),
+      }))
+  )
+  query(
+    'list_partner_balances',
+    'Offene und überfällige Forderungen und Verbindlichkeiten je Geschäftspartner in EUR-Cent, ohne Adressen und Notizen.',
+    slice,
+    (s, p) =>
+      partnerReport(s)
+        .slice(p.offset, p.offset + p.limit)
+        .map(({ rows, ...summary }) => summary)
+  )
   query('list_contacts', 'Aktive Kontakte ohne Anschriften, Kontaktdaten oder Notizen', slice, (s, p) =>
     s.contacts
       .filter((c) => !c.archived)

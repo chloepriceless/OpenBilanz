@@ -33,6 +33,7 @@ export function Form({
   const [selected, setSelected] = useState(partner?.id ?? '')
   const active = s.contacts.filter((c) => !c.archived)
   const chosen = active.find((c) => c.id === selected)
+  const [importing, showImport] = useState(false)
   const [lines, setLines] = useState<ReturnType<typeof newLine>[]>([])
   const [income, setIncome] = useState(row?.incoming ?? false)
   const [files, setFiles] = useState<File[]>([]),
@@ -84,6 +85,7 @@ export function Form({
       ? '4000'
       : (hint?.account ?? '6815')
   async function send(f: Record<string, string>) {
+    if (importing) return
     setBusy(true)
     setError('')
     try {
@@ -104,7 +106,10 @@ export function Form({
           break
         case 'Rechnung': {
           const result = parseLines(lines)
-          check(!lines.length || result, 'Bitte alle Positionen und Mengen prüfen.')
+          check(
+            !lines.length || result,
+            'Bitte Platzhalter ersetzen und alle Positionen und Mengen prüfen.'
+          )
           await save({
             type: 'invoice',
             payload: {
@@ -290,7 +295,14 @@ export function Form({
           {!chosen && input('customer', 'Geschäftspartner')}
           {input('number', 'Rechnungsnummer (optional)', '', 'text', false)}
           {input('text', 'Leistung oder Referenz')}
-          <LineEditor lines={lines} change={setLines} />
+          <LineEditor
+            s={s}
+            cart={importing}
+            show={showImport}
+            outgoing={(watch('direction') ?? (partner?.kind === 'Lieferant' ? 'in' : 'out')) === 'out'}
+            lines={lines}
+            change={setLines}
+          />
           {!lines.length && price()}
           {input('date', 'Fällig am', today(), 'date')}
           <p>Erfasst einen offenen Posten. Es wird keine Rechnung versandt oder verbucht.</p>
@@ -379,7 +391,7 @@ export function Form({
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      <Button className="primary" type="submit" disabled={busy}>
+      <Button className="primary" type="submit" disabled={busy || importing}>
         {busy
           ? 'Verarbeitung …'
           : ['Beleg', 'Position'].includes(kind)
