@@ -13,6 +13,8 @@
 set -eu
 
 PYODIDE_VERSION="0.29.4"
+# GitHub Release-Asset pyodide-0.29.4.tar.bz2 (Vollversion, nicht core).
+PYODIDE_SHA256="10a44a5f851396bbd7bce73ebae7168aced12fed004dd9c3f92fa59f8887cfa6"
 ARELLE_VERSION="2.41.0"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,16 +34,21 @@ else
   TARBALL="pyodide-$PYODIDE_VERSION.tar.bz2"
   URL="https://github.com/pyodide/pyodide/releases/download/$PYODIDE_VERSION/$TARBALL"
   echo "  Lade Pyodide $PYODIDE_VERSION (mehrere hundert MB) ..."
-  curl -L --fail -o "/tmp/$TARBALL" "$URL"
-  # Plausibilitaetspruefung: muss ein bzip2-Archiv sein (Magic 'BZh').
-  if [ "$(head -c3 "/tmp/$TARBALL" 2>/dev/null)" != "BZh" ]; then
-    echo "  FEHLER: Pyodide-Download ist kein gueltiges bzip2-Archiv." >&2
-    rm -f "/tmp/$TARBALL"; exit 1
-  fi
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "$TMP_DIR"' EXIT
+  curl -L --fail -o "$TMP_DIR/$TARBALL" "$URL"
+  python3 - "$TMP_DIR/$TARBALL" "$PYODIDE_SHA256" <<'PYHASH'
+import hashlib, sys
+digest = hashlib.sha256()
+with open(sys.argv[1], 'rb') as archive:
+    for block in iter(lambda: archive.read(1024 * 1024), b''):
+        digest.update(block)
+if digest.hexdigest() != sys.argv[2]:
+    sys.exit('  FEHLER: SHA-256 des Pyodide-Downloads stimmt nicht.')
+PYHASH
   echo "  Entpacke ..."
-  tar -xjf "/tmp/$TARBALL" -C /tmp
-  cp -r /tmp/pyodide/. "$PYODIDE_DIR/"
-  rm -rf "/tmp/$TARBALL" /tmp/pyodide
+  tar -xjf "$TMP_DIR/$TARBALL" -C "$TMP_DIR"
+  cp -r "$TMP_DIR/pyodide/." "$PYODIDE_DIR/"
   echo "  Pyodide -> public/pyodide/"
 fi
 echo ""

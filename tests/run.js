@@ -3479,6 +3479,42 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
       eq(snap.abschluesse.length, 2, 'Voll-Backup enthält beide Abschlüsse (verlustfrei sicherbar)');
     });
   });
+  test('IDB: Zurücksetzen leert nur den gewählten Mandanten und behält den Index', async function () {
+    await frischeIDB({unternehmen:{name:'Firma 1'},abschluesse:[{id:'alt'}]});
+    await StoreIDB.speichereUnternehmen({name:'Firma 2'},'zwei');
+    await StoreIDB.speichereAbschluss({id:'neu'},'zwei');
+    await StoreIDB.leereMandant('standard');
+    eq((await StoreIDB.listeMandanten()).length,2);
+    eq(await StoreIDB.ladeUnternehmen('standard'),null);
+    eq((await StoreIDB.listeAbschluesse('standard')).length,0);
+    eq((await StoreIDB.ladeUnternehmen('zwei')).name,'Firma 2');
+    eq((await StoreIDB.listeAbschluesse('zwei'))[0].id,'neu');
+    ok((await StoreIDB.backupStatus()).aenderungen > 0);
+  });
+
+  test('IDB: verschlüsseltes Vollbackup behält Mandantennamen und leere Mandanten', async function () {
+    await frischeIDB({unternehmen:{name:'Firma 1'},abschluesse:[{id:'a'}]});
+    await StoreIDB.speichereMandant({id:'zwei',name:'Zweite Firma'});
+    var snap = await StoreIDB.leseSnapshot();
+    var bytes = await OBZ.packen(snap,'Test');
+    await StoreIDB.schreibeSnapshot(await OBZ.entpacken(bytes, function () {return 'Test';}));
+    assertNeu.deepEqual(await StoreIDB.leseSnapshot(),snap);
+    var nurIndex = {mandanten:snap.mandanten,unternehmen:[],abschluesse:[]};
+    await StoreIDB.schreibeSnapshot(nurIndex);
+    assertNeu.deepEqual(await StoreIDB.listeMandanten(),snap.mandanten);
+  });
+
+  test('IDB: ungültige Sicherung und doppelte IDs lassen den Bestand unverändert', async function () {
+    await frischeIDB({unternehmen:{name:'Unverändert'},abschluesse:[{id:'original'}]});
+    var vorher = await StoreIDB.leseSnapshot();
+    for (var defekt of [{}, {unternehmen:null,abschluesse:[{id:'b'},{}]},
+      {unternehmen:[],abschluesse:[{id:'a'},{id:'a',mandantId:'b'}]},
+      {unternehmen:[{mandantId:'a'},{mandantId:'a'}],abschluesse:[]}]) {
+      await assertNeu.rejects(StoreIDB.schreibeSnapshot(defekt));
+      assertNeu.deepEqual(await StoreIDB.leseSnapshot(),vorher);
+    }
+    await assertNeu.rejects(OBZ.entpacken(Buffer.from('{"format":"obz","snapshot":{}}')));
+  });
 })();
 
 /* ---- Unterschriften-PDF (AcroForm via pdf-lib, optional) -------------- */
@@ -3749,6 +3785,119 @@ test('SKR04Glossar.suche: Glossar-Logik mit und ohne Suchbegriff, Deckelung', fu
   var res = G.suche(konten, 'e', 2);
   eq(res.treffer.length, 2, 'max deckelt die Treffer');
   ok(res.gesamt >= res.treffer.length, 'gesamt >= angezeigte Treffer');
+});
+
+/* ---- Übersicht, Datenspeicherung und Journal ---- */
+var Journal = require('../public/shared/journal.js');
+var assertNeu = require('node:assert/strict');
+
+test('Journal: kombinierte Suche behält Originalindizes und Originaldaten', function () {
+  var b = [
+    { datum: '2026-03-01', text: 'Miete', betrag: 1500, soll: '6310', haben: '1800', fest: true },
+    { datum: '2026-04-02', text: 'Miete Büro', betrag: 1500, soll: '6310', haben: '1800', beleg: {name:'Beleg.pdf'} },
+    { datum: '2026-04-04', text: 'Miete', betrag: 1500, soll: '6310', haben: '1800' }
+  ];
+  var vorher = JSON.stringify(b);
+  assertNeu.deepEqual(Journal.filter(b, {suche:'BÜRO 1800 beleg.pdf 1.500,00', monat:'2026-04', status:'offen'}), [1]);
+  assertNeu.deepEqual(Journal.filter(b, {suche:'1500,00', status:'fest'}), [0]);
+  assertNeu.deepEqual(Journal.filter(b, {status:'ohneBeleg', monat:'2026-04'}), [2]);
+  assertNeu.deepEqual(Journal.filter(b, {monat:'2026-05'}), []);
+  eq(JSON.stringify(b), vorher);
+});
+
+test('Journal: Stornoansicht enthält beide Seiten, auch offene Gegenbuchungen', function () {
+  var b = [{id:'a',fest:true,storniert:true}, {id:'b'}, {id:'c',stornoVon:'a'}];
+  assertNeu.deepEqual(Journal.filter(b,{status:'storno'}),[0,2]);
+  assertNeu.deepEqual(Journal.filter(b,{status:'offen'}),[1,2]);
+  assertNeu.deepEqual(Journal.filter(b,{}),[0,1,2]);
+});
+
+test('Kurzinfo: zählt offene Sätze und liefert Meldezeiträume ohne Buchungsdetails', function () {
+  var a = {id:'x',buchungen:[
+    {datum:'2026-09-10',soll:'3837',text:'Privat',beleg:{name:'vertraulich.pdf'}},
+    {datum:'2026-09-12',haben:'3804',fest:true},
+    {datum:'2026-04-06',soll:'3835'},
+    {datum:'2026-11-07',soll:'1800'}
+  ]};
+  var k = Journal.kurzinfo(a);
+  eq(k.offen,3); eq(k.anzahl,4); eq(k.letzteBuchung,'2026-11-07');
+  assertNeu.deepEqual(k.ustSonderMonate,['2026-04','2026-09']);
+  ok(!/Privat|vertraulich|buchungen/.test(JSON.stringify(k)));
+  var u = {kleinunternehmer:'ja'};
+  assertNeu.deepEqual(Fristen.naechsteFristen(u,[a],'2026-10-04'),Fristen.naechsteFristen(u,[k],'2026-10-04'));
+  eq(Fristen.naechsteFristen(u,[k],'2026-10-04')[0].art,'ustva');
+  eq(Fristen.naechsteFristen(u,[k],'2026-12-04').length,0);
+});
+
+test('Fristen: Stammdaten ja/nein und alte boolesche Werte', function () {
+  ['nein',false,undefined].forEach(function (k) {
+    eq(Fristen.naechsteFristen({kleinunternehmer:k},[],'2026-10-01')[0].art,'ustva');
+  });
+  ['ja',true].forEach(function (k) {
+    eq(Fristen.naechsteFristen({kleinunternehmer:k},[],'2026-10-01').length,0);
+  });
+});
+
+test('Fristen: am Fälligkeitstag auch um 23:59 noch nicht überfällig', function () {
+  var f = Fristen.naechsteFristen({},[],new Date(2026,3,10,23,59))[0];
+  eq(f.restTage,0); eq(f.ampel,'gelb');
+  eq(Fristen.naechsteFristen({},[],new Date(2026,2,28,21))[0].restTage,13);
+});
+
+test('Datenstand: Buchungsdatum wird als lokaler Kalendertag gelesen', function () {
+  var p = HealthCheck.pruefe({},[],{letzteBuchung:'2026-10-21',heute:new Date(2026,9,21,23)});
+  eq(p[2].detail,'Heute gebucht.');
+  eq(HealthCheck.pruefe({},[],{letzteBuchung:'2026-10-22',heute:'2026-10-21'})[2].status,'achtung');
+});
+
+test('Währungsrechner: Tausenderbetrag und Dezimal-Kurs bleiben unterschieden', function () {
+  var o = Fx.eingabe('1.000,00','0.925','900');
+  eq(o.fwBetrag,1000); eq(o.kursStichtag,0.925);
+  eq(Fx.stichtagsbewertung(o).stichtagswertEur,925);
+  eq(Fx.eingabe('1.000','0,925','900.50').buchwertEur,900.5);
+  ['0','', '-2','0,9abc','Infinity','1.2.3','1,0.9'].forEach(function (k) {
+    eq(Fx.eingabe('100',k,'100'),null);
+  });
+  eq(Fx.eingabe('12,345','1','100'),null);
+});
+
+test('Serveradapter: HTTP-Fehler, Nicht-JSON und Prüflisten unterscheiden', async function () {
+  var adapter = require('../public/shared/store-adapter.js').FetchAdapter();
+  var original = global.fetch;
+  try {
+    global.fetch = async function () { return new Response('{"fehler":"voll"}',{status:507}); };
+    await assertNeu.rejects(adapter.speichereAbschluss({}), /voll/);
+    await assertNeu.rejects(adapter.erzeugeXBRL({}, {id:'x'}), /507/);
+    global.fetch = async function () { return new Response('kein JSON'); };
+    await assertNeu.rejects(adapter.ladeState(), /Serverantwort/);
+    global.fetch = async function () { return new Response('{"fehler":["Hinweis"],"ok":false}'); };
+    assertNeu.deepEqual((await adapter.validiere({}, {id:'x'})).fehler,['Hinweis']);
+    global.fetch = async function () { return new Response('{}',{status:404}); };
+    eq(await adapter.ladeAbschluss('fehlt'),null);
+    await assertNeu.rejects(adapter.speichereUnternehmen({}), /404/);
+  } finally { global.fetch = original; }
+});
+
+test('Offline-Start: alle lokalen Skripte und Styles sind in der Shell enthalten', function () {
+  var fs = require('node:fs'), path = require('node:path');
+  var ordner = path.join(__dirname,'..','public');
+  var html = fs.readFileSync(path.join(ordner,'index.html'),'utf8');
+  var sw = fs.readFileSync(path.join(ordner,'sw.js'),'utf8');
+  var shell = sw.slice(sw.indexOf('var SHELL'),sw.indexOf('];'));
+  var refs = Array.from(html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|png|webmanifest))"/g), function (m) { return m[1]; });
+  refs.concat(['assets/stadt.svg']).forEach(function (datei) {
+    ok(shell.includes("'./" + datei + "'"),datei + ' fehlt im Cache');
+  });
+  for (var m of shell.matchAll(/'\.\/([^']+)'/g)) ok(fs.existsSync(path.join(ordner,m[1])),m[1] + ' fehlt');
+});
+
+test('Arelle: Prozessabbruch und leere Ausgabe ergeben kein positives Urteil', function () {
+  var lauf = require('../lib/validate.js').bewerteLauf;
+  eq(lauf('',0).ok,null);
+  eq(lauf('[info] loaded',null,'SIGTERM').ok,null);
+  eq(lauf('Traceback',1).ok,null);
+  eq(lauf('[error] Fehler',1).ok,false);
+  eq(lauf('[info] validated in 5s',0).ok,true);
 });
 
 /* ---- Lauf ------------------------------------------------------------- */

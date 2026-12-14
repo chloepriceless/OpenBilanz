@@ -21,7 +21,7 @@ var app = require('../package.json').version;
 
 var commit = 'unbekannt';
 try {
-  commit = cp.execSync('git rev-parse --short HEAD',
+  commit = cp.execFileSync('git', ['describe', '--always', '--dirty=-lokal', '--exclude=*'],
     { cwd: path.join(__dirname, '..') }).toString().trim();
 } catch (e) {
   /* Kein Git-Checkout (z. B. aus einem ZIP entpackt) - Commit bleibt 'unbekannt'. */

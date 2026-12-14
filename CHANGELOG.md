@@ -11,6 +11,17 @@ nachvollziehbar, welcher Programmstand einen Abschluss erzeugt hat.
 
 ## [Unreleased]
 
+### Arbeitsstand 2.23.0-dev.0
+
+- Neue Startseite mit Kurztour, mobilen Menüs, Kontensuche, Fristen und direktem Einstieg ins Journal.
+- Journal nach Suchwort, Monat und Status filtern. Das Löschen offener Buchungen erfordert eine Bestätigung und wird protokolliert.
+- Währungsrechner mit manueller Kurseingabe und GuV-Vorschau.
+- Bei Speicherfehlern bleibt der Abschluss im Arbeitsspeicher. Erneutes Speichern und eine JSON-Kopie sind möglich.
+- Die Fristenberechnung berücksichtigt lokale Kalendertage, die Auswahl „ja/nein“ und relevante Buchungsmonate in beiden Betriebsarten.
+- Beim Zurücksetzen bleiben andere Mandanten erhalten. Sicherungen enthalten das Mandantenverzeichnis. Ungültige IDs werden vor dem Import abgewiesen.
+- Das Ziel für automatische Dateisicherungen gilt wie das Passwort nur für die aktuelle Sitzung.
+- Pyodide-Archiv vor dem Entpacken mit SHA-256 prüfen. Neuer Browsertest für beide Betriebsarten.
+
 ### Hinzugefügt
 - **Offene Buchungen bearbeiten** (GitHub #1): Nicht festgeschriebene Buchungen
   haben im Journal neben „löschen“ jetzt „bearbeiten“. Datum, Text, Soll-/Haben-Konto

@@ -122,7 +122,10 @@
         t.oncomplete = function () { resolve(ergebnis); };
         t.onerror    = function () { reject(t.error); };
         t.onabort    = function () { reject(t.error || new Error('Transaktion abgebrochen')); };
-        ergebnis = fn(t);
+        // Auch synchrone Fehler (z.B. DataError nach clear) müssen alle
+        // bereits eingereihten Schreiboperationen rückgängig machen.
+        try { ergebnis = fn(t); }
+        catch (e) { t.abort(); reject(e); }
       });
     });
   }
@@ -170,10 +173,10 @@
       }
     };
   }
-  function loescheMandant(id) {
+  function loescheMandant(id, indexBehalten) {
     var m = mid(id);
     return tx(['mandanten', 'unternehmen', 'abschluesse', 'meta'], 'readwrite', function (t) {
-      t.objectStore('mandanten').delete(m);
+      if (!indexBehalten) t.objectStore('mandanten').delete(m);
       t.objectStore('unternehmen').delete(m);
       var idx = t.objectStore('abschluesse').index('mandantId');
       idx.openKeyCursor(IDBKeyRange.only(m)).onsuccess = function (e) {
@@ -306,8 +309,25 @@
   /* Import: normalisiert JEDE Form (alte v1-Sicherung {unternehmen:obj,
    * abschluesse:[]} ODER v2) ueber die getestete Transform -> v2, dann atomar
    * alle Stores ersetzen. */
-  function schreibeSnapshot(snap) {
-    var v2 = Transform.migriere(snap || {});
+  async function schreibeSnapshot(snap) {
+    // Vor clear() prüfen. Doppelte Schlüssel würden mit put() still
+    // überschrieben, fehlende IDs können erst während des Imports auffallen.
+    function eindeutig(zeilen, feld, standard) {
+      var ids = new Set();
+      zeilen.forEach(function (z) {
+        var id = z && (z[feld] == null ? standard : z[feld]);
+        if (typeof id !== 'string' || !id.trim() || ids.has(id)) {
+          throw new Error('Fehlende oder doppelte ID in der Sicherung (' + feld + ').');
+        }
+        ids.add(id);
+      });
+    }
+    if (!snap || !Array.isArray(snap.abschluesse) ||
+        !Object.prototype.hasOwnProperty.call(snap, 'unternehmen')) throw new Error('Sicherung unvollständig.');
+    eindeutig(snap.abschluesse, 'id');
+    eindeutig(snap.mandanten || [], 'id');
+    if (Array.isArray(snap.unternehmen)) eindeutig(snap.unternehmen, 'mandantId', STD);
+    var v2 = Transform.migriere(snap);
     return tx(['unternehmen', 'abschluesse', 'mandanten', 'meta'], 'readwrite', function (t) {
       t.objectStore('unternehmen').clear();
       t.objectStore('abschluesse').clear();
@@ -346,6 +366,7 @@
     _resetCache: function () { dbPromise = null; },
     listeMandanten: listeMandanten, speichereMandant: speichereMandant,
     loescheMandant: loescheMandant,
+    leereMandant: function (id) { return loescheMandant(id, true); },
     ladeUnternehmen: ladeUnternehmen, speichereUnternehmen: speichereUnternehmen,
     loescheUnternehmen: loescheUnternehmen,
     listeAbschluesse: listeAbschluesse, ladeAbschluss: ladeAbschluss,

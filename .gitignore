@@ -35,3 +35,6 @@ test-backup/
 
 # GPL-Quelldatei (ERPNext SKR04) - nur Build-Input, nicht distribuieren
 tools/skr04-erpnext-source.json
+
+# Lokale Anwendungspakete (ohne Nutzerdaten)
+dist/OpenBilanz-*.zip

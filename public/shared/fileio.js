@@ -9,7 +9,7 @@
  *   Download-Fallback (Firefox/Safari): klassischer Datei-Download bzw.
  *     <input type=file> beim Import.
  *
- * Das gespeicherte Handle haelt der Aufrufer (in IndexedDB/meta). Berechtigungen
+ * Das Handle haelt der Aufrufer nur fuer diese Sitzung. Berechtigungen
  * werden pro Sitzung neu geprueft (queryPermission/requestPermission).
  * ========================================================================= */
 (function (root, factory) {

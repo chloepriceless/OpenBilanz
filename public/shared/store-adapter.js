@@ -43,17 +43,19 @@
 
   function jfetch(p, opt) {
     return fetch(p, opt).then(function (r) {
-      return r.json().then(function (j) { return j; }, function () { return {}; });
+      if (r.status === 404 && p.indexOf('/api/abschluss?') === 0 && !opt) return null;
+      return r.json().then(function (j) {
+        if (!r.ok || !j || typeof j.fehler === 'string') {
+          throw new Error((j && j.fehler) || 'Serverfehler (HTTP ' + r.status + ')');
+        }
+        return j;
+      }, function () { throw new Error('Ungültige Serverantwort (HTTP ' + r.status + ')'); });
     });
-  }
-  function kurzinfo(a) {
-    return { id: a.id, art: a.art, bezeichnung: a.bezeichnung, stichtag: a.stichtag,
-             groessenklasse: a.groessenklasse, status: a.status };
   }
   /* mandantId -> dateisicherer/URL-tauglicher Schluessel (analog lib/store.js). */
   function sicher(id) {
     var s = String(id == null ? '' : id).replace(/[^A-Za-z0-9_.\-]/g, '_');
-    return s || STD;
+    return !s || /^\.+$/.test(s) ? STD : s;
   }
 
   /* ---- Selbst-Hosting-Modus: spricht die Node-JSON-API an -------------- */
@@ -88,19 +90,20 @@
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
       },
       loescheAbschluss: function (id) {
-        return fetch('/api/abschluss?id=' + encodeURIComponent(id) + '&' + mq(), { method: 'DELETE' })
-          .then(function (r) { return r.json(); })
+        return jfetch('/api/abschluss?id=' + encodeURIComponent(id) + '&' + mq(), { method: 'DELETE' })
           .then(function (r) { return !!r.geloescht; });
       },
       loescheUnternehmen: function () {
-        return fetch('/api/unternehmen?' + mq(), { method: 'DELETE' })
-          .then(function (r) { return r.json(); })
+        return jfetch('/api/unternehmen?' + mq(), { method: 'DELETE' })
           .then(function (r) { return !!r.geloescht; });
       },
       erzeugeXBRL: function (un, ab, form) {
         var q = '/api/xbrl?id=' + encodeURIComponent(ab.id) +
                 (form === 'instanz' ? '&form=instanz' : '') + '&' + mq();
-        return fetch(q).then(function (r) { return r.text(); }).then(function (xml) {
+        return fetch(q).then(function (r) {
+          if (!r.ok) throw new Error('E-Bilanz konnte nicht erzeugt werden (HTTP ' + r.status + ')');
+          return r.text();
+        }).then(function (xml) {
           return { xml: xml, warnungen: [],
             dateiname: (form === 'instanz' ? 'xbrl-instanz_' : 'ebilanz_') + ab.id + '.xml' };
         });
@@ -139,7 +142,7 @@
         ]).then(function (r) {
           return {
             unternehmen: r[0] || null,
-            abschluesse: (r[1] || []).map(kurzinfo),
+            abschluesse: (r[1] || []).map(root.Journal.kurzinfo),
             mandanten: r[2] || [],
             aktiverMandant: aktiv
           };
@@ -150,6 +153,7 @@
       speichereAbschluss: function (o) { return S.speichereAbschluss(o, aktiv); },
       loescheAbschluss: function (id) { return S.loescheAbschluss(id, aktiv); },
       loescheUnternehmen: function () { return S.loescheUnternehmen(aktiv); },
+      leereMandant: function () { return S.leereMandant(aktiv); },
       erzeugeXBRL: function (un, ab, form) {
         var r = (form === 'instanz') ? root.Xbrl.erzeugeXBRL(un || {}, ab)
                                      : root.Xbrl.erzeugeEBilanz(un || {}, ab);

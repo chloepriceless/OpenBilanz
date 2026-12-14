@@ -18,12 +18,13 @@
   'use strict';
 
   function tageZwischen(a, b) {
-    return Math.round((a.getTime() - b.getTime()) / 86400000);
+    function tag(d) { return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); }
+    return (tag(a) - tag(b)) / 86400000;
   }
   function parse(d) {
     if (!d) return null;
     if (d instanceof Date) return isNaN(d.getTime()) ? null : d;
-    var p = new Date(String(d));
+    var p = new Date(String(d) + (/^\d{4}-\d{2}-\d{2}$/.test(d) ? 'T00:00:00' : ''));
     return isNaN(p.getTime()) ? null : p;
   }
 
@@ -43,7 +44,7 @@
       titel: 'Stammdaten',
       status: fehlend.length ? 'achtung' : 'ok',
       detail: fehlend.length
-        ? 'Es fehlen: ' + fehlend.join(', ') + '. (Reiter „Unternehmensdaten")'
+        ? 'Es fehlen ' + fehlend.join(', ') + '.'
         : 'Pflichtfelder gesetzt.'
     });
 
@@ -53,7 +54,7 @@
       titel: 'Abschlüsse',
       status: abs.length ? 'ok' : 'info',
       detail: abs.length
-        ? abs.length + ' Abschluss/Abschlüsse vorhanden.'
+        ? abs.length + (abs.length === 1 ? ' Abschluss vorhanden.' : ' Abschlüsse vorhanden.')
         : 'Noch kein Abschluss angelegt - mit der Eröffnungsbilanz beginnen.'
     });
 
@@ -64,10 +65,9 @@
         var tage = tageZwischen(heute, lb);
         liste.push({
           titel: 'Letzte Buchung',
-          status: tage > 90 ? 'achtung' : 'ok',
-          detail: tage <= 0
-            ? 'Heute gebucht.'
-            : tage + ' Tage her' + (tage > 90 ? ' - aktuell halten' : '') + '.'
+          status: tage < 0 || tage > 90 ? 'achtung' : 'ok',
+          detail: tage < 0 ? 'Buchungsdatum liegt in der Zukunft.' :
+            tage === 0 ? 'Heute gebucht.' : tage === 1 ? 'Gestern gebucht.' : 'Vor ' + tage + ' Tagen gebucht.'
         });
       }
     }
@@ -81,7 +81,7 @@
           liste.push({
             titel: 'Letztes Backup',
             status: bTage > 30 ? 'achtung' : 'ok',
-            detail: 'Vor ' + bTage + ' Tagen gesichert' +
+            detail: bTage === 0 ? 'Heute gesichert.' : bTage === 1 ? 'Gestern gesichert.' : 'Vor ' + bTage + ' Tagen gesichert' +
               (bTage > 30 ? ' - jetzt sichern empfohlen' : '') + '.'
           });
         }

@@ -66,16 +66,26 @@ function getNested(obj, pfad) {
 }
 
 /* ---- Dialog ------------------------------------------------------------ */
+var dialogFokus;
 function dialog(html) {
+  if (document.getElementById('dialog').hidden) dialogFokus = document.activeElement;
+  document.getElementById('app').inert = true;
   var box = document.getElementById('dialogBox');
   box.innerHTML = html;
+  var titel = box.querySelector('h2,h3');
+  box.setAttribute('aria-label', titel ? titel.textContent : 'OpenBilanz');
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-modal', 'true');
   document.getElementById('dialog').hidden = false;
   var fokus = box.querySelector('input, select, textarea, button');
   if (fokus) { try { fokus.focus(); } catch (e) {} }
 }
-function dialogZu() { document.getElementById('dialog').hidden = true; }
+function dialogZu() {
+  document.getElementById('dialog').hidden = true;
+  document.getElementById('app').inert = false;
+  if (dialogFokus && dialogFokus.isConnected) dialogFokus.focus({preventScroll:true});
+  dialogFokus = null;
+}
 
 /* ---- Barrierefreiheit (WCAG 2.1/2.2) ---------------------------------- */
 /* Klickbare Nicht-Button-Elemente (Span-Buttons, Nav, Kacheln) per Tastatur
@@ -89,14 +99,7 @@ function barrierefrei() {
     if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
   }
 }
-/* ---- Onboarding-Tour (3 Schritte beim ersten Start) ------------------- */
-function zeigeOnboardingGesucht() {
-  try { return !localStorage.getItem('ob.onboarding'); }
-  catch (e) { return true; }
-}
-function markiereOnboardingGesehen() {
-  try { localStorage.setItem('ob.onboarding', '1'); } catch (e) {}
-}
+/* ---- Optionale Kurztour ------------------- */
 function zeigeOnboarding(fertig) {
   var schritte = [
     {
@@ -113,8 +116,8 @@ function zeigeOnboarding(fertig) {
     {
       titel: '2. Festschreiben + Prüfkette',
       text: 'Buchungen lassen sich <b>festschreiben</b> (§ 146 AO) — danach unveränderlich, ' +
-        'Korrektur nur per Stornobuchung. Die <b>Prüfkette</b> (SHA-256) erkennt jede ' +
-        'nachträgliche Manipulation.'
+        'Korrektur nur per Stornobuchung. Die <b>Prüfkette</b> (SHA-256) hilft, ' +
+        'nachträgliche Änderungen zu erkennen.'
     },
     {
       titel: '3. Befehlssuche Cmd/Ctrl+K',
@@ -139,7 +142,6 @@ function zeigeOnboarding(fertig) {
     );
     document.getElementById('obWeiter').onclick = function () {
       if (letzter) {
-        markiereOnboardingGesehen();
         dialogZu();
         if (fertig) fertig();
       } else {
@@ -149,7 +151,6 @@ function zeigeOnboarding(fertig) {
     var z = document.getElementById('obZurueck');
     if (z) z.onclick = function () { idx--; rendere(); };
     document.getElementById('obSkip').onclick = function () {
-      markiereOnboardingGesehen();
       dialogZu();
       if (fertig) fertig();
     };
@@ -181,12 +182,20 @@ function installMausrad() {
  * schließt einen offenen Dialog, Cmd/Ctrl+K öffnet die Befehlssuche. */
 function installTastatur() {
   document.addEventListener('keydown', function (e) {
+    if (!document.getElementById('dialog').hidden && e.key !== 'Escape') return;
+    if (speicherungLaeuft || mandantLaedt) return;
     if (e.key === 'Escape') {
+      if (document.getElementById('sidebar').classList.contains('sichtbar')) { menue(false); return; }
       var dlg = document.getElementById('dialog');
-      if (dlg && !dlg.hidden) { dialogZu(); return; }
+      if (dlg && !dlg.hidden) {
+        var zurueck = dlg.querySelector('#bearbeiten');
+        if (zurueck) zurueck.click(); else dialogZu();
+        return;
+      }
     }
     if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
       e.preventDefault();
+      menue(false);
       oeffneCommandPalette();
       return;
     }
@@ -225,6 +234,7 @@ function commandPaletteEintraege() {
   add('Anlagenverzeichnis', 'Stammdaten · AfA', function () { setView('anlagen'); }, 'Reiter');
   add('Verfahrensdokumentation', 'GoBD', function () { setView('verfahrensdoku'); }, 'Reiter');
   add('Fristen und Pflichten', '§ 264, § 325 HGB', function () { setView('fristen'); }, 'Hilfe');
+  add('Währungsrechner', 'Fremdwährung am Stichtag', function () { setView('fx'); }, 'Hilfe');
   add('Buchungshilfe', 'SKR04-Beispiele', function () { setView('hilfe'); }, 'Hilfe');
   add('Glossar', 'HGB, Steuer, E-Bilanz', function () { setView('glossar'); }, 'Hilfe');
   add('Gesellschafterbeschlüsse', 'GmbHG', function () { setView('beschluesse'); }, 'Hilfe');
@@ -250,7 +260,7 @@ function commandPaletteEintraege() {
     if (S.aktiv && S.aktiv.id === a.id) return;
     var t = a.art === 'EROEFFNUNGSBILANZ' ? 'Eröffnungsbilanz öffnen' : 'Jahresabschluss öffnen';
     add(a.bezeichnung || a.stichtag || a.id, t,
-        function () { mitSpeichern(function () { oeffneAbschluss(a.id); }); },
+        function () { oeffneAbschluss(a.id); },
         'Abschluss');
   });
   add('Neuer Abschluss', 'Eröffnungsbilanz oder Jahresabschluss anlegen',
@@ -260,7 +270,13 @@ function commandPaletteEintraege() {
     SKR04.alleKonten().forEach(function (k) {
       if (!k || !k.nr) return;
       add(k.nr + ' ' + (k.name || ''), 'SKR04 · ' + (k.seite || ''),
-          function () { setView('hilfe'); }, 'Konto');
+          function () {
+            setView('hilfe');
+            var suche = document.getElementById('hilfeKontoSuche');
+            suche.value = k.nr;
+            suche.dispatchEvent(new Event('input'));
+            suche.focus();
+          }, 'Konto');
     });
   }
   if (typeof GLOSSAR !== 'undefined' && GLOSSAR.length) {
@@ -299,7 +315,7 @@ function oeffneCommandPalette() {
       '<div id="palListe" class="pal-liste">' + lines + '</div>';
     document.querySelectorAll('.pal-item').forEach(function (el, i) {
       el.onmouseenter = function () { setzeAktiv(i); };
-      el.onclick = function () { waehleAktuellen(); };
+      el.onclick = function () { aktiverIndex = i; waehleAktuellen(); };
     });
   }
   function setzeAktiv(i) {
@@ -314,7 +330,7 @@ function oeffneCommandPalette() {
     var sel = lastTreffer[aktiverIndex];
     if (!sel) return;
     dialogZu();
-    try { sel.aktion(); } catch (e) {}
+    mitSpeichern(sel.aktion);
   }
 
   dialog(
@@ -342,14 +358,24 @@ function oeffneCommandPalette() {
 
 /* ---- Start ------------------------------------------------------------- */
 function boot() {
-  installTastatur();
-  installMausrad();
   // Sichtbare Versionsanzeige in der Seitenleiste (Deploy-Verifikation).
   var vEl = document.getElementById('appVersion');
   if (vEl && typeof Version !== 'undefined') {
     vEl.textContent = 'v' + Version.app + ' (' + Version.commit + ')';
   }
-  Store.ladeState().then(function (st) {
+  var laden = Store.ladeState().then(function (st) {
+    // Sicherungen können nur benannte Mandanten enthalten. Die Auswahl im
+    // Menü muss dann zum tatsächlich geladenen Datenbestand passen.
+    if (!st.unternehmen && !(st.abschluesse || []).length && st.mandanten && st.mandanten.length &&
+        !st.mandanten.some(function (m) { return m.id === Store.getMandant(); })) {
+      Store.setMandant(st.mandanten[0].id);
+      return Store.ladeState();
+    }
+    return st;
+  }).then(function (st) {
+    S.aktiv = S.vorjahr = S.vorjahrLaedt = null;
+    abschlussGeaendert = false;
+    document.getElementById('ungespeichert').hidden = true;
     S.unternehmen = st.unternehmen;
     S.abschluesse = st.abschluesse || [];
     S.mandanten = st.mandanten || [];
@@ -357,27 +383,22 @@ function boot() {
     renderNav();
     initBackupUI();
     if (pruefeDemoLink()) return;          // Deep-Link ?demo öffnet das Demo-Portal
-    if (!S.unternehmen) {
-      // Erster Start ohne Daten -> Onboarding-Tour, dann Stammdaten
-      if (zeigeOnboardingGesucht()) {
-        zeigeOnboarding(function () { setView('stammdaten'); });
-      } else {
-        setView('stammdaten');
-      }
-    } else {
-      setView('start');
-    }
+    setView('start');
     pruefeMigrationHinweis();   // Welle 7: nach v1->v2-IDB-Migration einmalig Backup empfehlen
   }).catch(function (e) {
     // Startfehler (z.B. IndexedDB nicht öffenbar / Schema-Blockade) sichtbar machen
     // statt mit leerer Seite stehenzubleiben.
     fehlerToast('Daten konnten beim Start nicht geladen werden: ' + ((e && e.message) || e));
-    setView('start');
+    document.getElementById('main').innerHTML = '<section class="karte" role="alert">' +
+      '<h1>Daten konnten nicht geladen werden</h1><p>Prüfe den Speicherzugriff und versuche es erneut.</p>' +
+      '<button class="btn" id="nochmal">Erneut laden</button></section>';
+    document.getElementById('nochmal').onclick = function () { location.reload(); };
   });
   if (Store.modus === 'website' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
   ladeRechtlicheLinks();
+  return laden;
 }
 
 /* Deep-Link-Einstieg fürs Demo-Portal: Wird die App mit ?demo geöffnet (über
@@ -396,7 +417,7 @@ function pruefeDemoLink() {
   }
   // Nur im Website-Modus: stiller Import in die Browser-Datenbank.
   if (!Store.schreibeSnapshot) { setView('start'); return true; }
-  if (S.unternehmen || S.abschluesse.length) {
+  if (S.unternehmen || S.abschluesse.length || S.mandanten.length) {
     setView('start');
     hinweisToast('Es liegen bereits Daten vor — die Demo wurde nicht geladen.');
     return true;
@@ -440,6 +461,8 @@ function ladeRechtlicheLinks() {
 function renderNav() {
   document.getElementById('firmaName').textContent =
     (S.unternehmen && S.unternehmen.name) || 'Keine Firma';
+  var nav = document.getElementById('nav');
+  var scroll = nav.scrollTop;
   var n = [];
   var mList = S.mandanten || [];
   var mOpts = mList.length
@@ -451,18 +474,16 @@ function renderNav() {
   n.push('<div class="nav-grp">Mandant</div>');
   n.push('<div class="nav-mandant" style="display:flex;gap:6px;padding:2px 10px 8px">' +
     '<select id="mandantWahl" style="flex:1;min-width:0" ' +
-    'title="Aktiven Mandanten wählen (Alt+1..9)">' + mOpts + '</select>' +
+    'aria-label="Mandant" title="Aktiven Mandanten wählen (Alt+1..9)">' + mOpts + '</select>' +
     '<button class="btn" id="mandantNeu" style="padding:2px 10px" ' +
     'title="Neuen Mandanten anlegen">+</button></div>');
-  n.push('<div class="nav-grp">Übersicht</div>');
-  n.push(navItem('start', '⌂', 'Startseite'));
+  n.push(navItem('start', 'Startseite'));
   n.push('<div class="nav-grp">Bilanzen &amp; Abschlüsse</div>');
   if (!S.abschluesse.length) n.push('<div class="nav-sub">noch keine vorhanden</div>');
   S.abschluesse.forEach(function (a) {
-    var ic = a.art === 'EROEFFNUNGSBILANZ' ? '◈' : '▤';
     var offen = S.aktiv && S.aktiv.id === a.id;
-    n.push('<div class="nav-item' + (offen ? ' aktiv' : '') + '" data-oeffne="' + a.id + '">' +
-           '<span class="ic">' + ic + '</span><span>' + esc(a.bezeichnung || a.stichtag) + '</span></div>');
+    n.push('<div class="nav-item' + (offen ? ' aktiv' : '') + '" data-oeffne="' + esc(a.id) + '">' +
+           symbol('abschluss') + '<span>' + esc(a.bezeichnung || a.stichtag) + '</span></div>');
     if (offen) {
       var istEB = a.art === 'EROEFFNUNGSBILANZ';
       n.push(navUnter('editor', istEB ? 'Bilanz' : 'Bilanz &amp; GuV'));
@@ -477,31 +498,36 @@ function renderNav() {
       n.push(navUnter('druck', 'Druckansicht'));
     }
   });
-  n.push('<div class="nav-item" data-akt="neu"><span class="ic">+</span><span>Neuer Abschluss</span></div>');
+  n.push('<div class="nav-item" data-akt="neu">' + symbol('neu') + '<span>Neuer Abschluss</span></div>');
   n.push('<div class="nav-grp">Stammdaten</div>');
-  n.push(navItem('stammdaten', '⌂', 'Unternehmensdaten'));
-  n.push(navItem('kunden', '☺', 'Kunden'));
-  n.push(navItem('anlagen', '▦', 'Anlagenverzeichnis'));
-  n.push(navItem('verfahrensdoku', '✎', 'Verfahrensdokumentation'));
+  n.push(navItem('stammdaten', 'Unternehmensdaten'));
+  n.push(navItem('kunden', 'Kunden'));
+  n.push(navItem('anlagen', 'Anlagenverzeichnis'));
+  n.push(navItem('verfahrensdoku', 'Verfahrensdokumentation'));
   n.push('<div class="nav-grp">Hilfe</div>');
-  n.push(navItem('fristen', '⚠', 'Fristen &amp; Pflichten'));
-  n.push(navItem('hilfe', '?', 'Buchungshilfe'));
-  n.push(navItem('glossar', '≡', 'Glossar'));
-  n.push(navItem('beschluesse', '§', 'Gesellschafterbeschlüsse'));
-  document.getElementById('nav').innerHTML = n.join('');
+  n.push(navItem('fristen', 'Fristen &amp; Pflichten'));
+  n.push(navItem('hilfe', 'Buchungshilfe'));
+  n.push(navItem('glossar', 'Glossar'));
+  n.push(navItem('beschluesse', 'Gesellschafterbeschlüsse'));
+  n.push(navItem('fx', 'Währungsrechner'));
+  nav.innerHTML = n.join('');
+  nav.scrollTop = scroll;
+  var seite = nav.querySelector('[data-view].aktiv, .nav-unter.aktiv');
+  if (seite) seite.setAttribute('aria-current', 'page');
 
   var mw = document.getElementById('mandantWahl');
   if (mw) mw.onchange = function () { mandantWechseln(mw.value); };
   var mn = document.getElementById('mandantNeu');
-  if (mn) mn.onclick = dialogNeuerMandant;
+  if (mn) mn.onclick = function () { menue(false); mitSpeichern(dialogNeuerMandant); };
 
   document.querySelectorAll('#nav .nav-item, #nav .nav-unter').forEach(function (el) {
     el.onclick = function () {
+      menue(false);
       if (el.dataset.oeffne) {
-        if (S.aktiv && S.aktiv.id === el.dataset.oeffne) return setView('editor');
+        if (S.aktiv && S.aktiv.id === el.dataset.oeffne) return mitSpeichern(function () { setView('editor'); });
         return mitSpeichern(function () { oeffneAbschluss(el.dataset.oeffne); });
       }
-      if (el.dataset.akt === 'neu') return dialogNeuerAbschluss();
+      if (el.dataset.akt === 'neu') return mitSpeichern(function () { dialogNeuerAbschluss(); });
       if (el.dataset.sub)  return mitSpeichern(function () { setView(el.dataset.sub); });
       if (el.dataset.view) return mitSpeichern(function () { setView(el.dataset.view); });
     };
@@ -513,23 +539,34 @@ function navUnter(view, label) {
          '" data-sub="' + view + '">' + label + '</div>';
 }
 /* ---- Mandanten-Wechsel/-Anlegen (Welle 7) ---------------------------- */
-function ladeMandantState(fallbackId, zielView) {
-  return Store.ladeState().then(function (st) {
-    S.unternehmen = st.unternehmen;
-    S.abschluesse = st.abschluesse || [];
-    S.mandanten = st.mandanten || S.mandanten;
-    S.aktiverMandant = st.aktiverMandant || fallbackId;
+var mandantLaedt = false;
+async function ladeMandantState(id, zielView) {
+  if (mandantLaedt) return;
+  mandantLaedt = true;
+  var app = document.getElementById('app');
+  app.inert = true;
+  Store.setMandant(id);
+  var st;
+  try {
+    st = await Store.ladeState();
+  } catch (e) {
+    Store.setMandant(S.aktiverMandant);
     renderNav();
-    setView(zielView || (S.unternehmen ? 'start' : 'stammdaten'));
-  });
+    throw e;
+  } finally {
+    mandantLaedt = false;
+    app.inert = false;
+  }
+  S.aktiv = S.vorjahr = S.vorjahrLaedt = null;
+  S.unternehmen = st.unternehmen;
+  S.abschluesse = st.abschluesse || [];
+  S.mandanten = st.mandanten || [];
+  S.aktiverMandant = st.aktiverMandant || id;
+  setView(zielView || (S.unternehmen ? 'start' : 'stammdaten'));
 }
 function mandantWechseln(id) {
   if (!id || id === S.aktiverMandant) return;
-  mitSpeichern(function () {
-    if (Store.setMandant) Store.setMandant(id);
-    S.aktiv = null;
-    ladeMandantState(id);
-  });
+  mitSpeichern(function () { ladeMandantState(id); });
 }
 function dialogNeuerMandant() {
   dialog('<h3>Neuer Mandant</h3>' +
@@ -546,8 +583,6 @@ function dialogNeuerMandant() {
     Store.mandantAnlegen(name).then(function (r) {
       if (r && r.ok === false) { hinweisToast('Diesen Mandanten gibt es schon.'); return; }
       var neuId = (r && r.id) || name;
-      if (Store.setMandant) Store.setMandant(neuId);
-      S.aktiv = null;
       ladeMandantState(neuId, 'stammdaten').then(function () {
         hinweisToast('Mandant „' + name + '" angelegt.');
       });
@@ -556,12 +591,15 @@ function dialogNeuerMandant() {
 }
 /* Fuehrt fn aus; sichert vorher stillschweigend, wenn der Editor offen ist. */
 function mitSpeichern(fn) {
-  if (S.view === 'editor' && S.aktiv) speichereStill().then(fn);
+  if (speicherungLaeuft || mandantLaedt) return;
+  if (S.view === 'stammdaten' && stammdatenGeaendert &&
+      !confirm('Ungespeicherte Unternehmensdaten verwerfen?')) { renderNav(); return; }
+  if (abschlussGeaendert && S.aktiv) speichereStill(fn);
   else fn();
 }
-function navItem(view, ic, label) {
+function navItem(view, label) {
   return '<div class="nav-item' + (S.view === view ? ' aktiv' : '') + '" data-view="' + view + '">' +
-         '<span class="ic">' + ic + '</span><span>' + label + '</span></div>';
+         symbol(view) + '<span>' + label + '</span></div>';
 }
 /* Welle 7 (W3): Nach der einmaligen IDB-v1->v2-Migration (Einbahn, kein Auto-
  * Backup im Browser) EINMALIG zum Backup-Export raten. Das Flag wird in
@@ -585,11 +623,18 @@ function pruefeMigrationHinweis() {
     if (ex) ex.onclick = function () { dialogZu(); exportiereBackup(); };
   }, function () {});
 }
+var stammdatenGeaendert = false;
 function setView(view) {
+  menue(false);
+  BuEditId = null;
+  journalFilter = {};
+  stammdatenGeaendert = false;
   S.view = view;
+  SKR04.setEigene((S.unternehmen && S.unternehmen.eigeneKonten) || []);
   renderNav();
   var m = document.getElementById('main');
-  m.scrollTop = 0;
+  window.scrollTo(0, 0);
+  m.focus({preventScroll:true});
   if (view === 'start')       renderStart(m);
   else if (view === 'stammdaten') renderStammdaten(m);
   else if (view === 'anlagen')    renderAnlagen(m);
@@ -607,180 +652,20 @@ function setView(view) {
   else if (view === 'bwa')        renderBwa(m);
   else if (view === 'kapst')      renderKapst(m);
   else if (view === 'fristen')    renderFristen(m);
+  else if (view === 'fx')         renderFx(m);
   else if (view === 'hilfe')      renderHilfe(m);
   else if (view === 'glossar')    renderGlossar(m);
   else if (view === 'beschluesse')renderBeschluesse(m);
   barrierefrei();
 }
-function oeffneAbschluss(id) {
-  Store.ladeAbschluss(id).then(function (a) {
-    if (!a || a.fehler) return;
-    S.aktiv = a;
-    setView('editor');
-  });
-}
-
-/* ===========================================================================
- * STARTSEITE
- * ========================================================================= */
-function renderStart(m) {
-  var eb = S.abschluesse.filter(function (a) { return a.art === 'EROEFFNUNGSBILANZ'; });
-  var ja = S.abschluesse.filter(function (a) { return a.art === 'JAHRESABSCHLUSS'; });
-  /* „löschen" je Abschluss nur, wenn in den Unternehmensdaten freigeschaltet */
-  var loeschbar = !!(S.unternehmen && S.unternehmen.loeschenAktiv);
-  var html = '';
-  html += '<div class="kopf"><h1>' + esc((S.unternehmen && S.unternehmen.name) || 'OpenBilanz') +
-          '</h1><p>Erstelle Eröffnungsbilanz und Jahresabschluss deiner GmbH ' +
-          'selbst &ndash; nach HGB, inklusive E-Bilanz für das Finanzamt.</p></div>';
-
-  if (!eb.length) {
-    html += '<div class="box box-info"><b>Erster Schritt: Eröffnungsbilanz</b>' +
-            'Jede GmbH muss zu Beginn ihres Handelsgewerbes eine Eröffnungsbilanz ' +
-            'aufstellen (§ 242 Abs. 1 HGB). Lege hier als Erstes deine ' +
-            'Eröffnungsbilanz an.</div>';
-  }
-  html += '<div class="kachel-reihe">';
-  html += kachel('Eröffnungsbilanz', 'Anlegen / öffnen', eb.length, 'neu-eb');
-  html += kachel('Jahresabschlüsse', 'Bilanz, GuV, Anhang', ja.length, 'neu-ja');
-  html += kachel('Fristen', 'Aufstellung &amp; Offenlegung', '⚠', 'fristen');
-  html += '</div>';
-
-  // Health-Check-Banner: Stammdaten, Abschlüsse, letztes Backup
-  var letzteBuchung = null;
-  S.abschluesse.forEach(function (x) {
-    var max = (x.buchungenStichproben && x.buchungenStichproben.letzteBuchung) || null;
-    if (max && (!letzteBuchung || max > letzteBuchung)) letzteBuchung = max;
-  });
-  // Health-Banner sofort mit synchronen Infos rendern; Backup-Stand asynchron nachladen.
-  html += '<div id="healthBanner" class="karte" style="margin-top:14px"><h2>Status</h2>' +
-    '<div id="healthListe" class="karte-hint">wird ermittelt …</div></div>';
-
-  // Drohende Fristen-Box (rot + gelb), wenn vorhanden
-  if (S.abschluesse.length) {
-    var akut = Fristen.naechsteFristen(S.unternehmen, S.abschluesse).filter(function (f) {
-      return f.ampel === 'rot' || f.ampel === 'gelb';
-    }).slice(0, 4);
-    if (akut.length) {
-      html += '<div class="box box-warn" style="margin-top:14px"><b>Drohende Fristen</b>';
-      akut.forEach(function (f) {
-        var farbe = f.ampel === 'rot' ? '#c14545' : '#e3b341';
-        var dot = '<span style="display:inline-block;width:9px;height:9px;' +
-          'border-radius:50%;background:' + farbe + ';margin-right:6px"></span>';
-        var rest = f.restTage < 0
-          ? '<b>' + (-f.restTage) + ' Tage überfällig</b>'
-          : 'in ' + f.restTage + ' Tagen';
-        html += '<div style="margin-top:4px">' + dot + esc(f.titel) +
-          ' &middot; ' + rest + ' &middot; ' + esc(f.frist) + '</div>';
-      });
-      html += '<div style="margin-top:8px"><span class="btn btn-sm" data-fristenlink="1">' +
-        'Alle Fristen ansehen</span></div></div>';
-    }
-  }
-
-  // Zeitleiste je Mandant: EB -> JA -> JA in zeitlicher Folge (Welle 7, c).
-  if (S.abschluesse.length) {
-    html += '<div class="karte" style="margin-top:18px"><h2>Zeitleiste</h2>' +
-      '<div class="karte-hint">Abschlüsse dieses Mandanten in zeitlicher Folge &ndash; ' +
-      'zum Öffnen anklicken.</div>' +
-      '<div class="zeitleiste" style="display:flex;flex-wrap:wrap;align-items:center;' +
-      'gap:8px;margin-top:12px">';
-    S.abschluesse.forEach(function (a, i) {
-      if (i) html += '<span style="opacity:.45">&rarr;</span>';
-      var istEB = a.art === 'EROEFFNUNGSBILANZ';
-      var jahr = (a.stichtag || '').slice(0, 4) || '–';
-      var fest = a.status === 'FESTGESTELLT';
-      html += '<span class="tag ' + (istEB ? 'tag-eb' : 'tag-ja') + '" data-oeffne="' + a.id +
-        '" style="cursor:pointer' + (fest ? '' : ';opacity:.7') + '" title="' +
-        esc(a.bezeichnung || '') + (fest ? ' (festgestellt)' : ' (Entwurf)') + '">' +
-        (istEB ? 'EB ' : 'JA ') + esc(jahr) + '</span>';
-    });
-    html += '</div></div>';
-  }
-
-  if (S.abschluesse.length) {
-    html += '<div class="karte" style="margin-top:18px"><h2>Ihre Abschlüsse</h2>' +
-            '<div class="karte-hint">Klicke einen Eintrag zum Bearbeiten an.</div>' +
-            '<table class="liste"><thead><tr><th>Bezeichnung</th><th>Art</th>' +
-            '<th>Stichtag</th><th>Größe</th><th>Status</th><th></th></tr></thead><tbody>';
-    S.abschluesse.forEach(function (a) {
-      html += '<tr data-oeffne="' + a.id + '" style="cursor:pointer">' +
-        '<td><b>' + esc(a.bezeichnung || '–') + '</b></td>' +
-        '<td>' + (a.art === 'EROEFFNUNGSBILANZ'
-          ? '<span class="tag tag-eb">Eröffnungsbilanz</span>'
-          : '<span class="tag tag-ja">Jahresabschluss</span>') + '</td>' +
-        '<td class="mono">' + datumDe(a.stichtag) + '</td>' +
-        '<td>' + esc(klasseName(a.groessenklasse)) + '</td>' +
-        '<td>' + (a.status === 'FESTGESTELLT'
-          ? '<span class="tag tag-fest">festgestellt</span>'
-          : '<span class="tag tag-entwurf">Entwurf</span>') + '</td>' +
-        '<td class="rechts"><span class="btn btn-sm">öffnen</span>' +
-        (loeschbar ? ' <span class="btn btn-sm btn-gefahr" data-abdel="' + a.id +
-          '">löschen</span>' : '') +
-        '</td></tr>';
-    });
-    html += '</tbody></table></div>';
-  }
-  m.innerHTML = html;
-  m.querySelectorAll('[data-oeffne]').forEach(function (el) {
-    el.onclick = function () { oeffneAbschluss(el.dataset.oeffne); };
-  });
-  m.querySelectorAll('[data-abdel]').forEach(function (el) {
-    el.onclick = function (ev) {
-      ev.stopPropagation();                       // nicht zugleich den Abschluss öffnen
-      var id = el.dataset.abdel;
-      if (!confirm('Diesen Abschluss endgültig löschen?')) return;
-      Store.loescheAbschluss(id).then(function () {
-        return Store.ladeState();
-      }).then(function (st) {
-        S.abschluesse = st.abschluesse || [];
-        if (S.aktiv && S.aktiv.id === id) S.aktiv = null;
-        renderNav();
-        hinweisToast('Abschluss gelöscht.');
-        setView('start');
-      });
-    };
-  });
-  m.querySelectorAll('[data-fristenlink]').forEach(function (el) {
-    el.onclick = function () { setView('fristen'); };
-  });
-
-  // Health-Banner asynchron befüllen (Backup-Stand aus Store).
-  (function () {
-    function rendere(opts) {
-      var box = m.querySelector('#healthListe');
-      if (!box) return;
-      var liste = HealthCheck.pruefe(S.unternehmen, S.abschluesse, opts);
-      var farbe = { ok: '#5dc98f', achtung: '#e3b341', info: '#7c91a0' };
-      box.innerHTML = '<ul style="margin:0;padding-left:6px;list-style:none">' +
-        liste.map(function (p) {
-          var c = farbe[p.status] || '#7c91a0';
-          var dot = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;' +
-            'background:' + c + ';margin-right:7px;vertical-align:middle"></span>';
-          return '<li style="margin:4px 0">' + dot + '<b>' + esc(p.titel) + ':</b> ' +
-            esc(p.detail) + '</li>';
-        }).join('') + '</ul>';
-    }
-    var opts = { modus: Store.modus };
-    if (Store.modus === 'website' && Store.backupStatus) {
-      Store.backupStatus().then(function (b) {
-        opts.letzteSicherung = b && b.exportiertAm;
-        rendere(opts);
-      }, function () { rendere(opts); });
-    } else {
-      rendere(opts);
-    }
-  })();
-  m.querySelectorAll('.kachel').forEach(function (el) {
-    el.onclick = function () {
-      if (el.dataset.k === 'neu-eb') dialogNeuerAbschluss('EROEFFNUNGSBILANZ');
-      else if (el.dataset.k === 'neu-ja') dialogNeuerAbschluss('JAHRESABSCHLUSS');
-      else if (el.dataset.k === 'fristen') setView('fristen');
-    };
-  });
-}
-function kachel(tag, titel, zahl, k) {
-  return '<div class="kachel" data-k="' + k + '"><div class="k-tag">' + tag + '</div>' +
-         '<div class="k-titel">' + titel + '</div><div class="k-zahl">' + zahl + '</div></div>';
+async function oeffneAbschluss(id, ziel) {
+  var mandant = S.aktiverMandant;
+  var a = await Store.ladeAbschluss(id);
+  if (S.aktiverMandant !== mandant || Store.getMandant() !== mandant) return false;
+  if (!a || a.fehler) { fehlerToast('Abschluss nicht gefunden.'); return false; }
+  S.aktiv = a;
+  setView(ziel || 'editor');
+  return true;
 }
 function klasseName(k) {
   var K = Positionen.GROESSENKLASSEN.klassen;
@@ -815,12 +700,9 @@ function stammdatenDiff(alt, neu) {
   if (ga !== gb) aenderungen.push('Geschäftsführer: „' + wert(ga) + '" → „' + wert(gb) + '"');
   return aenderungen;
 }
-/* Löscht ALLE Daten (Unternehmen + sämtliche Abschlüsse) und stellt den leeren
- * Anfangszustand wieder her — funktioniert in beiden Betriebsarten. */
-function alleDatenLoeschen() {
-  if (Store.schreibeSnapshot) {                 // Website-Modus: ein sauberer Schnitt
-    return Store.schreibeSnapshot({ unternehmen: null, abschluesse: [] });
-  }
+/* Nur die Daten des aktiven Mandanten entfernen. Der Mandantenindex bleibt erhalten. */
+function mandantLeeren() {
+  if (Store.leereMandant) return Store.leereMandant();
   // Selbst-Hosting: jeden Abschluss und die Unternehmensdatei einzeln entfernen
   var ids = (S.abschluesse || []).map(function (a) { return a.id; });
   return ids.reduce(function (kette, id) {
@@ -916,37 +798,53 @@ function renderStammdaten(m) {
       (loeschAktiv ? ' checked' : '') + '>' +
       '<span>Löschen von Abschlüssen erlauben &ndash; blendet einen ' +
       '&bdquo;löschen&ldquo;-Schalter an jedem Abschluss sowie das Zurücksetzen ' +
-      'aller Daten ein. Standardmäßig aus, damit nichts versehentlich gelöscht ' +
+      'dieses Mandanten ein. Standardmäßig aus, damit nichts versehentlich gelöscht ' +
       'wird.</span></label>';
     if (loeschAktiv) {
-      html += '<div class="box box-warn" style="margin-top:12px"><b>Alle Daten ' +
-        'zurücksetzen</b>Löscht die Unternehmensdaten und <b>alle</b> Abschlüsse ' +
+      html += '<div class="box box-warn" style="margin-top:12px"><b>Mandant ' +
+        'zurücksetzen</b>Löscht die Unternehmensdaten und alle Abschlüsse dieses Mandanten ' +
         'unwiderruflich und stellt den leeren Anfangszustand her &ndash; etwa, um ' +
         'geladene Beispieldaten wieder zu entfernen.</div>' +
         '<div class="btn-reihe"><button class="btn btn-gefahr" id="datenReset">' +
-        'Alle Daten löschen</button></div>';
+        'Daten dieses Mandanten löschen</button></div>';
     }
     html += '</div>';
   }
   m.innerHTML = html;
 
+  m.querySelectorAll('[data-u]').forEach(function (el) {
+    el.oninput = function () { stammdatenGeaendert = true; };
+  });
   var loeschToggle = m.querySelector('#loeschToggle');
   if (loeschToggle) loeschToggle.onchange = function () {
-    S.unternehmen.loeschenAktiv = loeschToggle.checked;
-    Store.speichereUnternehmen(S.unternehmen).then(function (g) {
-      if (g && !g.fehler) S.unternehmen = g;
+    if (stammdatenGeaendert) {
+      loeschToggle.checked = !loeschToggle.checked;
+      hinweisToast('Bitte speichere zuerst deine Änderungen.'); return;
+    }
+    var neu = Object.assign({}, S.unternehmen, {loeschenAktiv: loeschToggle.checked});
+    loeschToggle.disabled = true;
+    Store.speichereUnternehmen(neu).then(function (g) {
+      if (!loeschToggle.isConnected) return;
+      S.unternehmen = g;
       renderStammdaten(m);
+      nachSpeichern();
+    }).catch(function (e) {
+      loeschToggle.disabled = false;
+      loeschToggle.checked = !loeschToggle.checked;
+      fehlerToast(e);
     });
   };
   var datenReset = m.querySelector('#datenReset');
   if (datenReset) datenReset.onclick = function () {
-    if (!confirm('Wirklich ALLE Daten löschen — Unternehmensdaten und sämtliche ' +
-      'Abschlüsse? Das lässt sich nicht rückgängig machen.')) return;
-    alleDatenLoeschen().then(function () {
+    if (!confirm('Unternehmensdaten und alle Abschlüsse von „' + S.unternehmen.name +
+      '“ unwiderruflich löschen? Andere Mandanten bleiben erhalten.')) return;
+    var app = document.getElementById('app');
+    app.inert = mandantLaedt = true;
+    mandantLeeren().then(function () {
       S.unternehmen = null; S.abschluesse = []; S.aktiv = null;
-      hinweisToast('Alle Daten gelöscht.');
-      boot();
-    });
+      hinweisToast('Daten dieses Mandanten gelöscht.');
+      return boot();
+    }).finally(function () { app.inert = mandantLaedt = false; });
   };
 
   m.querySelector('#stammSpeichern').onclick = function () {
@@ -962,20 +860,26 @@ function renderStammdaten(m) {
         setNested(neu, p, el.value);
       }
     });
+    neu.name = neu.name.trim();
     if (!neu.name) { alert('Bitte den Firmennamen eingeben.'); return; }
     var aenderungen = S.unternehmen ? stammdatenDiff(u, neu) : ['Unternehmensdaten angelegt'];
     if (aenderungen.length) {
       neu.aenderungsprotokoll = neu.aenderungsprotokoll || [];
       neu.aenderungsprotokoll.push({ zeit: new Date().toISOString(), aenderungen: aenderungen });
     }
+    var speichern = m.querySelector('#stammSpeichern');
+    speichern.disabled = true;
     Store.speichereUnternehmen(neu).then(function (gespeichert) {
+      if (!speichern.isConnected) return;
       S.unternehmen = gespeichert;
+      S.mandanten = S.mandanten.length ? S.mandanten : [{id: S.aktiverMandant, name: gespeichert.name}];
+      stammdatenGeaendert = false;
       renderNav();
       hinweisToast('Stammdaten gespeichert.');
       nachSpeichern();
       if (!S.abschluesse.length) dialogNeuerAbschluss('EROEFFNUNGSBILANZ');
       else setView('start');
-    });
+    }).finally(function () { speichern.disabled = false; });
   };
 }
 function feldWrap(label, sub, inner) {
@@ -1008,7 +912,11 @@ function hinweisToast(t) {
  * NEUER ABSCHLUSS (Dialog)
  * ========================================================================= */
 function dialogNeuerAbschluss(vorgabeArt) {
-  if (!S.unternehmen) { alert('Bitte zuerst die Unternehmensdaten anlegen.'); setView('stammdaten'); return; }
+  if (!S.unternehmen) {
+    if (S.view !== 'stammdaten') setView('stammdaten');
+    hinweisToast('Bitte speichere zuerst die Unternehmensdaten.');
+    return;
+  }
   var u = S.unternehmen;
   var jahr = new Date().getFullYear();
   var html = '<h3>Neuen Abschluss anlegen</h3>' +
@@ -1047,9 +955,11 @@ function dialogNeuerAbschluss(vorgabeArt) {
     var a = neuerAbschluss(art);
     if (art === 'EROEFFNUNGSBILANZ') {
       a.stichtag = document.getElementById('naStichtag').value || u.gruendungsdatum;
+      if (!a.stichtag) { alert('Bitte gib einen Stichtag ein.'); return; }
       a.bezeichnung = 'Eröffnungsbilanz ' + datumDe(a.stichtag);
     } else {
-      var j = parseInt(document.getElementById('naJahr').value, 10) || jahr;
+      var j = Number(document.getElementById('naJahr').value);
+      if (!Number.isInteger(j) || j < 1000 || j > 9999) { alert('Bitte gib ein vierstelliges Jahr ein.'); return; }
       a.gjVon = j + '-01-01';
       a.gjBis = j + '-12-31';
       a.stichtag = j + '-12-31';
@@ -1069,16 +979,20 @@ function dialogNeuerAbschluss(vorgabeArt) {
         }
       }
     }
+    if (S.abschluesse.some(function (x) { return x.art === art && x.stichtag === a.stichtag; }) &&
+        !confirm('Für diesen Stichtag gibt es bereits einen solchen Abschluss. Weiteren anlegen?')) return;
+    var knopf = document.getElementById('naOk');
+    knopf.disabled = true;
     Store.speichereAbschluss(a).then(function (gesp) {
+      if (gesp.mandantId !== Store.getMandant()) return;
       dialogZu();
       nachSpeichern();
-      Store.ladeState().then(function (st) {
-        S.abschluesse = st.abschluesse || [];
-        S.aktiv = gesp;
-        assiSchritt = 0;
-        setView(art === 'EROEFFNUNGSBILANZ' ? 'assistent' : 'editor');
-      });
-    });
+      S.abschluesse.push(Journal.kurzinfo(gesp));
+      S.abschluesse.sort(function (a,b) { return String(a.stichtag || '').localeCompare(b.stichtag || ''); });
+      S.aktiv = gesp;
+      assiSchritt = 0;
+      setView(art === 'EROEFFNUNGSBILANZ' ? 'assistent' : 'editor');
+    }).catch(function (e) { knopf.disabled = false; fehlerToast(e); });
   };
 }
 function neuerAbschluss(art) {
@@ -1230,7 +1144,7 @@ function renderAssistent(m) {
     });
   });
   function weiter(delta, fertig) {
-    speichereStill().then(function () {
+    speichereStill(function () {
       if (fertig) { hinweisToast('Eröffnungsbilanz erfasst.'); setView('editor'); return; }
       assiSchritt += delta;
       renderAssistent(m);
@@ -1244,7 +1158,7 @@ function renderAssistent(m) {
   if (fert) fert.onclick = function () { weiter(0, true); };
   var fmod = m.querySelector('[data-assi-formular]');
   if (fmod) fmod.onclick = function () {
-    speichereStill().then(function () { setView('editor'); });
+    speichereStill(function () { setView('editor'); });
   };
 }
 
@@ -1620,14 +1534,14 @@ function anhangKarte(a) {
 /* ---- Editor: Ereignisse ------------------------------------------------ */
 function bindeEditor(m) {
   m.querySelectorAll('[data-z]').forEach(function (el) {
-    el.onclick = function () { speichereStill().then(function () { setView(el.dataset.z); }); };
+    el.onclick = function () { speichereStill(function () { setView(el.dataset.z); }); };
   });
   m.querySelectorAll('[data-v]').forEach(function (el) {
-    el.onclick = function () { speichereStill().then(function () { setView(el.dataset.v); }); };
+    el.onclick = function () { speichereStill(function () { setView(el.dataset.v); }); };
   });
   var sp = m.querySelector('#edSpeichern');
   if (sp) sp.onclick = function () {
-    speichereStill().then(function () { hinweisToast('Abschluss gespeichert.'); });
+    speichereStill(function () { hinweisToast('Abschluss gespeichert.'); });
   };
   var ce = m.querySelector('#chkErkl');
   if (ce) ce.onchange = function () { S.erklaerungen = ce.checked; renderEditor(m); };
@@ -1657,22 +1571,45 @@ function bindeEditor(m) {
     });
   });
 }
-function speichereStill() {
-  return Store.speichereAbschluss(S.aktiv).then(function (g) {
-    if (g && !g.fehler) S.aktiv = g;
-    return Store.ladeState();
-  }).then(function (st) {
-    S.abschluesse = st.abschluesse || [];
-    renderNav();
-    return nachSpeichern();
-  }).catch(function (e) {
-    // Speichern fehlgeschlagen (z.B. IndexedDB-Quota überschritten): klar melden,
-    // statt still weiterzulaufen. Bewusst GESCHLUCKT - die aufrufende Re-Render-
-    // Kette läuft mit dem In-Memory-Stand weiter (Daten liegen noch im Speicher),
-    // statt die UI im alten Zustand einzufrieren. Der Nutzer wird zum Backup geraten.
-    fehlerToast('Speichern fehlgeschlagen — deine letzte Änderung wurde evtl. nicht ' +
-      'dauerhaft gespeichert. Bitte erstelle ein Backup. (' + ((e && e.message) || e) + ')');
-  });
+var speicherungLaeuft = false, abschlussGeaendert = false;
+async function speichereStill(beiErfolg) {
+  if (speicherungLaeuft || mandantLaedt) return;
+  var a = S.aktiv;
+  if (!a || a.mandantId && a.mandantId !== Store.getMandant()) {
+    throw new Error('Abschluss und aktiver Mandant stimmen nicht überein.');
+  }
+  var app = document.getElementById('app');
+  speicherungLaeuft = abschlussGeaendert = true;
+  app.inert = true;
+  var g;
+  try {
+    g = await Store.speichereAbschluss(a);
+    if (!g || g.id !== a.id || g.fehler) throw new Error('Speicherung nicht bestätigt.');
+    abschlussGeaendert = false;
+  } catch (e) {
+    // Dieselbe Änderung erneut speichern, ohne die auslösende Buchung zu wiederholen.
+    dialog('<h3>Abschluss nicht gespeichert</h3><p role="alert">' + esc((e && e.message) || e || 'Speicherfehler') +
+      '</p><p>Die Änderungen sind nur im Arbeitsspeicher. Eine JSON-Kopie enthält diesen Abschluss im Klartext.</p>' +
+      '<div class="btn-reihe"><button class="btn btn-pri" id="erneut">Erneut speichern</button>' +
+      '<button class="btn" id="retten">Stand als JSON sichern</button>' +
+      '<button class="btn" id="bearbeiten">Zurück zur Bearbeitung</button></div>');
+    document.getElementById('retten').onclick = function () {
+      ladeDatei(JSON.stringify(a, null, 2), 'OpenBilanz-Rettung.json', 'application/json');
+    };
+    document.getElementById('erneut').onclick = function () { dialogZu(); speichereStill(beiErfolg); };
+    document.getElementById('bearbeiten').onclick = function () { dialogZu(); setView(S.view); };
+    return;
+  } finally {
+    speicherungLaeuft = false;
+    app.inert = !document.getElementById('dialog').hidden;
+    document.getElementById('ungespeichert').hidden = !abschlussGeaendert;
+  }
+  // Bestehende Handler halten eine Referenz auf a.
+  a.geaendertAm = g.geaendertAm;
+  S.abschluesse = S.abschluesse.map(function (x) { return x.id === a.id ? Journal.kurzinfo(a) : x; });
+  renderNav();
+  nachSpeichern().catch(fehlerToast);
+  if (beiErfolg) beiErfolg();
 }
 
 /* ---- Editor: Statusberechnung ----------------------------------------- */
@@ -2378,16 +2315,19 @@ function ebilanzValErgebnis(e) {
 }
 /* Wertet das Arelle-Protokoll aus und zeigt ein klares Urteil + Rohprotokoll. */
 function arelleErgebnis(log) {
-  var fehler = 0, warnung = 0;
+  var fehler = 0, warnung = 0, bestaetigt = false;
   String(log || '').split(/\r?\n/).forEach(function (z) {
     var m = z.match(/^\[(\w+)\]/);
     if (!m) return;
     var lvl = m[1].toUpperCase();
     if (lvl === 'ERROR' || lvl === 'CRITICAL') fehler++;
     else if (lvl === 'WARNING') warnung++;
+    else if (lvl === 'INFO' && /\bvalidated\b/i.test(z)) bestaetigt = true;
   });
   var h = '<div class="karte"><h2>Arelle-Ergebnis (amtliche Taxonomie)</h2>';
-  if (fehler === 0) {
+  if (!fehler && !bestaetigt) {
+    h += '<div class="meldung m-warnung">Keine abgeschlossene Validierung im Protokoll. Bitte erneut prüfen.</div>';
+  } else if (fehler === 0) {
     h += '<div class="status-ampel ampel-gut">✓ Strukturell gültig &ndash; keine ' +
       'formalen Beanstandungen' +
       (warnung ? ' (' + warnung + ' Hinweis' + (warnung === 1 ? '' : 'e') + ')' : '') +
@@ -2492,7 +2432,7 @@ function renderSteuer(m) {
 
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () {
-    speichereStill().then(function () { setView('editor'); });
+    speichereStill(function () { setView('editor'); });
   };
   m.querySelectorAll('[data-st]').forEach(function (el) {
     var ev = el.type === 'checkbox' ? 'change' : 'input';
@@ -2747,7 +2687,7 @@ function renderKapst(m) {
     '</div></div><div id="ksErgebnis"></div>';
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () {
-    speichereStill().then(function () { setView('editor'); });
+    speichereStill(function () { setView('editor'); });
   };
   function zeile(lbl, betrag, summe) {
     return '<tr class="' + (summe ? 'zeile-summe' : 'zeile-R') + '"><td class="p-lbl">' +
@@ -2892,7 +2832,7 @@ function renderBwa(m) {
   var btn = m.querySelector('#bwaKomSpeichern');
   if (btn) btn.onclick = function () {
     a.bwaKommentar = document.getElementById('bwaKommentar').value;
-    speichereStill().then(function () {
+    speichereStill(function () {
       var st = document.getElementById('bwaKomStatus');
       if (st) {
         st.textContent = 'gespeichert';
@@ -3033,7 +2973,7 @@ function eRechnungVorschau(m, a, parsed) {
         soll: '1406', haben: '3300', eRechnungHash: hash });
       n = 2;
     }
-    speichereStill().then(function () {
+    speichereStill(function () {
       hinweisToast(n + ' Buchung(en) aus der E-Rechnung übernommen.');
       renderBuchhaltung(m);
     });
@@ -3107,7 +3047,7 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
       : quelle === 'IBKR' ? 'Broker (IBKR Flex)' : quelle;
     a.importLog = ImportProtokoll.anhaengen(a.importLog,
       ImportProtokoll.eintrag(fmtLabel, tx, { uebernommen: n }));
-    speichereStill().then(function () {
+    speichereStill(function () {
       hinweisToast(n + ' Buchung(en) aus dem Import übernommen.');
       renderBuchhaltung(m);
     });
@@ -3154,7 +3094,7 @@ function datevVorschau(m, a, parsed, boxId) {
     if (!n) { alert('Keine Zeile ausgewählt.'); return; }
     a.importLog = ImportProtokoll.anhaengen(a.importLog,
       ImportProtokoll.eintrag('DATEV', bu, { uebernommen: n }));
-    speichereStill().then(function () {
+    speichereStill(function () {
       hinweisToast(n + ' Buchung(en) aus dem DATEV-Import übernommen.');
       renderBuchhaltung(m);
     });
@@ -3173,12 +3113,16 @@ function renderBuchhaltung(m) {
     '<p>Erfasse Buchungssätze nach dem Kontenrahmen SKR04. Aus den Kontensalden ' +
     'lassen sich Bilanz und GuV automatisch befüllen.</p></div>';
 
-  html += '<div class="box box-info"><b>Hinweis</b>Dieser Modus ist die Grundlage für die ' +
-    'laufende Buchhaltung. Mit &bdquo;Salden übernehmen&ldquo; werden die Kontensalden in ' +
-    'die Positionen der Bilanz/GuV dieses Abschlusses übertragen.<br><br>' +
-    '<b>Belege:</b> Wer beim Buchen eine Beleg-Datei mitgibt, dem speichert OpenBilanz nur ' +
-    'den <i>SHA-256-Hash</i> und Metadaten — die Datei selbst bleibt im eigenen Dateisystem ' +
-    'beim Nutzer. Bei einer späteren Prüfung weist man die Zugehörigkeit über den Hash nach.</div>';
+  html += '<div class="spruenge btn-reihe">' +
+    '<button class="btn btn-sm" data-sprung="journal">Journal · ' + a.buchungen.length + '</button>' +
+    '<button class="btn btn-sm" data-sprung="umbVon">Umbuchen</button>' +
+    '<button class="btn btn-sm" data-sprung="salden">Salden</button>' +
+    '<button class="btn btn-sm" data-sprung="datevImpDatei">DATEV-Import</button>' +
+    '<button class="btn btn-sm" data-sprung="camtDatei">Bankimport</button>' +
+    '<button class="btn btn-sm" data-sprung="erDatei">E-Rechnung</button>' +
+    (a.buchungen.length ? '<button class="btn btn-sm" data-sprung="journalCsv">Export</button>' : '') + '</div>' +
+    '<details class="box box-info"><summary>Wie werden Salden und Belege verarbeitet?</summary>' +
+    '<p>Mit „Salden übernehmen“ überträgst du die Kontensalden in Bilanz und GuV. Bei Belegen speichert OpenBilanz nur den SHA-256-Hash und Metadaten. Bewahre die Originaldatei selbst auf.</p></details>';
 
   // Faellige wiederkehrende Vorlagen (unaufdringliche Hinweisbox)
   var faelligeListe = Vorlagen.faellige(
@@ -3254,18 +3198,19 @@ function renderBuchhaltung(m) {
 
   /* Journal */
   var offeneBu = a.buchungen.filter(function (b) { return !b.fest; }).length;
-  html += '<div class="karte"><div class="karte-kopf"><div><h2>Buchungsjournal</h2>' +
+  html += '<div class="karte" id="journal"><div class="karte-kopf"><div><h2>Buchungsjournal</h2>' +
     '<div class="karte-hint">' + a.buchungen.length + ' Buchung(en)' +
     (a.buchungen.length ? (offeneBu ? ', davon ' + offeneBu + ' nicht festgeschrieben'
                                     : ' &middot; alle festgeschrieben') : '') +
     '</div></div><div class="btn-reihe">' +
-    (offeneBu ? '<button class="btn" id="buFest">Buchungen festschreiben</button>' : '') +
+    (offeneBu ? '<button class="btn" id="buFest">Alle ' + offeneBu + ' offenen festschreiben</button>' : '') +
     '<button class="btn" id="buUebernehmen">Salden in Bilanz/GuV übernehmen</button>' +
     '</div></div>';
   if (!a.buchungen.length) {
     html += '<div class="karte-hint">Noch keine Buchungen erfasst.</div>';
   } else {
-    html += '<table class="liste"><thead><tr><th>Datum</th><th>Text</th><th>Soll</th>' +
+    html += journalWerkzeuge(a.buchungen);
+    html += '<div class="tabelle"><table class="liste"><thead><tr><th>Datum</th><th>Text</th><th>Soll</th>' +
       '<th>Haben</th><th class="rechts">Betrag</th><th>Beleg</th><th></th></tr></thead><tbody>';
     a.buchungen.forEach(function (b, i) {
       var aktion;
@@ -3297,19 +3242,19 @@ function renderBuchhaltung(m) {
           '<span class="btn btn-sm" id="bueAbbruch">abbrechen</span></td></tr>';
         return;
       }
-      html += '<tr><td class="mono">' + (b.fest ? '🔒 ' : '') + datumDe(b.datum) + '</td>' +
+      html += '<tr><td class="mono">' + (b.fest ? '🔒 ' : '') + esc(datumDe(b.datum)) + '</td>' +
         '<td>' + esc(b.text || '') + '</td>' +
         '<td class="mono">' + esc(b.soll) + '</td><td class="mono">' + esc(b.haben) + '</td>' +
         '<td class="rechts mono">' + geld(b.betrag) + '</td>' +
         '<td>' + belegZelle + '</td>' +
         '<td class="rechts">' + aktion + '</td></tr>';
     });
-    html += '</tbody></table>';
+    html += '</tbody></table></div>';
   }
   html += '</div>';
 
   /* Saldenliste */
-  html += '<div class="karte"><h2>Summen- und Saldenliste</h2>' +
+  html += '<div class="karte" id="salden"><h2>Summen- und Saldenliste</h2>' +
     saldenliste(a) + '</div>';
 
   /* Änderungsprotokoll (GoBD) */
@@ -3549,6 +3494,17 @@ function renderBuchhaltung(m) {
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
 
+  bindeJournal(m, a.buchungen);
+  barrierefrei();
+  m.querySelectorAll('[data-sprung]').forEach(function (el) {
+    el.onclick = function () {
+      var ziel = document.getElementById(el.dataset.sprung).closest('.karte');
+      ziel.tabIndex = -1;
+      ziel.focus({preventScroll:true});
+      ziel.scrollIntoView();
+    };
+  });
+
   // Tastatur-Workflow in der Buchungs-Maske:
   //   Enter         -> zum nächsten Feld der Eingabe-Kette
   //   Shift+Enter   -> Buchung sofort hinzufügen (überspringt die Kette)
@@ -3620,6 +3576,10 @@ function renderBuchhaltung(m) {
       haben: document.getElementById('buHaben').value
     };
     var weiter = function () {
+      if (a !== S.aktiv || S.view !== 'buchhaltung' || mandantLaedt || speicherungLaeuft) {
+        hinweisToast('Die Ansicht hat sich geändert. Bitte prüfe die Buchung und versuche es erneut.');
+        return;
+      }
       var pr = BuchungsPruefung.pruefe(b, {
         beginn: a.gjVon, stichtag: a.stichtag, erlaubeEbk: false
       });
@@ -3629,7 +3589,7 @@ function renderBuchhaltung(m) {
           '\n\nTrotzdem buchen?')) return;
       }
       a.buchungen.push(b);
-      speichereStill().then(function () { renderBuchhaltung(m); });
+      speichereStill(function () { renderBuchhaltung(m); });
     };
     var belegInput = document.getElementById('buBeleg');
     var belegFile = belegInput && belegInput.files && belegInput.files[0];
@@ -3678,7 +3638,7 @@ function renderBuchhaltung(m) {
     if (hinweise.length && !confirm('Hinweise zur Umbuchung:\n• ' + hinweise.join('\n• ') +
       '\n\nTrotzdem buchen?')) return;
     a.buchungen.push.apply(a.buchungen, r.buchungen);
-    speichereStill().then(function () {
+    speichereStill(function () {
       hinweisToast(r.buchungen.length === 2
         ? 'Umbuchung über Geldtransit gebucht (2 Sätze).' : 'Umbuchung gebucht.');
       renderBuchhaltung(m);
@@ -3688,6 +3648,7 @@ function renderBuchhaltung(m) {
     el.onclick = function () {
       var idx = parseInt(el.dataset.del, 10);
       var weg = a.buchungen[idx];
+      if (!weg || weg.fest || !confirm('Offene Buchung „' + (weg.text || weg.id) + '“ über ' + geld(weg.betrag) + ' € löschen?')) return;
       // Wird eine Stornobuchung gelöscht, verliert der stornierte Original-
       // eintrag seine „storniert"-Markierung wieder — sonst bliebe er als
       // storniert markiert, ohne dass eine Gegenbuchung existiert.
@@ -3696,9 +3657,11 @@ function renderBuchhaltung(m) {
           if (b.id === weg.stornoVon) b.storniert = false;
         });
       }
+      a.protokoll.push({ zeit: new Date().toISOString(),
+        text: 'Offene Buchung „' + (weg.text || weg.id) + '“ gelöscht (' + weg.soll + ' an ' + weg.haben + ', ' + geld(weg.betrag) + ' €)' });
       a.buchungen.splice(idx, 1);
       if (weg && weg.id === BuEditId) BuEditId = null;
-      speichereStill().then(function () { renderBuchhaltung(m); });
+      speichereStill(function () { renderBuchhaltung(m); });
     };
   });
   /* Offene Buchung bearbeiten (GitHub #1): Konten, Betrag, Text, Datum direkt im
@@ -3745,7 +3708,7 @@ function renderBuchhaltung(m) {
             return feldName[x.feld] + ' ' + w(x.alt) + ' → ' + w(x.neu);
           }).join(', ') });
       BuEditId = null;
-      speichereStill().then(function () {
+      speichereStill(function () {
         hinweisToast('Buchung geändert.');
         renderBuchhaltung(m);
       });
@@ -3907,7 +3870,7 @@ function renderBuchhaltung(m) {
     a.protokoll.push({ zeit: new Date().toISOString(),
       text: n + ' Buchung(en) festgeschrieben — Prüfketten-Hash ' +
         (kopf ? kopf.slice(0, 16) + '…' : '—') });
-    speichereStill().then(function () { renderBuchhaltung(m); });
+    speichereStill(function () { renderBuchhaltung(m); });
   };
   var buPruef = m.querySelector('#buPruef');
   if (buPruef) buPruef.onclick = function () {
@@ -3942,7 +3905,7 @@ function renderBuchhaltung(m) {
       });
       a.protokoll.push({ zeit: new Date().toISOString(),
         text: 'Stornobuchung zu „' + (orig.text || orig.id) + '" erstellt' });
-      speichereStill().then(function () { renderBuchhaltung(m); });
+      speichereStill(function () { renderBuchhaltung(m); });
     };
   });
   m.querySelector('#buUebernehmen').onclick = function () {
@@ -3950,7 +3913,7 @@ function renderBuchhaltung(m) {
       'eingegebene Bilanz- und GuV-Werte dieses Abschlusses werden dabei ' +
       'überschrieben.')) return;
     uebernehmeSalden(a);
-    speichereStill().then(function () {
+    speichereStill(function () {
       hinweisToast('Kontensalden in Bilanz und GuV übernommen.');
       setView('editor');
     });
@@ -3998,7 +3961,7 @@ function renderBuchhaltung(m) {
         diffText = 'Erster DATEV-Export für diesen Abschluss (' + anzahl + ' Buchungen).';
       }
       a.letzterDatevExport = { hash: hash, anzahl: anzahl, zeit: new Date().toISOString() };
-      speichereStill().then(function () {
+      speichereStill(function () {
         ladeDatei(txt, 'EXTF_Buchungsstapel_' + (a.bezeichnung || 'Abschluss')
           .replace(/[^\w]+/g, '_') + '.csv', 'text/csv;charset=utf-8');
         hinweisToast(diffText);
@@ -4539,7 +4502,7 @@ function renderRechnungen(m) {
       if (r && r.fest) { alert('Versendete Rechnungen können nicht gelöscht werden.'); return; }
       if (!confirm('Rechnungs-Entwurf löschen?')) return;
       a.ausgangsrechnungen.splice(i, 1);
-      speichereStill().then(function () { renderRechnungen(m); });
+      speichereStill(function () { renderRechnungen(m); });
     };
   });
 }
@@ -4761,7 +4724,7 @@ function arEditor(m, idx) {
     r.status = 'ENTWURF';
     if (idx >= 0) a.ausgangsrechnungen[idx] = r;
     else a.ausgangsrechnungen.push(r);
-    speichereStill().then(function () {
+    speichereStill(function () {
       hinweisToast('Entwurf gespeichert.');
       renderRechnungen(m);
     });
@@ -4808,7 +4771,7 @@ function arEditor(m, idx) {
     /* Unternehmens-Counter persistieren */
     Store.speichereUnternehmen(un).then(function (g) {
       if (g && !g.fehler) S.unternehmen = g;
-      speichereStill().then(function () {
+      speichereStill(function () {
         hinweisToast('Rechnung ' + neueNr + ' versendet und verbucht.');
         renderNav();
         renderRechnungen(m);
@@ -5136,7 +5099,7 @@ function eroeffnungAnwenden(a, quelle, m) {
   a.protokoll.push({ zeit: new Date().toISOString(),
     text: res.plan.length + ' Eröffnungsbuchung(en) aus „' +
       (quelle.bezeichnung || 'Quelle') + '" übernommen' });
-  speichereStill().then(function () {
+  speichereStill(function () {
     hinweisToast('Eröffnungsbuchungen erzeugt. Mit „Salden übernehmen" in die Bilanz.');
     renderBuchhaltung(m);
   });
@@ -5276,9 +5239,7 @@ function renderFristen(m) {
                 : '#5dc98f';
       var dot = '<span style="display:inline-block;width:10px;height:10px;' +
         'border-radius:50%;background:' + farbe + ';margin-right:6px"></span>';
-      var rest = f.restTage < 0
-        ? (-f.restTage) + ' Tage überfällig'
-        : f.restTage + ' Tage';
+      var rest = fristRest(f.restTage);
       var sprung = f.sprung
         ? ' <span class="btn btn-sm" data-fsprung="' + esc(JSON.stringify(f.sprung)) +
           '">öffnen</span>'
@@ -5339,7 +5300,7 @@ function renderFristen(m) {
     el.onclick = function () {
       var s;
       try { s = JSON.parse(el.dataset.fsprung); } catch (e) { return; }
-      if (s.abschlussId) mitSpeichern(function () { oeffneAbschluss(s.abschlussId); });
+      if (s.abschlussId) mitSpeichern(function () { oeffneAbschluss(s.abschlussId, s.view); });
       else if (s.view) setView(s.view);
     };
   });
@@ -5351,7 +5312,7 @@ function bindeClosingSpruenge(m) {
     el.onclick = function () {
       var s;
       try { s = JSON.parse(el.dataset.csprung); } catch (e) { return; }
-      if (s.view) setView(s.view);
+      if (s.view) mitSpeichern(function () { setView(s.view); });
     };
   });
 }
@@ -6782,9 +6743,16 @@ function initBackupUI() {
     '<div class="backup-btns">' +
     '<button class="btn-mini" id="btnSichern">Sichern</button>' +
     '<button class="btn-mini" id="btnImport">Backup öffnen</button></div>';
-  document.getElementById('btnSichern').onclick = function () { exportiereBackup(); };
-  document.getElementById('btnImport').onclick = function () { importiereBackup(); };
-  Store.getMeta('fileHandle').then(function (h) { BackupHandle = h || null; });
+  document.getElementById('btnSichern').onclick = function () {
+    if (stammdatenGeaendert) return hinweisToast('Bitte speichere zuerst die Unternehmensdaten.');
+    mitSpeichern(exportiereBackup);
+  };
+  document.getElementById('btnImport').onclick = function () {
+    if (stammdatenGeaendert || abschlussGeaendert) return hinweisToast('Bitte speichere zuerst deine Änderungen.');
+    importiereBackup();
+  };
+  // Passwort und Dateizugriff bleiben gemeinsam auf diese Sitzung begrenzt.
+  // Sonst könnte ein Neuladen eine verschlüsselte Sicherung unverschlüsselt überschreiben.
   aktualisiereBackup();
 }
 
@@ -6814,7 +6782,8 @@ function nachSpeichern() {
   if (!Store.unterstuetztExport) return Promise.resolve();
   persistAnfordern();
   if (BackupHandle && FileIO.unterstuetztPicker) {
-    return schreibeBackup(BackupHandle).then(aktualisiereBackup, function () {
+    return schreibeBackup(BackupHandle).then(aktualisiereBackup, function (e) {
+      fehlerToast('Backup konnte nicht aktualisiert werden. ' + (e.message || e));
       return aktualisiereBackup();
     });
   }
@@ -6837,7 +6806,7 @@ function schreibeBackup(handle) {
   }).then(function (bytes) {
     return FileIO.exportieren(bytes, 'openbilanz-backup.obz', handle);
   }).then(function (neuHandle) {
-    if (neuHandle) { BackupHandle = neuHandle; return Store.setMeta('fileHandle', neuHandle); }
+    if (neuHandle) BackupHandle = neuHandle;
   }).then(function () {
     return Store.markiereExport();
   });
@@ -6869,12 +6838,17 @@ function importiereBackup() {
       return new Promise(function (resolve) { dialogPasswortAbfrage(resolve); });
     });
   }).then(function (snapshot) {
-    dialogImportBestaetigen(snapshot, function () {
+    var v2 = MandantenMigration.migriere(snapshot);
+    v2.exportiertAm = snapshot.exportiertAm;
+    dialogImportBestaetigen(v2, function () {
       Store.schreibeSnapshot(snapshot).then(function () {
         return Store.setMeta('fileHandle', null);   /* nicht die Quelldatei überschreiben */
       }).then(function () {
         BackupHandle = null;
         SitzungsPasswort = null;
+        if (!v2.mandanten.some(function (m) { return m.id === Store.getMandant(); })) {
+          Store.setMandant(v2.mandanten.length ? v2.mandanten[0].id : 'standard');
+        }
         hinweisToast('Backup importiert.');
         boot();
       });
@@ -6887,7 +6861,7 @@ function dialogBackupPasswort(weiter) {
   dialog('<h3>Backup speichern</h3>' +
     '<p class="karte-hint">Die Sicherungsdatei (.obz) kann optional mit einem ' +
     'Passwort geschützt werden. Ohne Passwort wird sie als lesbares JSON ' +
-    'gespeichert.</p>' +
+    'gespeichert. Nach einem Neuladen wählst du Datei und Passwort erneut.</p>' +
     feldWrap('Passwort', 'optional',
       '<input type="password" id="bpPw" autocomplete="new-password">') +
     '<div class="box box-warn"><b>Hinweis</b>Ein vergessenes Passwort kann nicht ' +
@@ -6924,7 +6898,7 @@ function dialogImportBestaetigen(snapshot, weiter) {
   var datum = snapshot.exportiertAm ? datumDe(snapshot.exportiertAm.slice(0, 10)) : 'unbekannt';
   dialog('<h3>Backup importieren</h3>' +
     '<p>Sicherung vom <b>' + esc(datum) + '</b> &ndash; ' + esc(firma) + ', ' +
-    anz + ' Abschluss' + (anz === 1 ? '' : 'e') +
+    anz + (anz === 1 ? ' Abschluss' : ' Abschlüsse') +
     (mAnz > 1 ? ' aus ' + mAnz + ' Mandanten' : '') + '.</p>' +
     '<div class="box box-warn"><b>Achtung</b>Der Import ersetzt alle aktuell in ' +
     'diesem Browser gespeicherten Daten.</div>' +
@@ -6938,6 +6912,7 @@ function dialogImportBestaetigen(snapshot, weiter) {
 function fehlerToast(e) {
   if (e && e.name === 'AbortError') return;
   var d = document.createElement('div');
+  d.setAttribute('role', 'alert');
   d.textContent = (e && e.message) || String(e || 'Fehler');
   d.style.cssText = 'position:fixed;bottom:22px;left:50%;transform:translateX(-50%);' +
     'background:#a4262c;color:#fff;padding:10px 18px;border-radius:7px;z-index:99;' +
@@ -6956,4 +6931,18 @@ if (typeof window !== 'undefined') {
     fehlerToast(ev && ev.reason);
   });
 }
+document.getElementById('ungespeichert').onclick = function () { speichereStill(); };
+function merkeAenderung(e) {
+  if (e.target.matches('[data-pfad],[data-pos],[data-st],[data-assi-feld],#ksBrutto,#ksDatum')) {
+    abschlussGeaendert = true;
+  }
+}
+document.getElementById('main').addEventListener('input', merkeAenderung, true);
+document.getElementById('main').addEventListener('change', merkeAenderung, true);
+installRahmen();
+installTastatur();
+installMausrad();
+window.addEventListener('beforeunload', function (e) {
+  if (speicherungLaeuft || abschlussGeaendert || stammdatenGeaendert) { e.preventDefault(); e.returnValue = true; }
+});
 boot();

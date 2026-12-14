@@ -47,7 +47,7 @@ Unterschied: **wo deine Daten liegen.** Das entscheidest du bewusst darüber,
 Voraussetzung: **Node.js ≥ 18**, keine npm-Abhängigkeiten, kein `npm install`.
 
 ```bash
-git clone <repo-url> OpenBilanz
+git clone https://github.com/chloepriceless/OpenBilanz.git OpenBilanz
 cd OpenBilanz
 ./start.sh                      # oder:  node server.js
 ```
@@ -64,7 +64,7 @@ JSON-Dateien im Ordner `data/`.
 > **Sicherheit:** Der Server lauscht standardmäßig nur auf `127.0.0.1`
 > (Loopback) und ist damit ausschließlich vom selben Rechner erreichbar. Er hat
 > **keine Authentifizierung** — soll er bewusst im Netzwerk erreichbar sein,
-> `HOST=0.0.0.0 node server.js` setzen. Das nur in einem vertrauenswürdigen Netz
+> `OPENBILANZ_UNSAFE_NETWORK=1 HOST=0.0.0.0 node server.js` setzen. Das nur in einem vertrauenswürdigen Netz
 > tun, da dann jeder im Netz die Buchhaltungsdaten lesen und ändern kann.
 
 **2. Website-Modus — Daten im Browser.**
@@ -90,6 +90,22 @@ Gerät des Nutzers — der Server liefert nur statische Dateien aus.
 > in der Datenbank des Browsers (Website-Modus).
 
 ---
+
+## Einstieg und Übersicht
+
+Wähle **Unternehmen einrichten** oder starte die optionale Kurztour. Wenn du bereits
+Daten hast, zeigt die Startseite die Abschlüsse des gewählten Mandanten. Klicke auf
+**Offene Buchungen** und dann auf **Journal**, um direkt zu den offenen Zeilen zu
+gelangen. **Alle Abschlüsse anzeigen** setzt die Auswahl zurück.
+
+Die Fristenübersicht zählt auch verstrichene Termine. OpenBilanz kennt den
+tatsächlichen Abgabestatus nicht. Die UStVA-Anzeige verwendet den monatlichen
+Standardtermin und berücksichtigt keine individuellen Fristverlängerungen.
+
+Die Suche oben oder **Strg+K** bzw. **⌘K** führt zu Seiten, Konten und
+Glossarbegriffen. Auf dem Smartphone öffnet der Menüknopf links die Navigation.
+Der **Währungsrechner** zeigt den Stichtagswert und die Auswirkung auf die GuV
+als Vorschau. Es werden keine Kurse abgerufen und keine Buchungen angelegt.
 
 ## Was das Tool kann
 
@@ -152,7 +168,7 @@ Gerät des Nutzers — der Server liefert nur statische Dateien aus.
 | **Kontierungsregeln (Bankimport)** — nutzerpflegbare Regeln Suchbegriff → Gegenkonto | ✅ |
 | **Strenges Niederstwertprinzip (§ 253 Abs. 4 HGB)** — Plausi-Erinnerung bei Wertpapieren des Umlaufvermögens am Stichtag | 🟡 |
 | **Stillhaltergeschäfte & Optionsprämien** — Buchungshilfe inkl. Drohverlustrückstellung (§ 249 Abs. 1 HGB) | 🟡 |
-| **Fremdwährung & Stichtagsbewertung (§ 256a HGB)** — Helper für kurzfristig/langfristig, Buchungshilfe-Abschnitt | 🟡 |
+| **Währungsrechner** für kurz- und langfristige Forderungen und Verbindlichkeiten | ✅ |
 | **Termingeschäfte (Futures/CFD)** — Buchungshilfe Variation-Margin-Workflow + § 15 Abs. 4 EStG-Hinweis | 🟡 |
 | **Nebenkosten des Geldverkehrs** — eigenes Konto SKR04 6855 (Bank-, Depot-, Ordergebühren) statt Sammelposten 6300 | 🟡 |
 | **Befehlssuche (Cmd/Ctrl+K)** — Fuzzy-Sprungleiste zu Reitern, Abschlüssen, SKR04-Konten und Glossarbegriffen | 🟡 |
@@ -172,7 +188,7 @@ Gerät des Nutzers — der Server liefert nur statische Dateien aus.
 | **Health-Check Startseite** — Stammdaten-Vollständigkeit, Abschluss-Stand und Backup-Alter (Website-Modus) als Status-Banner | 🟡 |
 | **DATEV-Export-Diff** — Hash der letzten Ausgabe gemerkt, beim erneuten Export Hinweis „identisch" oder Anzahl-Differenz | 🟡 |
 | **Mausrad in Betragsfeldern** — Scroll = ±1, Shift = ±10, Alt = ±0,1, Ctrl/Cmd = ±100 (nur im fokussierten Feld) | 🟡 |
-| **Onboarding-Tour** — 4-Schritt-Walkthrough beim Erststart (Erfassungswege, Festschreiben, Command-Palette) mit „nicht mehr zeigen" via localStorage | 🟡 |
+| **Optionale Kurztour** zu Erfassungswegen, Festschreiben und Suche | ✅ |
 
 ### Zwei Erfassungswege
 
@@ -208,6 +224,16 @@ Gerät des Nutzers — der Server liefert nur statische Dateien aus.
 Im Buchhaltungs-Modus eines Jahresabschlusses werden laufende Buchungssätze
 erfasst. Aus den Kontensalden bildet das Tool die Summen- und Saldenliste;
 „Salden in Bilanz/GuV übernehmen" überträgt sie in die HGB-Positionen.
+
+Die Journalsuche kombiniert mehrere Suchwörter und durchsucht Buchungstext,
+Konto, Betrag, Datum und Belegnamen. Monat und Status lassen sich zusätzlich
+eingrenzen. Die Filter ändern nur die Anzeige. **Festschreiben betrifft alle
+offenen Buchungen.** Salden und Exporte umfassen das gesamte Journal.
+
+Bei einem Speicherfehler kannst du den Abschluss erneut speichern, zur
+Bearbeitung zurückkehren oder eine unverschlüsselte JSON-Kopie herunterladen.
+Diese Kopie enthält nur den aktuellen Abschluss. Für eine vollständige
+Wiederherstellung brauchst du die reguläre Sicherung.
 
 ### Eröffnungsbuchungen — Saldenvortrag ins neue Jahr
 
@@ -366,8 +392,9 @@ Aufbewahrungspflichten (§ 257 HGB) zeigt das Tool unter „Fristen & Pflichten"
 **`data/`**:
 
 ```
-data/unternehmen.json          Stammdaten der GmbH
-data/abschluesse/<id>.json     je ein Abschluss (Eröffnungsbilanz / Jahresabschluss)
+data/mandanten.json                                  Mandantenverzeichnis
+data/mandanten/<mandant>/unternehmen.json             Stammdaten der GmbH
+data/mandanten/<mandant>/abschluesse/<id>.json        je ein Abschluss
 ```
 
 `data/` ist in `.gitignore` ausgenommen (Steuerdaten). Wer die eigene
@@ -382,6 +409,12 @@ verlassen das Gerät nicht. Über „Sichern" wird eine vollständige
 Stand auf ein anderes Gerät oder in einen anderen Browser zu übertragen
 („Backup öffnen"). Browser-Speicher ist **kein Ersatz für ein Backup**: die
 `.obz`-Datei regelmäßig sichern.
+
+Eine Sicherung umfasst **alle Mandanten**. Der Import ersetzt nach Bestätigung
+den gesamten Browserbestand. Das Zurücksetzen unter „Unternehmensdaten“
+betrifft dagegen nur den aktiven Mandanten. Unterstützt der Browser das direkte
+Schreiben in eine Datei, gilt die Auswahl zusammen mit dem optionalen Passwort
+für die laufende Sitzung. Nach dem Neuladen bitte erneut „Sichern“ wählen.
 
 **Aufbewahrung (GoBD) — in beiden Modi möglich.** Eine ordnungsgemäße,
 nachvollziehbare Aufbewahrung der Buchführung ist eine Pflicht des Nutzers und
@@ -405,7 +438,18 @@ Eine Kurzfassung als Schritt-für-Schritt-Hilfe steht im Tool selbst unter
 ## Tests
 
 ```bash
+npm ci            # Testabhängigkeiten
 npm test          # Rechenkern, SKR04, Taxonomie, XBRL, Steuer, UStVA, Import-Parser
+```
+
+Der optionale Browsertest verwendet eine temporäre Datenablage und ein
+frisches Chromium-Profil. Mit lokal bereitgestellten Pyodide-, Wheel- und
+Taxonomiedateien prüft er zusätzlich den Arelle-Worker.
+
+```bash
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+npm run test:browser
 ```
 
 Die tiefe XBRL-Validierung gegen die amtliche Taxonomie erfolgt zusätzlich mit
@@ -421,6 +465,8 @@ start.sh                      Startskript
 lib/store.js                  Persistenz JSON-Dateien (Selbst-Hosting)
 lib/validate.js               Validierung gegen die Taxonomie via Arelle (Selbst-Hosting)
 public/index.html, app.js     Oberfläche
+public/arbeitsbereich.js      Startseite, Navigation, Journalfilter, Währungsrechner
+public/shared/journal.js      Kurzinfos und Suche in Buchungen
 public/styles.css             Gestaltung inkl. Druck-Layout
 public/manifest.webmanifest   PWA-Manifest (Website-Modus)
 public/sw.js                  Service Worker, offline-fähig (Website-Modus)

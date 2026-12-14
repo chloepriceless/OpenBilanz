@@ -14,8 +14,8 @@
   else root.Version = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  var APP = '2.22.0';
-  var COMMIT = '88ee3e8';
+  var APP = '2.23.0-dev.0';
+  var COMMIT = '037ba13-lokal';
   return {
     app: APP,
     commit: COMMIT,

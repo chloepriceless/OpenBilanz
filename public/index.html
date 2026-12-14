@@ -7,7 +7,7 @@
      connect-src 'self' = ausschliesslich eigene Domain (kein Datenabfluss).
      'unsafe-inline' nur fuer Styles (rein kosmetisch, kein Abflussrisiko).
      'wasm-unsafe-eval' fuer die kuenftige Browser-Validierung (Pyodide). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Betriebsmodus: 'website' (Browser/IndexedDB). server.js schreibt beim
      Ausliefern auf 'selfhost' um. -->
@@ -28,7 +28,8 @@
       <img class="brand-img" src="assets/marke.png"
            width="1440" height="320" alt="OpenBilanz">
     </div>
-    <nav id="nav"></nav>
+    <button id="zu" aria-label="Menü schließen">×</button>
+    <nav id="nav" aria-label="Hauptnavigation"></nav>
     <div class="sidebar-foot">
       <div id="firmaName">&ndash;</div>
       <div class="sidebar-foot-sub" id="datenHinweis">Daten lokal in <code>./data</code></div>
@@ -38,9 +39,19 @@
     </div>
   </aside>
 
+  <div id="schleier" hidden></div>
+  <div id="inhalt">
+  <header class="leiste no-print">
+    <button id="menue" aria-label="Menü öffnen" aria-expanded="false" aria-controls="sidebar"></button>
+    <button id="suche" aria-keyshortcuts="Control+k Meta+k"></button>
+    <span id="modus"></span>
+    <button id="tour"></button>
+  </header>
+  <button class="btn no-print" id="ungespeichert" hidden>Änderungen nicht gespeichert · Erneut speichern</button>
   <main class="main" id="main" tabindex="-1">
     <div class="lade">Lade &hellip;</div>
   </main>
+  </div>
 </div>
 
 <div id="dialog" class="dialog-bg" hidden>
@@ -71,6 +82,7 @@
 <script src="shared/vorlagen.js"></script>
 <script src="shared/autocomplete.js"></script>
 <script src="shared/buchungspruefung.js"></script>
+<script src="shared/journal.js"></script>
 <script src="shared/fristen.js"></script>
 <script src="shared/stbpaket.js"></script>
 <script src="shared/belege.js"></script>
@@ -91,6 +103,7 @@
 <!-- unterschrift-pdf.js: durch bilanz-pdf.js (Voll-PDF mit ausfüllbaren Unterschriftsfeldern)
      ersetzt - im Browser nicht mehr geladen. Modul bleibt im Repo für die Node-Tests. -->
 <script src="shared/bilanz-pdf.js"></script>
+<script src="arbeitsbereich.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

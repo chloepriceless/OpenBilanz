@@ -17,10 +17,10 @@
  * Pure Funktion - liefert Daten, kein DOM. UI uebernimmt app.js.
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./journal.js') : root.Journal);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Fristen = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Journal) {
   'use strict';
 
   // Lokale Kalenderfelder verwenden, NICHT toISOString()/UTC: addMonate/addJahre
@@ -52,8 +52,9 @@
     return addMonate(d, j * 12);
   }
   function tagsZwischen(a, b) {
-    // Ganze Tage, lokal-Zeitzonen-unabhaengig: ueber 10 Tage Differenz akzeptabel.
-    return Math.round((a.getTime() - b.getTime()) / 86400000);
+    // Kalendertage statt verstrichener Stunden (auch nach 12 Uhr und bei Zeitumstellung).
+    function tag(d) { return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); }
+    return (tag(a) - tag(b)) / 86400000;
   }
   function ampel(restTage) {
     if (restTage < 0) return 'rot';
@@ -94,7 +95,6 @@
 
   function naechsteFristen(unternehmen, abschluesse, heute) {
     var h = parse(heute) || new Date();
-    var heuteIso = iso(h);
     var liste = [];
 
     // Pro Abschluss: Aufstellungs- und Offenlegungsfristen
@@ -183,18 +183,13 @@
     var ustVa = (tag <= 10)
       ? new Date(jahr, monat, 10)
       : new Date(jahr, monat + 1, 10);
-    var klein = !!(unternehmen && unternehmen.kleinunternehmer);
+    var klein = !!(unternehmen && (unternehmen.kleinunternehmer === true ||
+      unternehmen.kleinunternehmer === 'ja'));
     // Monat, den die naechste Voranmeldung abdeckt (als 'JJJJ-MM').
     var periode = iso((tag <= 10) ? new Date(jahr, monat - 1, 1)
                                   : new Date(jahr, monat, 1)).slice(0, 7);
     var hat13bImZeitraum = klein && (abschluesse || []).some(function (a) {
-      return (a.buchungen || []).some(function (b) {
-        if (!b || String(b.datum || '').slice(0, 7) !== periode) return false;
-        return b.soll === '3837' || b.haben === '3837' ||
-               b.soll === '3835' || b.haben === '3835' ||
-               b.soll === '3804' || b.haben === '3804' ||
-               b.soll === '3802' || b.haben === '3802';
-      });
+      return (a.ustSonderMonate || Journal.kurzinfo(a).ustSonderMonate).indexOf(periode) >= 0;
     });
     if (!klein || hat13bImZeitraum) {
       liste.push({

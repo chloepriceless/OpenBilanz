@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 240" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#e4f4f1"/><stop offset=".27" stop-color="#c5eae5"/><stop offset=".74" stop-color="#f8f6df"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#e4f4f1"/><stop offset="1" stop-color="#e4f4f1" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="win" width="10" height="13" patternUnits="userSpaceOnUse"><path fill="#f3f5dc" d="M2 3h4v7H2z"/></pattern>
+    <pattern id="dark" width="9" height="12" patternUnits="userSpaceOnUse"><path fill="#276679" d="M2 2h4v7H2z"/></pattern>
+    <g id="haus">
+      <path d="M0 0l17-21L34 0v47H0z" fill="#fff5da"/>
+      <path d="M34 0H63v47H34z" fill="#67b6ac"/><path d="M17-21h29L63 0H34z" fill="#1e5166"/>
+      <path d="M-2 1l19-23L36 1" stroke="#1e5166" stroke-width="3"/>
+      <path d="M4 3h26v40H4z" fill="url(#dark)"/><path d="M38 2h22v39H38z" fill="url(#win)"/>
+      <path d="M15-10h4v7h-4z" fill="#23566a"/>
+    </g>
+    <g id="baum">
+      <path d="M-10 0Q-25-3-15-23Q-6-58 6-46Q15-36 17-17Q23 3-10 0" fill="#268f87"/>
+      <path d="M0 10v-44m0 22 9-11m-9 4-6-7" stroke="#12485d" stroke-width="2"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h540v240H0z"/>
+  <circle cx="345" cy="85" r="52" fill="#ffce76"/>
+  <path d="M122 89h73q-7-10-19-7-13-19-30-2-17-2-24 9M405 55h86q-12-10-28-7-10-22-31-5-21-3-27 12" fill="white" opacity=".8"/>
+  <path d="M0 163Q125 113 210 137T360 127T540 94V220H0" fill="#98d4c8"/>
+  <path fill="#70b6b0" d="M78 187v-35h38v-14h20v14h38v-34h19v28h22v-40h36v39h36v-14h36v-22h25v28h45V86h33v56h30v-24h52V97h32v94z"/>
+  <path d="M421 115V71l31-13v72m15-19V79h23v48" fill="#3b888a"/>
+  <path d="M425 77h24v34h-24zm43 5h19v40h-19z" fill="url(#win)"/>
+  <path d="M252 181v-72h29v72" fill="#f5e6bf"/><path d="M271 109h11v71h-11" fill="#62a398"/>
+  <path d="M249 110l12-31-2-9 6-21 7 21-1 10 14 30z" fill="#144c62"/>
+  <path d="M265 53V34" stroke="#144c62" stroke-width="2"/><circle cx="265" cy="41" r="3" fill="#e9a54c"/>
+  <circle cx="262" cy="121" r="7" fill="#245467"/><path d="M262 116v5l4 2" stroke="white" stroke-width="1.5"/>
+  <use href="#haus" transform="translate(178 153) scale(.8)"/>
+  <use href="#haus" transform="translate(218 167) scale(.65)"/>
+  <use href="#haus" transform="translate(272 142) scale(1.05)"/>
+  <use href="#haus" transform="translate(323 152) scale(.85)"/>
+  <use href="#haus" transform="translate(373 133) scale(1.28)"/>
+  <use href="#haus" transform="translate(452 126) scale(1.42)"/>
+  <use href="#haus" transform="translate(511 150)"/>
+  <use href="#baum" transform="translate(171 184) scale(.85)"/><use href="#baum" transform="translate(358 183) scale(.8)"/>
+  <use href="#baum" transform="translate(442 181) scale(1.28)"/><use href="#baum" transform="translate(530 181)"/>
+  <path d="M0 191h540v49H0" fill="#69b7b3"/>
+  <path d="M140 189h400v9H140z" fill="#135369"/>
+  <path d="M22 208h175m-40 12h114m29-12h92m-5 14h79m-166 9h43m-97-15h36m192-7h38" stroke="#c5e8d9" stroke-width="3"/>
+  <path d="M0 174h317v8Q270 188 249 234h-18q-1-44-65-44t-65 44H0z" fill="#245c6e"/>
+  <path d="M0 175h317M0 165h317" stroke="#153f56" stroke-width="3"/>
+  <path d="M0 170h315" stroke="#153f56" stroke-width="10" stroke-dasharray="2 7"/>
+  <path d="M427 240q36-29 71-23 23-22 42-19v42" fill="#124b5c"/>
+  <path d="M310 65q6-3 12 3 3-9 11-9m-45 19q6-3 11 2 3-8 9-8m48-40q4-1 8 3 2-6 7-6" stroke="#1c5269" stroke-width="2" stroke-linecap="round"/>
+  <path fill="url(#fade)" d="M0 0h212v240H0z"/>
+</svg>

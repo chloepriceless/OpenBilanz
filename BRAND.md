@@ -34,15 +34,10 @@ Das Icon selbst trägt einen Verlauf von `#134276` (oben links) nach `#1e9f87`
 
 ### UI-Farben (`public/styles.css`, `:root`)
 
-Die Oberfläche nutzt aktuell eigene Token, die nah an der Marke liegen, aber
-nicht identisch sind:
-
-- `--akzent: #1f5a8f` — etwas heller als das Markenblau `#134276`
-- Sidebar-Hintergrund `#152634` — sehr dunkles Navy
-- `--gut: #1f7a4d` — Grün für „ok"-Zustände
-
-Bei einer CI-Angleichung könnte `--akzent` auf `#134276` und die „gut"-Farbe
-auf das Markengrün `#1e9f87` gezogen werden.
+Die Navigation steht auf Weiß. Aktive Einträge und primäre Aktionen nutzen
+`--teal: #086f65`, die aktive Zeile ist mit `--tint: #e1f4ef` hinterlegt.
+Links und fachliche Hinweise verwenden `--akzent: #134276`. Die Illustration
+`public/assets/stadt.svg` erscheint nur auf der Startseite.
 
 ## Verwendungsregeln
 

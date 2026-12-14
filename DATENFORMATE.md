@@ -19,7 +19,8 @@ kann zu `.json` umbenannt und direkt gelesen oder erzeugt werden.
     "schemaVersion": 1,
     "exportiertAm": "2026-05-18T10:00:00.000Z",
     "app": "OpenBilanz",
-    "unternehmen": { /* Stammdaten, siehe unten */ },
+    "mandanten": [ { "id": "standard", "name": "Beispiel GmbH" } ],
+    "unternehmen": [ { "mandantId": "standard", "name": "Beispiel GmbH" } ],
     "abschluesse": [ { /* Abschluss, siehe unten */ } ]
   }
 }
@@ -27,6 +28,12 @@ kann zu `.json` umbenannt und direkt gelesen oder erzeugt werden.
 
 Bei einer passwortgeschützten `.obz` steht in `verschluesselt: true`; der
 Datenteil liegt dann AES-GCM-verschlüsselt unter `daten` (siehe `obz.js`).
+
+Bei Mehrmandanten-Sicherungen sind `unternehmen` und `abschluesse` Listen.
+Die `mandantId` verknüpft jeden Eintrag mit dem Mandantenverzeichnis.
+Ältere Dateien mit einem einzelnen Unternehmensobjekt und ohne Verzeichnis
+bleiben lesbar. Fehlende Zuordnungen erhalten den Wert `standard`.
+Jeder Abschluss braucht eine eigene, über alle Mandanten eindeutige `id`.
 
 ### `unternehmen`
 

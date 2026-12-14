@@ -81,13 +81,13 @@
       });
 
     // --- Fresh install: keine Daten -> leeres v2, kein Phantom-Mandant ---
-    if (unternehmen.length === 0 && abschluesse.length === 0) {
+    if (unternehmen.length === 0 && abschluesse.length === 0 && !Array.isArray(snap.mandanten)) {
       return { version: 2, mandanten: [], unternehmen: [], abschluesse: [] };
     }
 
     // --- mandanten[] aufbauen: bestehende erhalten + referenzierte ergaenzen ---
     var mandanten = (Array.isArray(snap.mandanten) ? snap.mandanten : []).filter(Boolean);
-    var bekannt = {};
+    var bekannt = Object.create(null);
     mandanten.forEach(function (m) { if (m && m.id != null) bekannt[m.id] = true; });
 
     function nameFuer(id) {
@@ -99,7 +99,7 @@
       return String(id);   // unbekannte Fremd-mandantId: id als Name (Stub, nicht verwaisen)
     }
 
-    var referenziert = {};
+    var referenziert = Object.create(null);
     unternehmen.forEach(function (u) { referenziert[u.mandantId] = true; });
     abschluesse.forEach(function (a) { referenziert[a.mandantId] = true; });
     Object.keys(referenziert).forEach(function (id) {

@@ -11,6 +11,7 @@ var http = require('http');
 var fs = require('fs');
 var path = require('path');
 
+var Journal = require('./public/shared/journal.js');
 var store = require('./lib/store.js');
 var xbrl = require('./public/shared/xbrl.js');
 
@@ -71,7 +72,7 @@ function sendText(res, code, typ, body, dateiname) {
   res.writeHead(code, h);
   res.end(body);
 }
-function leseBody(req, cb) {
+function leseBody(req, res, cb) {
   /* Chunks als Buffer sammeln und erst am Ende dekodieren - ein an einer
    * Chunk-Grenze geteiltes Mehrbyte-UTF-8-Zeichen (Umlaut, ß, €) wuerde sonst
    * zerstoert. */
@@ -79,15 +80,20 @@ function leseBody(req, cb) {
   req.on('data', function (c) {
     if (fertig) return;
     laenge += c.length;
-    if (laenge > 5e6) { fertig = true; req.destroy(); cb(new Error('Anfrage zu gross')); return; }
+    if (laenge > 5e6) { fertig = true; sendJSON(res, 413, { fehler: 'Die Daten überschreiten das Limit von 5 MB.' }); return; }
     chunks.push(c);
   });
   req.on('end', function () {
     if (fertig) return;
     fertig = true;
     var data = Buffer.concat(chunks).toString('utf8');
-    if (!data) return cb(null, {});
-    try { cb(null, JSON.parse(data)); } catch (e) { cb(e); }
+    if (!data) return cb(new Error('Leere Anfrage'));
+    var body;
+    try { body = JSON.parse(data); } catch (e) { return cb(e); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return cb(new Error('Objekt erwartet'));
+    try { cb(null, body); } catch (e) {
+      if (!res.headersSent) sendJSON(res, 500, { fehler: 'Speichern fehlgeschlagen' });
+    }
   });
   req.on('error', function () { if (!fertig) { fertig = true; cb(new Error('Anfrage fehlerhaft')); } });
 }
@@ -137,7 +143,7 @@ function api(req, res, pfad, query) {
     return sendJSON(res, 200, { mandanten: store.listeMandanten() });
   }
   if (pfad === '/api/mandanten' && req.method === 'POST') {
-    return leseBody(req, function (e, body) {
+    return leseBody(req, res, function (e, body) {
       if (e) return sendJSON(res, 400, { fehler: 'Ungueltige Daten' });
       sendJSON(res, 200, store.mandantAnlegen((body && body.name) || '', body && body.id));
     });
@@ -148,15 +154,12 @@ function api(req, res, pfad, query) {
       aktiverMandant: mandant,
       mandanten: store.listeMandanten(),
       unternehmen: store.ladeUnternehmen(mandant),
-      abschluesse: store.listeAbschluesse(mandant).map(function (a) {
-        return { id: a.id, art: a.art, bezeichnung: a.bezeichnung, stichtag: a.stichtag,
-                 groessenklasse: a.groessenklasse, status: a.status };
-      })
+      abschluesse: store.listeAbschluesse(mandant).map(Journal.kurzinfo)
     });
   }
   // Unternehmen speichern
   if (pfad === '/api/unternehmen' && req.method === 'PUT') {
-    return leseBody(req, function (e, body) {
+    return leseBody(req, res, function (e, body) {
       if (e) return sendJSON(res, 400, { fehler: 'Ungueltige Daten' });
       sendJSON(res, 200, store.speichereUnternehmen(body, mandant));
     });
@@ -168,7 +171,7 @@ function api(req, res, pfad, query) {
   }
   // Abschluss speichern (anlegen/aktualisieren)
   if (pfad === '/api/abschluss' && req.method === 'PUT') {
-    return leseBody(req, function (e, body) {
+    return leseBody(req, res, function (e, body) {
       if (e) return sendJSON(res, 400, { fehler: 'Ungueltige Daten' });
       sendJSON(res, 200, store.speichereAbschluss(body, mandant));
     });

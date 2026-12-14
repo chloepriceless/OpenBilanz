@@ -15,21 +15,21 @@
  * ========================================================================= */
 'use strict';
 
-var CACHE = 'openbilanz-v8';
+var CACHE = 'openbilanz-v9';
 
 // Vollständiger Modulbestand von public/shared/ — sonst fehlen Module beim
 // Offline-Start (Network-First fällt offline auf den Cache zurück). Bei einem
 // neuen shared-Modul hier ergänzen UND CACHE-Version erhöhen (idealerweise
 // build-seitig aus dem Verzeichnis generieren).
 var SHELL = [
-  './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './app.js', './arbeitsbereich.js', './assets/stadt.svg', './manifest.webmanifest',
   './pyodide-worker.js',
   './shared/ausgangsrechnung.js', './shared/autocomplete.js', './shared/belege.js',
   './shared/belegnummern.js', './shared/berechnung.js', './shared/bilanz-pdf.js',
   './shared/buchungspruefung.js', './shared/closing.js', './shared/datev.js',
   './shared/fileio.js', './shared/fristen.js', './shared/fx.js',
   './shared/gdpdu.js', './shared/healthcheck.js', './shared/import-protokoll.js',
-  './shared/importe.js', './shared/journalexport.js', './shared/kontenabschluss.js',
+  './shared/importe.js', './shared/journal.js', './shared/journalexport.js', './shared/kontenabschluss.js',
   './shared/mandanten-migration.js', './shared/mt940.js', './shared/obz.js',
   './shared/palette.js', './shared/pdfa3.js', './shared/positionen.js',
   './shared/pruefkette.js', './shared/skr04.js', './shared/skr04-glossar.js',
@@ -54,7 +54,7 @@ self.addEventListener('install', function (e) {
 self.addEventListener('activate', function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.filter(function (k) { return k !== CACHE; })
+      return Promise.all(keys.filter(function (k) { return /^openbilanz-v\d+$/.test(k) && k !== CACHE; })
         .map(function (k) { return caches.delete(k); }));
     }).then(function () { return self.clients.claim(); })
   );
@@ -71,7 +71,10 @@ function nachcachen(req, resp) {
 
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
-  var pfad = new URL(e.request.url).pathname;
+  var url = new URL(e.request.url);
+  if (url.origin !== self.location.origin || !e.request.url.startsWith(self.registration.scope)) return;
+  var pfad = url.pathname;
+  if (pfad.includes('/api/') || pfad.endsWith('.obz')) return;
   /* App-Code: Verzeichnis-/Navigationsanfragen und HTML/JS/CSS/Manifest. */
   var istCode = /(\/|\.html|\.js|\.css|\.webmanifest)$/.test(pfad);
 

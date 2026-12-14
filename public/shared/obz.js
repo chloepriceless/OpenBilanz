@@ -50,6 +50,7 @@
       schemaVersion: SCHEMA_VERSION,
       exportiertAm: new Date().toISOString(),
       app: 'OpenBilanz',
+      mandanten: daten && Array.isArray(daten.mandanten) ? daten.mandanten : undefined,
       unternehmen: (daten && daten.unternehmen) || null,
       abschluesse: (daten && daten.abschluesse) || []
     };
@@ -89,6 +90,8 @@
     if (!huelle || huelle.format !== 'obz')
       return Promise.reject(new Error('Unbekanntes Dateiformat - keine .obz-Sicherung.'));
 
+    if (huelle.obzVersion != null && huelle.obzVersion !== OBZ_VERSION)
+      return Promise.reject(new Error('Unbekannte Version der Sicherungsdatei.'));
     var fertig;
     if (!huelle.verschluesselt) {
       fertig = Promise.resolve(huelle.snapshot);
@@ -112,6 +115,12 @@
         throw new Error('Sicherung enthaelt keine Daten.');
       if (snapshot.schemaVersion > SCHEMA_VERSION)
         throw new Error('Die Sicherung stammt aus einer neueren OpenBilanz-Version.');
+      if (!Array.isArray(snapshot.abschluesse) ||
+          !Object.prototype.hasOwnProperty.call(snapshot, 'unternehmen') ||
+          (snapshot.unternehmen != null && typeof snapshot.unternehmen !== 'object') ||
+          (snapshot.mandanten != null && !Array.isArray(snapshot.mandanten))) {
+        throw new Error('Unvollständige Sicherung. Der bisherige Datenstand bleibt erhalten.');
+      }
       return snapshot;
     });
   }

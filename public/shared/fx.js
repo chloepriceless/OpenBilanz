@@ -121,5 +121,21 @@
     };
   }
 
-  return { stichtagsbewertung: stichtagsbewertung };
+  // Kurse sind Dezimalzahlen, "0.925" darf nicht zu 925 werden.
+  function eingabe(betrag, kurs, buchwert) {
+    function geld(text) {
+      text = String(text).trim();
+      if (!/^(?:\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)$/.test(text)) return NaN;
+      return Number(text.replace(/\.(?=\d{3})/g, '').replace(',', '.'));
+    }
+    var fw = geld(betrag), eur = geld(buchwert);
+    if (!/^\d+(?:[.,]\d+)?$/.test(String(kurs).trim())) return null;
+    var k = Number(String(kurs).trim().replace(',', '.'));
+    if (![fw, eur, k, fw * k].every(function (n) {
+      return Number.isFinite(n) && n > 0 && n * 100 < Number.MAX_SAFE_INTEGER;
+    })) return null;
+    return { fwBetrag: fw, kursStichtag: k, buchwertEur: eur };
+  }
+
+  return { stichtagsbewertung: stichtagsbewertung, eingabe: eingabe };
 });
