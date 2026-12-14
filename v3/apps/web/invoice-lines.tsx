@@ -31,6 +31,8 @@ export const newLine = () => ({
   measure: 'C62' as NonNullable<Line['measure']>,
 })
 export type Input = ReturnType<typeof newLine> & {
+  source?: number
+  cost?: string
   rebate?: string
   labor?: boolean
   workedOn?: string
@@ -109,8 +111,12 @@ export function LineEditor({
   outgoing,
   customer,
   destination,
+  costs = false,
+  defaultRate,
 }: {
   s: State
+  defaultRate?: number
+  costs?: boolean
   cart: boolean
   show: (v: boolean) => void
   outgoing: boolean
@@ -135,7 +141,10 @@ export function LineEditor({
     !lines[0].sku &&
     lines[0].quantity === '1'
   const capacity = 100 - lines.length + (blank ? 1 : 0)
+  const fresh = () => ({ ...newLine(), rate: String(defaultRate ?? '') })
   function append(items: Input[]) {
+    if (defaultRate !== undefined)
+      items = items.map((r) => (r.rate ? r : { ...r, rate: String(defaultRate) }))
     change([...(blank ? [] : lines), ...items])
     show(false)
     pick(false)
@@ -176,7 +185,7 @@ export function LineEditor({
                 {
                   ...newLine(),
                   text: 'Anfahrt',
-                  rate: String(s.pricing?.rate ?? ''),
+                  rate: String(defaultRate ?? s.pricing?.rate ?? ''),
                   travel: travelInput(s.pricing?.travel),
                 },
               ])
@@ -186,9 +195,7 @@ export function LineEditor({
             Anfahrt hinzufügen
           </Button>
         )}
-        {!lines.length && (
-          <Button onClick={() => change([newLine()])}>Einzelpositionen erfassen</Button>
-        )}
+        {!lines.length && <Button onClick={() => change([fresh()])}>Einzelpositionen erfassen</Button>}
         <Button
           disabled={!capacity}
           aria-pressed={picker}
@@ -313,7 +320,13 @@ export function LineEditor({
                 <Button
                   disabled={lines.length >= 100}
                   aria-label={'Position ' + (i + 1) + ' kopieren'}
-                  onClick={() => change([...lines.slice(0, i + 1), { ...r }, ...lines.slice(i + 1)])}
+                  onClick={() =>
+                    change([
+                      ...lines.slice(0, i + 1),
+                      { ...r, source: undefined },
+                      ...lines.slice(i + 1),
+                    ])
+                  }
                 >
                   <Copy />
                 </Button>
@@ -472,17 +485,36 @@ export function LineEditor({
                     defaults={
                       s.pricing && { ...s.pricing, material: group?.rule ?? s.pricing.material }
                     }
-                    apply={(unit) => change(lines.map((x, j) => (i === j ? { ...r, unit } : x)))}
+                    apply={(unit, cost) =>
+                      change(lines.map((x, j) => (i === j ? { ...r, unit, cost } : x)))
+                    }
                   />
                 )}
               </>
+            )}
+            {costs && (
+              <label className="job-cost">
+                {r.labor
+                  ? 'Interne Kosten je Stunde (€)'
+                  : r.travel
+                    ? 'Interne Kosten je Einsatz (€)'
+                    : 'EK netto je Einheit (€)'}
+                <input
+                  inputMode="decimal"
+                  placeholder="Noch offen"
+                  value={r.cost ?? ''}
+                  onChange={(e) =>
+                    change(lines.map((x, j) => (i === j ? { ...r, cost: e.target.value } : x)))
+                  }
+                />
+              </label>
             )}
           </div>
         )
       })}
       {!!lines.length && (
         <>
-          <Button disabled={lines.length >= 100} onClick={() => change([...lines, newLine()])}>
+          <Button disabled={lines.length >= 100} onClick={() => change([...lines, fresh()])}>
             <Plus />
             Position hinzufügen
           </Button>

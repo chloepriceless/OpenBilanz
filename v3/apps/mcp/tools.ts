@@ -1,3 +1,4 @@
+import { jobReport, completed, billState } from '../../packages/invoices/jobs.ts'
 import { invoiceDates } from '../../packages/invoices/plans.ts'
 import { partnerReport } from '../../packages/reporting/partners.ts'
 import { projection } from '../../packages/reporting/plan.ts'
@@ -123,6 +124,25 @@ export function tools(store: Store, actor: Actor) {
     annualReview
   )
   const slice = page.pick({ offset: true, limit: true })
+  query(
+    'list_jobs',
+    'Aufträge, Kosten und Deckungsbeitrag in EUR-Cent ohne Adressen, Mitarbeitende und Notizen. net und billed netto, paid und outstanding brutto. Bei fehlenden Kosten bleibt margin leer.',
+    slice,
+    (s, p) =>
+      s.jobs.slice(p.offset, p.offset + p.limit).map((j) => ({
+        id: j.id,
+        number: j.number,
+        title: j.title,
+        customer: j.customer,
+        status: j.status,
+        target: j.target,
+        budget: j.budget,
+        plannedCost: j.plannedCost,
+        final: completed(s, j),
+        inReview: j.bills.some((b) => billState(s, b).draft),
+        ...jobReport(s, j),
+      }))
+  )
   query(
     'list_articles',
     'Aktive Artikel und Freitextvorlagen. unitCents ist der Nettoverkaufspreis. Platzhalter und fehlende Felder vor dem Entwurf ausfüllen.',

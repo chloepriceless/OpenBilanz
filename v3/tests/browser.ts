@@ -482,6 +482,7 @@ try {
     'Journal',
     'Belege',
     'Rechnungen',
+    'Aufträge',
     'Kontakte',
     'Finanzplanung',
     'Benutzer',

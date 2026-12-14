@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 12
+# OpenBilanz 3.0 · Alpha 13
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,22 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 13 · Aufträge
+
+Die Auftragsverwaltung ist für Einzelunternehmen und Kapitalgesellschaften verfügbar. Im Mehrbenutzerbetrieb können Personen mit Freigaberecht oder Eigentümerrolle Aufträge und Leistungen bearbeiten. Wer den Arbeitsbereich nur lesen darf, sieht auch interne Kosten und Zeiten. Interne Angaben gehören deshalb nur in einen dafür vorgesehenen Arbeitsbereich.
+
+1. **Aufträge und Baustellen.** Unter **Aufträge → Auftrag anlegen** einen Kunden auswählen oder manuell eingeben. Alternativ unter **Rechnungen → Angebote → Als Auftrag übernehmen** starten. Einsatzort, Zieltermin, Stundensätze, Planerlös und Plankosten sind anpassbar. Die Baustelle kann von der Rechnungsadresse abweichen. Ein zugeordnetes Angebot wird über den Auftrag abgerechnet.
+2. **Arbeitszeit.** Über **Zeit erfassen** Person, Datum, Beginn, Ende, Pause und Tätigkeit eintragen. Zeiträume derselben Person dürfen sich auch über Aufträge hinweg nicht überschneiden. Beginn und Ende liegen am selben Tag. Die Dauer abzüglich Pause wird für die Rechnung auf drei Nachkommastellen in Stunden gerundet. Für den internen Stundensatz zählt jede erfasste Minute. Interne Zeiten fließen nur in die Kosten ein. Auf dem Kundenbeleg stehen die berechneten Stunden, Tätigkeit und Datum.
+3. **Materialverbrauch und Fahrten.** Unter **Leistungen** Artikel, Vorlagen, Freitext, Warenkorb oder bezahlte Eingangsrechnung übernehmen. Nur eingesetzte Mengen und tatsächlich erbrachte Leistungen speichern. Der Import übernimmt bestätigte Einkaufspreise je Einheit auf Cent gerundet. **Aus Angebot übernehmen** lässt dich Positionen anpassen oder vor der Übernahme entfernen. Schon übernommene Angebotspositionen werden ausgeblendet. Zusätzliche Mengen separat erfassen. Für die Anfahrt kann der Einsatzort als Ziel dienen. Materialerfassung führt kein Lager und löst keine Bestellung aus.
+4. **Abschläge und Restrechnung.** Über **Auftrag abrechnen** den Leistungsstand beschreiben und für den Abschlag die vollständig erbrachten Positionen auswählen. Teilmengen vorher getrennt erfassen. Ein Entwurf reserviert die Positionen bis zur Freigabe oder Ablehnung im Posteingang. Nach der Freigabe über **Abrechnung → Rechnung öffnen** zuerst die Rechnung ausstellen und danach Zahlungen zuordnen. Die Restrechnung ist nach Ausgleich der Abschläge möglich. Sie enthält nur die übrigen Positionen. Ohne Abschläge ist eine Gesamtrechnung möglich. Sind alle Positionen bereits über Abschläge berechnet, den Auftrag auf **Fertig** setzen. Die Abrechnung unterstützt weder freie prozentuale Vorauszahlungen noch eine kumulierte Endrechnung. Für Abschläge und Restrechnungen gibt es einen PDF-Beleg, keinen UBL-Export.
+5. **Nachkalkulation.** Vergleiche Planwerte mit den gespeicherten Leistungen und Kosten. Der Deckungsbeitrag ist der Nettoverkaufswert aller berechenbaren Leistungen einschließlich noch nicht abgerechneter Positionen abzüglich der erfassten Kosten. Fehlende Kosten bleiben offen. Trage 0 nur für tatsächlich kostenlose Positionen ein. **Interne CSV** exportiert Einzelwerte, Personen, Zeiten und Rechnungszuordnung. Die Datei enthält vertrauliche Angaben. Das Journal ändert sich durch die Nachkalkulation nicht.
+
+Im Beispiel ergeben Material für 87,30 €, Arbeitszeit für 150 € und Anfahrt für 136 € einen Leistungswert von 373,30 € netto. Bei 212,80 € erfassten Kosten bleiben 160,50 € Deckungsbeitrag. Mit 19 % USt entfallen 103,89 € brutto auf die Abschlagsrechnung für das Material und 340,34 € brutto auf die Restrechnung für Arbeit und Fahrt.
+
+**MCP** liefert mit `list_jobs` eine paginierte Übersicht einschließlich geplanter Werte, Zeit in Minuten und Deckungsbeitrag. Beträge sind in Cent. `net`, `unbilled` und `billed` sind Nettowerte, `paid` und `outstanding` Bruttowerte. Namen der Mitarbeitenden, Einsatzadressen und Notizen werden dabei weggelassen. Die Abfrage hat keine Schreibrechte.
+
+Vor dem Update sichern. Bestehende Sicherungen starten mit einer leeren Auftragsliste. Neue Sicherungen mit Aufträgen oder Angebotskosten benötigen Alpha 13 oder neuer. Beim Jahreswechsel werden offene Aufträge samt zugehörigem Angebot übernommen. Ausgeglichene Abschläge bleiben als Referenz erhalten. Offene Rechnungen werden wie bisher vorgetragen. Ungeprüfte Entwürfe bleiben im Vorjahr, daher vor dem Wechsel den Posteingang prüfen und anschließend nur im neuen Jahr weiterarbeiten.
 
 ## Neu in Alpha 12
 
@@ -58,7 +74,7 @@ Die Marge muss unter 100 % liegen. Ein leerer Prozentsatz lässt den Preis offen
 3. Grundpreis, Kilometeranteil und Zeitanteil werden addiert und bei Bedarf auf den Mindestpreis angehoben. Anschließend kommen Nebenkosten wie Maut und Parken hinzu.
 4. Der Preis pro Einsatz wird mit der Anzahl der Einsätze multipliziert. Für unterschiedliche Anfahrten eigene Positionen anlegen. Fahrzeit wird separat von den Arbeitsstunden vor Ort berechnet.
 
-Beispiel mit 25 km einfacher Strecke, Rückfahrt, 10 Freikilometern und 0,75 €/km ergibt 30 € für die Strecke. Zweimal 30 Minuten mit zwei Personen zu je 45 €/Std. ergeben 90 €. Mit 12 € Grundpreis und 4 € Parken kostet die Anfahrt **136 € netto je Einsatz**. Das Kunden-PDF zeigt Anzahl, Einzelpreis und Betrag der Anfahrt. Die interne Aufteilung bleibt im Arbeitsbereich. Strecke und Fahrzeit werden manuell eingegeben.
+Beispiel mit 25 km einfacher Strecke, Rückfahrt, 10 Freikilometern und 0,75 €/km ergibt 30 € für die Strecke. Zweimal 30 Minuten mit zwei Personen zu je 45 €/Std. ergeben 90 €. Mit 12 € Grundpreis und 4 € Parken kostet die Anfahrt **136 € netto je Einsatz**. Das Kunden-PDF zeigt Anzahl, Einzelpreis und Betrag der Anfahrt. Die interne Aufteilung bleibt im Arbeitsbereich. Strecke und Fahrzeit kannst du selbst eingeben oder nach Prüfung aus der Entfernungsschätzung übernehmen.
 
 Vor dem Update sichern. Sicherungen mit Kalkulationsvorgaben oder Anfahrtspositionen benötigen mindestens Alpha 11.
 
@@ -246,11 +262,11 @@ OB_DB = "/absoluter/pfad/v3/alpha.sqlite"
 OB_MCP_WRITE = "draft"
 ```
 
-Ohne `OB_MCP_WRITE` stehen 24 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
+Ohne `OB_MCP_WRITE` stehen 25 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
 
 | Zugriff | Werkzeuge |
 | --- | --- |
-| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents, list_contacts, list_scenarios, list_articles, list_invoice_series, list_partner_balances, ask_finance |
+| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents, list_contacts, list_scenarios, list_articles, list_jobs, list_invoice_series, list_partner_balances, ask_finance |
 | Entwürfe | propose_booking, create_invoice_draft, propose_rule, import_bank_statement |
 
 Mit `get_tasks` die offenen Aufgaben abrufen, mit `list_recurring` die Serientermine prüfen und mit `suggest_documents` erkannte Werte und Zuordnungsvorschläge ohne vollständigen OCR-Text anzeigen. Weitere Werkzeuge liefern die Jahresprüfung (`get_annual_review`), Anlagepläne (`list_assets`) und Bankvorschläge (`suggest_bank_matches`). Die Listen für Anlagen, Bankabgleich, Serien und Belege nehmen `offset` und `limit` entgegen. `list_open_invoices` liefert die volle Summe als `cents` und den offenen Betrag als `outstanding`. Der folgende Beispielaufruf für `create_invoice_draft` nutzt zwei Positionen.

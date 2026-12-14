@@ -1,3 +1,4 @@
+import { Jobs } from './jobs.tsx'
 import { Routing } from './distance.tsx'
 import { months } from './months.ts'
 import { Archive } from './archive.tsx'
@@ -21,6 +22,7 @@ import {
   FileArchive,
   ListChecks,
   Monitor,
+  ClipboardList,
   ReceiptText,
   Landmark,
   Inbox,
@@ -76,6 +78,7 @@ const pages = [
   ['Bank', Landmark, 'Finanzen'],
   ['Journal', BookOpen, ''],
   ['Belege', Paperclip, ''],
+  ['Aufträge', ClipboardList, ''],
   ['Rechnungen', ReceiptText, ''],
   ['Kontakte', ContactRound, ''],
   ['Anlagen', Monitor, ''],
@@ -297,6 +300,7 @@ function App() {
           'prepareBank',
           'prepareInvoices',
           'convertQuote',
+          'billJob',
           'bank',
           'rule',
           'invoice',
@@ -352,7 +356,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 12</small>
+              <small>OpenBilanz 3.0 · Alpha 13</small>
             </span>
           </button>
           <small>
@@ -512,6 +516,15 @@ function App() {
               inspect={inspect}
               doIt={doIt}
             />
+          ) : page === 'Aufträge' ? (
+            <Jobs
+              key={scope + filters.search}
+              s={s}
+              save={save}
+              approve={approve}
+              focus={filters.search}
+              go={(target, id) => go(target, 0, id)}
+            />
           ) : page === 'Kontakte' ? (
             <Contacts
               open={(id) => go('Rechnungen', 0, id)}
@@ -571,6 +584,7 @@ function App() {
             />
           ) : (
             <Work
+              openJob={(id) => go('Aufträge', 0, id)}
               focus={filters.search}
               canDraft={actor.role !== 'read'}
               save={save}

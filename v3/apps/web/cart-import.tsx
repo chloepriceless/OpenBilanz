@@ -121,6 +121,8 @@ export function CartImport({
     const active = groupFor(r)?.rule ?? calc
     return active && (!ambiguous || confirmed) && r.purchase ? (saleCents(r.purchase, active) ?? 0) : 0
   }
+  const costOf = (r: CartItem) =>
+    r.purchase && (!ambiguous || confirmed) ? numberText(Math.round(r.purchase * 100) / 100) : undefined
   const selected = items.filter((_, idx) => !skip.includes(idx))
   function match(item: CartItem) {
     if (!item.sku || items.filter((r) => r.sku === item.sku).length !== 1) return
@@ -345,7 +347,11 @@ export function CartImport({
                           const index = matches.indexOf(l)
                           return index === -1
                             ? l
-                            : { ...l, unit: numberText(price(selected[index]) / 100) }
+                            : {
+                                ...l,
+                                cost: costOf(selected[index]),
+                                unit: numberText(price(selected[index]) / 100),
+                              }
                         })
                       )
                       close()
@@ -363,6 +369,7 @@ export function CartImport({
                 onClick={() =>
                   insert(
                     selected.map((r) => ({
+                      cost: costOf(r),
                       text: r.text,
                       sku: r.sku,
                       quantity: r.quantity,

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, Panel, day, money, download } from '../../packages/ui/index.tsx'
-import { quote, check, today, type State } from '../../packages/core/schema.ts'
+import { cents, quote, check, today, type State } from '../../packages/core/schema.ts'
 import { plusDays } from '../../packages/automation/calendar.ts'
 import { totals } from '../../packages/invoices/ledger.ts'
 import type { Quote } from '../../packages/invoices/quotes.ts'
@@ -13,7 +13,13 @@ type Edit = { source?: Quote; convert?: boolean }
 
 function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Props) {
   const { source, convert } = edit
-  const [lines, change] = useState<Input[]>(() => source?.lines.map(inputLine) ?? [])
+  const [lines, change] = useState<Input[]>(
+    () =>
+      source?.lines.map((l, i) => ({
+        ...inputLine(l),
+        cost: source.costs?.[i] != null ? String(source.costs[i]! / 100).replace('.', ',') : undefined,
+      })) ?? []
+  )
   const [cart, show] = useState(false),
     [error, warn] = useState(''),
     [busy, wait] = useState(false)
@@ -48,6 +54,15 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
               await save({
                 type: 'quote',
                 payload: quote.parse({
+                  costs: lines.some((l) => l.cost)
+                    ? lines.map((l) =>
+                        l.cost?.trim()
+                          ? /^0([,.]00?)?$/.test(l.cost.trim())
+                            ? 0
+                            : cents(l.cost)
+                          : null
+                      )
+                    : undefined,
                   contactId: c?.id,
                   customer: c?.name ?? f.customer,
                   number: f.number,
@@ -135,6 +150,7 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
           </>
         )}
         <LineEditor
+          costs={!convert}
           s={s}
           customer={c}
           destination={destination}
@@ -152,7 +168,12 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
     </Panel>
   )
 }
-export function Quotes({ s, approve, save }: Props & { approve: boolean }) {
+export function Quotes({
+  s,
+  approve,
+  save,
+  openJob,
+}: Props & { approve: boolean; openJob: (id: string) => void }) {
   const [edit, show] = useState<Edit>(),
     [paper, setup] = useState(false),
     [error, warn] = useState(''),
@@ -224,15 +245,20 @@ export function Quotes({ s, approve, save }: Props & { approve: boolean }) {
               <small>Für den PDF-Download Briefpapier einrichten.</small>
             )}
             {approve && <Button onClick={() => show({ source: q })}>Als neues Angebot kopieren</Button>}
-            {q.invoice ? (
+            {s.jobs.some((j) => j.quoteId === q.id) ? (
+              <Button onClick={() => openJob(q.id)}>Auftrag öffnen</Button>
+            ) : q.invoice ? (
               <span className="badge">
                 {s.drafts.some((d) => d.id === q.invoice) ? 'In Prüfung' : 'In Rechnung übernommen'}
               </span>
             ) : (
               approve && (
-                <Button onClick={() => show({ source: q, convert: true })}>
-                  In Rechnung übernehmen
-                </Button>
+                <>
+                  <Button onClick={() => openJob(q.id)}>Als Auftrag übernehmen</Button>
+                  <Button onClick={() => show({ source: q, convert: true })}>
+                    In Rechnung übernehmen
+                  </Button>
+                </>
               )
             )}
           </div>

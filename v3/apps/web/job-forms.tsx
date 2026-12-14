@@ -1,0 +1,631 @@
+import { useState, type ReactNode } from 'react'
+import { Button, Panel, money, day } from '../../packages/ui/index.tsx'
+import { cents, check, today, type State, type Action } from '../../packages/core/schema.ts'
+import {
+  billState,
+  duration,
+  lockedItems,
+  shiftHours,
+  type Job,
+  type Item,
+} from '../../packages/invoices/jobs.ts'
+import { totals, lineLabel, lineNet, lineUnit } from '../../packages/invoices/ledger.ts'
+import { plusDays } from '../../packages/automation/calendar.ts'
+import type { Quote } from '../../packages/invoices/quotes.ts'
+import { Address, readForm, errorText } from './letters.tsx'
+import { numberText } from './articles.tsx'
+import { inputLine, LineEditor, newLine, parseLines, type Input } from './invoice-lines.tsx'
+import { travelInput } from './pricing.tsx'
+
+export type Props = {
+  s: State
+  save: (a: Action, done?: (next: State) => void) => Promise<void>
+  close: () => void
+}
+type ForJob = Props & { j: Job }
+const dateOf = (s: State) => (today().startsWith(s.year + '-') ? today() : s.year + '-01-01')
+const eur = (n?: number | null) => (n == null ? '' : numberText(n / 100))
+const value = (v?: string) => (!v?.trim() ? undefined : /^0([,.]00?)?$/.test(v.trim()) ? 0 : cents(v))
+const costLabel = (r: Item) =>
+  r.line.labor
+    ? 'Interne Kosten je Stunde (€)'
+    : r.line.travel
+      ? 'Interne Kosten je Einsatz (€)'
+      : 'EK netto je Einheit (€)'
+function Sheet({
+  title,
+  button,
+  close,
+  submit,
+  children,
+  disabled = false,
+}: {
+  title: string
+  button: string
+  close: () => void
+  submit: (v: Record<string, string>) => Promise<void>
+  children: ReactNode
+  disabled?: boolean
+}) {
+  const [error, warn] = useState(''),
+    [busy, wait] = useState(false)
+  return (
+    <Panel title={title} onClose={close}>
+      <form
+        className="job-form"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          if (busy || disabled) return
+          wait(true)
+          warn('')
+          try {
+            await submit(readForm(e.currentTarget))
+            close()
+          } catch (e) {
+            warn(errorText(e))
+          } finally {
+            wait(false)
+          }
+        }}
+      >
+        {children}
+        {error && <p role="alert">{error}</p>}
+        <Button className="primary" type="submit" disabled={busy || disabled}>
+          {button}
+        </Button>
+      </form>
+    </Panel>
+  )
+}
+function Amount({
+  label,
+  name,
+  initial,
+  required = false,
+}: {
+  label: string
+  name: string
+  initial?: number
+  required?: boolean
+}) {
+  return (
+    <label>
+      {label}
+      <input
+        required={required}
+        name={name}
+        inputMode="decimal"
+        defaultValue={eur(initial)}
+        placeholder={required ? '0,00' : 'Optional'}
+      />
+    </label>
+  )
+}
+export function JobEditor({
+  s,
+  save,
+  close,
+  j,
+  source,
+  select,
+}: Props & { j?: Job; source?: Quote; select: (id: string) => void }) {
+  const [quoteId, choose] = useState(j?.quoteId ?? source?.id ?? '')
+  const q = s.quotes.find((q) => q.id === quoteId)
+  const [contact, pick] = useState(j?.contactId ?? '')
+  const customer = s.contacts.find((c) => c.id === (q?.contactId ?? contact))
+  const available = s.quotes.filter((q) => !q.invoice && !s.jobs.some((j) => j.quoteId === q.id))
+  const fixed = !!j?.bills.length
+  const budget = q ? totals(q.lines)!.net : undefined
+  const estimate = q?.costs?.every((x) => x != null)
+    ? q.lines.reduce((a, l, i) => a + lineNet({ ...l, unitCents: q.costs![i]! }), 0)
+    : undefined
+  let count = s.jobs.length + 1
+  const number = () => 'AU-' + s.year + '-' + String(count).padStart(3, '0')
+  while (s.jobs.some((j) => j.number === number())) count++
+  return (
+    <Sheet
+      title={j ? 'Auftrag bearbeiten' : 'Auftrag anlegen'}
+      button="Auftrag speichern"
+      close={close}
+      submit={async (f) => {
+        const site =
+          f.street || f.zip || f.city ? { street: f.street, zip: f.zip, city: f.city } : undefined
+        check(
+          !site || (site.street && site.zip && site.city),
+          'Einsatzort vollständig angeben oder alle Adressfelder leeren.'
+        )
+        await save(
+          {
+            type: 'job',
+            id: j?.id,
+            payload: {
+              number: f.number,
+              title: f.title,
+              contactId: j ? j.contactId : q ? q.contactId : customer?.id,
+              customer: j?.customer ?? q?.customer ?? customer?.name ?? f.customer,
+              quoteId: q?.id,
+              start: f.start,
+              target: f.target || undefined,
+              site,
+              status: f.status as Job['status'],
+              notes: f.notes,
+              budget: value(f.budget),
+              plannedCost: value(f.plan),
+              hourly: value(f.hourly),
+              wage: value(f.wage),
+              rate: Number(f.rate),
+            },
+          },
+          (next) => select(j?.id ?? next.jobs.at(-1)!.id)
+        )
+      }}
+    >
+      {!j && !!available.length && (
+        <label>
+          Angebot als Grundlage
+          <select
+            value={quoteId}
+            onChange={(e) => {
+              choose(e.target.value)
+              pick('')
+            }}
+          >
+            <option value="">Ohne Angebot</option>
+            {available.map((q) => (
+              <option key={q.id} value={q.id}>
+                {q.number} · {q.customer} · {q.description}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {j || q ? (
+        <div className="note">
+          {j?.customer ?? q?.customer} {q && ' · ' + q.number}
+        </div>
+      ) : (
+        <>
+          <label>
+            Kundenkontakt
+            <select value={contact} onChange={(e) => pick(e.target.value)}>
+              <option value="">Manuell eingeben</option>
+              {s.contacts
+                .filter((c) => !c.archived && c.kind !== 'Lieferant')
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {!customer && (
+            <label>
+              Kundenname
+              <input name="customer" required maxLength={120} />
+            </label>
+          )}
+        </>
+      )}
+      <div className="pair">
+        <label>
+          Auftragsnummer
+          <input
+            required
+            maxLength={40}
+            readOnly={fixed}
+            name="number"
+            defaultValue={j?.number ?? number()}
+          />
+        </label>
+        <label>
+          Status
+          <select name="status" defaultValue={j?.status ?? 'Geplant'}>
+            {['Geplant', 'In Arbeit', 'Fertig'].map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label>
+        Auftragstitel
+        <input
+          key={quoteId}
+          required
+          maxLength={120}
+          readOnly={fixed}
+          name="title"
+          defaultValue={j?.title ?? q?.description.slice(0, 120)}
+        />
+      </label>
+      <div className="pair">
+        <label>
+          Beginn
+          <input name="start" type="date" defaultValue={j?.start ?? dateOf(s)} required />
+        </label>
+        <label>
+          Zieltermin
+          <input name="target" type="date" defaultValue={j?.target} />
+        </label>
+      </div>
+      <h3>Baustelle oder Einsatzort</h3>
+      <small>Optional. Eine abweichende Adresse gilt nur für den Einsatz und die Anfahrt.</small>
+      <Address
+        key={quoteId + contact}
+        optional
+        value={j ? j.site : (q?.address ?? customer?.address)}
+      />
+      <h3>Kalkulation</h3>
+      <div className="pair" key={'cost' + quoteId}>
+        <Amount name="budget" label="Planerlös netto (€)" initial={j ? j.budget : budget} />
+        <Amount name="plan" label="Plankosten (€)" initial={j ? j.plannedCost : estimate} />
+      </div>
+      <div className="pair">
+        <Amount name="hourly" label="Stundensatz netto (€)" initial={j?.hourly} />
+        <Amount name="wage" label="Kosten pro Stunde (€)" initial={j?.wage} />
+      </div>
+      <label>
+        USt für neue Leistungen (%)
+        <input
+          type="number"
+          required
+          min={0}
+          max={100}
+          name="rate"
+          defaultValue={j?.rate ?? s.pricing?.rate ?? q?.lines[0].rate ?? ''}
+        />
+      </label>
+      <label>
+        Interne Notiz
+        <textarea name="notes" maxLength={800} defaultValue={j?.notes} />
+      </label>
+    </Sheet>
+  )
+}
+function Internal({ item }: { item?: Item }) {
+  return (
+    <label className="check">
+      <input type="checkbox" name="internal" defaultChecked={item && !item.billable} />
+      Nur intern erfassen, nicht berechnen
+    </label>
+  )
+}
+export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }) {
+  const prior = item?.shift
+  const [from, start] = useState(prior?.from ?? '08:00'),
+    [to, end] = useState(prior?.to ?? '')
+  const [pause, rest] = useState(String(prior?.pause ?? 0))
+  const shift = { from, to, pause: Number(pause), worker: '' }
+  const minutes = duration(shift)
+  const customer = s.contacts.find((c) => c.id === j.contactId)
+  const discount = item
+    ? (item.line.discount?.bps ?? 0)
+    : customer?.discount?.labor
+      ? customer.discount.bps
+      : 0
+  return (
+    <Sheet
+      title="Arbeitszeit erfassen"
+      button="Arbeitszeit speichern"
+      close={close}
+      submit={async (f) => {
+        check(minutes > 0, 'Ende und Pause prüfen. Beginn und Ende müssen am selben Tag liegen.')
+        const parsed = parseLines([
+          {
+            ...newLine(),
+            text: f.task,
+            workedOn: f.date,
+            labor: true,
+            measure: 'HUR',
+            quantity: numberText(shiftHours(shift)),
+            unit: f.hourly,
+            rate: f.rate,
+            rebate: f.rebate,
+          },
+        ])
+        check(parsed, 'Stundensatz, Tätigkeit, Steuersatz und Rabatt prüfen.')
+        await save({
+          type: 'recordJob',
+          id: j.id,
+          replace: item?.id,
+          payload: [
+            {
+              line: parsed.items[0],
+              date: f.date,
+              billable: !f.internal,
+              cost: value(f.wage),
+              shift: { ...shift, worker: f.worker },
+            },
+          ],
+        })
+      }}
+    >
+      <div className="note">
+        {j.number} · {j.title}
+      </div>
+      <label>
+        Person oder Kürzel
+        <input required name="worker" list="workers" maxLength={120} defaultValue={prior?.worker} />
+      </label>
+      <datalist id="workers">
+        {[
+          ...new Set(s.jobs.flatMap((p) => p.items.flatMap((r) => (r.shift ? [r.shift.worker] : [])))),
+        ].map((w) => (
+          <option key={w}>{w}</option>
+        ))}
+      </datalist>
+      <label>
+        Arbeitstag
+        <input type="date" required name="date" defaultValue={item?.date ?? dateOf(s)} />
+      </label>
+      <div className="pair">
+        <label>
+          Von
+          <input type="time" required value={from} onChange={(e) => start(e.target.value)} />
+        </label>
+        <label>
+          Bis
+          <input type="time" required value={to} onChange={(e) => end(e.target.value)} />
+        </label>
+      </div>
+      <label>
+        Pause (Minuten)
+        <input
+          type="number"
+          min={0}
+          required
+          max={1439}
+          value={pause}
+          onChange={(e) => rest(e.target.value)}
+        />
+      </label>
+      {minutes > 0 && (
+        <div className="note">
+          <b>
+            {Math.floor(minutes / 60)} Std. {minutes % 60} Min.
+          </b>
+          <small>
+            Rechnungsmenge {numberText(shiftHours(shift))} Std. · auf drei Dezimalstellen gerundet
+          </small>
+        </div>
+      )}
+      <label>
+        Tätigkeit
+        <input
+          required
+          name="task"
+          maxLength={400}
+          defaultValue={item?.line.text}
+          placeholder="z. B. Heizkreis montiert"
+        />
+      </label>
+      <div className="pair">
+        <Amount
+          label="Stundensatz netto (€)"
+          name="hourly"
+          required
+          initial={item?.line.discount?.listCents ?? item?.line.unitCents ?? j.hourly}
+        />
+        <Amount label="Kosten pro Stunde (€)" name="wage" initial={item ? item.cost : j.wage} />
+      </div>
+      <div className="pair">
+        <label>
+          USt (%)
+          <input
+            type="number"
+            required
+            min={0}
+            max={100}
+            name="rate"
+            defaultValue={item?.line.rate ?? j.rate}
+          />
+        </label>
+        <label>
+          Rabatt (%)
+          <input inputMode="decimal" name="rebate" defaultValue={numberText(discount / 100)} />
+        </label>
+      </div>
+      <Internal item={item} />
+      <small>
+        Die Rechnung zeigt Tätigkeit, Arbeitstag und Stunden. Personalangaben und interne Kosten bleiben
+        im Auftrag.
+      </small>
+    </Sheet>
+  )
+}
+export type Mode = 'Material' | 'Anfahrt' | 'Angebot'
+export function ItemsEditor({ s, j, save, close, item, mode }: ForJob & { item?: Item; mode: Mode }) {
+  const q = s.quotes.find((q) => q.id === j.quoteId)
+  const [cart, show] = useState(false)
+  const [lines, change] = useState<Input[]>(() => {
+    if (item) return [{ ...inputLine(item.line), source: item.source, cost: eur(item.cost) }]
+    if (mode === 'Angebot' && q)
+      return q.lines
+        .map((l, i) => ({
+          ...inputLine(l),
+          source: i,
+          cost: eur(q.costs?.[i] ?? (l.labor ? j.wage : undefined)),
+        }))
+        .filter((l) => !j.items.some((r) => r.source === l.source))
+    if (mode === 'Anfahrt')
+      return [
+        { ...newLine(), text: 'Anfahrt', rate: String(j.rate), travel: travelInput(s.pricing?.travel) },
+      ]
+    return []
+  })
+  const c = s.contacts.find((c) => c.id === j.contactId)
+  return (
+    <Sheet
+      title={
+        item
+          ? 'Leistung bearbeiten'
+          : mode === 'Angebot'
+            ? 'Aus Angebot übernehmen'
+            : mode + ' erfassen'
+      }
+      button="Leistungen speichern"
+      close={close}
+      disabled={cart || !lines.length || (!!item && lines.length !== 1)}
+      submit={async (f) => {
+        const result = parseLines(lines, c?.discount)
+        check(result, 'Bitte Preise, Mengen und Steuersätze aller Positionen prüfen.')
+        const payload = result.items.map((l, i) => {
+          const date = l.workedOn || f.date
+          return {
+            source: lines[i].source,
+            line: l.labor ? { ...l, workedOn: date } : l,
+            date,
+            cost: value(lines[i].cost),
+            billable: !f.internal,
+          }
+        })
+        await save({ type: 'recordJob', id: j.id, payload, replace: item?.id })
+      }}
+    >
+      {mode === 'Angebot' && (
+        <p className="note">
+          Nur tatsächlich erbrachte Leistungen übernehmen. Entferne übrige Positionen und passe die
+          Mengen an. Bereits übernommene Angebotspositionen sind ausgeblendet. Erfasse zusätzliche
+          Mengen separat.
+        </p>
+      )}
+      <label>
+        Leistungsdatum
+        <input name="date" type="date" required defaultValue={item?.date ?? dateOf(s)} />
+      </label>
+      <Internal item={item} />
+      <small>
+        Ein eigener Arbeitstag pro Position geht vor. Fehlende Kosten kannst du später ergänzen. 0
+        bedeutet kostenfrei.
+      </small>
+      <LineEditor
+        s={s}
+        outgoing
+        costs
+        lines={lines}
+        change={change}
+        defaultRate={j.rate}
+        cart={cart}
+        show={show}
+        customer={c}
+        destination={j.site}
+      />
+      {item && lines.length !== 1 && <p role="alert">Beim Bearbeiten genau eine Position behalten.</p>}
+    </Sheet>
+  )
+}
+export function CostEditor({ j, item, save, close }: ForJob & { item: Item }) {
+  return (
+    <Sheet
+      title="Interne Kosten"
+      button="Kosten speichern"
+      close={close}
+      submit={(f) => save({ type: 'costJob', id: j.id, item: item.id, cost: value(f.cost)! })}
+    >
+      <p>
+        {item.line.text} · {numberText(item.line.quantity)} {lineUnit(item.line)}
+      </p>
+      <Amount label={costLabel(item)} name="cost" required initial={item.cost} />
+      <small>Der Verkaufspreis und bestehende Rechnungen bleiben unverändert.</small>
+    </Sheet>
+  )
+}
+export function BillEditor({ s, j, save, close }: ForJob) {
+  const used = lockedItems(j)
+  const rows = j.items.filter((r) => r.billable && !used.has(r.id))
+  const open = j.bills.some((b) => billState(s, b).unpaid)
+  const [final, setFinal] = useState(
+    !open && rows.length <= 100 && (!j.bills.length || j.status === 'Fertig')
+  )
+  const [selected, pick] = useState<string[]>([])
+  const list = final ? rows : rows.filter((r) => selected.includes(r.id))
+  const value = totals(list.map((r) => r.line))
+  const last = list.reduce((d, r) => (r.date > d ? r.date : d), dateOf(s))
+  return (
+    <Sheet
+      title="Auftrag abrechnen"
+      button="Rechnungsentwurf anlegen"
+      disabled={!list.length || !value || list.length > 100}
+      close={close}
+      submit={(f) =>
+        save({
+          type: 'billJob',
+          id: j.id,
+          items: list.map((r) => r.id),
+          final,
+          due: f.due,
+          milestone: f.milestone,
+        })
+      }
+    >
+      <label>
+        Abrechnungsart
+        <select
+          value={final ? 'final' : 'partial'}
+          onChange={(e) => setFinal(e.target.value === 'final')}
+        >
+          <option value="partial">Abschlagsrechnung</option>
+          <option value="final" disabled={open || rows.length > 100}>
+            {j.bills.length ? 'Restrechnung' : 'Gesamtrechnung'}
+          </option>
+        </select>
+      </label>
+      {open && <small>Für die Restrechnung zuerst alle Abschlagszahlungen zuordnen.</small>}
+      <p>
+        {final
+          ? 'Alle noch nicht berechneten Leistungen werden übernommen. Nach der Schlussabrechnung sind keine weiteren Leistungen möglich.'
+          : 'Wähle erbrachte Positionen für diesen Abschlag aus. Eine Teilmenge vorher als eigene Position erfassen.'}
+      </p>
+      <label>
+        Leistungsstand
+        <input required name="milestone" maxLength={120} placeholder="z. B. Rohmontage abgeschlossen" />
+      </label>
+      <label>
+        Fällig am
+        <input
+          type="date"
+          name="due"
+          required
+          min={last}
+          defaultValue={plusDays(
+            rows.reduce((d, r) => (r.date > d ? r.date : d), dateOf(s)),
+            14
+          )}
+        />
+      </label>
+      {!final && (
+        <Button onClick={() => pick(selected.length ? [] : rows.slice(0, 100).map((r) => r.id))}>
+          {selected.length ? 'Auswahl aufheben' : 'Bis zu 100 auswählen'}
+        </Button>
+      )}
+      {rows.map((r) => (
+        <label key={r.id} className="check job-pick">
+          <input
+            type="checkbox"
+            disabled={final}
+            checked={final || selected.includes(r.id)}
+            onChange={(e) =>
+              pick(e.target.checked ? [...selected, r.id] : selected.filter((k) => k !== r.id))
+            }
+          />
+          <span>
+            {lineLabel(r.line)}
+            <small>
+              {day(r.date)} · {numberText(r.line.quantity)} {lineUnit(r.line)}
+            </small>
+          </span>
+          <b>{money(lineNet(r.line))}</b>
+        </label>
+      ))}
+      {!!list.length && value && (
+        <div className="note">
+          {money(value.net)} netto · {money(value.tax)} USt<strong>{money(value.gross)}</strong>
+        </div>
+      )}
+      {list.length > 100 && <p role="alert">Höchstens 100 Positionen auswählen.</p>}
+      <small>
+        Nur diese Positionen werden berechnet. Frühere Abschläge bleiben als eigene Rechnungen erhalten.
+        Die Freigabe erfolgt im Posteingang.
+      </small>
+    </Sheet>
+  )
+}

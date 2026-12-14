@@ -11,6 +11,7 @@ export function addQuote(s: State, q: Extract<Action, { type: 'quote' }>['payloa
     !s.quotes.some((x) => x.number.toLowerCase() === q.number.toLowerCase()),
     'Angebotsnummer bereits vergeben.'
   )
+  check(!q.costs || q.costs.length === q.lines.length, 'Kosten je Position prüfen.')
   check(totals(q.lines), 'Positionen und Platzhalter prüfen.')
   check(
     !q.contactId ||

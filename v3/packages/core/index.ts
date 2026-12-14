@@ -1,3 +1,4 @@
+import { updateJob } from '../invoices/jobs.ts'
 import { addQuote, convertQuote } from '../invoices/quotes.ts'
 import { addPlan, prepareInvoices, validateSlot } from '../invoices/plans.ts'
 import { markNotice } from '../invoices/notices.ts'
@@ -63,6 +64,7 @@ export function change(state: State, input: Action, actor: Actor) {
         if (a.type === 'reject') {
           const quote = s.quotes.find((q) => q.invoice === a.id)
           if (quote) delete quote.invoice
+          for (const j of s.jobs) j.bills = j.bills.filter((b) => b.invoice !== a.id)
           break
         }
         switch (v.type) {
@@ -112,6 +114,13 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'job':
+      case 'recordJob':
+      case 'removeJobItem':
+      case 'costJob':
+      case 'billJob':
+        description = updateJob(s, a, ref, actor.name)
+        break
       case 'pricing':
         check(
           s.articles.every((x) => !x.groupId || a.payload.groups?.some((g) => g.id === x.groupId)),
@@ -129,6 +138,7 @@ export function change(state: State, input: Action, actor: Actor) {
         description = 'Angebot · ' + a.payload.number
         break
       case 'convertQuote':
+        check(!s.jobs.some((j) => j.quoteId === a.id), 'Bitte über den zugehörigen Auftrag abrechnen.')
         convertQuote(s, get(s.quotes, a.id), a, actor.name)
         description = 'Angebot als Rechnungsentwurf übernommen'
         break

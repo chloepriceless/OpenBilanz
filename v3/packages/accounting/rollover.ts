@@ -1,3 +1,4 @@
+import { completed, billState } from '../invoices/jobs.ts'
 import { balance, lookup } from './index.ts'
 import { assetRegister } from './assets.ts'
 import { check, empty, id, schema, sum, type State, type Booking } from '../core/schema.ts'
@@ -70,7 +71,27 @@ export function nextYear(s: State, by: string) {
   const n = empty(s.company, plan.year, s.profile)
   n.previous = { year: s.year, revision: s.revision, hash: s.seals.at(-1)?.hash }
   n.entries = plan.rows.map((r) => ({ ...r, id: id(), locked: true, proof: 'Vortrag aus ' + s.year }))
-  n.quotes = structuredClone(s.quotes.filter((q) => !q.invoice && q.validUntil >= plan.year + '-01-01'))
+  // Unapproved drafts stay in the old year. Retain the settled item references,
+  // but never transfer their payments or create a second receivable.
+  n.jobs = structuredClone(
+    s.jobs.filter((j) => !completed(s, j) || j.bills.some((b) => billState(s, b).unpaid))
+  )
+  for (const j of n.jobs) {
+    j.bills = j.bills.filter((b) => b.carried || s.invoices.some((i) => i.id === b.invoice))
+    for (const b of j.bills) {
+      const i = s.invoices.find((x) => x.id === b.invoice)
+      if (i?.paidBy) b.carried = { year: s.year, number: i.number }
+    }
+  }
+  n.quotes = structuredClone(
+    s.quotes.filter(
+      (q) =>
+        !q.invoice &&
+        (s.jobs.some((j) => j.quoteId === q.id)
+          ? n.jobs.some((j) => j.quoteId === q.id)
+          : q.validUntil >= plan.year + '-01-01')
+    )
+  )
   n.pricing = structuredClone(s.pricing)
   n.articles = structuredClone(s.articles)
   n.contacts = structuredClone(s.contacts)

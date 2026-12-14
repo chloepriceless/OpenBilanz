@@ -1,3 +1,4 @@
+import { jobsBrowser } from './jobs-browser.ts'
 import { conditions } from './conditions-browser.ts'
 import { PDFDocument } from 'pdf-lib'
 import { readFile } from 'node:fs/promises'
@@ -197,4 +198,5 @@ export async function sales(page: Page) {
   await click('Angebote')
   await page.getByText('In Rechnung übernommen', { exact: true }).waitFor()
   await conditions(page)
+  await jobsBrowser(page)
 }

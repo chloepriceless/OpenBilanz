@@ -1,3 +1,4 @@
+import { jobForInvoice } from '../../packages/invoices/jobs.ts'
 import { useState, useEffect, useRef } from 'react'
 import { FileDown, FileText, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Panel, download, money, day } from '../../packages/ui/index.tsx'
@@ -356,7 +357,12 @@ export function PrintInvoice({
               </label>
             )}
             <h3>Empfängeranschrift</h3>
-            <Address value={s.quotes.find((q) => q.invoice === i.id)?.address ?? c?.address} />
+            <Address
+              value={
+                s.quotes.find((q) => q.invoice === i.id || q.id === jobForInvoice(s, i.id)?.quoteId)
+                  ?.address ?? c?.address
+              }
+            />
             <Button type="submit" disabled={busy}>
               PDF-Vorschau
             </Button>

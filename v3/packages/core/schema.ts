@@ -1,3 +1,4 @@
+import { jobsIntact } from '../invoices/jobs.ts'
 import { pricing, travel } from '../invoices/pricing.ts'
 import { intactAssets } from '../accounting/assets.ts'
 import { consistent } from '../invoices/ledger.ts'
@@ -125,6 +126,7 @@ export const invoice = z.strictObject({
 })
 export const profile = z.enum(['capital', 'solo'])
 export const quote = z.strictObject({
+  costs: z.array(planAmount.nullable()).max(100).optional(),
   number: label.max(60),
   date,
   validUntil: date,
@@ -133,6 +135,42 @@ export const quote = z.strictObject({
   contactId: key.optional(),
   description: label,
   lines: z.array(invoiceLine).min(1).max(100),
+})
+export const job = z.strictObject({
+  number: short.max(40),
+  title: short,
+  customer: short,
+  contactId: key.optional(),
+  quoteId: key.optional(),
+  site: address.optional(),
+  start: date,
+  target: date.optional(),
+  notes: z.string().max(800),
+  budget: planAmount.optional(),
+  plannedCost: planAmount.optional(),
+  hourly: amount.optional(),
+  wage: planAmount.optional(),
+  rate: invoiceLine.shape.rate,
+  status: z.enum(['Geplant', 'In Arbeit', 'Fertig']),
+})
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+const shift = z.strictObject({ worker: short, from: clock, to: clock, pause: z.int().min(0).max(1439) })
+export const jobItem = z.strictObject({
+  source: z.int().min(0).max(99).optional(),
+  date,
+  line: invoiceLine,
+  cost: planAmount.optional(),
+  billable: z.boolean(),
+  shift: shift.optional(),
+})
+const jobBill = z.strictObject({
+  invoice: key,
+  items: z.array(key).min(1).max(100),
+  final: z.boolean(),
+  milestone: short,
+  carried: z
+    .strictObject({ year: z.int().min(1900).max(2199), number: label.max(60).optional() })
+    .optional(),
 })
 const slot = z.strictObject({ plan: key, date })
 const notice = z.strictObject({
@@ -218,6 +256,23 @@ export const series = booking
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('job'), id: key.optional(), payload: job }),
+  z.strictObject({
+    type: z.literal('recordJob'),
+    id: key,
+    replace: key.optional(),
+    payload: z.array(jobItem).min(1).max(100),
+  }),
+  z.strictObject({ type: z.literal('costJob'), id: key, item: key, cost: planAmount }),
+  z.strictObject({ type: z.literal('removeJobItem'), id: key, item: key }),
+  z.strictObject({
+    type: z.literal('billJob'),
+    id: key,
+    items: jobBill.shape.items,
+    final: z.boolean(),
+    milestone: short,
+    due: date,
+  }),
   z.strictObject({ type: z.literal('pricing'), payload: pricing }),
   z.strictObject({ type: z.literal('profile'), profile }),
   z.strictObject({ type: z.literal('quote'), payload: quote }),
@@ -291,6 +346,15 @@ const source = z.record(z.string(), z.unknown())
 const record = { id: key }
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
+  jobs: z
+    .array(
+      job.extend({
+        id: key,
+        items: z.array(jobItem.extend({ id: key })).max(5000),
+        bills: z.array(jobBill),
+      })
+    )
+    .default([]),
   pricing: pricing.optional(),
   profile: profile.default('capital'),
   quotes: z
@@ -391,6 +455,7 @@ export type State = z.infer<typeof snapshot>
 export const schema = snapshot
   .refine(intact, 'Prüfkette oder Stornobezug im Journal ist ungültig')
   .refine(consistent, 'Rechnungen und Zahlungszuordnungen prüfen')
+  .refine(jobsIntact, 'Aufträge, Zeiträume und Rechnungsbezüge prüfen')
   .refine(intactAssets, 'Anlagenverzeichnis und Abschreibungen prüfen')
 export type Action = z.input<typeof action>
 export type Booking = z.infer<typeof booking>

@@ -117,6 +117,7 @@ export function consistent(s: State) {
   if (new Set(s.quotes.map((q) => q.id)).size !== s.quotes.length) return false
   for (const q of s.quotes) {
     if (
+      (q.costs && q.costs.length !== q.lines.length) ||
       q.validUntil < q.date ||
       !totals(q.lines) ||
       quoteNumbers.has(q.number.toLowerCase()) ||

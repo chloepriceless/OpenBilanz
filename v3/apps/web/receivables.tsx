@@ -1,3 +1,4 @@
+import { jobForInvoice } from '../../packages/invoices/jobs.ts'
 import { PricingSettings } from './pricing.tsx'
 import { Quotes } from './quotes.tsx'
 import { Dunning, Notice } from './notices.tsx'
@@ -18,6 +19,7 @@ import { LineSummary } from './invoice-lines.tsx'
 type Props = { save: Save; s: State; approve: boolean; doIt: (a: Action) => void }
 function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () => void } & Props) {
   const [entry, pick] = useState('')
+  const job = jobForInvoice(s, i.id)
   const last = payments(i).at(-1)
   const due = remaining(s, i),
     late = !!due && i.due < today()
@@ -104,25 +106,35 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
       {i.direction === 'out' && (
         <PrintInvoice s={s} i={i} save={save} approve={approve} setup={setup} />
       )}
-      {i.direction === 'out' && approve && !last && !i.priorPaid && (
-        <InvoiceExport
-          key={JSON.stringify([i.number, s.letters.length, s.stationery?.address])}
-          s={s}
-          i={i}
-        />
+      {job && job.bills.some((b) => !b.final) && (
+        <small>
+          Für Abschläge und Restrechnungen steht der allgemeine UBL-Entwurf nicht zur Verfügung.
+        </small>
       )}
+      {i.direction === 'out' &&
+        !job?.bills.some((b) => !b.final) &&
+        approve &&
+        !last &&
+        !i.priorPaid && (
+          <InvoiceExport
+            key={JSON.stringify([i.number, s.letters.length, s.stationery?.address])}
+            s={s}
+            i={i}
+          />
+        )}
       <Notice s={s} i={i} approve={approve} save={save} />
     </div>
   )
 }
 export function Receivables({
+  openJob,
   focus,
   save,
   s,
   approve,
   doIt,
   add,
-}: Props & { focus: string; add?: () => void }) {
+}: Props & { openJob: (id: string) => void; focus: string; add?: () => void }) {
   const [paper, setup] = useState(false)
   const [view, viewAs] = useState('Posten'),
     [target, focusOn] = useState(focus)
@@ -186,7 +198,7 @@ export function Receivables({
       {view === 'Kalkulation' ? (
         <PricingSettings s={s} approve={approve} save={save} />
       ) : view === 'Angebote' ? (
-        <Quotes s={s} approve={approve} save={save} />
+        <Quotes openJob={openJob} s={s} approve={approve} save={save} />
       ) : view === 'Artikel' ? (
         <Articles s={s} approve={approve} save={save} />
       ) : view === 'Rechnungsserien' ? (

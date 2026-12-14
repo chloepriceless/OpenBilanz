@@ -84,7 +84,7 @@ export function MaterialCalculator({
   apply,
 }: {
   defaults?: Pricing
-  apply: (price: string) => void
+  apply: (price: string, cost: string) => void
 }) {
   const [open, toggle] = useState(false)
   const [value, set] = useState(() => materialInput(defaults?.material)),
@@ -105,13 +105,13 @@ export function MaterialCalculator({
           {price ? (
             <>
               <small>Differenz netto · {money(price - cost)} je Einheit</small>
-              <Button onClick={() => apply(decimal(price / 100))}>
+              <Button onClick={() => apply(decimal(price / 100), decimal(cost / 100))}>
                 {money(price)} netto übernehmen
               </Button>
             </>
           ) : (
             <small>
-              Gib Einkaufspreis und Prozentsatz ein. Nur der übernommene Verkaufspreis wird gespeichert.
+              Gib Einkaufspreis und Prozentsatz ein. Prüfe den Verkaufspreis vor der Übernahme.
             </small>
           )}
         </div>

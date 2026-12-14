@@ -16,6 +16,7 @@ import { months } from './months.ts'
 import { monthOf } from '../../packages/accounting/seal.ts'
 import { pending } from '../../packages/accounting/closing.ts'
 export function Work({
+  openJob,
   focus,
   save,
   s,
@@ -29,6 +30,7 @@ export function Work({
 }: {
   s: State
   save: (a: Action) => Promise<void>
+  openJob: (id: string) => void
   focus: string
   page: string
   doIt: (a: Action) => void
@@ -253,6 +255,7 @@ export function Work({
   if (page === 'Rechnungen')
     return (
       <Receivables
+        openJob={openJob}
         key={focus}
         focus={focus}
         save={save}
