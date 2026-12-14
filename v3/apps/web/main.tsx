@@ -1,8 +1,10 @@
+import { Assets } from './assets.tsx'
 import { Integrations } from './integrations.tsx'
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   LayoutDashboard,
+  Monitor,
   ReceiptText,
   Landmark,
   Inbox,
@@ -51,6 +53,7 @@ const pages = [
   ['Journal', BookOpen, ''],
   ['Belege', Paperclip, ''],
   ['Rechnungen', ReceiptText, ''],
+  ['Anlagen', Monitor, ''],
   ['Verzeichnis', BriefcaseBusiness, ''],
   ['Auswertungen', BarChart3, 'Abschluss'],
   ['Abschluss', PanelsTopLeft, ''],
@@ -70,6 +73,7 @@ function App() {
   const [s, set] = useState<State>(demo),
     [actor, setActor] = useState(personal),
     [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [annual, toggleAnnual] = useState(false)
   const [month, selectMonth] = useState(new Date().getMonth() + 1)
   const [page, setPage] = useState('Übersicht'),
     [panel, setPanel] = useState(''),
@@ -118,6 +122,7 @@ function App() {
     const current = key === 'demo' ? demo() : await db.read(key)
     if (!current) throw Error('Arbeitsbereich nicht gefunden')
     remember('active', key)
+    toggleAnnual(false)
     setRemote(undefined)
     set(current)
     setActor({ ...personal, tenant: key })
@@ -128,6 +133,7 @@ function App() {
     const response = await client.load()
     setActor(response.actor)
     set(response.state)
+    toggleAnnual(false)
     setRemote(client)
     go('Übersicht')
   }
@@ -182,7 +188,7 @@ function App() {
       setPanel('')
       setError('')
       tell('Änderung übernommen')
-      if (['booking', 'bank', 'rule', 'invoice'].includes(a.type)) go('Posteingang')
+      if (['booking', 'bank', 'rule', 'invoice', 'depreciate'].includes(a.type)) go('Posteingang')
       if (a.type === 'document') go('Belege')
       if (a.type === 'item') go('Verzeichnis')
     } finally {
@@ -226,7 +232,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 2</small>
+              <small>OpenBilanz 3.0 · Alpha 3</small>
             </span>
           </button>
           <small>
@@ -304,8 +310,12 @@ function App() {
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} widgets={widgets} />
           ) : page === 'Journal' ? (
             <Journal key={JSON.stringify(filters)} s={s} {...filters} choose={inspect} />
+          ) : page === 'Anlagen' ? (
+            <Assets s={s} approve={approve} doIt={doIt} show={show} />
           ) : page === 'Abschluss' ? (
             <Closing
+              annual={annual}
+              toggle={toggleAnnual}
               s={s}
               approve={approve}
               owner={actor.role === 'owner'}
@@ -321,7 +331,10 @@ function App() {
               month={month}
               select={selectMonth}
               open={() => show('Arbeitsbereich')}
-              closing={() => go('Abschluss')}
+              closing={() => {
+                toggleAnnual(false)
+                go('Abschluss')
+              }}
             />
           ) : (
             <Work

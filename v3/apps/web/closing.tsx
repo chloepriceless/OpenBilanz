@@ -1,3 +1,4 @@
+import { Annual } from './annual.tsx'
 import { useState } from 'react'
 import {
   ArrowRight,
@@ -169,6 +170,8 @@ function Batch({ s, info, close }: { s: State; info: Status; close: () => void }
 }
 
 export function Closing({
+  annual,
+  toggle,
   s,
   approve,
   owner,
@@ -180,6 +183,8 @@ export function Closing({
   s: State
   approve: boolean
   owner: boolean
+  annual: boolean
+  toggle: (value: boolean) => void
   save: (a: Action) => Promise<void>
   go: (page: string, month: number) => void
   month: number
@@ -217,122 +222,150 @@ export function Closing({
   ]
   return (
     <div className="closing">
-      <section className="calendar">
-        <div className="row">
-          <h2>Monatsabschluss</h2>
-          <small>{s.seals.length} von 12 Monaten festgeschrieben</small>
-        </div>
-        <div role="group" aria-label="Abschlussmonat" className="periods">
-          {year.map((m) => {
-            const Icon = m.hash
-              ? ShieldCheck
-              : m.closed
-                ? LockKeyhole
-                : !m.canClose
-                  ? CircleAlert
-                  : m.entries
-                    ? CircleCheck
-                    : CircleDashed
-            return (
-              <button
-                key={m.month}
-                aria-pressed={month === m.month}
-                aria-label={months[m.month - 1] + ' · ' + statusLabel(m)}
-                onClick={() => {
-                  close()
-                  select(m.month)
-                }}
-                data-state={statusLabel(m)}
-              >
-                <Icon />
-                {months[m.month - 1]}
-              </button>
-            )
-          })}
-        </div>
-      </section>
-      <div className="closing-grid">
-        <section>
-          <div className="row">
-            <h2>{title}</h2>
-            <span className={info.canFinalize || seal ? 'pill' : 'badge'}>{statusLabel(info)}</span>
-          </div>
-          <div className="month-volume">
-            <div>
-              <small>Buchungsvolumen</small>
-              <strong>{money(info.turnover)}</strong>
-            </div>
-            <Jump
-              text={info.entries + (info.entries === 1 ? ' Buchung' : ' Buchungen')}
-              onClick={() => go('Journal', month)}
-            />
-          </div>
-          <h3>Prüfliste</h3>
-          {checks.map((row) => (
-            <button
-              key={row.page}
-              className="listline"
-              disabled={!row.count}
-              onClick={() => go(row.page, month)}
-            >
-              {row.count ? <CircleAlert className="attention" /> : <CircleCheck className="green" />}
-              <span>
-                {row.label}
-                {row.optional && row.count > 0 && <small>Hinweis · kein Sperrgrund</small>}
-              </span>
-              <b>{row.count}</b>
-              {row.count > 0 && <ArrowRight />}
-            </button>
-          ))}
-          {seal ? (
-            <Proof key={seal.id} s={s} seal={seal} />
-          ) : (
-            <>
-              <p>
-                {!info.canClose && !info.closed
-                  ? 'Klär zuerst die offenen Vorgänge in der Prüfliste.'
-                  : info.closed
-                    ? 'Die vorläufige Sperre kann der Inhaber wieder öffnen.'
-                    : !info.entries
-                      ? 'Dieser Monat hat noch keine Buchungen.'
-                      : 'Eine vorläufige Sperre verhindert weitere Buchungen und Bankimporte.'}
-              </p>
-              <div className="tools">
-                {(info.closed ? owner : approve) && (
-                  <Button
-                    disabled={!info.closed && !info.canClose}
-                    onClick={() => submit({ type: info.closed ? 'reopenMonth' : 'closeMonth', month })}
-                  >
-                    {info.closed ? 'Wieder öffnen' : 'Vorläufig sperren'}
-                  </Button>
-                )}
-                {owner && (
-                  <Button
-                    className="primary"
-                    disabled={!info.canFinalize}
-                    onClick={() => setPanel('seal')}
-                  >
-                    <LockKeyhole />
-                    Festschreiben
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-          {error && !panel && <p role="alert">{error}</p>}
-          <div className="row export-row">
-            <div>
-              <b>Für die Steuerkanzlei</b>
-              <small>Monatsjournal · EXTF</small>
-            </div>
-            <Button disabled={!info.entries || !!info.invalid} onClick={() => setPanel('batch')}>
-              <FileDown />
-              DATEV-Export
-            </Button>
-          </div>
-        </section>
-        <Year s={s} />
+      <div className="segments closing-tabs">
+        <Button aria-pressed={!annual} onClick={() => toggle(false)}>
+          Monate
+        </Button>
+        <Button aria-pressed={annual} onClick={() => toggle(true)}>
+          Jahresabschluss
+        </Button>
       </div>
+      {annual ? (
+        <Annual
+          s={s}
+          go={go}
+          monthly={(m) => {
+            if (m) select(m)
+            toggle(false)
+            window.scrollTo(0, 0)
+          }}
+        />
+      ) : (
+        <>
+          <section className="calendar">
+            <div className="row">
+              <h2>Monatsabschluss</h2>
+              <small>{s.seals.length} von 12 Monaten festgeschrieben</small>
+            </div>
+            <div role="group" aria-label="Abschlussmonat" className="periods">
+              {year.map((m) => {
+                const Icon = m.hash
+                  ? ShieldCheck
+                  : m.closed
+                    ? LockKeyhole
+                    : !m.canClose
+                      ? CircleAlert
+                      : m.entries
+                        ? CircleCheck
+                        : CircleDashed
+                return (
+                  <button
+                    key={m.month}
+                    aria-pressed={month === m.month}
+                    aria-label={months[m.month - 1] + ' · ' + statusLabel(m)}
+                    onClick={() => {
+                      close()
+                      select(m.month)
+                    }}
+                    data-state={statusLabel(m)}
+                  >
+                    <Icon />
+                    {months[m.month - 1]}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+          <div className="closing-grid">
+            <section>
+              <div className="row">
+                <h2>{title}</h2>
+                <span className={info.canFinalize || seal ? 'pill' : 'badge'}>{statusLabel(info)}</span>
+              </div>
+              <div className="month-volume">
+                <div>
+                  <small>Buchungsvolumen</small>
+                  <strong>{money(info.turnover)}</strong>
+                </div>
+                <Jump
+                  text={info.entries + (info.entries === 1 ? ' Buchung' : ' Buchungen')}
+                  onClick={() => go('Journal', month)}
+                />
+              </div>
+              <h3>Prüfliste</h3>
+              {checks.map((row) => (
+                <button
+                  key={row.page}
+                  className="listline"
+                  disabled={!row.count}
+                  onClick={() => go(row.page, month)}
+                >
+                  {row.count ? (
+                    <CircleAlert className="attention" />
+                  ) : (
+                    <CircleCheck className="green" />
+                  )}
+                  <span>
+                    {row.label}
+                    {row.optional && row.count > 0 && <small>Hinweis · kein Sperrgrund</small>}
+                  </span>
+                  <b>{row.count}</b>
+                  {row.count > 0 && <ArrowRight />}
+                </button>
+              ))}
+              {seal ? (
+                <Proof key={seal.id} s={s} seal={seal} />
+              ) : (
+                <>
+                  <p>
+                    {!info.canClose && !info.closed
+                      ? 'Klär zuerst die offenen Vorgänge in der Prüfliste.'
+                      : info.closed
+                        ? 'Die vorläufige Sperre kann der Inhaber wieder öffnen.'
+                        : !info.entries
+                          ? 'Dieser Monat hat noch keine Buchungen.'
+                          : 'Eine vorläufige Sperre verhindert weitere Buchungen und Bankimporte.'}
+                  </p>
+                  <div className="tools">
+                    {(info.closed ? owner : approve) && (
+                      <Button
+                        disabled={!info.closed && !info.canClose}
+                        onClick={() =>
+                          submit({ type: info.closed ? 'reopenMonth' : 'closeMonth', month })
+                        }
+                      >
+                        {info.closed ? 'Wieder öffnen' : 'Vorläufig sperren'}
+                      </Button>
+                    )}
+                    {owner && (
+                      <Button
+                        className="primary"
+                        disabled={!info.canFinalize}
+                        onClick={() => setPanel('seal')}
+                      >
+                        <LockKeyhole />
+                        Festschreiben
+                      </Button>
+                    )}
+                  </div>
+                </>
+              )}
+              {error && !panel && <p role="alert">{error}</p>}
+              <div className="row export-row">
+                <div>
+                  <b>Für die Steuerkanzlei</b>
+                  <small>Monatsjournal · EXTF</small>
+                </div>
+                <Button disabled={!info.entries || !!info.invalid} onClick={() => setPanel('batch')}>
+                  <FileDown />
+                  DATEV-Export
+                </Button>
+              </div>
+            </section>
+            <Year s={s} />
+          </div>
+        </>
+      )}
       {panel === 'batch' && <Batch s={s} info={info} close={close} />}
       {panel === 'seal' && (
         <Panel title="Monat festschreiben" onClose={close}>

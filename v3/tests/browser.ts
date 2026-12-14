@@ -42,6 +42,78 @@ try {
   assert.equal(await page.locator('tbody tr').count(), 2)
   await click('Abschluss')
   await page.getByText('Vorläufige Journalbilanz').waitFor()
+  await click('Jahresabschluss')
+  await page.getByText('Jahresabschluss vorbereiten').waitFor()
+  const annual = page.waitForEvent('download')
+  await click('Prüfbericht herunterladen')
+  const review = JSON.parse(await readFile(await (await annual).path(), 'utf8'))
+  assert.equal(review.months.length, 12)
+  await click('Monate')
+  await click('Anlagen')
+  await page.getByText('Als Anlage erfassen').first().click()
+  await field('Nutzungsdauer in Monaten').first().fill('36')
+  await click('Anlage speichern')
+  await click('AfA vorschlagen')
+  await title('Posteingang')
+  await page
+    .locator('.block')
+    .filter({ hasText: 'AfA · Studioausstattung' })
+    .getByText('Freigeben')
+    .click()
+  await click('Anlagen')
+  await page.getByText('Gebucht', { exact: true }).last().waitFor()
+  await page.getByText('Abschreibungsplan', { exact: true }).click()
+  await page.getByText(/Restwert 0,00/).waitFor()
+  await click('Bank')
+  await page.getByText(/Abgleich prüfen/).click()
+  await click('Auswahl verknüpfen (1)')
+  await page.getByText(/Zugeordnet · Nordwerk/).waitFor()
+  await click('Rechnungen')
+  const nord = page.locator('.block').filter({ hasText: 'Nordwerk' })
+  await nord.getByText('Zahlung zuordnen').click()
+  await field('Zahlung für Nordwerk').selectOption({ index: 1 })
+  await click('Vollständig ausgleichen')
+  await field('Zahlungsstatus').selectOption('Bezahlt')
+  await nord.getByText('Bezahlt', { exact: true }).waitFor()
+  await click('Posten erfassen')
+  await field('Geschäftspartner').fill('Kontor')
+  await field('Rechnungsnummer (optional)').fill('R-377')
+  await field('Leistung oder Referenz').fill('Webprojekt')
+  await click('Einzelpositionen erfassen')
+  await click('Position hinzufügen')
+  for (const [index, name] of ['Analyse', 'Entwicklung'].entries()) {
+    await field('Bezeichnung').nth(index).fill(name)
+    await field('Einzelpreis netto (€)').nth(index).fill('100')
+    await field('USt (%)').nth(index).fill('19')
+  }
+  await click('Zur Prüfung vorlegen')
+  await title('Posteingang')
+  await page.locator('.block').filter({ hasText: 'Kontor · 238,00' }).getByText('Freigeben').click()
+  await click('Rechnungen')
+  await field('Rechnungen suchen').fill('R-377')
+  await page.getByText('2 Positionen anzeigen').click()
+  await page.getByText('Entwicklung', { exact: false }).first().waitFor()
+  await page.getByText('Rechnungsentwurf als UBL-XML').click()
+  for (const [label, value] of Object.entries({
+    Leistungsdatum: '2026-01-02',
+    Kundenreferenz: 'K-1',
+    'Eigene Straße': 'Testweg 1',
+    PLZ: '12345',
+    Ort: 'Testort',
+    Ansprechpartner: 'Test',
+    Telefon: '0000',
+    'E-Mail': 'test@example.org',
+    IBAN: 'Test',
+    Steuernummer: '123',
+    Kundenanschrift: 'Testweg 2',
+    'PLZ Kunde': '23456',
+    'Ort Kunde': 'Hamburg',
+    'E-Mail Kunde': 'kunde@example.org',
+  }))
+    await field(label).fill(value)
+  const xml = await file('Entwurf herunterladen')
+  assert.equal(xml.match(/<cac:InvoiceLine>/g)?.length, 2)
+  assert.ok(xml.includes('R-377') && xml.includes('238.00'))
   await click('Belege')
   await click('Hochladen')
   const img = await page.evaluate(() => {
@@ -150,6 +222,7 @@ try {
     'Journal',
     'Belege',
     'Rechnungen',
+    'Anlagen',
     'Verzeichnis',
     'Auswertungen',
     'Abschluss',
@@ -189,7 +262,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monatsabschluss, DATEV und Speicherung OK'
+    'Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich und Speicherung OK'
   )
 } finally {
   await browser.close()

@@ -31,7 +31,8 @@ export function dashboard(s: State) {
     missing: s.entries.filter(missing).length,
     overdue: openItems.filter((i) => i.overdue).length,
     open: openItems.length,
-    forecast: cash + sum(openItems.map((i) => (i.direction === 'out' ? i.cents : -i.cents))),
+    forecast:
+      cash + sum(openItems.map((i) => (i.direction === 'out' ? i.outstanding : -i.outstanding))),
     unknown,
   }
 }

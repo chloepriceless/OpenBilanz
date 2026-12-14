@@ -911,3 +911,118 @@ th:last-child {
     padding: 9px 3px;
   }
 }
+.invoice-search,
+.asset-fields {
+  margin: 16px 0;
+}
+.line-editor,
+.match-box {
+  background: var(--base);
+  padding: 14px;
+  border-radius: 12px;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.line-inputs {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr;
+  gap: 9px;
+  align-items: end;
+}
+.line-inputs label,
+.asset-fields label,
+.line-editor label {
+  min-width: 0;
+}
+.line-inputs input {
+  padding: 9px;
+}
+.late {
+  color: #954b20;
+  background: #fff0df;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+.match-box summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.match-box .check {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.match-box .check b {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.closing-tabs {
+  width: min(360px, 100%);
+  background: var(--line);
+}
+.closing-tabs .btn[aria-pressed='false'] {
+  background: transparent;
+  color: var(--ink);
+  border-color: transparent;
+}
+.closing-tabs .btn[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--green);
+}
+.closing progress {
+  width: 100%;
+  margin-top: 14px;
+  height: 7px;
+  accent-color: var(--green);
+  display: block;
+}
+.closing section h2 + small {
+  margin-top: 15px;
+}
+@media (max-width: 480px) {
+  .asset-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .line-inputs {
+    grid-template-columns: 1fr 1fr;
+  }
+  .line-inputs label:nth-child(2) {
+    grid-column: span 2;
+    grid-row: 1;
+  }
+}
+
+.closing progress {
+  appearance: none;
+  border: none;
+  background: var(--soft);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.closing progress::-webkit-progress-bar {
+  background: var(--soft);
+}
+.closing progress::-webkit-progress-value {
+  background: var(--green);
+}
+.closing progress::-moz-progress-bar {
+  background: var(--green);
+}
+@media (max-width: 740px) {
+  .invoice-metrics section:last-child {
+    grid-column: 1/-1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .invoice-metrics strong {
+    font-size: clamp(16px, 5vw, 25px);
+  }
+  .invoice-search input {
+    flex-basis: 100%;
+  }
+}

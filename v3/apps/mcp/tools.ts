@@ -1,3 +1,6 @@
+import { annualReview } from '../../packages/reporting/annual.ts'
+import { assetRegister } from '../../packages/accounting/assets.ts'
+import { reconciliation } from '../../packages/banking/index.ts'
 import { version } from '../../packages/core/version.ts'
 import { closingReport } from '../../packages/reporting/closing.ts'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -72,7 +75,11 @@ export function tools(store: Store, actor: Actor) {
   view('get_profit_loss', 'Vorläufige Journal-GuV in EUR', (s) => balance(s).guv)
   view('get_deadlines', 'Berechnete Fristen ohne Erledigungsstatus', deadlines)
   view('get_tax_estimate', 'Unverbindliche Modellrechnung in EUR', estimate)
-  view('list_open_invoices', 'Offene Posten in EUR-Cent', open)
+  view(
+    'list_open_invoices',
+    'Offene Posten in EUR-Cent. cents ist der Gesamtbetrag, outstanding der Restbetrag.',
+    open
+  )
   query(
     'check_closing',
     'Monatsprüfung mit Sperren und Prüfsummen. Optional month 1–12, Jahressummen separat. Beträge in Cent.',
@@ -92,6 +99,24 @@ export function tools(store: Store, actor: Actor) {
     'Kontensalden in EUR-Cent für den gefilterten Zeitraum',
     filters,
     (s, f) => balance({ ...s, entries: report(s, f) }).totals
+  )
+  view(
+    'get_annual_review',
+    'Prüfliste zum Jahresabschluss mit offenen Schritten und Summen in EUR-Cent',
+    annualReview
+  )
+  const slice = page.pick({ offset: true, limit: true })
+  query(
+    'list_assets',
+    'Anlagen und lineare Pläne in EUR-Cent, einschließlich AfA-Entwürfen',
+    slice,
+    (s, p) => assetRegister(s).slice(p.offset, p.offset + p.limit)
+  )
+  query(
+    'suggest_bank_matches',
+    'Unverbundene Bankumsätze mit Kandidaten. entry kennzeichnet eindeutige Treffer. Keine Übernahme.',
+    slice,
+    (s, p) => reconciliation(s).slice(p.offset, p.offset + p.limit)
   )
   if (actor.role !== 'read') {
     function propose<T extends z.ZodObject>(
@@ -120,7 +145,7 @@ export function tools(store: Store, actor: Actor) {
     }))
     propose(
       'create_invoice_draft',
-      'Offenen Posten vorbereiten. out = Forderung, in = Verbindlichkeit.',
+      'Offenen Posten vorbereiten. out = Forderung, in = Verbindlichkeit. cents ist der Gesamtbetrag brutto. Optionale lines mit quantity, unitCents netto, rate in Prozent und text.',
       invoice,
       (payload) => ({ type: 'invoice', payload })
     )

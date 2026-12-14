@@ -1,3 +1,4 @@
+import { remaining } from '../invoices/index.ts'
 import { sum, type State } from '../core/schema.ts'
 import { dashboard } from './index.ts'
 export type Position = State['items'][number]
@@ -15,8 +16,8 @@ export function planning(s: State, asOf: string) {
     const invoices = s.invoices.filter(
       (x) => !x.paidBy && (x.due.slice(0, 7) === month || (i === 0 && x.due.slice(0, 7) < month))
     )
-    const income = sum(invoices.filter((x) => x.direction === 'out').map((x) => x.cents))
-    const expense = sum(invoices.filter((x) => x.direction === 'in').map((x) => x.cents))
+    const income = sum(invoices.filter((x) => x.direction === 'out').map((x) => remaining(s, x)))
+    const expense = sum(invoices.filter((x) => x.direction === 'in').map((x) => remaining(s, x)))
     const recurring = sum(
       positions
         .filter(

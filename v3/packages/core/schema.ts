@@ -1,3 +1,5 @@
+import { intactAssets } from '../accounting/assets.ts'
+import { consistent } from '../invoices/ledger.ts'
 import { intact } from '../accounting/seal.ts'
 import { z } from 'zod'
 export const label = z.string().trim().min(1).max(400)
@@ -14,7 +16,15 @@ export const booking = z.strictObject({
   document: key.optional(),
   bank: key.optional(),
 })
+export const invoiceLine = z.strictObject({
+  text: label,
+  quantity: z.int().min(1).max(100000),
+  unitCents: amount,
+  rate: z.int().min(0).max(100),
+})
 export const invoice = z.strictObject({
+  number: label.max(60).optional(),
+  lines: z.array(invoiceLine).min(1).max(100).optional(),
   customer: label,
   description: label,
   cents: amount,
@@ -69,8 +79,22 @@ export const proposal = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('rule'), payload: rule }),
   z.strictObject({ type: z.literal('bank'), payload: z.array(bankRow).min(1).max(2000) }),
 ])
+const asset = z.strictObject({ entry: key, name: label.max(120), life: z.int().min(1).max(1200) })
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({ type: z.literal('asset'), payload: asset }),
+  z.strictObject({ type: z.literal('depreciate'), id: key }),
+  z.strictObject({ type: z.literal('unregisterAsset'), id: key }),
+  z.strictObject({ type: z.literal('undoPayment'), id: key, entry: key }),
+  z.strictObject({ type: z.literal('undoMatch'), id: key, entry: key }),
+  z.strictObject({ type: z.literal('partialPayment'), id: key, entry: key }),
+  z.strictObject({
+    type: z.literal('reconcile'),
+    rows: z
+      .array(z.strictObject({ id: key, entry: key }))
+      .min(1)
+      .max(2000),
+  }),
   z.strictObject({ type: z.literal('reverseEntry'), id: key, date, reason: label.max(180) }),
   z.strictObject({
     type: z.literal('finalizeMonth'),
@@ -106,6 +130,7 @@ const snapshot = z.strictObject({
     )
     .max(12)
     .default([]),
+  assets: z.array(asset.extend(record)).default([]),
   version: z.literal(3),
   company: label,
   year: z.int().min(1900).max(2200),
@@ -114,6 +139,7 @@ const snapshot = z.strictObject({
     booking.extend({
       ...record,
       locked: z.boolean(),
+      depreciation: key.optional(),
       reversalOf: key.optional(),
       legacyId: z.string().optional(),
       proof: z.string().optional(),
@@ -122,10 +148,19 @@ const snapshot = z.strictObject({
   bank: z.array(bankRow.extend({ ...record, entry: key.optional() })),
   documents: z.array(attachment.extend(record)),
   items: z.array(other.extend(record)),
-  invoices: z.array(invoice.extend({ ...record, paidBy: key.optional(), reminded: date.optional() })),
+  invoices: z.array(
+    invoice.extend({
+      ...record,
+      instalments: z.array(key).optional(),
+      paidBy: key.optional(),
+      reminded: date.optional(),
+    })
+  ),
   rules: z.array(rule.extend(record)),
   closed: z.array(z.int().min(1).max(12)),
-  drafts: z.array(z.strictObject({ ...record, by: label, value: proposal })),
+  drafts: z.array(
+    z.strictObject({ ...record, depreciation: key.optional(), by: label, value: proposal })
+  ),
   log: z.array(
     z.strictObject({
       at: z.iso.datetime(),
@@ -138,7 +173,10 @@ const snapshot = z.strictObject({
   original: z.strictObject({ firm: source, closing: source }).optional(),
 })
 export type State = z.infer<typeof snapshot>
-export const schema = snapshot.refine(intact, 'Prüfkette oder Stornobezug im Journal ist ungültig')
+export const schema = snapshot
+  .refine(intact, 'Prüfkette oder Stornobezug im Journal ist ungültig')
+  .refine(consistent, 'Rechnungen und Zahlungszuordnungen prüfen')
+  .refine(intactAssets, 'Anlagenverzeichnis und Abschreibungen prüfen')
 export type Action = z.input<typeof action>
 export type Booking = z.infer<typeof booking>
 export type Entry = State['entries'][number]

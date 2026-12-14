@@ -50,3 +50,59 @@ export function candidates(s: State, r: Row) {
       !ignore.has(e.id) && matches(r, e) && e.date === r.date && !s.bank.some((x) => x.entry === e.id)
   )
 }
+
+// An automatic suggestion is unique in both directions. Count all unmatched rows,
+// including those with pending drafts, before narrowing the list for display.
+export function reconciliation(s: State) {
+  const key = (date: string, cents: number, incoming: boolean) =>
+    JSON.stringify([date, cents, incoming])
+  const reserved = new Set(
+    s.drafts.flatMap((d) =>
+      d.value.type === 'booking' && d.value.payload.bank ? [d.value.payload.bank] : []
+    )
+  )
+  const ignore = corrections(s)
+  const counts = new Map<string, number>(),
+    available = new Map<string, State['entries']>()
+  for (const r of s.bank) {
+    if (r.entry) {
+      ignore.add(r.entry)
+      continue
+    }
+    const k = key(r.date, r.cents, r.incoming)
+    counts.set(k, (counts.get(k) ?? 0) + 1)
+  }
+  for (const e of s.entries) {
+    if (ignore.has(e.id) || (e.debit !== '1800' && e.credit !== '1800')) continue
+    const k = key(e.date, e.cents, e.debit === '1800')
+    const rows = available.get(k) ?? []
+    rows.push(e)
+    available.set(k, rows)
+  }
+  return s.bank
+    .filter((r) => !r.entry)
+    .map((r) => {
+      const k = key(r.date, r.cents, r.incoming)
+      const options = available.get(k) ?? []
+      const pending = reserved.has(r.id)
+      return {
+        id: r.id,
+        date: r.date,
+        text: r.text,
+        cents: r.cents,
+        incoming: r.incoming,
+        pending,
+        candidates: options.map((e) => e.id),
+        entry: !pending && counts.get(k) === 1 && options.length === 1 ? options[0].id : undefined,
+      }
+    })
+}
+export function reconcile(s: State, rows: { id: string; entry: string }[]) {
+  const proposals = new Map(reconciliation(s).map((r) => [r.id, r.entry]))
+  const ids = new Map(s.bank.map((r) => [r.id, r]))
+  for (const { id, entry } of rows) {
+    check(proposals.get(id) === entry, 'Zuordnung fehlt oder ist nicht mehr eindeutig')
+    proposals.delete(id)
+    ids.get(id)!.entry = entry
+  }
+}

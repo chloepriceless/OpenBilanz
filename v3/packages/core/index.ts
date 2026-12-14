@@ -1,9 +1,11 @@
+import { acquisitions, assetRegister } from '../accounting/assets.ts'
+import { applyPayment, validateInvoice } from '../invoices/index.ts'
 import { monthStatus, reversalBlock, validateBank } from '../accounting/closing.ts'
 import { digest, monthOf, corrections } from '../accounting/seal.ts'
 import { action, check, id, proposal, today, type State, type Action } from './schema.ts'
 import { valid, lookup, matches } from '../accounting/index.ts'
 import { authorize, needed, type Actor } from '../permissions/index.ts'
-import { fingerprint } from '../banking/index.ts'
+import { fingerprint, reconcile } from '../banking/index.ts'
 function get<T extends { id: string }>(xs: T[], key: string) {
   const x = xs.find((x) => x.id === key)
   check(x, 'Eintrag fehlt oder wurde bereits verarbeitet')
@@ -21,6 +23,7 @@ export function change(state: State, input: Action, actor: Actor) {
   if (draft.success) {
     const value = draft.data
     if (value.type === 'booking') valid(s, value.payload)
+    if (value.type === 'invoice') validateInvoice(s, value.payload)
     if (value.type === 'bank') validateBank(s, value.payload)
     if (value.type === 'rule')
       check(lookup(value.payload.account) && value.payload.account !== '1800', 'Gegenkonto prüfen')
@@ -33,7 +36,7 @@ export function change(state: State, input: Action, actor: Actor) {
     switch (a.type) {
       case 'approve':
       case 'reject': {
-        const { value: v } = get(s.drafts, a.id)
+        const { value: v, depreciation } = get(s.drafts, a.id)
         s.drafts = s.drafts.filter((d) => d.id !== a.id)
         description += ' ' + v.type
         if (a.type === 'reject') break
@@ -41,12 +44,18 @@ export function change(state: State, input: Action, actor: Actor) {
           case 'booking':
             valid(s, v.payload)
             if (v.payload.bank) get(s.bank, v.payload.bank).entry = ref
-            s.entries.push({ ...v.payload, id: ref, locked: false })
+            s.entries.push({
+              ...v.payload,
+              id: ref,
+              locked: false,
+              ...(depreciation ? { depreciation } : {}),
+            })
             break
           case 'rule':
             s.rules.push({ id: ref, ...v.payload })
             break
           case 'invoice':
+            validateInvoice(s, v.payload)
             s.invoices.push({ id: ref, ...v.payload })
             break
           case 'bank': {
@@ -64,12 +73,49 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'reconcile':
+        reconcile(s, a.rows)
+        description = 'Bankabgleich · ' + a.rows.length + ' Zuordnungen'
+        break
+      case 'asset':
+        check(
+          acquisitions(s).some((e) => e.id === a.payload.entry),
+          'Anschaffung fehlt oder bereits zugeordnet'
+        )
+        s.assets.push({ id: ref, ...a.payload })
+        description = 'Anlage erfasst · ' + a.payload.name
+        break
+      case 'unregisterAsset': {
+        const asset = get(s.assets, a.id)
+        check(
+          !s.entries.some((e) => e.depreciation === a.id) &&
+            !s.drafts.some((d) => d.depreciation === a.id),
+          'Anlage hat bereits Abschreibungen'
+        )
+        s.assets = s.assets.filter((x) => x !== asset)
+        description = 'Anlagenzuordnung gelöst · ' + asset.name
+        break
+      }
+      case 'depreciate': {
+        const asset = get(assetRegister(s), a.id)
+        check(asset.canPropose, 'Abschreibung bereits erfasst, Monat gesperrt oder Betrag null')
+        valid(s, asset.booking)
+        s.drafts.push({
+          id: id(),
+          by: actor.name,
+          depreciation: a.id,
+          value: { type: 'booking', payload: asset.booking },
+        })
+        description = 'Abschreibung vorgeschlagen · ' + asset.name
+        break
+      }
       case 'match': {
         const r = get(s.bank, a.id),
           e = get(s.entries, a.entry)
         check(
           !corrections(s).has(e.id) &&
             !r.entry &&
+            e.date === r.date &&
             !s.bank.some((x) => x.entry === e.id) &&
             matches(r, e),
           'Zuordnung ungültig'
@@ -77,17 +123,34 @@ export function change(state: State, input: Action, actor: Actor) {
         r.entry = e.id
         break
       }
-      case 'payment': {
-        const i = get(s.invoices, a.id),
-          e = get(s.entries, a.entry)
+      case 'undoPayment': {
+        const i = get(s.invoices, a.id)
+        if (i.paidBy === a.entry) delete i.paidBy
+        else {
+          check(
+            !i.paidBy && i.instalments?.at(-1) === a.entry,
+            'Nur die letzte Zahlung kann gelöst werden'
+          )
+          i.instalments!.pop()
+        }
+        description = 'Zahlungszuordnung gelöst · ' + a.entry
+        break
+      }
+      case 'undoMatch': {
+        const row = get(s.bank, a.id)
+        const entry = get(s.entries, a.entry)
         check(
-          !i.paidBy &&
-            !corrections(s).has(e.id) &&
-            matches({ incoming: i.direction === 'out', cents: i.cents }, e) &&
-            !s.invoices.some((x) => x.paidBy === e.id),
-          'Zahlung nicht zuordenbar'
+          row.entry === entry.id && !entry.bank && !s.closed.includes(monthOf(row.date)),
+          'Bankzuordnung kann nicht gelöst werden'
         )
-        i.paidBy = e.id
+        delete row.entry
+        description = 'Bankzuordnung gelöst · ' + entry.id
+        break
+      }
+      case 'partialPayment':
+      case 'payment': {
+        applyPayment(s, get(s.invoices, a.id), get(s.entries, a.entry), a.type === 'partialPayment')
+        description = (a.type === 'payment' ? 'Zahlung' : 'Teilzahlung') + ' · ' + a.entry
         break
       }
       case 'remind': {

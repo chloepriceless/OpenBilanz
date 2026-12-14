@@ -1,3 +1,4 @@
+import { LineEditor, newLine, parseLines } from './invoice-lines.tsx'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { accounts } from '../../packages/accounting/index.ts'
@@ -26,6 +27,7 @@ export function Form({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [expert, setExpert] = useState(initialMode)
+  const [lines, setLines] = useState<ReturnType<typeof newLine>[]>([])
   const [income, setIncome] = useState(row?.incoming ?? false)
   const [file, setFile] = useState<File>(),
     [format, setFormat] = useState<'csv' | 'mt940' | 'camt' | 'ibkr'>('csv')
@@ -82,18 +84,23 @@ export function Form({
             },
           })
           break
-        case 'Rechnung':
+        case 'Rechnung': {
+          const result = parseLines(lines)
+          check(!lines.length || result, 'Bitte alle Positionen und Mengen prüfen.')
           await save({
             type: 'invoice',
             payload: {
               direction: f.direction === 'in' ? 'in' : 'out',
               customer: f.customer,
               description: f.text,
-              cents: cents(f.price),
+              number: f.number?.trim() || undefined,
+              lines: result?.items,
+              cents: result?.gross ?? cents(f.price),
               due: f.date,
             },
           })
           break
+        }
         case 'Regel':
           await save({
             type: 'rule',
@@ -211,8 +218,10 @@ export function Form({
             ['in', 'Verbindlichkeit'],
           ])}
           {input('customer', 'Geschäftspartner')}
+          {input('number', 'Rechnungsnummer (optional)', '', 'text', false)}
           {input('text', 'Leistung oder Referenz')}
-          {price()}
+          <LineEditor lines={lines} change={setLines} />
+          {!lines.length && price()}
           {input('date', 'Fällig am', today(), 'date')}
           <p>Erfasst einen offenen Posten. Es wird keine Rechnung versandt oder verbucht.</p>
         </>

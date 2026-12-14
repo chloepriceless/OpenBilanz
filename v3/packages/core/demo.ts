@@ -28,11 +28,12 @@ export function demo(year = new Date().getFullYear()) {
       dates(m, 5),
       'Studioausstattung',
       125000 + ((m * 65300) % 272000),
-      '6815',
+      m === 1 ? '0650' : '6815',
       '1800',
       m < count - 1 ? 'Einkauf.pdf' : undefined
     )
   }
+  add(dates(count, 3), 'Nordwerk · Abschlag', 425000, '1800', '4000', 'Abschlag.pdf')
   s.invoices = [
     {
       id: id(),

@@ -1,14 +1,16 @@
+import { Matches } from './reconcile.tsx'
 import { Forecast, Holdings } from './holdings.tsx'
-import { InvoiceExport } from './invoice.tsx'
+import { LineSummary } from './invoice-lines.tsx'
+import { Receivables } from './receivables.tsx'
 import { useState } from 'react'
 import { missing, valid } from '../../packages/accounting/index.ts'
 import { suggest } from '../../packages/automation/index.ts'
-import { candidates } from '../../packages/banking/index.ts'
-import { open, reminder } from '../../packages/invoices/index.ts'
+import { reconciliation } from '../../packages/banking/index.ts'
 import { dashboard, cashflow } from '../../packages/reporting/index.ts'
 import { Button, day, download, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Row } from '../../packages/core/schema.ts'
 import { months } from './months.ts'
+import { monthOf } from '../../packages/accounting/seal.ts'
 import { pending } from '../../packages/accounting/closing.ts'
 export function Work({
   s,
@@ -85,10 +87,12 @@ export function Work({
                     {v.payload.customer} · {money(v.payload.cents)}
                   </h3>
                   <p>
+                    {v.payload.number && v.payload.number + ' · '}
                     {v.payload.description} ·{' '}
                     {v.payload.direction === 'in' ? 'Verbindlichkeit' : 'Forderung'} ·{' '}
                     {day(v.payload.due)}
                   </p>
+                  {v.payload.lines && <LineSummary lines={v.payload.lines} />}
                 </>
               )}
               {v.type === 'rule' && (
@@ -125,7 +129,9 @@ export function Work({
         {!drafts.length && blank}
       </section>
     )
-  if (page === 'Bank')
+  if (page === 'Bank') {
+    const results = reconciliation(s).filter((r) => !month || +r.date.slice(5, 7) === month)
+    const byId = new Map(results.map((r) => [r.id, r]))
     return (
       <section>
         <div className="row">
@@ -134,8 +140,11 @@ export function Work({
         </div>
         <p>Kontosaldo aus dem Journal {money(k.cash)}</p>
         {filterLabel}
+        <Matches s={s} rows={results} approve={approve} doIt={doIt} />
         {rows.map((r) => {
-          const ids = candidates(s, r).map((e) => e.id)
+          const matched = r.entry ? s.entries.find((e) => e.id === r.entry) : undefined
+          const info = byId.get(r.id)
+          const ids = info?.candidates ?? []
           return (
             <div className="block" key={r.id}>
               <div className="row">
@@ -143,9 +152,29 @@ export function Work({
                 <b>{money(r.cents * (r.incoming ? 1 : -1))}</b>
               </div>
               <small>
-                {day(r.date)} · {r.entry ? 'Zugeordnet' : suggest(s, r).rule ? 'Regel greift' : 'Offen'}
+                {day(r.date)} ·{' '}
+                {r.entry
+                  ? 'Zugeordnet · ' + matched?.text
+                  : info?.pending
+                    ? 'Entwurf im Posteingang'
+                    : info?.entry
+                      ? 'Eindeutiger Treffer'
+                      : ids.length
+                        ? 'Manuell prüfen'
+                        : suggest(s, r).rule
+                          ? 'Regel greift'
+                          : 'Offen'}
               </small>
-              {!r.entry && (
+              {approve && matched && !matched.bank && !s.closed.includes(monthOf(r.date)) && (
+                <details>
+                  <summary>Zuordnung korrigieren</summary>
+                  <p>Die Buchung bleibt erhalten. Der Umsatz wird wieder zur Prüfung angezeigt.</p>
+                  <Button onClick={() => doIt({ type: 'undoMatch', id: r.id, entry: matched.id })}>
+                    Bankzuordnung lösen
+                  </Button>
+                </details>
+              )}
+              {!r.entry && !info?.pending && (
                 <div className="tools">
                   {!!ids.length && approve && (
                     <>
@@ -167,6 +196,7 @@ export function Work({
         {!rows.length && blank}
       </section>
     )
+  }
   if (page === 'Belege')
     return (
       <section>
@@ -220,63 +250,7 @@ export function Work({
       </section>
     )
   if (page === 'Rechnungen')
-    return (
-      <section>
-        <div className="row">
-          <h2>Offene Posten</h2>
-          <Button onClick={() => show('Rechnung')}>Posten erfassen</Button>
-        </div>
-        {open(s).map((i) => (
-          <div className="block" key={i.id}>
-            <div className="row">
-              <b>{i.customer}</b>
-              <b>{money(i.cents)}</b>
-            </div>
-            <p>
-              {i.description} · {i.direction === 'out' ? 'Forderung' : 'Verbindlichkeit'} · {day(i.due)}{' '}
-              {i.overdue ? ' · Überfällig' : ''}
-            </p>
-            {approve && !!i.candidates.length && (
-              <div className="tools">
-                {pick(i.id, i.candidates)}
-                <Button
-                  disabled={!selection[i.id]}
-                  onClick={() => doIt({ type: 'payment', id: i.id, entry: selection[i.id] })}
-                >
-                  Zahlung zuordnen
-                </Button>
-              </div>
-            )}
-            {i.direction === 'out' && approve && <InvoiceExport s={s} i={i} />}
-            {i.direction === 'out' && i.overdue && (
-              <details>
-                <summary>
-                  Zahlungserinnerung {i.reminded && ' · Vermerkt am ' + day(i.reminded)}
-                </summary>
-                <pre>{reminder(s, i)}</pre>
-                <Button onClick={() => download(reminder(s, i), 'Erinnerung.txt', 'text/plain')}>
-                  Text herunterladen
-                </Button>
-                {approve && (
-                  <Button onClick={() => doIt({ type: 'remind', id: i.id })}>
-                    Als erinnert markieren
-                  </Button>
-                )}
-              </details>
-            )}
-          </div>
-        ))}
-        {!k.open && blank}
-        <h3>Bezahlt</h3>
-        {s.invoices
-          .filter((i) => i.paidBy)
-          .map((i) => (
-            <p key={i.id}>
-              {i.customer} · {money(i.cents)}
-            </p>
-          ))}
-      </section>
-    )
+    return <Receivables s={s} doIt={doIt} approve={approve} add={() => show('Rechnung')} />
   if (page === 'Automationen')
     return (
       <section>

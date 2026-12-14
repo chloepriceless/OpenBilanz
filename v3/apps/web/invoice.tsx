@@ -8,8 +8,8 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
     <details>
       <summary>Rechnungsentwurf als UBL-XML</summary>
       <p>
-        Eine Position in EUR. Bitte prüfe den Entwurf vor der Weiterverwendung. Die Anschriften werden
-        nur in die Datei übernommen.
+        Beträge in EUR. Bitte prüfe den Entwurf vor der Weiterverwendung. Die Anschriften werden nur in
+        die Datei übernommen.
       </p>
       <form
         onSubmit={(e) => {
@@ -43,7 +43,13 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
                 email: f.clientEmail,
                 land: 'DE',
               },
-              positionen: [
+              positionen: i.lines?.map((l) => ({
+                bezeichnung: l.text,
+                menge: l.quantity,
+                einheit: 'C62',
+                einzelpreis: l.unitCents / 100,
+                ustSatz: l.rate,
+              })) ?? [
                 {
                   bezeichnung: i.description,
                   menge: 1,
@@ -58,7 +64,7 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
             check(validation.ok, validation.fehler.join(' · '))
             check(
               Math.round(100 * legacy.ubl.summen(inv).brutto) === i.cents,
-              'Bruttobetrag stimmt nicht mit dem offenen Posten überein.'
+              'Bruttobetrag stimmt nicht mit der Rechnungssumme überein.'
             )
             download(legacy.ubl.render(inv, own), 'Entwurf-' + f.number + '.xml', 'application/xml')
             warn('')
@@ -87,27 +93,30 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
             ['clientZip', 'PLZ Kunde'],
             ['clientCity', 'Ort Kunde'],
             ['clientEmail', 'E-Mail Kunde'],
-          ].map(([key, title]) => (
-            <label key={key}>
-              {title}
-              <input
-                required
-                name={key}
-                type={
-                  ['date', 'service'].includes(key)
-                    ? 'date'
-                    : key.toLowerCase().includes('email')
-                      ? 'email'
-                      : key === 'rate'
-                        ? 'number'
-                        : 'text'
-                }
-                min={key === 'rate' ? 0 : undefined}
-                max={key === 'rate' ? 100 : undefined}
-                defaultValue={key === 'date' ? today() : ''}
-              />
-            </label>
-          ))}
+          ]
+            .filter(([key]) => !i.lines || !['net', 'rate'].includes(key))
+            .map(([key, title]) => (
+              <label key={key}>
+                {title}
+                <input
+                  required
+                  name={key}
+                  type={
+                    ['date', 'service'].includes(key)
+                      ? 'date'
+                      : key.toLowerCase().includes('email')
+                        ? 'email'
+                        : key === 'rate'
+                          ? 'number'
+                          : 'text'
+                  }
+                  min={key === 'rate' ? 0 : undefined}
+                  max={key === 'rate' ? 100 : undefined}
+                  readOnly={key === 'number' && !!i.number}
+                  defaultValue={key === 'number' ? i.number : key === 'date' ? today() : ''}
+                />
+              </label>
+            ))}
         </div>
         {error && <p role="alert">{error}</p>}
         <Button type="submit">Entwurf herunterladen</Button>

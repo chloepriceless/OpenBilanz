@@ -1,3 +1,4 @@
+import { payments } from '../invoices/ledger.ts'
 import { check, sum, type State, type Entry, type Row } from '../core/schema.ts'
 import { lookup, missing } from './index.ts'
 import { monthOf, corrections, period } from './seal.ts'
@@ -48,7 +49,13 @@ export function validateBank(s: State, rows: Omit<Row, 'id'>[]) {
 }
 export function reversalBlock(s: State, e: Entry) {
   if (corrections(s).has(e.id)) return 'Diese Buchung gehört bereits zu einem Storno.'
-  if (e.bank || s.bank.some((r) => r.entry === e.id) || s.invoices.some((i) => i.paidBy === e.id))
+  if (s.assets.some((a) => a.entry === e.id))
+    return 'Diese Anschaffung ist mit dem Anlagenverzeichnis verknüpft.'
+  if (
+    e.bank ||
+    s.bank.some((r) => r.entry === e.id) ||
+    s.invoices.some((i) => payments(i).includes(e.id))
+  )
     return 'Bei verknüpften Bankumsätzen oder Zahlungen ist ein direktes Storno gesperrt.'
   if (!e.date.startsWith(s.year + '-')) return 'Buchung liegt außerhalb des Geschäftsjahres.'
 }
