@@ -89,9 +89,13 @@ export function nextYear(s: State, by: string) {
         !q.invoice &&
         (s.jobs.some((j) => j.quoteId === q.id)
           ? n.jobs.some((j) => j.quoteId === q.id)
-          : q.validUntil >= plan.year + '-01-01')
+          : q.history?.at(-1)?.status === 'Angenommen' ||
+            (q.history?.at(-1)?.status !== 'Abgelehnt' &&
+              (q.validUntil >= plan.year + '-01-01' ||
+                (q.history?.at(-1)?.followUp ?? '') >= plan.year + '-01-01')))
     )
   )
+  n.numbering = structuredClone(s.numbering)
   n.pricing = structuredClone(s.pricing)
   n.articles = structuredClone(s.articles)
   n.contacts = structuredClone(s.contacts)

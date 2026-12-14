@@ -1,3 +1,4 @@
+import { quoteInfo } from '../invoices/sales.ts'
 import { invoiceDates } from '../invoices/plans.ts'
 import { today, type State } from '../core/schema.ts'
 import { occurrences } from '../automation/recurring.ts'
@@ -14,6 +15,11 @@ export function workload(s: State, asOf = today()) {
     ...s.drafts.map((d) => (d.value.type === 'booking' ? d.value.payload.document : undefined)),
   ])
   const work = [
+    {
+      page: 'Angebote',
+      label: 'Angebote nachfassen',
+      count: s.quotes.filter((q) => quoteInfo(s, q, asOf).due).length,
+    },
     {
       page: 'Rechnungen',
       label: 'Überfällige Posten',

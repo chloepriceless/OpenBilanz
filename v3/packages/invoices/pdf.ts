@@ -1,3 +1,6 @@
+import qrcode from 'qrcode-generator'
+import { giroText } from './giro.ts'
+import { seriesNames, type Paper } from './sales.ts'
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import fontkit from '@pdf-lib/fontkit'
 import { linesFor, type Letter } from './issue.ts'
@@ -58,8 +61,44 @@ export function quotePDF(
     true
   )
 }
-export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote = false) {
-  const titleText = quote ? 'Angebot' : 'Rechnung'
+export function jobPDF(p: Paper, fonts?: Uint8Array[]) {
+  const delivery = p.kind === 'delivery'
+  // Delivery slips deliberately omit monetary columns and discount labels.
+  const lines = delivery ? p.lines.map((l) => ({ ...l, discount: undefined })) : p.lines
+  return makePDF(
+    {
+      id: p.id,
+      customer: p.customer,
+      description: p.subject,
+      direction: 'out',
+      lines,
+      cents: totals(lines)?.gross ?? 0,
+      due: p.date,
+    },
+    {
+      invoice: p.id,
+      date: p.date,
+      service: p.date,
+      company: p.company,
+      recipient: p.customer,
+      address: p.address,
+      stationery: p.paper,
+      number: p.number,
+    },
+    fonts,
+    false,
+    p
+  )
+}
+export async function makePDF(
+  i: Invoice,
+  l: Letter,
+  fonts?: Uint8Array[],
+  quote = false,
+  issued?: Paper
+) {
+  const titleText = issued ? seriesNames[issued.kind] : quote ? 'Angebot' : 'Rechnung'
+  const delivery = issued?.kind === 'delivery'
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
   const [normal, bold] = await Promise.all(
@@ -177,16 +216,18 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote
         right += 16
       }
       right += 6
-      for (const [name, value] of quote
-        ? [
-            ['Angebotsdatum', l.date],
-            ['Gültig bis', i.due],
-          ]
-        : [
-            ['Rechnungsdatum', l.date],
-            ['Leistungsdatum', l.service],
-            ['Fällig am', i.due],
-          ]) {
+      for (const [name, value] of issued
+        ? [[delivery ? 'Lieferdatum' : 'Bestätigt am', issued.date]]
+        : quote
+          ? [
+              ['Angebotsdatum', l.date],
+              ['Gültig bis', i.due],
+            ]
+          : [
+              ['Rechnungsdatum', l.date],
+              ['Leistungsdatum', l.service],
+              ['Fällig am', i.due],
+            ]) {
         text(name, 354, right, 9, normal, gray)
         text(day(value), 551, right, 9, bold, ink, true)
         right += 15
@@ -210,7 +251,12 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote
   }
   function header() {
     bar(y, 26, pale)
-    text('LEISTUNG', 52, y + 17, 8, bold)
+    text(delivery ? 'ARTIKEL' : 'LEISTUNG', 52, y + 17, 8, bold)
+    if (delivery) {
+      text('MENGE', 543, y + 17, 8, bold, ink, true)
+      y += 26
+      return
+    }
     for (const [label, x] of [
       ['MENGE', 309],
       ['EINZELPREIS', 400],
@@ -222,16 +268,16 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote
   }
   page(true)
   header()
-  const lines = linesFor(i, l.rate),
-    summary = totals(lines)!
+  const lines = linesFor(i, l.rate)
+  const summary = totals(lines)
   check(
-    i.direction === 'out' && l.invoice === i.id && summary.gross === i.cents,
+    i.direction === 'out' && l.invoice === i.id && (delivery || summary?.gross === i.cents),
     'Rechnungsdaten prüfen'
   )
   const rates = new Map<number, number>()
   for (const row of lines) {
     const caption = lineLabel(row) + (row.measure ? ' · ' + lineUnit(row) : '')
-    const desc = wrap(caption, 201, 9.5)
+    const desc = wrap(caption, delivery ? 385 : 201, 9.5)
     const height = desc.length * 13 + 18
     if (y + height > end) {
       page()
@@ -240,54 +286,102 @@ export async function makePDF(i: Invoice, l: Letter, fonts?: Uint8Array[], quote
     const net = lineNet(row)
     rates.set(row.rate, (rates.get(row.rate) ?? 0) + net)
     desc.forEach((v, k) => text(v, 52, y + 19 + k * 13, 9.5))
-    for (const [value, x] of [
-      [String(row.quantity).replace('.', ','), 309],
-      [money(row.unitCents), 400],
-      [row.rate + ' %', 445],
-      [money(net), 543],
-    ] as const)
-      text(value, x, y + 19, 9, normal, ink, true)
+    if (delivery) text(String(row.quantity).replace('.', ','), 543, y + 19, 10, bold, ink, true)
+    else
+      for (const [value, x] of [
+        [String(row.quantity).replace('.', ','), 309],
+        [money(row.unitCents), 400],
+        [row.rate + ' %', 445],
+        [money(net), 543],
+      ] as const)
+        text(value, x, y + 19, 9, normal, ink, true)
     y += height
     bar(y, 0.6)
   }
-  const work = laborSummary(lines),
-    driving = travelNet(lines)
-  const detail = [
-    ...(work.hours
-      ? [['Arbeitslohn (' + String(work.hours).replace('.', ',') + ' Std.)', money(work.net)]]
-      : []),
-    ...(driving ? [['Anfahrt', money(driving)]] : []),
-    ...(work.hours || driving
-      ? [['Material und Sonstiges', money(summary.net - work.net - driving)]]
-      : []),
-    ['Nettosumme', money(summary.net)],
-    ...[...rates].map(([rate, base]) => [
-      'USt ' + rate + ' % auf ' + money(base),
-      money(Math.round((base * rate) / 100)),
-    ]),
-  ]
-  if (y + 120 + detail.length * 18 > end) page()
-  y += 24
-  for (const [key, value] of detail) {
-    if (y + 18 > end) page()
-    text(key, 284, y, 9, normal, gray)
-    text(value, 543, y, 10, normal, ink, true)
-    y += 18
+  if (issued?.note) {
+    for (const v of wrap(issued.note, 507)) {
+      if (y + 24 > end) page()
+      y += 17
+      text(v, 44, y)
+    }
+    y += 12
   }
-  if (y + 95 > end) page()
-  bar(y - 4, 33, pale, 275, 276)
-  bar(y - 4, 33, accent, 275, 3)
-  text('Gesamtbetrag', 286, y + 17, 11, bold)
-  text(money(summary.gross), 543, y + 17, 13, bold, ink, true)
-  y += 56
-  if (quote) text('Angebot gültig bis ' + day(i.due), 44, y, 10, bold)
-  else {
-    text('Zahlung bis ' + day(i.due), 44, y, 10, bold)
-    y += 17
-    text('IBAN  ' + paper.iban, 44, y, 10)
-    for (const part of wrap('Verwendungszweck  ' + l.number, 507, 9)) {
-      y += 14
-      text(part, 44, y, 9, normal, gray)
+  if (delivery) {
+    if (y + 95 > end) page()
+    y += 35
+    text('Ware erhalten', 44, y, 10, bold)
+    y += 38
+    bar(y, 1, line, 44, 174)
+    bar(y, 1, line, 255, 296)
+    text('Ort und Datum', 44, y + 14, 9, normal, gray)
+    text('Name und Unterschrift', 255, y + 14, 9, normal, gray)
+  } else {
+    check(summary, 'Beträge prüfen')
+    const work = laborSummary(lines),
+      driving = travelNet(lines)
+    const detail = [
+      ...(work.hours
+        ? [['Arbeitslohn (' + String(work.hours).replace('.', ',') + ' Std.)', money(work.net)]]
+        : []),
+      ...(driving ? [['Anfahrt', money(driving)]] : []),
+      ...(work.hours || driving
+        ? [['Material und Sonstiges', money(summary.net - work.net - driving)]]
+        : []),
+      ['Nettosumme', money(summary.net)],
+      ...[...rates].map(([rate, base]) => [
+        'USt ' + rate + ' % auf ' + money(base),
+        money(Math.round((base * rate) / 100)),
+      ]),
+    ]
+    if (y + 120 + detail.length * 18 > end) page()
+    y += 24
+    for (const [key, value] of detail) {
+      if (y + 18 > end) page()
+      text(key, 284, y, 9, normal, gray)
+      text(value, 543, y, 10, normal, ink, true)
+      y += 18
+    }
+    if (y + (l.giro ? 184 : 100) > end) page()
+    bar(y - 4, 33, pale, 275, 276)
+    bar(y - 4, 33, accent, 275, 3)
+    text('Gesamtbetrag', 286, y + 17, 11, bold)
+    text(money(summary.gross), 543, y + 17, 13, bold, ink, true)
+    y += 56
+    if (issued) text('Vielen Dank für Ihren Auftrag.', 44, y, 10, bold)
+    else if (quote) text('Angebot gültig bis ' + day(i.due), 44, y, 10, bold)
+    else {
+      if (l.giro) {
+        const payload = giroText(l.company, paper.iban, l.number, i.cents)
+        check(payload, 'QR-Daten prüfen')
+        const code = qrcode(0, 'M')
+        code.addData(String.fromCharCode(...new TextEncoder().encode(payload)), 'Byte')
+        code.make()
+        const n = code.getModuleCount(),
+          side = 92,
+          cell = side / n
+        for (let r = 0; r < n; r++) {
+          for (let c = 0; c < n; c++) {
+            if (!code.isDark(r, c)) continue
+            const first = c
+            while (c + 1 < n && code.isDark(r, c + 1)) c++
+            bar(
+              y + cell * r,
+              cell + 0.035,
+              rgb(0, 0, 0),
+              448 + first * cell,
+              (c - first + 1) * cell + 0.035
+            )
+          }
+        }
+        text('SEPA-Überweisung', 494, y + 110, 8, normal, gray, true)
+      }
+      text('Zahlung bis ' + day(i.due), 44, y, 10, bold)
+      y += 17
+      text('IBAN  ' + paper.iban, 44, y, 10)
+      for (const part of wrap('Verwendungszweck  ' + l.number, 507, 9)) {
+        y += 14
+        text(part, 44, y, 9, normal, gray)
+      }
     }
   }
   const pages = doc.getPages()

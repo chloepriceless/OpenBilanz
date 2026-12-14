@@ -1,3 +1,4 @@
+import { JobDocuments } from './sales.tsx'
 import { useState } from 'react'
 import {
   ArrowLeft,
@@ -389,13 +390,15 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
         />
       </section>
       <div className="segments job-tabs">
-        {['Leistungen', 'Abrechnung', 'Nachkalkulation'].map((k) => (
+        {['Leistungen', 'Dokumente', 'Abrechnung', 'Nachkalkulation'].map((k) => (
           <Button aria-pressed={tab === k} key={k} onClick={() => view(k)}>
             {k}
           </Button>
         ))}
       </div>
-      {tab === 'Nachkalkulation' ? (
+      {tab === 'Dokumente' ? (
+        <JobDocuments j={j} s={s} save={save} approve={approve} />
+      ) : tab === 'Nachkalkulation' ? (
         <Analysis s={s} j={j} />
       ) : tab === 'Abrechnung' ? (
         <section className="stack">
@@ -488,6 +491,7 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
           {rows.map((x) => {
             const b = j.bills.find((b) => b.items.includes(x.id))
             const cost = itemCost(x)
+            const shipped = j.papers?.some((d) => d.picks.some((p) => p.item === x.id))
             return (
               <div className="job-entry" key={x.id}>
                 <div className="row">
@@ -523,7 +527,8 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
                     <Button onClick={() => show('cost', x)}>
                       {cost == null ? 'Kosten ergänzen' : 'Kosten ändern'}
                     </Button>
-                    {available && !b && (
+                    {shipped && <small>Im Lieferschein erfasst</small>}
+                    {available && !b && !shipped && (
                       <>
                         <Button onClick={() => show(x.shift ? 'time' : 'Material', x)}>
                           Bearbeiten

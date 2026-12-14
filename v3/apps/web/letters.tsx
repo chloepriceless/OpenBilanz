@@ -1,3 +1,5 @@
+import { MailDraft } from './mail.tsx'
+import { nextNumber } from '../../packages/invoices/sales.ts'
 import { jobForInvoice } from '../../packages/invoices/jobs.ts'
 import { useState, useEffect, useRef } from 'react'
 import { FileDown, FileText, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -152,8 +154,8 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
           />
         </label>
         <small>
-          Gilt für neue Angebote und Rechnungen. Stelle die Angaben vor der Ausstellung vollständig
-          zusammen.
+          Gilt für neue Angebote, Auftragsdokumente und Rechnungen. Stelle die Angaben vor der
+          Ausstellung vollständig zusammen.
         </small>
         {error && <p role="alert">{error}</p>}
         <Button type="submit" className="primary" disabled={busy}>
@@ -163,7 +165,7 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
     </Panel>
   )
 }
-function PDFPreview({ data, ready }: { data: Uint8Array; ready: (ok: boolean) => void }) {
+export function PDFPreview({ data, ready }: { data: Uint8Array; ready: (ok: boolean) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [number, turn] = useState(1),
     [pages, count] = useState(0),
@@ -271,6 +273,14 @@ export function PrintInvoice({
           <FileDown />
           Rechnungs-PDF laden
         </Button>
+        {approve && (
+          <MailDraft
+            title={'Rechnung ' + existing.number}
+            company={existing.company}
+            email={c?.email}
+            make={async () => (await import('../../packages/invoices/pdf.ts')).makePDF(i, existing)}
+          />
+        )}
         {error && <p role="alert">{error}</p>}
       </div>
     )
@@ -301,12 +311,13 @@ export function PrintInvoice({
             style={preview ? { display: 'none' } : undefined}
             onSubmit={async (e) => {
               e.preventDefault()
-              const { street, zip, city, date, service, number, rate } = readForm(e.currentTarget)
+              const { street, zip, city, date, service, number, rate, giro } = readForm(e.currentTarget)
               wait(true)
               warn('')
               try {
                 const issue = action.parse({
                   type: 'issue',
+                  giro: giro === 'on' || undefined,
                   id: i.id,
                   address: { street, zip, city },
                   number,
@@ -330,7 +341,7 @@ export function PrintInvoice({
                 required
                 maxLength={60}
                 name="number"
-                defaultValue={i.number}
+                defaultValue={i.number ?? nextNumber(s, 'invoice')}
                 readOnly={!!i.number}
               />
             </label>
@@ -356,6 +367,14 @@ export function PrintInvoice({
                 Umsatzsteuer in %<input type="number" min={0} max={100} name="rate" required />
               </label>
             )}
+            <label className="check">
+              <input type="checkbox" name="giro" />
+              Überweisungs-QR-Code auf das PDF drucken
+            </label>
+            <small>
+              Für deutsche IBAN. Der Code enthält Empfänger, IBAN, Gesamtbetrag und Rechnungsnummer. Vor
+              dem Versand prüfen.
+            </small>
             <h3>Empfängeranschrift</h3>
             <Address
               value={

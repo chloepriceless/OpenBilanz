@@ -369,6 +369,7 @@ export function CartImport({
                 onClick={() =>
                   insert(
                     selected.map((r) => ({
+                      groupId: groupFor(r)?.id,
                       cost: costOf(r),
                       text: r.text,
                       sku: r.sku,

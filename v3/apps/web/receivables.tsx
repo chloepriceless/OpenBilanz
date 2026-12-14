@@ -1,5 +1,6 @@
 import { jobForInvoice } from '../../packages/invoices/jobs.ts'
 import { PricingSettings } from './pricing.tsx'
+import { Numbers } from './sales.tsx'
 import { Quotes } from './quotes.tsx'
 import { Dunning, Notice } from './notices.tsx'
 import { InvoicePlans } from './invoice-plans.tsx'
@@ -136,12 +137,12 @@ export function Receivables({
   add,
 }: Props & { openJob: (id: string) => void; focus: string; add?: () => void }) {
   const [paper, setup] = useState(false)
-  const [view, viewAs] = useState('Posten'),
-    [target, focusOn] = useState(focus)
+  const [view, viewAs] = useState(focus === '!follow' ? 'Angebote' : 'Posten'),
+    [target, focusOn] = useState(focus === '!follow' ? '' : focus)
   const dueSeries = s.invoicePlans
     .flatMap((p) => invoiceDates(s, p))
     .filter((x) => x.status === 'Fällig').length
-  const [filter, set] = useState(focus ? 'Alle' : 'Offen'),
+  const [filter, set] = useState(focus && focus !== '!follow' ? 'Alle' : 'Offen'),
     [query, search] = useState('')
   const rows = s.invoices.map((i) => ({ i, due: remaining(s, i), late: !i.paidBy && i.due < today() }))
   const visible = rows
@@ -189,16 +190,26 @@ export function Receivables({
         ))}
       </div>
       <div className="segments invoice-tabs">
-        {['Posten', 'Angebote', 'Artikel', 'Rechnungsserien', 'Mahnwesen', 'Kalkulation'].map((k) => (
+        {[
+          'Posten',
+          'Angebote',
+          'Artikel',
+          'Rechnungsserien',
+          'Mahnwesen',
+          'Kalkulation',
+          'Nummernkreise',
+        ].map((k) => (
           <Button key={k} aria-pressed={view === k} onClick={() => viewAs(k)}>
             {k}
           </Button>
         ))}
       </div>
-      {view === 'Kalkulation' ? (
+      {view === 'Nummernkreise' ? (
+        <Numbers s={s} approve={approve} save={save} />
+      ) : view === 'Kalkulation' ? (
         <PricingSettings s={s} approve={approve} save={save} />
       ) : view === 'Angebote' ? (
-        <Quotes openJob={openJob} s={s} approve={approve} save={save} />
+        <Quotes follow={focus === '!follow'} openJob={openJob} s={s} approve={approve} save={save} />
       ) : view === 'Artikel' ? (
         <Articles s={s} approve={approve} save={save} />
       ) : view === 'Rechnungsserien' ? (

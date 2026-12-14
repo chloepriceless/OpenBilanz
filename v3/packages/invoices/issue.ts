@@ -1,3 +1,4 @@
+import { giroText } from './giro.ts'
 import { check, type Action, type State } from '../core/schema.ts'
 import { reference, totals, type Invoice, type Line } from './ledger.ts'
 export type Letter = State['letters'][number]
@@ -37,8 +38,14 @@ export function prepareLetter(s: State, a: Issue): Letter {
     'Rechnungsnummer bereits vergeben'
   )
   linesFor(i, a.rate)
+  if (a.giro)
+    check(
+      giroText(s.company, s.stationery.iban, a.number, i.cents),
+      'Für den QR-Code eine gültige deutsche IBAN, einen Firmennamen bis 70 Zeichen und eine einzeilige Rechnungsnummer angeben.'
+    )
   return {
     invoice: i.id,
+    ...(a.giro ? { giro: true } : {}),
     number: a.number,
     date: a.date,
     service: a.service,

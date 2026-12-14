@@ -98,7 +98,7 @@ export function Dashboard({
         ]
       : []),
     ...jobs.work
-      .filter((t) => t.page === 'Automationen' && t.count)
+      .filter((t) => ['Automationen', 'Angebote'].includes(t.page) && t.count)
       .map((t) => ({ icon: Clock3, n: t.count, h: t.label, page: t.page, tone: 'blue' })),
     { icon: Inbox, n: s.drafts.length, h: 'Entwürfe prüfen', page: 'Posteingang', tone: 'green' },
     { icon: ArrowRightLeft, n: k.unmatched, h: 'Bankumsätze zuordnen', page: 'Bank', tone: 'blue' },

@@ -1,3 +1,5 @@
+import { quoteInfo } from '../../packages/invoices/sales.ts'
+import { totals } from '../../packages/invoices/ledger.ts'
 import { jobReport, completed, billState } from '../../packages/invoices/jobs.ts'
 import { invoiceDates } from '../../packages/invoices/plans.ts'
 import { partnerReport } from '../../packages/reporting/partners.ts'
@@ -125,6 +127,22 @@ export function tools(store: Store, actor: Actor) {
   )
   const slice = page.pick({ offset: true, limit: true })
   query(
+    'list_quotes',
+    'Angebote mit Status und Wiedervorlage, netto und brutto in Cent. Ohne Anschriften, Notizen und Einkaufspreise.',
+    slice,
+    (s, p) =>
+      s.quotes
+        .slice(p.offset, p.offset + p.limit)
+        .map((q) => ({
+          number: q.number,
+          customer: q.customer,
+          date: q.date,
+          validUntil: q.validUntil,
+          ...quoteInfo(s, q),
+          ...totals(q.lines),
+        }))
+  )
+  query(
     'list_jobs',
     'Aufträge, Kosten und Deckungsbeitrag in EUR-Cent ohne Adressen, Mitarbeitende und Notizen. net und billed netto, paid und outstanding brutto. Bei fehlenden Kosten bleibt margin leer.',
     slice,
@@ -135,6 +153,8 @@ export function tools(store: Store, actor: Actor) {
         title: j.title,
         customer: j.customer,
         status: j.status,
+        confirmations: j.papers?.filter((d) => d.kind === 'confirmation').length ?? 0,
+        deliveries: j.papers?.filter((d) => d.kind === 'delivery').length ?? 0,
         target: j.target,
         budget: j.budget,
         plannedCost: j.plannedCost,
@@ -147,7 +167,11 @@ export function tools(store: Store, actor: Actor) {
     'list_articles',
     'Aktive Artikel und Freitextvorlagen. unitCents ist der Nettoverkaufspreis. Platzhalter und fehlende Felder vor dem Entwurf ausfüllen.',
     slice,
-    (s, p) => s.articles.filter((a) => !a.archived).slice(p.offset, p.offset + p.limit)
+    (s, p) =>
+      s.articles
+        .filter((a) => !a.archived)
+        .slice(p.offset, p.offset + p.limit)
+        .map(({ purchaseCents, ...item }) => item)
   )
   query(
     'list_invoice_series',

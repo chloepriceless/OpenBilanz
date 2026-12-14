@@ -1,3 +1,4 @@
+import { ContactImport } from './contact-import.tsx'
 import { discountRate } from '../../packages/invoices/pricing.ts'
 import { Partners } from './partners.tsx'
 import { useState } from 'react'
@@ -21,6 +22,7 @@ export function Contacts({
   open: (id: string) => void
   start?: (c: Contact) => void
 }) {
+  const [importing, load] = useState(false)
   const [supplier, setSupplier] = useState(false)
   const [edit, show] = useState<Contact | 'new'>(),
     [query, search] = useState(''),
@@ -44,19 +46,23 @@ export function Contacts({
       <section>
         <div className="row">
           <h2>Kunden und Lieferanten</h2>
-          {approve && (
-            <Button
-              className="primary"
-              onClick={() => {
-                warn('')
-                setSupplier(false)
-                show('new')
-              }}
-            >
-              <Plus />
-              Kontakt anlegen
-            </Button>
-          )}
+          {approve && importing && <ContactImport s={s} save={save} close={() => load(false)} />}
+          <div className="tools">
+            {approve && <Button onClick={() => load(true)}>CSV importieren</Button>}
+            {approve && (
+              <Button
+                className="primary"
+                onClick={() => {
+                  warn('')
+                  setSupplier(false)
+                  show('new')
+                }}
+              >
+                <Plus />
+                Kontakt anlegen
+              </Button>
+            )}
+          </div>
         </div>
         <p>
           Wähle einen Kontakt beim Erfassen einer Rechnung aus. So siehst du hier seine offenen Beträge.

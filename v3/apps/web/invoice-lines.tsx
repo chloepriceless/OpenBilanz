@@ -31,6 +31,7 @@ export const newLine = () => ({
   measure: 'C62' as NonNullable<Line['measure']>,
 })
 export type Input = ReturnType<typeof newLine> & {
+  groupId?: string
   source?: number
   cost?: string
   rebate?: string
@@ -242,6 +243,7 @@ export function LineEditor({
                   {
                     text: a.text,
                     quantity: numberText(a.quantity),
+                    cost: a.purchaseCents ? numberText(a.purchaseCents / 100) : undefined,
                     sku: a.sku ?? '',
                     unit: a.unitCents ? numberText(a.unitCents / 100) : '',
                     rate: String(a.rate ?? ''),

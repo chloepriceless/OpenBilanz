@@ -146,6 +146,10 @@ function App() {
   const saving = useRef(false)
   const approve = ['owner', 'approve'].includes(actor.role)
   const go = useCallback((target: string, month = 0, search = '') => {
+    if (target === 'Angebote') {
+      target = 'Rechnungen'
+      search = '!follow'
+    }
     const missing = target === 'Fehlende Belege'
     setPage(missing ? 'Journal' : target)
     filter({ search, month, onlyMissing: missing })
@@ -356,7 +360,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 13</small>
+              <small>OpenBilanz 3.0 · Alpha 14</small>
             </span>
           </button>
           <small>

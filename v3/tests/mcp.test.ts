@@ -30,6 +30,18 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
     phone: '123',
     notes: 'intern',
   }
+  state.quotes.push({
+    id: 'angebot',
+    customer: 'Kontor',
+    number: 'AN-1',
+    description: 'Vertraulich',
+    address: { street: 'Privatweg', zip: '12345', city: 'Kiel' },
+    date: '2026-02-20',
+    validUntil: '2026-03-26',
+    lines: [{ text: 'Leistung', quantity: 1, rate: 19, unitCents: 10000 }],
+    costs: [1234],
+    history: [{ status: 'Versendet', date: '2026-02-20', note: 'Geheim' }],
+  })
   state.jobs.push({
     id: 'job',
     number: 'AU-1',
@@ -96,12 +108,13 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
       new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers } })
     )
     const names = (await client.listTools()).tools.map((t) => t.name)
-    expect(names).toHaveLength(29)
+    expect(names).toHaveLength(30)
     expect(names).toEqual(
       expect.arrayContaining([
         'get_tasks',
         'list_recurring',
         'suggest_documents',
+        'list_quotes',
         'list_jobs',
         'list_articles',
         'list_invoice_series',
@@ -117,6 +130,9 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
       const result = await client.callTool({ name, arguments: {} })
       return JSON.parse((result.content as { text: string }[])[0].text)
     }
+    const offers = await query('list_quotes')
+    expect(offers[0]).toMatchObject({ number: 'AN-1', status: 'Versendet', gross: 11900 })
+    expect(JSON.stringify(offers)).not.toMatch(/Geheim|Privatweg|1234|Vertraulich/)
     const jobs = await query('list_jobs')
     expect(jobs[0]).toMatchObject({ number: 'AU-1', net: 0, missing: 0 })
     expect(JSON.stringify(jobs)).not.toContain('INTERNER TEXT')
@@ -195,7 +211,7 @@ it('stdio startet ohne Schreibwerkzeuge und bleibt im festgelegten Mandanten', a
         env: { OB_DB: path, OB_TENANT: 'b' },
       })
     )
-    expect((await client.listTools()).tools).toHaveLength(25)
+    expect((await client.listTools()).tools).toHaveLength(26)
     const r = await client.callTool({ name: 'get_company', arguments: {} })
     expect(JSON.stringify(r)).toContain('Lokale Firma')
   } finally {

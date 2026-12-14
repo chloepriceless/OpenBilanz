@@ -11,6 +11,7 @@ import {
 } from '../../packages/invoices/jobs.ts'
 import { totals, lineLabel, lineNet, lineUnit } from '../../packages/invoices/ledger.ts'
 import { plusDays } from '../../packages/automation/calendar.ts'
+import { nextNumber } from '../../packages/invoices/sales.ts'
 import type { Quote } from '../../packages/invoices/quotes.ts'
 import { Address, readForm, errorText } from './letters.tsx'
 import { numberText } from './articles.tsx'
@@ -113,15 +114,16 @@ export function JobEditor({
   const q = s.quotes.find((q) => q.id === quoteId)
   const [contact, pick] = useState(j?.contactId ?? '')
   const customer = s.contacts.find((c) => c.id === (q?.contactId ?? contact))
-  const available = s.quotes.filter((q) => !q.invoice && !s.jobs.some((j) => j.quoteId === q.id))
-  const fixed = !!j?.bills.length
+  const available = s.quotes.filter(
+    (q) =>
+      q.history?.at(-1)?.status !== 'Abgelehnt' && !q.invoice && !s.jobs.some((j) => j.quoteId === q.id)
+  )
+  const fixed = !!j?.bills.length || !!j?.papers?.length
   const budget = q ? totals(q.lines)!.net : undefined
   const estimate = q?.costs?.every((x) => x != null)
     ? q.lines.reduce((a, l, i) => a + lineNet({ ...l, unitCents: q.costs![i]! }), 0)
     : undefined
-  let count = s.jobs.length + 1
-  const number = () => 'AU-' + s.year + '-' + String(count).padStart(3, '0')
-  while (s.jobs.some((j) => j.number === number())) count++
+
   return (
     <Sheet
       title={j ? 'Auftrag bearbeiten' : 'Auftrag anlegen'}
@@ -214,7 +216,7 @@ export function JobEditor({
             maxLength={40}
             readOnly={fixed}
             name="number"
-            defaultValue={j?.number ?? number()}
+            defaultValue={j?.number ?? nextNumber(s, 'job')}
           />
         </label>
         <label>

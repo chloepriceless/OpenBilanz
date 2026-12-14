@@ -1,4 +1,4 @@
-# OpenBilanz 3.0 · Alpha 13
+# OpenBilanz 3.0 · Alpha 14
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
@@ -13,6 +13,21 @@ Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur
 - Forderungen und Verbindlichkeiten, Teilzahlungen, Erinnerungstext und UBL-Entwurf mit mehreren Positionen. Keine E-Mail wird automatisch verschickt.
 - Journalbilanz, vereinfachtes Steuermodell, Monatssperren, sechsmonatige Liquiditätsvorschau sowie Verzeichnis für Verträge, Darlehen, Depotwerte und Beteiligungen. Die Verzeichniswerte verändern das Journal nicht.
 - Eigene Berichte als JSON-Vorlagen. Ein Beispiel ist [Miete](examples/miete.json). Die Auswertung liest die gefilterten Buchungen und zeigt Soll, Haben und Saldo. Erweiterungen enthalten keine ausführbaren Skripte.
+
+## Neu in Alpha 14 · Vom Angebot zur Zahlung
+
+- **Kontakte → CSV importieren** liest CSV und TSV mit Überschriften, auch aus Windows-1252. Die Spalten lassen sich manuell zuordnen. Eine Vorlage steht zum Download bereit. Der Import zeigt Fehler je Zeile, überspringt vorhandene Namen und wählt mögliche E-Mail-Dubletten ab. Gemeinsame E-Mail-Adressen kannst du nach Prüfung freigeben. Maximal 500 Kontakte pro Datei, 1 MB.
+- **Rechnungen → Artikel → Artikel importieren** übernimmt ausgewählte Positionen aus Warenkörben oder Lieferantenrechnungen in den Artikelstamm. Prüfe Nettopreis, Marge oder Aufschlag sowie Verkaufssteuersatz. Bei 0 % Aufschlag ist der Verkaufspreis gleich dem Einkaufspreis. Die Vorschau zeigt fehlende und doppelte Artikelnummern. Bereits existierende Artikel bleiben unverändert. Neue Artikel starten mit der Vorgabemenge 1. Der interne Einkaufspreis wird bei Verwendung in Angeboten oder Aufträgen als Kostenvorgabe übernommen.
+- **Rechnungen → Nummernkreise** setzt Kürzel, Startwert und Mindeststellenzahl für Angebote, Aufträge, Bestätigungen, Lieferscheine und Rechnungen. Der Vorschlag berücksichtigt das Geschäftsjahr und die höchste vorhandene Nummer desselben Formats. Bei Rechnungen zählen auch nummerierte Ausgangsentwürfe. Abweichende manuelle Nummern bleiben möglich. Der Vorschlag ist keine Reservierung.
+- **Rechnungen → Angebote → Status und Wiedervorlage** dokumentiert Versand, Annahme oder Ablehnung mit Datum und interner Notiz. Fällige Wiedervorlagen erscheinen in der Übersicht und unter Aufgaben. Der Eintrag führt zur gefilterten Angebotsliste. Vor der Weiterverarbeitung abgelehnte Angebote wieder öffnen. Die Annahme wird manuell erfasst, es gibt kein öffentliches Kundenportal.
+- **Aufträge → Dokumente** erstellt eine Auftragsbestätigung aus dem verknüpften Angebot oder den aktuell berechenbaren Leistungen eines Auftrags ohne Angebot. Prüfe vor dem Ausstellen Preise, Anschrift und Hinweistext. Im Auftrag bleibt der ausgestellte Stand mit Briefpapier gespeichert.
+- **Lieferscheine** stammen aus erfassten Materialpositionen. Für eine Teillieferung die tatsächliche Menge eintragen, mit 0 eine Position auslassen. Beim nächsten Lieferschein stehen die Restmengen bereit. Bereits gelieferte Positionen lassen sich nicht entfernen oder überschreiben. Der Lieferschein enthält keine Preisspalten und hat Platz für eine Unterschrift. Er führt keine Bestandsbuchung aus. Interne Positionen, Arbeitszeiten und Anfahrten bleiben ausgenommen. Freitexte und Fußzeile vor der Ausgabe auf vertrauliche Angaben prüfen.
+- **E-Mail vorbereiten** erzeugt zu einem Angebot, einer Auftragsbestätigung, einem Lieferschein oder einer ausgestellten Rechnung eine EML-Datei mit PDF-Anhang. Die Übernahme als editierbarer Entwurf hängt vom Mailprogramm ab. OpenBilanz verschickt nichts und markiert das Angebot bei einem Download nicht automatisch als versendet.
+- **Rechnungs-PDF erstellen → Überweisungs-QR-Code** hinterlegt optional die Überweisungsdaten mit einer deutschen IBAN im [EPC-Format](https://www.europeanpaymentscouncil.eu/document-library/guidance-documents/quick-response-code-guidelines-enable-data-capture-initiation?documents_id=607). Die Software prüft Format und Prüfsumme, nicht die Kontoinhaberschaft. Vor Freigabe Name, IBAN, Betrag und Verwendungszweck abgleichen. Der Code enthält den ursprünglichen Gesamtbetrag und bleibt nach Teilzahlungen unverändert. Bei einem offenen Restbetrag deshalb die Zahlungsdaten separat prüfen. Es gibt keine automatische Abbuchung.
+
+Über **MCP** zeigt `list_quotes` den Status, die Wiedervorlage und die Summen jedes Angebots in Cent. `list_jobs` liefert zusätzlich die Anzahl der Bestätigungen und Lieferscheine. Anschriften, Gesprächsnotizen und einzelne Einkaufspreise werden in diesen Abfragen nicht ausgegeben. Die genannten Importe und Dokumentaktionen benötigen in der Oberfläche Freigaberechte oder die Eigentümerrolle.
+
+Sicherung vor dem Update erstellen. Daten aus Alpha 13 lassen sich direkt öffnen. Für Sicherungen mit den neuen Feldern Alpha 14 oder neuer verwenden. Beim Jahreswechsel werden Dokumente mit den zugehörigen offenen Aufträgen übernommen. Angenommene, noch nicht umgewandelte Angebote und offene Angebote mit Wiedervorlage im Folgejahr bleiben verfügbar.
 
 ## Neu in Alpha 13 · Aufträge
 
@@ -262,11 +277,11 @@ OB_DB = "/absoluter/pfad/v3/alpha.sqlite"
 OB_MCP_WRITE = "draft"
 ```
 
-Ohne `OB_MCP_WRITE` stehen 25 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
+Ohne `OB_MCP_WRITE` stehen 26 Lesewerkzeuge zur Verfügung. Beispiele für Anfragen sind „Zeig mir den Zahlungsfluss im März“ oder „Finde Buchungen ohne Beleg“. Mit `draft` kommen vier Werkzeuge hinzu. Ein Client kann beispielsweise mit `propose_booking` eine Buchung mit Datum, Text, Soll, Haben und Centbetrag vorschlagen. Nach einem externen Vorschlag die Oberfläche aktualisieren. MCP bietet keine Freigabe und kein Löschen.
 
 | Zugriff | Werkzeuge |
 | --- | --- |
-| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents, list_contacts, list_scenarios, list_articles, list_jobs, list_invoice_series, list_partner_balances, ask_finance |
+| Lesen | get_company, get_dashboard, get_cashflow, get_balance_sheet, get_profit_loss, get_deadlines, get_tax_estimate, list_open_invoices, check_closing, list_transactions, find_missing_documents, create_report, list_assets, get_annual_review, suggest_bank_matches, get_tasks, list_recurring, suggest_documents, list_contacts, list_scenarios, list_articles, list_quotes, list_jobs, list_invoice_series, list_partner_balances, ask_finance |
 | Entwürfe | propose_booking, create_invoice_draft, propose_rule, import_bank_statement |
 
 Mit `get_tasks` die offenen Aufgaben abrufen, mit `list_recurring` die Serientermine prüfen und mit `suggest_documents` erkannte Werte und Zuordnungsvorschläge ohne vollständigen OCR-Text anzeigen. Weitere Werkzeuge liefern die Jahresprüfung (`get_annual_review`), Anlagepläne (`list_assets`) und Bankvorschläge (`suggest_bank_matches`). Die Listen für Anlagen, Bankabgleich, Serien und Belege nehmen `offset` und `limit` entgegen. `list_open_invoices` liefert die volle Summe als `cents` und den offenen Betrag als `outstanding`. Der folgende Beispielaufruf für `create_invoice_draft` nutzt zwei Positionen.

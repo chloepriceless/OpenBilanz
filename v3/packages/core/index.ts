@@ -1,3 +1,4 @@
+import { salesChange } from '../invoices/sales.ts'
 import { updateJob } from '../invoices/jobs.ts'
 import { addQuote, convertQuote } from '../invoices/quotes.ts'
 import { addPlan, prepareInvoices, validateSlot } from '../invoices/plans.ts'
@@ -114,6 +115,12 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'numbering':
+      case 'quoteStatus':
+      case 'dispatch':
+      case 'importContacts':
+        description = salesChange(s, a)
+        break
       case 'job':
       case 'recordJob':
       case 'removeJobItem':
@@ -139,9 +146,30 @@ export function change(state: State, input: Action, actor: Actor) {
         break
       case 'convertQuote':
         check(!s.jobs.some((j) => j.quoteId === a.id), 'Bitte über den zugehörigen Auftrag abrechnen.')
+        check(
+          get(s.quotes, a.id).history?.at(-1)?.status !== 'Abgelehnt',
+          'Abgelehntes Angebot zuerst wieder öffnen.'
+        )
         convertQuote(s, get(s.quotes, a.id), a, actor.name)
         description = 'Angebot als Rechnungsentwurf übernommen'
         break
+      case 'importArticles': {
+        const used = new Set(s.articles.map((x) => x.sku?.toLowerCase()))
+        for (const row of a.payload) {
+          check(
+            row.kind === 'Artikel' && row.sku && !used.has(row.sku.toLowerCase()),
+            'Artikelnummer fehlt oder ist bereits vorhanden.'
+          )
+          check(
+            !row.groupId || s.pricing?.groups?.some((g) => g.id === row.groupId),
+            'Warengruppe prüfen.'
+          )
+          s.articles.push({ ...row, id: id() })
+          used.add(row.sku.toLowerCase())
+        }
+        description = 'Artikel importiert · ' + a.payload.length
+        break
+      }
       case 'article': {
         check(
           !a.payload.groupId || s.pricing?.groups?.some((g) => g.id === a.payload.groupId),

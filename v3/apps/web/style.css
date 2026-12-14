@@ -1598,7 +1598,7 @@ th:last-child {
 }
 .invoice-tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
   gap: 5px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -2123,4 +2123,89 @@ th:last-child {
   .job-metrics small {
     font-size: 11px;
   }
+}
+.sales-docs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+  gap: 15px;
+}
+.sales-docs .note {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 12px;
+  padding: 18px;
+}
+.sales-docs .note b {
+  font-size: 16px;
+}
+.sales-docs .note p {
+  flex: 1;
+}
+.sales-status {
+  padding: 4px 0;
+}
+.sales-pick,
+.sales-number {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px;
+  border-radius: 12px;
+  background: var(--base);
+  grid-template-columns: minmax(0, 1fr) 100px;
+}
+.sales-number {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+}
+.sales-number small,
+.sales-pick small {
+  display: block;
+  color: var(--green);
+  overflow-wrap: anywhere;
+}
+.sales-number > *,
+.sales-pick > * {
+  min-width: 0;
+}
+@media (max-width: 680px) {
+  .sales-number {
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+  }
+  .sales-number div {
+    grid-column: 1/-1;
+  }
+  .job-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sales-number input {
+    padding: 9px 5px;
+  }
+}
+.contact-map {
+  margin-top: 14px;
+  gap: 12px;
+}
+.contact-map label {
+  min-width: 0;
+}
+.contact-preview {
+  max-height: 42vh;
+  overflow: auto;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.contact-preview .check {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.contact-preview small {
+  display: block;
+}
+.contact-preview input:disabled + span {
+  color: var(--muted);
 }

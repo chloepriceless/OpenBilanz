@@ -1,3 +1,5 @@
+import { CartImport } from './cart-import.tsx'
+import type { Input } from './invoice-lines.tsx'
 import { matchGroup } from '../../packages/invoices/pricing.ts'
 import { MaterialCalculator } from './pricing.tsx'
 import { useState, useRef } from 'react'
@@ -21,7 +23,9 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
   const [sku, setSku] = useState('')
   const autoGroup = matchGroup(groups, sku, [])
   const effective = groups.find((g) => g.id === groupId) ?? autoGroup
-  const price = useRef<HTMLInputElement>(null)
+  const price = useRef<HTMLInputElement>(null),
+    purchase = useRef<HTMLInputElement>(null)
+  const [importing, load] = useState(false)
   const [edit, show] = useState<Article | 'Artikel' | 'Vorlage'>(),
     [query, search] = useState(''),
     [archived, archive] = useState(false),
@@ -46,6 +50,7 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
         <h2>Artikel und Freitextvorlagen</h2>
         {approve && (
           <div className="tools">
+            <Button onClick={() => load(true)}>Artikel importieren</Button>
             <Button onClick={() => open('Vorlage')}>
               <TextCursorInput />
               Vorlage anlegen
@@ -104,6 +109,7 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
           )}
         </div>
       ))}
+      {importing && <CatalogImport s={s} save={save} close={() => load(false)} />}
       {edit && (
         <Panel title={kind + (original ? ' bearbeiten' : ' anlegen')} onClose={() => open(undefined)}>
           <form
@@ -120,6 +126,7 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
                   text: f.text,
                   quantity: Number(f.quantity.replace(',', '.')),
                   measure: f.measure,
+                  purchaseCents: f.purchase?.trim() ? cents(f.purchase) : undefined,
                   unitCents: f.price.trim() ? cents(f.price) : undefined,
                   rate: f.rate === '' ? undefined : Number(f.rate),
                 })
@@ -216,6 +223,16 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
                 />
               </label>
             </div>
+            <label>
+              Interner Einkaufspreis je Einheit (€)
+              <input
+                ref={purchase}
+                defaultValue={original?.purchaseCents ? numberText(original.purchaseCents / 100) : ''}
+                inputMode="decimal"
+                name="purchase"
+                placeholder="Optional"
+              />
+            </label>
             <MaterialCalculator
               key={effective?.id ?? 'standard'}
               defaults={
@@ -224,7 +241,8 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
                   material: effective?.rule ?? s.pricing.material,
                 }
               }
-              apply={(v) => {
+              apply={(v, cost) => {
+                if (purchase.current) purchase.current.value = cost
                 if (price.current) {
                   price.current.value = v
                   price.current.focus()
@@ -239,5 +257,106 @@ export function Articles({ s, approve, save }: { s: State; approve: boolean; sav
         </Panel>
       )}
     </section>
+  )
+}
+
+function CatalogImport({ s, save, close }: { s: State; save: Save; close: () => void }) {
+  const [rows, set] = useState<Input[]>([]),
+    [error, warn] = useState(''),
+    [busy, wait] = useState(false)
+  const seen = new Set(s.articles.map((a) => a.sku?.toLowerCase()))
+  const review = rows.map((r, i) => {
+    const sku = r.sku.trim()
+    let error = ''
+    try {
+      if (!sku) error = 'Artikelnummer fehlt'
+      else if (seen.has(sku.toLowerCase())) error = 'Artikelnummer bereits vorhanden'
+      else if (!r.unit || !r.rate) error = 'Verkaufspreis und USt prüfen'
+      else {
+        const item = article.parse({
+          kind: 'Artikel',
+          name: r.text.slice(0, 100),
+          text: r.text,
+          quantity: 1,
+          sku,
+          groupId: r.groupId,
+          measure: r.measure,
+          unitCents: cents(r.unit),
+          rate: Number(r.rate),
+          purchaseCents: r.cost && r.cost !== '0' ? cents(r.cost) : undefined,
+        })
+        seen.add(sku.toLowerCase())
+        return { r, i, item }
+      }
+    } catch {
+      error = 'Text, Nummer oder Preis prüfen'
+    }
+    return { r, i, error }
+  })
+  const payload = review.flatMap((r) => (r.item ? [r.item] : []))
+  return (
+    <Panel title="Artikel importieren" onClose={close}>
+      <p>
+        Übernimm Artikel aus dem Lieferantenwarenkorb oder einer Eingangsrechnung. Der Artikelstamm
+        erhält pro Artikel eine Vorgabemenge von 1. Bereits vergebene Artikelnummern bleiben
+        unverändert.
+      </p>
+      {!rows.length ? (
+        <CartImport s={s} outgoing capacity={100} lines={[]} update={set} insert={set} close={close} />
+      ) : (
+        <>
+          <b>
+            {payload.length} neue Artikel · {rows.length - payload.length} übersprungen
+          </b>
+          <div className="contact-preview">
+            {review.map(({ r, item, i, error }) => (
+              <div key={i} className="note">
+                <b>
+                  {r.sku} · {r.text}
+                </b>
+                <small>
+                  {item
+                    ? 'VK ' +
+                      money(item.unitCents!) +
+                      ' / ' +
+                      units[r.measure] +
+                      ' · ' +
+                      item.rate +
+                      ' % USt' +
+                      (item.purchaseCents ? ' · EK ' + money(item.purchaseCents) : '')
+                    : error}
+                </small>
+              </div>
+            ))}
+          </div>
+          <Button
+            onClick={() => {
+              set([])
+              warn('')
+            }}
+          >
+            Neu auswählen
+          </Button>
+          <Button
+            className="primary"
+            disabled={!payload.length || busy}
+            onClick={async () => {
+              try {
+                wait(true)
+                await save({ type: 'importArticles', payload })
+                close()
+              } catch (e) {
+                warn(errorText(e))
+              } finally {
+                wait(false)
+              }
+            }}
+          >
+            Artikel übernehmen ({payload.length})
+          </Button>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </Panel>
   )
 }

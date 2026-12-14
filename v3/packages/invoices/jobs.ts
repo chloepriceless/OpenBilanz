@@ -68,6 +68,7 @@ function validJobs(s: State) {
       check(
         q &&
           !q.invoice &&
+          q.history?.at(-1)?.status !== 'Abgelehnt' &&
           !quotes.has(q.id) &&
           q.contactId === j.contactId &&
           q.customer === j.customer,
@@ -181,10 +182,17 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
         'Kundenzuordnung prüfen.'
       )
       check(
-        !old.bills.length || (old.number === a.payload.number && old.title === a.payload.title),
-        'Nummer und Titel sind bereits in einer Rechnung enthalten.'
+        (!old.bills.length && !old.papers?.length) ||
+          (old.number === a.payload.number && old.title === a.payload.title),
+        'Nummer und Titel sind bereits in einem Dokument enthalten.'
       )
-      s.jobs[s.jobs.indexOf(old)] = { ...a.payload, id: old.id, items: old.items, bills: old.bills }
+      s.jobs[s.jobs.indexOf(old)] = {
+        ...a.payload,
+        id: old.id,
+        items: old.items,
+        bills: old.bills,
+        papers: old.papers,
+      }
       action = 'Auftrag geändert'
     } else {
       const p = a.payload
@@ -206,6 +214,12 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
     const j = s.jobs.find((j) => j.id === a.id)
     check(j, 'Auftrag fehlt.')
     const used = lockedItems(j)
+    const changing =
+      a.type === 'removeJobItem' ? a.item : a.type === 'recordJob' ? a.replace : undefined
+    check(
+      !changing || !j.papers?.some((d) => d.picks.some((p) => p.item === changing)),
+      'Bereits auf einem Lieferschein enthalten.'
+    )
     check(a.type === 'costJob' || !settled(j), 'Schlussabrechnung bereits erstellt.')
     if (a.type === 'recordJob') {
       check(

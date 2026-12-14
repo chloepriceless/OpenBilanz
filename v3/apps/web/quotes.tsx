@@ -1,3 +1,6 @@
+import { MailDraft } from './mail.tsx'
+import { QuoteProgress } from './sales.tsx'
+import { quoteInfo, nextNumber } from '../../packages/invoices/sales.ts'
 import { useState } from 'react'
 import { Button, Panel, day, money, download } from '../../packages/ui/index.tsx'
 import { cents, quote, check, today, type State } from '../../packages/core/schema.ts'
@@ -104,7 +107,7 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
           <>
             <label>
               Angebotsnummer
-              <input name="number" maxLength={60} required placeholder={'AN-' + s.year + '-001'} />
+              <input name="number" maxLength={60} required defaultValue={nextNumber(s, 'quote')} />
             </label>
             <div className="pair">
               <label>
@@ -169,16 +172,25 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
   )
 }
 export function Quotes({
+  follow,
   s,
   approve,
   save,
   openJob,
-}: Props & { approve: boolean; openJob: (id: string) => void }) {
+}: Props & { follow: boolean; approve: boolean; openJob: (id: string) => void }) {
   const [edit, show] = useState<Edit>(),
     [paper, setup] = useState(false),
     [error, warn] = useState(''),
+    [filter, limit] = useState(follow ? 'Nachfassen' : 'Alle'),
     [query, search] = useState('')
   const rows = s.quotes
+    .filter((q) => {
+      const i = quoteInfo(s, q)
+      return (
+        filter === 'Alle' ||
+        (filter === 'Nachfassen' ? i.due : filter === 'Abgelaufen' ? i.expired : i.status === filter)
+      )
+    })
     .filter((q) =>
       [q.number, q.customer, q.description].join(' ').toLowerCase().includes(query.trim().toLowerCase())
     )
@@ -216,13 +228,30 @@ export function Quotes({
       {paper && <Stationery s={s} save={save} close={() => setup(false)} />}
       {edit && <Editor s={s} save={save} edit={edit} close={() => show(undefined)} />}
       {!!s.quotes.length && (
-        <input
-          type="search"
-          aria-label="Angebote suchen"
-          placeholder="Kunde, Nummer oder Betreff"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
+        <div className="tools">
+          <select aria-label="Angebote filtern" value={filter} onChange={(e) => limit(e.target.value)}>
+            {[
+              'Alle',
+              'Nachfassen',
+              'Offen',
+              'Versendet',
+              'Angenommen',
+              'Abgelehnt',
+              'Abgelaufen',
+              'Auftrag',
+              'Rechnung',
+            ].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+          <input
+            type="search"
+            aria-label="Angebote suchen"
+            placeholder="Kunde, Nummer oder Betreff"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </div>
       )}
       {error && <p role="alert">{error}</p>}
       {!rows.length && <p>Keine passenden Angebote.</p>}
@@ -237,12 +266,21 @@ export function Quotes({
           <p>
             {q.description} · {day(q.date)} · gültig bis {day(q.validUntil)}
           </p>
+          <QuoteProgress q={q} s={s} approve={approve} save={save} />
           <LineSummary lines={q.lines} />
           <div className="tools">
             {q.paper || s.stationery ? (
               <Button onClick={() => pdf(q)}>Angebots-PDF laden</Button>
             ) : (
               <small>Für den PDF-Download Briefpapier einrichten.</small>
+            )}
+            {approve && (q.paper || s.stationery) && (
+              <MailDraft
+                title={'Angebot ' + q.number}
+                company={s.company}
+                email={s.contacts.find((c) => c.id === q.contactId)?.email}
+                make={async () => (await import('../../packages/invoices/pdf.ts')).quotePDF(q, s)}
+              />
             )}
             {approve && <Button onClick={() => show({ source: q })}>Als neues Angebot kopieren</Button>}
             {s.jobs.some((j) => j.quoteId === q.id) ? (
@@ -252,7 +290,8 @@ export function Quotes({
                 {s.drafts.some((d) => d.id === q.invoice) ? 'In Prüfung' : 'In Rechnung übernommen'}
               </span>
             ) : (
-              approve && (
+              approve &&
+              quoteInfo(s, q).status !== 'Abgelehnt' && (
                 <>
                   <Button onClick={() => openJob(q.id)}>Als Auftrag übernehmen</Button>
                   <Button onClick={() => show({ source: q, convert: true })}>
