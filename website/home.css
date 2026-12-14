@@ -148,3 +148,18 @@ footer small {flex-basis:100%;color:#bdd0db}
 
 .pilot-links {display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
 .pilot-links a:first-child {background:#d4f9ef;color:#07584f;padding:10px 14px;border-radius:10px}
+
+nav .signup {color:var(--teal);padding:10px 0}
+.actions .signup {background:white;color:var(--teal);box-shadow:inset 0 0 0 1.5px var(--teal)}
+.actions .signup:hover {background:var(--mist)}
+@media(max-width:1060px) {
+  nav .wide {display:none}
+}
+@media(max-width:550px) {
+  nav {gap:10px}
+  .actions .button {width:min(100%,290px)}
+}
+@media(max-width:380px) {
+  nav .button {padding:9px 7px}
+  .brand img {width:clamp(82px,28vw,106px)}
+}

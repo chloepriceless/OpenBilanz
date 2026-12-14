@@ -16,10 +16,24 @@ try {
       })
     })
   page.setDefaultTimeout(4500)
-  for (const width of [320, 390, 851, 1280]) {
+  for (const width of [320, 375, 390, 851, 1061, 1280]) {
     await page.setViewportSize({ width, height: 880 })
     await page.goto(base)
     await page.getByText('Hosting mit Passkey').waitFor()
+    for (const selector of [
+      'nav .signup',
+      '.hero .signup',
+      '.pilot-links a:first-child',
+      '#zugang a:first-child',
+    ]) {
+      const link = page.locator(selector).first()
+      assert.equal(await link.getAttribute('href'), 'https://anmelden.kunden.openbilanz.de/')
+      if (selector.includes('.signup')) {
+        assert.match(await link.innerText(), /registrieren/i)
+        const box = await link.boundingBox()
+        assert.ok(box && box.y + box.height < 680 && box.height >= 38)
+      }
+    }
     await page.getByLabel('Eine Stunde mehr').click()
     assert.match(await page.locator('#gross').innerText(), /618,80/)
     await page.locator('.note a').click()

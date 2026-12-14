@@ -9,6 +9,7 @@ export type Signup = { id: string; ip: string; created: number; expires: number;
 const day = 86400000
 const input = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('request'), pilot: z.literal(true) }),
+  z.strictObject({ action: z.literal('status'), secret: opaque }),
   z.strictObject({ action: z.literal('collect'), secret: opaque }),
 ])
 
@@ -32,6 +33,8 @@ export function signup(db: Storage, host: string, ip: string, body: unknown, now
   const digest = hash(args.secret)
   const request = db.signup(digest)
   requireThat(request && request.ip === ip && request.expires > now, 404)
+  // Checking approval must never issue an owner code or consume the registration.
+  if (args.action === 'status') return { approved: !!request.approved, expires: request.expires }
   if (!request.approved) return { pending: true }
   const domain = 'k-' + randomBytes(16).toString('hex') + '.' + host
   requireThat(availableDomain(db, domain), 409)

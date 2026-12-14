@@ -16,6 +16,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
   const [customers, set] = useState<Customer[]>([])
   const [tickets, show] = useState<Ticket[]>([])
   const [invite, give] = useState<{ domain: string; code: string }>()
+  const [manual, setManual] = useState(false)
   const [selected, select] = useState<Customer>()
   const [price, cost] = useState('14.90')
   const [until, date] = useState('')
@@ -36,6 +37,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
   })
   function edit(c?: Customer) {
     give(undefined)
+    setManual(false)
     select(c)
     change('')
     verify('')
@@ -51,7 +53,15 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
           <small>ANBIETER</small>
           <h1>Kundenverwaltung</h1>
         </div>
-        <Button onClick={() => edit()}>Neuer Kunde</Button>
+        <Button
+          aria-expanded={manual}
+          onClick={() => {
+            edit()
+            setManual(!manual)
+          }}
+        >
+          {manual ? 'Manuelle Anlage schließen' : 'Kunde manuell anlegen'}
+        </Button>
       </div>
       <div className="vk-stats">
         <div>
@@ -100,164 +110,168 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
             ))}
         </section>
         <div>
-          <section>
-            <h2>{selected ? 'Vertrag bearbeiten' : 'Kunde anlegen'}</h2>
-            {selected && <p>{selected.domain}</p>}
-            {selected?.request && (
-              <div className="vk-transfer">
-                <b>Anfrage · {selected.request.name}</b>
-                <p>Konditionen mit dem Kunden abstimmen und den Vertrag unten separat speichern.</p>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    run(async () => {
-                      await call('resolveRequest', {
-                        domain: selected.domain,
-                        requested: selected.request!.requested,
-                      })
-                      edit()
-                      await reload()
-                    })
-                  }
-                >
-                  Anfrage abschließen
-                </Button>
-              </div>
-            )}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                run(async () => {
-                  if (selected)
-                    await call('billing', { domain: selected.domain, plan: plan(selected.status) })
-                  else {
-                    give(await call('create', { plan: plan('active'), rules: lines(ranges) }))
-                    change('')
-                  }
-                  select(undefined)
-                  verify('')
-                  await reload()
-                })
-              }}
-            >
-              <label>
-                Monatspreis in Euro
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  max="100000"
-                  required
-                  value={price}
-                  onChange={(e) => cost(e.target.value)}
-                />
-              </label>
-              <label>
-                Bezahlt bis
-                <input type="date" value={until} onChange={(e) => date(e.target.value)} />
-              </label>
-              {!selected && (
-                <>
-                  <h3>Erster Netzwerkzugang</h3>
-                  <p>
-                    Trage die vom Kunden bestätigte öffentliche IP, das Firmennetz oder den eigenen
-                    DynDNS-Namen des Kunden ein. Der Inhaber verwaltet die Freigaben nach der Anmeldung
-                    selbst.
-                  </p>
-                  <Ranges text={ranges} update={change} />
-                </>
-              )}
-              <Button
-                disabled={busy || (!selected && !lines(ranges).length)}
-                className="primary"
-                type="submit"
-              >
-                {selected ? 'Vertrag speichern' : 'Kunde anlegen'}
-              </Button>
-            </form>
-            <p>Der Zahlungsstand wird manuell gepflegt. Es erfolgt keine Abbuchung.</p>
-            {selected && (
-              <>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    run(async () => {
-                      const status = selected.status === 'active' ? 'paused' : 'active'
-                      if (!window.confirm('Vertragsstatus für ' + selected.domain + ' ändern?')) return
-                      await call('billing', {
-                        domain: selected.domain,
-                        plan: { cents: selected.cents, paidThrough: selected.paidThrough, status },
-                      })
-                      edit()
-                      await reload()
-                    })
-                  }
-                >
-                  {selected.status === 'active' ? 'Zugang pausieren' : 'Wieder aktivieren'}
-                </Button>
-                {selected.status === 'active' ? (
+          {(manual || selected || invite) && (
+            <section>
+              <h2>{selected ? 'Vertrag bearbeiten' : 'Kunde anlegen'}</h2>
+              {selected && <p>{selected.domain}</p>}
+              {selected?.request && (
+                <div className="vk-transfer">
+                  <b>Anfrage · {selected.request.name}</b>
+                  <p>Konditionen mit dem Kunden abstimmen und den Vertrag unten separat speichern.</p>
                   <Button
+                    disabled={busy}
                     onClick={() =>
                       run(async () => {
-                        if (
-                          window.confirm(
-                            'Neuen Einmalcode für den Inhaber ausstellen? Bei der Einlösung werden bisherige Passkeys ersetzt.'
-                          )
-                        )
-                          give(await call('resetOwner', { domain: selected.domain }))
+                        await call('resolveRequest', {
+                          domain: selected.domain,
+                          requested: selected.request!.requested,
+                        })
+                        edit()
+                        await reload()
                       })
                     }
                   >
-                    Neuen Einmalcode ausstellen
+                    Anfrage abschließen
                   </Button>
-                ) : (
-                  <details>
-                    <summary>Kundendaten löschen</summary>
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  run(async () => {
+                    if (selected)
+                      await call('billing', { domain: selected.domain, plan: plan(selected.status) })
+                    else {
+                      give(await call('create', { plan: plan('active'), rules: lines(ranges) }))
+                      change('')
+                    }
+                    select(undefined)
+                    verify('')
+                    await reload()
+                  })
+                }}
+              >
+                <label>
+                  Monatspreis in Euro
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100000"
+                    required
+                    value={price}
+                    onChange={(e) => cost(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Bezahlt bis
+                  <input type="date" value={until} onChange={(e) => date(e.target.value)} />
+                </label>
+                {!selected && (
+                  <>
+                    <h3>Erster Netzwerkzugang</h3>
                     <p>
-                      Alle gespeicherten Arbeitsstände und Konten werden gelöscht. Die Subdomain zur
-                      Bestätigung eingeben.
+                      Trage die vom Kunden bestätigte öffentliche IP, das Firmennetz oder den eigenen
+                      DynDNS-Namen des Kunden ein. Der Inhaber verwaltet die Freigaben nach der
+                      Anmeldung selbst.
                     </p>
-                    <input
-                      aria-label="Subdomain bestätigen"
-                      value={confirm}
-                      onChange={(e) => verify(e.target.value)}
-                    />
+                    <Ranges text={ranges} update={change} />
+                  </>
+                )}
+                <Button
+                  disabled={busy || (!selected && !lines(ranges).length)}
+                  className="primary"
+                  type="submit"
+                >
+                  {selected ? 'Vertrag speichern' : 'Kunde anlegen'}
+                </Button>
+              </form>
+              <p>Der Zahlungsstand wird manuell gepflegt. Es erfolgt keine Abbuchung.</p>
+              {selected && (
+                <>
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const status = selected.status === 'active' ? 'paused' : 'active'
+                        if (!window.confirm('Vertragsstatus für ' + selected.domain + ' ändern?'))
+                          return
+                        await call('billing', {
+                          domain: selected.domain,
+                          plan: { cents: selected.cents, paidThrough: selected.paidThrough, status },
+                        })
+                        edit()
+                        await reload()
+                      })
+                    }
+                  >
+                    {selected.status === 'active' ? 'Zugang pausieren' : 'Wieder aktivieren'}
+                  </Button>
+                  {selected.status === 'active' ? (
                     <Button
-                      disabled={confirm !== selected.domain || busy}
                       onClick={() =>
                         run(async () => {
-                          await call('remove', { domain: selected.domain, confirm })
-                          edit()
-                          await reload()
+                          if (
+                            window.confirm(
+                              'Neuen Einmalcode für den Inhaber ausstellen? Bei der Einlösung werden bisherige Passkeys ersetzt.'
+                            )
+                          )
+                            give(await call('resetOwner', { domain: selected.domain }))
                         })
                       }
                     >
-                      Endgültig löschen
+                      Neuen Einmalcode ausstellen
                     </Button>
-                  </details>
-                )}
-              </>
-            )}
-            {invite && (
-              <p>
-                Der erste Aufruf ist nach Einrichtung des HTTPS-Zertifikats aus dem freigegebenen Netz
-                möglich.
-              </p>
-            )}
-            {invite && (
-              <Secret
-                title={invite.domain + (location.port ? ':' + location.port : '')}
-                code={invite.code}
-                clear={() => give(undefined)}
+                  ) : (
+                    <details>
+                      <summary>Kundendaten löschen</summary>
+                      <p>
+                        Alle gespeicherten Arbeitsstände und Konten werden gelöscht. Die Subdomain zur
+                        Bestätigung eingeben.
+                      </p>
+                      <input
+                        aria-label="Subdomain bestätigen"
+                        value={confirm}
+                        onChange={(e) => verify(e.target.value)}
+                      />
+                      <Button
+                        disabled={confirm !== selected.domain || busy}
+                        onClick={() =>
+                          run(async () => {
+                            await call('remove', { domain: selected.domain, confirm })
+                            edit()
+                            await reload()
+                          })
+                        }
+                      >
+                        Endgültig löschen
+                      </Button>
+                    </details>
+                  )}
+                </>
+              )}
+              {invite && (
+                <p>
+                  Der erste Aufruf ist nach Einrichtung des HTTPS-Zertifikats aus dem freigegebenen Netz
+                  möglich.
+                </p>
+              )}
+              {invite && (
+                <Secret
+                  title={invite.domain + (location.port ? ':' + location.port : '')}
+                  code={invite.code}
+                  clear={() => give(undefined)}
+                />
+              )}
+              <CustomerSetup
+                key={invite?.domain ?? selected?.domain}
+                customer={customers.find((c) => c.domain === (invite?.domain ?? selected?.domain))}
+                call={call}
               />
-            )}
-            <CustomerSetup
-              key={invite?.domain ?? selected?.domain}
-              customer={customers.find((c) => c.domain === (invite?.domain ?? selected?.domain))}
-              call={call}
-            />
-            {error}
-          </section>
+              {error}
+            </section>
+          )}
+          {!manual && !selected && !invite && error}
           <Reports admin call={call} tickets={tickets} org={login.org} reload={reload} />
           <Devices login={login} lock={lock} />
         </div>

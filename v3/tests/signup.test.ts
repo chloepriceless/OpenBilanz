@@ -26,13 +26,19 @@ it('limits signup to its own host and origin and requires provider approval plus
     expect((await post(request, edge.portal, edge.adminIP, edge.portal)).statusCode).toBe(404)
     expect((await post({ op: 'customers' }, name, ip, name, '/_vault')).statusCode).toBe(403)
     expect((await post({ ...request, ip: '192.0.2.1' })).statusCode).toBe(400)
-    const { id, secret } = (await post(request)).json()
+    const { id, secret, expires } = (await post(request)).json()
     expect(id).toHaveLength(16)
+    const status = { action: 'status', secret }
+    expect((await post(status)).json()).toEqual({ approved: false, expires })
+    expect((await post({ ...status, approve: true })).statusCode).toBe(400)
+    expect((await post(status, name, '192.0.2.78')).statusCode).toBe(404)
     const collect = { action: 'collect', secret }
     expect((await post(collect)).json()).toEqual({ pending: true })
     expect(db.domains()).toEqual([edge.portal])
     expect(JSON.stringify(reviewSignups(db, {}))).not.toContain(secret)
     reviewSignups(db, { id, approve: true })
+    for (let i = 0; i < 2; i++) expect((await post(status)).json()).toEqual({ approved: true, expires })
+    expect(db.domains()).toEqual([edge.portal])
     expect((await post(collect, name, '192.0.2.78')).statusCode).toBe(404)
     const result = await Promise.all([post(collect), post(collect)])
     expect(result.map((r) => r.statusCode).sort()).toEqual([200, 404])
@@ -42,6 +48,7 @@ it('limits signup to its own host and origin and requires provider approval plus
     expect(db.get(domain)?.network?.rules).toEqual([ip])
     expect(db.get(domain)?.plan.cents).toBe(0)
     expect(db.signups()).toEqual([])
+    expect((await post(status)).statusCode).toBe(404)
   } finally {
     await app.close()
     db.close()

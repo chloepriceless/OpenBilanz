@@ -8,7 +8,7 @@ const date = (v: number) =>
 export function Registration() {
   const [receipt, show] = useState<{ id: string; expires: number }>()
   const [secret, enter] = useState('')
-  const [waiting, pending] = useState(false)
+  const [status, update] = useState<{ approved: boolean; expires: number }>()
   const [result, display] = useState<{ domain: string; code: string }>()
   const { run, busy, error } = useTask()
   async function send(body: object) {
@@ -36,8 +36,10 @@ export function Registration() {
           OpenBilanz
         </div>
       </div>
-      <h1>Hosting beantragen</h1>
-      <p>Pilotbetrieb für Beispieldaten · Keine automatische Zahlung</p>
+      <h1>Für Hosting registrieren</h1>
+      <p>
+        Kostenloser Pilot für Beispieldaten. Der Anbieter schaltet jede Registrierung persönlich frei.
+      </p>
       {result ? (
         <section className="vk-secret">
           <h2>Dein Zugang ist bereit</h2>
@@ -61,7 +63,7 @@ export function Registration() {
           <Button onClick={() => location.reload()}>Zugang ausblenden</Button>
         </section>
       ) : (
-        <div className="vk-auth">
+        <div className="vk-grid">
           <section>
             {!receipt ? (
               <form
@@ -71,84 +73,114 @@ export function Registration() {
                     const info = await send({ action: 'request', pilot: true })
                     enter(info.secret)
                     show({ id: info.id, expires: info.expires })
-                    pending(true)
+                    update({ approved: false, expires: info.expires })
                   })
                 }}
               >
-                <h2>1. Anfrage stellen</h2>
+                <h2>Neu registrieren</h2>
                 <p>
-                  Du erhältst eine Anfragenummer für die Abstimmung mit dem Anbieter und einen privaten
-                  Abholcode. Gib nur die Anfragenummer weiter.
+                  Du brauchst keine Einladung. Deine Registrierung erscheint direkt im Anbieterportal.
+                  Speichere den privaten Abholcode, um hier später die Freischaltung zu prüfen.
                 </p>
                 <p>
-                  Wir speichern deine öffentliche IP-Adresse und eine zufällige Kennung für maximal
-                  sieben Tage in der Warteliste. Beim Einlösen wird diese IP als erste Zugangsregel der
-                  Organisation übernommen. Sicherungskopien können länger bestehen.
+                  In der Warteliste speichern wir deine öffentliche IP-Adresse und eine zufällige Nummer
+                  für bis zu sieben Tage. Sicherungen können länger bestehen. Bei der Abholung wird
+                  diese IP als erste Zugangsregel übernommen.
                 </p>
                 <label className="check">
                   <input type="checkbox" required />
                   Ich verwende ausschließlich erfundene Testdaten.
                 </label>
                 <Button className="primary" type="submit" disabled={busy}>
-                  Zugang beantragen
+                  Jetzt registrieren
                 </Button>
               </form>
             ) : (
               <div className="vk-secret">
-                <h2>Anfrage eingegangen</h2>
-                <p>Anfragenummer</p>
+                <h2>Registrierung eingegangen</h2>
+                <p>Registrierungsnummer</p>
                 <b>{receipt.id}</b>
                 <p>Privater Abholcode</p>
                 <code>{secret}</code>
                 <p>
-                  Jetzt sicher speichern. Gültig bis {date(receipt.expires)}. Nach dem Schließen ist der
-                  Code hier nicht mehr sichtbar.
+                  Speichere den Abholcode jetzt sicher. Nach dem Schließen kannst du ihn hier nicht mehr
+                  sehen. Bei Rückfragen gib nur die Registrierungsnummer weiter.
                 </p>
               </div>
             )}
           </section>
           <section>
+            <h2>{receipt ? 'Deine Freischaltung' : 'Schon registriert?'}</h2>
+            <p>
+              Prüfe den Status innerhalb von sieben Tagen ab Registrierung mit derselben öffentlichen
+              IP. Es kommt keine E-Mail.
+            </p>
             <form
               onSubmit={(e) => {
                 e.preventDefault()
                 run(async () => {
-                  pending(false)
-                  const result = await send({ action: 'collect', secret: secret.trim() })
-                  if (result.pending) pending(true)
-                  else {
-                    display(result)
-                    enter('')
-                    show(undefined)
-                  }
+                  update(undefined)
+                  update(await send({ action: 'status', secret: secret.trim() }))
                 })
               }}
             >
-              <h2>2. Zugang abholen</h2>
-              <p>
-                Nach Freigabe am selben Internetanschluss einmalig abholen. Es wird keine E-Mail
-                versendet.
-              </p>
-              <label>
-                Abholcode
-                <input
-                  type="password"
-                  autoComplete="off"
-                  required
-                  maxLength={43}
-                  minLength={43}
-                  readOnly={!!receipt}
-                  value={secret}
-                  onChange={(e) => {
-                    enter(e.target.value)
-                    pending(false)
-                  }}
-                />
-              </label>
+              {!receipt && (
+                <label>
+                  Abholcode
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    required
+                    maxLength={43}
+                    minLength={43}
+                    value={secret}
+                    onChange={(e) => {
+                      enter(e.target.value)
+                      update(undefined)
+                    }}
+                  />
+                </label>
+              )}
               <Button disabled={busy || !secret} type="submit">
-                Zugang abholen
+                Status prüfen
               </Button>
-              {waiting && <p role="status">Die Freigabe steht noch aus.</p>}
             </form>
+            {status && (
+              <div className="vk-transfer" role="status">
+                <b>{status.approved ? 'Freigeschaltet' : 'Freischaltung ausstehend'}</b>
+                <p>
+                  {status.approved
+                    ? 'Du kannst jetzt deine Kundenadresse und den Einmalcode für den Passkey abholen. Der Abholcode ist danach verbraucht.'
+                    : 'Der Anbieter prüft deine Registrierung. Du kannst den Status später erneut prüfen.'}
+                </p>
+                <p>Abholung möglich bis {date(status.expires)}.</p>
+                {status.approved && (
+                  <Button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        try {
+                          const value = await send({ action: 'collect', secret: secret.trim() })
+                          if (value.pending) {
+                            update({ ...status, approved: false })
+                            return
+                          }
+                          display(value)
+                          enter('')
+                          show(undefined)
+                        } catch (e) {
+                          update(undefined)
+                          throw e
+                        }
+                      })
+                    }
+                  >
+                    Zugang abholen
+                  </Button>
+                )}
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -170,41 +202,51 @@ export function Requests({ call, reload }: { call: Call; reload: () => Promise<v
     run(async () => set(await call('reviewSignups')))
   }, [])
   if (!rows) return error
+  const open = rows.filter((r) => !r.approved).length
   return (
     <section>
       <div className="row">
-        <h2>Registrierungen ({rows.length})</h2>
+        <h2>Registrierungen · {open} offen</h2>
         <Button disabled={busy} onClick={() => refresh()}>
-          Anfragen aktualisieren
+          Registrierungen aktualisieren
         </Button>
       </div>
       <p>
-        Prüfe die Anfragenummer mit der Person. Nach der Zustimmung kann sie am ursprünglichen Anschluss
-        einen kostenlosen Pilotzugang anlegen.
+        Hier erscheinen neue Registrierungen automatisch beim Laden. Prüfe bei Bedarf die
+        Registrierungsnummer. Nach deiner Freischaltung holt die Person ihren Zugang selbst ab. Eine
+        Einladung ist nicht nötig.
       </p>
-      {rows.map((r) => (
-        <div key={r.id} className="vk-transfer">
-          <b>{r.id}</b>
-          <p>
-            {r.ip} · bis {date(r.expires)}
-          </p>
-          {r.approved ? (
-            <p>Freigegeben · Abholung ausstehend</p>
-          ) : (
-            <Button disabled={busy} onClick={() => refresh({ id: r.id, approve: true })}>
-              Pilotzugang freigeben
+      {!rows.length && <p>Noch keine Registrierungen in der Warteliste.</p>}
+      {[...rows]
+        .sort((a, b) => Number(!!a.approved) - Number(!!b.approved))
+        .map((r) => (
+          <div key={r.id} className="vk-transfer">
+            <b>{r.id}</b>
+            <p>
+              {r.ip} · registriert am {date(r.created)} · gültig bis {date(r.expires)}
+            </p>
+            {r.approved ? (
+              <p>Freigeschaltet · Abholung ausstehend</p>
+            ) : (
+              <Button
+                className="primary"
+                disabled={busy}
+                onClick={() => refresh({ id: r.id, approve: true })}
+              >
+                Zugang freischalten
+              </Button>
+            )}
+            <Button
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('Registrierung endgültig entfernen?'))
+                  refresh({ id: r.id, approve: false })
+              }}
+            >
+              {r.approved ? 'Freigabe zurückziehen' : 'Registrierung ablehnen'}
             </Button>
-          )}
-          <Button
-            disabled={busy}
-            onClick={() => {
-              if (window.confirm('Anfrage endgültig entfernen?')) refresh({ id: r.id, approve: false })
-            }}
-          >
-            {r.approved ? 'Freigabe zurückziehen' : 'Anfrage ablehnen'}
-          </Button>
-        </div>
-      ))}
+          </div>
+        ))}
       {error}
     </section>
   )

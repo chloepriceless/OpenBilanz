@@ -4,6 +4,8 @@
 
 **[OpenBilanz 3 starten →](https://openbilanz.de/app/)** · Angebote, Rechnungen, Aufträge und Zahlungen
 
+**[Für Hosting registrieren →](https://anmelden.kunden.openbilanz.de/)** · Kostenloser Pilot mit persönlicher Freischaltung, nur für Beispieldaten
+
 **[OpenBilanz 2 öffnen →](https://openbilanz.de/v2/)** · Bisherige Daten, Jahresabschluss und E-Bilanz
 
 Beide Versionen speichern getrennt im Browser. [Daten als Kopie in Version 3 übernehmen](v3/BETRIEB.md#sicherung-und-migration)
