@@ -6,6 +6,11 @@ import { check, today, type State, type Entry } from '../core/schema.ts'
 import { reference, payments, totals, type Invoice } from './ledger.ts'
 
 export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
+  if (s.business?.small && i.direction === 'out')
+    check(
+      !i.lines || i.lines.every((l) => !l.rate),
+      '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
+    )
   check(
     !i.lines || totals(i.lines)?.gross === i.cents,
     'Rechnungspositionen und Bruttobetrag stimmen nicht überein'

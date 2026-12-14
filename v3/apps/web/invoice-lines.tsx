@@ -74,7 +74,7 @@ type Discount = Contact['discount']
 function rebate(r: Input, d: Discount) {
   return r.rebate ?? numberText((d && (!r.labor || d.labor) ? d.bps : 0) / 100)
 }
-export function parseLines(lines: Input[], discount?: Discount, outgoing = true) {
+export function parseLines(lines: Input[], discount?: Discount, outgoing = true, small = false) {
   if (!lines.length) return null
   try {
     const items = lines.map((r) => {
@@ -94,7 +94,7 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true)
         sku: r.sku.trim() || undefined,
         measure: r.measure,
         unitCents: discountedCents(listCents, bps),
-        rate: r.rate === '' ? NaN : Number(r.rate),
+        rate: small && outgoing ? 0 : r.rate === '' ? NaN : Number(r.rate),
       })
     })
     const result = totals(items)
@@ -128,7 +128,7 @@ export function LineEditor({
 }) {
   const to = destination ?? customer?.address
   const discount = outgoing ? customer?.discount : undefined
-  const result = parseLines(lines, discount, outgoing)
+  const result = parseLines(lines, discount, outgoing, s.business?.small)
   const { articles } = s
   const [query, search] = useState(''),
     [picker, pick] = useState(false)
@@ -282,7 +282,8 @@ export function LineEditor({
           outgoing && !r.labor && !r.travel
             ? matchGroup(s.pricing?.groups ?? [], r.sku, s.articles)
             : undefined
-        const priced = result?.items[i] ?? parseLines([r], discount, outgoing)?.items[0]
+        const priced =
+          result?.items[i] ?? parseLines([r], discount, outgoing, s.business?.small)?.items[0]
         function field(key: 'text' | 'quantity' | 'unit' | 'rate', title: string) {
           return (
             <label>
@@ -345,7 +346,11 @@ export function LineEditor({
                 {field('text', 'Bezeichnung der Anfahrt')}
                 <div className="pair">
                   {field('quantity', 'Anzahl Einsätze')}
-                  {field('rate', 'USt Anfahrt (%)')}
+                  {outgoing && s.business?.small ? (
+                    <small>§ 19 UStG</small>
+                  ) : (
+                    field('rate', 'USt Anfahrt (%)')
+                  )}
                 </div>
                 <Distance
                   key={JSON.stringify([s.stationery?.address, to])}
@@ -439,7 +444,7 @@ export function LineEditor({
                 <div className="line-inputs">
                   {field('quantity', r.labor ? 'Stunden' : 'Menge')}
                   {field('unit', r.labor ? 'Stundensatz netto (€)' : 'Einzelpreis netto (€)')}
-                  {field('rate', 'USt (%)')}
+                  {outgoing && s.business?.small ? <small>§ 19 UStG</small> : field('rate', 'USt (%)')}
                 </div>
                 {outgoing && (
                   <div className="pair rebate-row">
@@ -524,7 +529,13 @@ export function LineEditor({
             <div aria-live="polite">
               <Labor lines={result.items} />
               <small>
-                Netto {money(result.net)} · USt {money(result.tax)}
+                {outgoing && s.business?.small ? (
+                  'Steuerbefreiung nach § 19 UStG'
+                ) : (
+                  <>
+                    Netto {money(result.net)} · USt {money(result.tax)}
+                  </>
+                )}
               </small>
               <strong>{money(result.gross)}</strong>
             </div>

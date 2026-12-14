@@ -113,6 +113,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
         </small>
       )}
       {i.direction === 'out' &&
+        !(s.letters.find((l) => l.invoice === i.id)?.small ?? s.business?.small) &&
         !job?.bills.some((b) => !b.final) &&
         approve &&
         !last &&

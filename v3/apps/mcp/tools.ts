@@ -27,7 +27,8 @@ import {
   type State,
   type Action,
 } from '../../packages/core/schema.ts'
-import { dashboard, cashflow, report } from '../../packages/reporting/index.ts'
+import { ownerReport } from '../../packages/reporting/owner.ts'
+import { cashflow, report } from '../../packages/reporting/index.ts'
 import { balance, missing } from '../../packages/accounting/index.ts'
 import { open } from '../../packages/invoices/index.ts'
 import { deadlines, estimate } from '../../packages/tax/index.ts'
@@ -78,7 +79,14 @@ export function tools(store: Store, actor: Actor) {
     year: s.year,
     revision: s.revision,
   }))
-  view('get_dashboard', 'Kennzahlen in EUR-Cent aus dem Journal', dashboard)
+  view(
+    'get_dashboard',
+    'Journal, Auftragsbestand, Rentabilität, vorläufige EÜR und Reisekosten in EUR-Cent',
+    (s) => {
+      const { k, indicators } = ownerReport(s)
+      return { ...k, indicators }
+    }
+  )
   view('get_cashflow', 'Monatliche Bankbewegungen in EUR-Cent', cashflow)
   view('get_balance_sheet', 'Vorläufige Journalbilanz in EUR und nicht zugeordnete Konten', (s) => {
     const b = balance(s)
@@ -131,16 +139,14 @@ export function tools(store: Store, actor: Actor) {
     'Angebote mit Status und Wiedervorlage, netto und brutto in Cent. Ohne Anschriften, Notizen und Einkaufspreise.',
     slice,
     (s, p) =>
-      s.quotes
-        .slice(p.offset, p.offset + p.limit)
-        .map((q) => ({
-          number: q.number,
-          customer: q.customer,
-          date: q.date,
-          validUntil: q.validUntil,
-          ...quoteInfo(s, q),
-          ...totals(q.lines),
-        }))
+      s.quotes.slice(p.offset, p.offset + p.limit).map((q) => ({
+        number: q.number,
+        customer: q.customer,
+        date: q.date,
+        validUntil: q.validUntil,
+        ...quoteInfo(s, q),
+        ...totals(q.lines),
+      }))
   )
   query(
     'list_jobs',

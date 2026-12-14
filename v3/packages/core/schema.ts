@@ -1,3 +1,4 @@
+import { businessIntact } from '../reporting/business.ts'
 import { salesIntact } from '../invoices/sales.ts'
 import { jobsIntact } from '../invoices/jobs.ts'
 import { pricing, travel } from '../invoices/pricing.ts'
@@ -99,6 +100,7 @@ export const stationery = z.strictObject({
     .optional(),
 })
 const letter = z.strictObject({
+  small: z.boolean().optional(),
   giro: z.boolean().optional(),
   invoice: key,
   company: label,
@@ -170,6 +172,7 @@ export const dispatch = z.strictObject({
   picks: z.array(z.strictObject({ item: key, quantity })).max(100),
 })
 const dispatched = dispatch.extend({
+  small: z.boolean().optional(),
   id: key,
   company: label,
   customer: label,
@@ -295,8 +298,81 @@ export const series = booking
   .omit({ document: true, bank: true })
   .extend(cadence.shape)
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
+const meter = z.int().nonnegative().max(9999999)
+export const drive = z.strictObject({
+  date,
+  vehicle: short,
+  driver: short,
+  from: short,
+  to: short,
+  reason: label,
+  kind: z.enum(['Geschäftlich', 'Privat', 'Arbeitsweg']),
+  start: meter,
+  end: meter,
+  rate: z.int().min(0).max(100000),
+  hotel: planAmount,
+  parking: planAmount,
+  other: planAmount,
+  job: key.optional(),
+  document: key.optional(),
+})
+const movement = z.strictObject({
+  article: key,
+  date,
+  units: z
+    .int()
+    .min(-100000000)
+    .max(100000000)
+    .refine((n) => n !== 0),
+  reason: short,
+  jobItem: key.optional(),
+})
+const minimum = z.strictObject({ article: key, units: z.int().min(0).max(100000000) })
+const allocation = z.strictObject({
+  entry: key,
+  kind: z.enum(['Einnahme', 'Ausgabe', 'Neutral', 'Automatisch']),
+})
+const template = z.strictObject({
+  subject: short.regex(/^[^\r\n]+$/),
+  body: z.string().trim().min(1).max(4000),
+})
+const business = z.strictObject({
+  small: z.boolean(),
+  prior: planAmount.optional(),
+  current: planAmount.optional(),
+  allocations: z.array(allocation),
+  moves: z.array(movement.extend({ id: key })),
+  minimum: z.array(minimum),
+  drives: z.array(drive.extend({ id: key, cancel: short.optional() })),
+  templates: z.strictObject({ quote: template.optional(), invoice: template.optional() }).optional(),
+  ignored: z.array(key),
+})
 export const action = z.discriminatedUnion('type', [
   ...proposal.options,
+  z.strictObject({
+    type: z.literal('smallBusiness'),
+    enabled: z.boolean(),
+    prior: planAmount.optional(),
+    current: planAmount.optional(),
+  }),
+  z.strictObject({ type: z.literal('allocate'), payload: allocation }),
+  z.strictObject({ type: z.literal('movement'), payload: movement }),
+  z.strictObject({ type: z.literal('minimum'), payload: minimum }),
+  z.strictObject({ type: z.literal('drive'), payload: drive }),
+  z.strictObject({ type: z.literal('cancelDrive'), id: key, reason: short }),
+  z.strictObject({
+    type: z.literal('mailTemplate'),
+    kind: z.enum(['quote', 'invoice']),
+    payload: template,
+  }),
+  z.strictObject({ type: z.literal('ignoreHint'), id: key, ignore: z.boolean() }),
+  z.strictObject({
+    type: z.literal('learnedBatch'),
+    rows: z
+      .array(z.strictObject({ bank: key, account }))
+      .min(1)
+      .max(100),
+  }),
   z.strictObject({ type: z.literal('importArticles'), payload: z.array(article).min(1).max(100) }),
   z.strictObject({ type: z.literal('importContacts'), payload: z.array(contact).min(1).max(500) }),
   z.strictObject({ type: z.literal('numbering'), payload: numbering }),
@@ -392,6 +468,7 @@ const source = z.record(z.string(), z.unknown())
 const record = { id: key }
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
+  business: business.optional(),
   numbering: numbering.optional(),
   jobs: z
     .array(
@@ -408,6 +485,7 @@ const snapshot = z.strictObject({
   quotes: z
     .array(
       quote.extend({
+        small: z.boolean().optional(),
         history: z.array(touch).optional(),
         id: key,
         invoice: key.optional(),
@@ -511,6 +589,7 @@ export const schema = snapshot
   .refine(intact, 'Prüfkette oder Stornobezug im Journal ist ungültig')
   .refine(consistent, 'Rechnungen und Zahlungszuordnungen prüfen')
   .refine(salesIntact, 'Nummern, Angebotsstatus und Auftragsdokumente prüfen')
+  .refine(businessIntact, 'Bestand, Fahrten, Steuerstatus oder Zuordnungen prüfen')
   .refine(jobsIntact, 'Aufträge, Zeiträume und Rechnungsbezüge prüfen')
   .refine(intactAssets, 'Anlagenverzeichnis und Abschreibungen prüfen')
 export type Action = z.input<typeof action>

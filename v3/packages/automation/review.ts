@@ -10,8 +10,8 @@ function containsReference(text: string, reference: string) {
   const literal = reference.replaceAll('.', '\\.')
   return new RegExp('(?:^|[^\\p{L}\\p{N}./_-])' + literal + '(?=$|[^\\p{L}\\p{N}/_-])', 'iu').test(text)
 }
-export function review(s: State) {
-  const rows = bankSuggestions(s)
+export function review(s: State, includeIgnored = false) {
+  const rows = bankSuggestions(s, includeIgnored)
   const documents = documentMatches(s)
   const { proofs, available, reserved } = documents
   const byAmount = new Map<number, typeof rows>()

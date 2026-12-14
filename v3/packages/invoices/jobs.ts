@@ -222,6 +222,11 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
     )
     check(a.type === 'costJob' || !settled(j), 'Schlussabrechnung bereits erstellt.')
     if (a.type === 'recordJob') {
+      if (s.business?.small)
+        check(
+          a.payload.every((x) => !x.line.rate),
+          '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
+        )
       check(
         a.payload.every(
           (r) =>

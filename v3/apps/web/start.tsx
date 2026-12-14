@@ -80,8 +80,8 @@ export function Workspace({
         </label>
         {profile === 'solo' && (
           <small>
-            Für eigene Angebote, Rechnungen und Buchungen. Ohne EÜR, persönliche Steuerberechnung oder
-            automatische Steuerfristen.
+            Für eigene Angebote, Rechnungen und Buchungen. Mit EÜR-Arbeitsübersicht. Ohne persönliche
+            Steuerberechnung oder automatische Steuerfristen.
           </small>
         )}
         <label>

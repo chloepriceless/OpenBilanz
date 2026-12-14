@@ -65,10 +65,11 @@ export function suggestions(s: State) {
   }
 }
 export const suggest = (s: State, r: Row) => suggestions(s)(r)
-export function bankSuggestions(s: State) {
+export function bankSuggestions(s: State, includeIgnored = false) {
+  const ignored = new Set(includeIgnored ? [] : s.business?.ignored)
   const propose = suggestions(s)
   return reconciliation(s).map((r) => {
-    if (r.pending || r.candidates.length || s.closed.includes(+r.date.slice(5, 7)))
+    if (ignored.has(r.id) || r.pending || r.candidates.length || s.closed.includes(+r.date.slice(5, 7)))
       return { ...r, proposal: undefined }
     const { account, rule, history, debit, credit } = propose(r)
     return { ...r, proposal: rule || history ? { account, rule, history, debit, credit } : undefined }

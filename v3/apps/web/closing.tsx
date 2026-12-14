@@ -62,7 +62,10 @@ function Year({ s }: { s: State }) {
             </p>
           </details>
         ) : (
-          <p>Einzelunternehmen · Das Journal enthält keine EÜR oder persönliche Steuerberechnung.</p>
+          <p>
+            Einzelunternehmen · Die EÜR-Arbeitsübersicht findest du unter Betrieb. Eine persönliche
+            Steuerberechnung ist nicht enthalten.
+          </p>
         )}
       </section>
       {tax && (

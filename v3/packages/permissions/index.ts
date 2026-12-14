@@ -16,6 +16,8 @@ export function needed(a: Action): Role {
     case 'bank':
     case 'rule':
       return 'draft'
+    case 'mailTemplate':
+    case 'smallBusiness':
     case 'profile':
     case 'finalizeMonth':
     case 'reopenMonth':

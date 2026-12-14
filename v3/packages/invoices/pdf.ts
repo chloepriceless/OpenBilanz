@@ -48,6 +48,7 @@ export function quotePDF(
   return makePDF(
     i,
     {
+      small: q.small,
       invoice: q.id,
       date: q.date,
       number: q.number,
@@ -82,6 +83,7 @@ export function jobPDF(p: Paper, fonts?: Uint8Array[]) {
       company: p.company,
       recipient: p.customer,
       address: p.address,
+      small: p.small,
       stationery: p.paper,
       number: p.number,
     },
@@ -260,8 +262,8 @@ export async function makePDF(
     for (const [label, x] of [
       ['MENGE', 309],
       ['EINZELPREIS', 400],
-      ['UST', 445],
-      ['NETTO', 543],
+      [l.small ? '' : 'UST', 445],
+      [l.small ? 'BETRAG' : 'NETTO', 543],
     ] as const)
       text(label, x, y + 17, 8, bold, ink, true)
     y += 26
@@ -291,7 +293,7 @@ export async function makePDF(
       for (const [value, x] of [
         [String(row.quantity).replace('.', ','), 309],
         [money(row.unitCents), 400],
-        [row.rate + ' %', 445],
+        [l.small ? '' : row.rate + ' %', 445],
         [money(net), 543],
       ] as const)
         text(value, x, y + 19, 9, normal, ink, true)
@@ -327,14 +329,22 @@ export async function makePDF(
       ...(work.hours || driving
         ? [['Material und Sonstiges', money(summary.net - work.net - driving)]]
         : []),
-      ['Nettosumme', money(summary.net)],
-      ...[...rates].map(([rate, base]) => [
-        'USt ' + rate + ' % auf ' + money(base),
-        money(Math.round((base * rate) / 100)),
-      ]),
+      ...(l.small
+        ? []
+        : [
+            ['Nettosumme', money(summary.net)],
+            ...[...rates].map(([rate, base]) => [
+              'USt ' + rate + ' % auf ' + money(base),
+              money(Math.round((base * rate) / 100)),
+            ]),
+          ]),
     ]
     if (y + 120 + detail.length * 18 > end) page()
     y += 24
+    if (l.small) {
+      text('Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.', 44, y, 10, bold)
+      y += 22
+    }
     for (const [key, value] of detail) {
       if (y + 18 > end) page()
       text(key, 284, y, 9, normal, gray)

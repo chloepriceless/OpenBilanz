@@ -273,7 +273,8 @@ export function JobEditor({
           min={0}
           max={100}
           name="rate"
-          defaultValue={j?.rate ?? s.pricing?.rate ?? q?.lines[0].rate ?? ''}
+          readOnly={s.business?.small}
+          defaultValue={s.business?.small ? 0 : (j?.rate ?? s.pricing?.rate ?? q?.lines[0].rate ?? '')}
         />
       </label>
       <label>
@@ -311,19 +312,24 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
       close={close}
       submit={async (f) => {
         check(minutes > 0, 'Ende und Pause prüfen. Beginn und Ende müssen am selben Tag liegen.')
-        const parsed = parseLines([
-          {
-            ...newLine(),
-            text: f.task,
-            workedOn: f.date,
-            labor: true,
-            measure: 'HUR',
-            quantity: numberText(shiftHours(shift)),
-            unit: f.hourly,
-            rate: f.rate,
-            rebate: f.rebate,
-          },
-        ])
+        const parsed = parseLines(
+          [
+            {
+              ...newLine(),
+              text: f.task,
+              workedOn: f.date,
+              labor: true,
+              measure: 'HUR',
+              quantity: numberText(shiftHours(shift)),
+              unit: f.hourly,
+              rate: f.rate,
+              rebate: f.rebate,
+            },
+          ],
+          undefined,
+          true,
+          s.business?.small
+        )
         check(parsed, 'Stundensatz, Tätigkeit, Steuersatz und Rabatt prüfen.')
         await save({
           type: 'recordJob',
@@ -418,7 +424,8 @@ export function TimeEditor({ s, j, save, close, item }: ForJob & { item?: Item }
             min={0}
             max={100}
             name="rate"
-            defaultValue={item?.line.rate ?? j.rate}
+            readOnly={s.business?.small}
+            defaultValue={s.business?.small ? 0 : (item?.line.rate ?? j.rate)}
           />
         </label>
         <label>
@@ -468,7 +475,7 @@ export function ItemsEditor({ s, j, save, close, item, mode }: ForJob & { item?:
       close={close}
       disabled={cart || !lines.length || (!!item && lines.length !== 1)}
       submit={async (f) => {
-        const result = parseLines(lines, c?.discount)
+        const result = parseLines(lines, c?.discount, true, s.business?.small)
         check(result, 'Bitte Preise, Mengen und Steuersätze aller Positionen prüfen.')
         const payload = result.items.map((l, i) => {
           const date = l.workedOn || f.date

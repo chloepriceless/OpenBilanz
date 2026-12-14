@@ -364,7 +364,16 @@ export function PrintInvoice({
             </div>
             {!i.lines && (
               <label>
-                Umsatzsteuer in %<input type="number" min={0} max={100} name="rate" required />
+                Umsatzsteuer in %
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  name="rate"
+                  readOnly={s.business?.small}
+                  defaultValue={s.business?.small ? 0 : undefined}
+                  required
+                />
               </label>
             )}
             <label className="check">

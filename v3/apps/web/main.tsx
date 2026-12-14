@@ -1,3 +1,6 @@
+import { Business } from './business.tsx'
+import { Portal } from './connections.tsx'
+import { Gauge } from 'lucide-react'
 import { Jobs } from './jobs.tsx'
 import { Routing } from './distance.tsx'
 import { months } from './months.ts'
@@ -72,6 +75,7 @@ import './style.css'
 
 const pages = [
   ['Übersicht', LayoutDashboard, ''],
+  ['Betrieb', Gauge, ''],
   ['KI-Assistent', Sparkles, ''],
   ['Aufgaben', ListChecks, ''],
   ['Posteingang', Inbox, ''],
@@ -95,7 +99,8 @@ const pages = [
 ] as const
 const personal: Actor = { name: 'Lokal', role: 'owner', tenant: 'demo' }
 const fragment = new URLSearchParams(location.hash.slice(1)).get('token')
-if (fragment) history.replaceState(null, '', location.pathname + location.search)
+const share = new URLSearchParams(location.hash.slice(1)).get('share')
+if (fragment || share) history.replaceState(null, '', location.pathname + location.search)
 const prefs = (k: string) => localStorage.getItem('ob3.' + k)
 const remember = (k: string, v: string) => localStorage.setItem('ob3.' + k, v)
 const readKeys = () => JSON.parse(prefs('accounts') || '[]') as string[]
@@ -301,6 +306,7 @@ function App() {
       if (
         [
           'booking',
+          'learnedBatch',
           'prepareBank',
           'prepareInvoices',
           'convertQuote',
@@ -360,7 +366,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 14</small>
+              <small>OpenBilanz 3.0 · Alpha 15</small>
             </span>
           </button>
           <small>
@@ -461,6 +467,16 @@ function App() {
           {error && <p role="alert">{error}</p>}
           {page === 'Übersicht' ? (
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} layout={config.layout} />
+          ) : page === 'Betrieb' ? (
+            <Business
+              key={scope}
+              s={s}
+              save={save}
+              go={go}
+              actor={actor}
+              client={remote}
+              refresh={refresh}
+            />
           ) : page === 'KI-Assistent' ? (
             <Assistant
               s={s}
@@ -705,6 +721,6 @@ function App() {
   )
   return <Routing.Provider value={routing ? remote?.route : undefined}>{shell}</Routing.Provider>
 }
-createRoot(document.getElementById('root')!).render(<App />)
+createRoot(document.getElementById('root')!).render(share ? <Portal token={share} /> : <App />)
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname.startsWith('/v3/'))
   navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {})

@@ -4,6 +4,19 @@ services:
       context: ..
       dockerfile: docker/Dockerfile
     environment:
+      OB_CONNECT_TENANT: ${OB_CONNECT_TENANT:-}
+      OB_QONTO_ACCOUNT: ${OB_QONTO_ACCOUNT:-}
+      OB_QONTO_TOKEN: ${OB_QONTO_TOKEN:-}
+      OB_SMTP_FROM: ${OB_SMTP_FROM:-}
+      OB_SMTP_HOST: ${OB_SMTP_HOST:-}
+      OB_SMTP_USER: ${OB_SMTP_USER:-}
+      OB_SMTP_PASS: ${OB_SMTP_PASS:-}
+      OB_SMTP_PORT: ${OB_SMTP_PORT:-}
+      OB_IMAP_HOST: ${OB_IMAP_HOST:-}
+      OB_IMAP_USER: ${OB_IMAP_USER:-}
+      OB_IMAP_PASS: ${OB_IMAP_PASS:-}
+      OB_IMAP_FOLDER: ${OB_IMAP_FOLDER:-}
+      OB_MAIL_INTERVAL: ${OB_MAIL_INTERVAL:-}
       OB_GRAPHHOPPER_KEY: ${OB_GRAPHHOPPER_KEY:-}
       OB_GRAPHHOPPER_TENANT: ${OB_GRAPHHOPPER_TENANT:-}
       OB_AI_URL: ${OB_AI_URL:-}

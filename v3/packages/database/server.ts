@@ -1,3 +1,4 @@
+import { sqliteLinks, pgLinks, linkDDL, type Links } from './links.ts'
 import { sqliteDirectory, pgDirectory, teamDDL, type Directory } from './team.ts'
 import { DatabaseSync } from 'node:sqlite'
 import postgres from 'postgres'
@@ -5,7 +6,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { sql } from 'drizzle-orm'
 import { schema, check } from '../core/schema.ts'
 import type { Store } from '../core/index.ts'
-export type ServerStore = Store & { directory: Directory; close(): Promise<void> }
+export type ServerStore = Store & { links: Links; directory: Directory; close(): Promise<void> }
 const ddl =
   'CREATE TABLE IF NOT EXISTS ob_workspaces(tenant TEXT PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL)'
 const conflict = 'Daten geändert – bitte aktualisieren'
@@ -13,6 +14,7 @@ export function sqlite(file: string): ServerStore {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;' + ddl)
   return {
+    links: sqliteLinks(db),
     directory: sqliteDirectory(db),
     async read(tenant) {
       const r = db.prepare('SELECT body FROM ob_workspaces WHERE tenant=?').get(tenant)
@@ -51,12 +53,14 @@ export async function database(): Promise<ServerStore> {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('openbilanz.v3.ob_workspaces'))`)
       await tx.execute(sql.raw(ddl))
       await tx.execute(sql.raw(teamDDL))
+      await tx.execute(sql.raw(linkDDL))
     })
   } catch (error) {
     await client.end()
     throw error
   }
   return {
+    links: pgLinks(client),
     directory: pgDirectory(client),
     async read(tenant) {
       const [row] = await db.execute(sql`SELECT body FROM ob_workspaces WHERE tenant=${tenant}`)

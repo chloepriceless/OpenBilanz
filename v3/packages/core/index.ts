@@ -1,3 +1,4 @@
+import { businessChange, businessIntact } from '../reporting/business.ts'
 import { salesChange } from '../invoices/sales.ts'
 import { updateJob } from '../invoices/jobs.ts'
 import { addQuote, convertQuote } from '../invoices/quotes.ts'
@@ -115,6 +116,17 @@ export function change(state: State, input: Action, actor: Actor) {
         }
         break
       }
+      case 'smallBusiness':
+      case 'allocate':
+      case 'movement':
+      case 'minimum':
+      case 'drive':
+      case 'cancelDrive':
+      case 'mailTemplate':
+      case 'ignoreHint':
+      case 'learnedBatch':
+        description = businessChange(s, a, actor.name, ref)
+        break
       case 'numbering':
       case 'quoteStatus':
       case 'dispatch':
@@ -184,6 +196,11 @@ export function change(state: State, input: Action, actor: Actor) {
         )
         if (a.id) {
           const old = get(s.articles, a.id)
+          if (s.business?.moves.some((m) => m.article === a.id))
+            check(
+              (old.measure ?? 'C62') === (a.payload.measure ?? 'C62') && old.sku === a.payload.sku,
+              'Einheit und Artikelnummer nach Lagerbewegungen nicht mehr ändern.'
+            )
           s.articles[s.articles.indexOf(old)] = { ...a.payload, id: old.id, archived: old.archived }
         } else s.articles.push({ ...a.payload, id: ref })
         description = (a.id ? 'Artikel geändert · ' : 'Artikel angelegt · ') + a.payload.name
@@ -451,6 +468,8 @@ export function change(state: State, input: Action, actor: Actor) {
       default:
         throw Error('Aktion nicht unterstützt')
     }
+  if (s.business && ['recordJob', 'removeJobItem', 'article', 'archiveArticle'].includes(a.type))
+    check(businessIntact(s), 'Artikel oder Leistung im Lager verwendet. Bestand und Zuordnung prüfen.')
   s.log.push({
     at,
     by: actor.name,

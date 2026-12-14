@@ -169,6 +169,7 @@ export function Integrations({
           <details>
             <summary>Weitere Abfragen ausprobieren</summary>
             {[
+              'Zeig mir mit get_dashboard Auftragsbestand, Umsatzrendite und ungeklärte EÜR-Zahlungen.',
               'Zeig mir mit get_tasks meine offenen Aufgaben und prüfe mit list_recurring die fälligen Serien.',
               'Nutze ask_finance für die Frage „Wie entwickelt sich unsere Liquidität?“',
               'Welche Belege kann ich laut suggest_documents direkt zuordnen?',

@@ -1,3 +1,4 @@
+import { business } from './business-browser.ts'
 import { sales } from './sales-browser.ts'
 import { unzipSync, strFromU8 } from 'fflate'
 import { chromium } from 'playwright'
@@ -88,6 +89,7 @@ try {
   const field = (name: string) => page.getByLabel(name, { exact: true })
   const title = (name: string) => page.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
   await title('Finanzübersicht')
+  await business(page)
   await click('KI-Assistent')
   await field('Finanzfrage').fill('Was fehlt für den Monatsabschluss im Februar?')
   await click('Auswerten')
@@ -523,6 +525,7 @@ try {
   } else {
     await page.goto(base + '/?server#token=' + token)
     await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    await business(page, true)
     await click('Abschluss')
     await page.locator('.periods button').last().click()
     await page.locator('.analysis-links button').filter({ hasText: 'Belegtreffer im Journal' }).click()

@@ -37,13 +37,19 @@ export function prepareLetter(s: State, a: Issue): Letter {
       !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref),
     'Rechnungsnummer bereits vergeben'
   )
-  linesFor(i, a.rate)
+  const rows = linesFor(i, a.rate)
+  if (s.business?.small)
+    check(
+      rows.every((l) => !l.rate),
+      '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
+    )
   if (a.giro)
     check(
       giroText(s.company, s.stationery.iban, a.number, i.cents),
       'Für den QR-Code eine gültige deutsche IBAN, einen Firmennamen bis 70 Zeichen und eine einzeilige Rechnungsnummer angeben.'
     )
   return {
+    small: s.business?.small || undefined,
     invoice: i.id,
     ...(a.giro ? { giro: true } : {}),
     number: a.number,

@@ -1,3 +1,4 @@
+import { carryBusiness } from '../reporting/business.ts'
 import { completed, billState } from '../invoices/jobs.ts'
 import { balance, lookup } from './index.ts'
 import { assetRegister } from './assets.ts'
@@ -138,6 +139,7 @@ export function nextYear(s: State, by: string) {
       carried: { date: a.date, debit: a.account, cents: a.cost },
     })
   }
+  carryBusiness(s, n)
   n.log.push({
     at: new Date().toISOString(),
     by,

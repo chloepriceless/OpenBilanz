@@ -130,6 +130,11 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
       const result = await client.callTool({ name, arguments: {} })
       return JSON.parse((result.content as { text: string }[])[0].text)
     }
+    expect((await query('get_dashboard')).indicators).toMatchObject({
+      backlog: expect.any(Number),
+      travelCost: 0,
+      provisionalIncome: { net: expect.any(Number) },
+    })
     const offers = await query('list_quotes')
     expect(offers[0]).toMatchObject({ number: 'AN-1', status: 'Versendet', gross: 11900 })
     expect(JSON.stringify(offers)).not.toMatch(/Geheim|Privatweg|1234|Vertraulich/)

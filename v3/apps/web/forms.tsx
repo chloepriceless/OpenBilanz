@@ -105,7 +105,7 @@ export function Form({
           })
           break
         case 'Rechnung': {
-          const result = parseLines(lines, chosen?.discount, f.direction !== 'in')
+          const result = parseLines(lines, chosen?.discount, f.direction !== 'in', s.business?.small)
           check(
             !lines.length || result,
             'Bitte Platzhalter ersetzen und alle Positionen und Mengen prüfen.'

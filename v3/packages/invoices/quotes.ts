@@ -11,6 +11,11 @@ export function addQuote(s: State, q: Extract<Action, { type: 'quote' }>['payloa
     !s.quotes.some((x) => x.number.toLowerCase() === q.number.toLowerCase()),
     'Angebotsnummer bereits vergeben.'
   )
+  if (s.business?.small)
+    check(
+      q.lines.every((l) => !l.rate),
+      '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
+    )
   check(!q.costs || q.costs.length === q.lines.length, 'Kosten je Position prüfen.')
   check(totals(q.lines), 'Positionen und Platzhalter prüfen.')
   check(
@@ -20,7 +25,12 @@ export function addQuote(s: State, q: Extract<Action, { type: 'quote' }>['payloa
       ),
     'Kundenkontakt prüfen.'
   )
-  s.quotes.push({ ...q, id: key, paper: structuredClone(s.stationery) })
+  s.quotes.push({
+    ...q,
+    small: s.business?.small || undefined,
+    id: key,
+    paper: structuredClone(s.stationery),
+  })
 }
 export function convertQuote(
   s: State,

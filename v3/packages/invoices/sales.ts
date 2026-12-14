@@ -105,6 +105,11 @@ export function preparePaper(s: State, j: Job, p: Dispatch): Paper {
     'Dokumentnummer bereits vergeben.'
   )
   const lines = dispatchLines(s, j, p)
+  if (s.business?.small && p.kind !== 'delivery')
+    check(
+      lines.every((l) => !l.rate),
+      '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
+    )
   check(
     lines.length && lines.length <= 100 && (p.kind === 'delivery' || totals(lines)),
     'Zwischen 1 und 100 passende Positionen erforderlich.'
@@ -119,6 +124,7 @@ export function preparePaper(s: State, j: Job, p: Dispatch): Paper {
     subject,
     company: s.company,
     customer: j.customer,
+    small: (p.kind === 'confirmation' && s.business?.small) || undefined,
     paper: structuredClone(s.stationery),
     lines: structuredClone(lines),
   }

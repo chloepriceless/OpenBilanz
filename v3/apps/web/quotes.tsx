@@ -49,7 +49,7 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
           wait(true)
           warn('')
           try {
-            const result = parseLines(lines, c?.discount)
+            const result = parseLines(lines, c?.discount, true, s.business?.small)
             check(result, 'Bitte alle Positionen ausfüllen und Platzhalter ersetzen.')
             if (convert && source)
               await save({ type: 'convertQuote', id: source.id, due: f.due, lines: result.items })

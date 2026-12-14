@@ -70,6 +70,22 @@ export async function advisorZip(
       JSON.stringify(evidence(s, seal))
     )
   if (options.datev) {
+    const lines = new Map<number, number>()
+    files['DATEV-Zuordnung.csv'] = table(
+      'Stapel;Buchungsnummer im Stapel;Journal-ID;Beleg-ID;Storno von',
+      entries.map((e) => {
+        const m = monthOf(e.date),
+          index = (lines.get(m) ?? 0) + 1
+        lines.set(m, index)
+        return [
+          'EXTF_' + period(s.year, m) + '.csv',
+          String(index),
+          e.id,
+          e.document ?? '',
+          e.reversalOf ?? '',
+        ]
+      })
+    )
     for (const m of new Set(entries.map((e) => monthOf(e.date))))
       files['EXTF_' + period(s.year, m) + '.csv'] = strToU8(
         datevBatch(s, m, options.datev.advisor, options.datev.client)

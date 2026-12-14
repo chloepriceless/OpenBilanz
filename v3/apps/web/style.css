@@ -2209,3 +2209,67 @@ th:last-child {
 .contact-preview input:disabled + span {
   color: var(--muted);
 }
+
+.business fieldset,
+.business .stack,
+.business form,
+.business label,
+.business .tools {
+  min-width: 0;
+}
+.business .segments {
+  flex-wrap: wrap;
+}
+.business .segments button {
+  white-space: nowrap;
+  padding-inline: 12px;
+}
+.business strong,
+.business small {
+  display: block;
+}
+.business .stock-row {
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+.business .stock-row[aria-pressed='true'] {
+  border-color: var(--green);
+  background: var(--pale);
+}
+.business summary {
+  cursor: pointer;
+  padding: 7px 0;
+}
+.business textarea {
+  min-width: 0;
+  max-width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--paper);
+}
+.portal-shell {
+  max-width: 640px;
+  margin: 10vh auto;
+  padding: 16px;
+}
+@media (max-width: 680px) {
+  .business .pair {
+    grid-template-columns: 1fr;
+  }
+  .business .job-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .business .tools > * {
+    max-width: 100%;
+  }
+}
+.business .feedback {
+  position: sticky;
+  bottom: 15px;
+  box-shadow: 0 6px 25px #18253225;
+  z-index: 2;
+}

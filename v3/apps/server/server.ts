@@ -1,3 +1,6 @@
+import { services } from './services.ts'
+import type { Links } from '../../packages/database/links.ts'
+import { serviceInput } from '../../packages/sdk/services.ts'
 import { drivingRoute, routeRequest } from './routes.ts'
 import { managed, team, modifyTeam } from './team.ts'
 import { teamAction } from '../../packages/permissions/team.ts'
@@ -24,7 +27,11 @@ const tenantHeader = {
   schema: { type: 'string' },
 }
 const body = z.strictObject({ revision: z.int().nonnegative(), action, tenant: key.optional() })
-export async function createServer(db: Store & { directory?: Directory }, accounts: Users, web = true) {
+export async function createServer(
+  db: Store & { directory?: Directory; links?: Links },
+  accounts: Users,
+  web = true
+) {
   const auth = users.parse(accounts)
   check(new Set(auth.map((a) => a.token)).size === auth.length, 'Doppelte Zugangsschlüssel')
   const app = Fastify({ bodyLimit: 9_000_000 })
@@ -62,6 +69,36 @@ export async function createServer(db: Store & { directory?: Directory }, accoun
         .code(400)
         .send({ error: 'Eingabedaten prüfen', fields: error.issues.map((i) => i.path.join('.')) })
     return reply.code(400).send({ error: 'Anfrage nicht verarbeitet' })
+  })
+  const integration = services(db)
+  if (integration.minutes) {
+    let timer: ReturnType<typeof setInterval>
+    app.addHook('onReady', async () => {
+      timer = setInterval(() => {
+        void integration.inbox().catch(() => app.log.warn('IMAP-Abruf fehlgeschlagen'))
+      }, integration.minutes * 60000)
+      timer.unref()
+    })
+    app.addHook('onClose', async () => {
+      clearInterval(timer)
+    })
+  }
+  app.post('/exchange', { bodyLimit: 1024 }, async (req, reply) => {
+    const token = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1]
+    if (token)
+      try {
+        const data = await integration.exchange(token, req.body)
+        if (data.data)
+          return reply
+            .type(data.zip ? 'application/zip' : 'application/pdf')
+            .header(
+              'Content-Disposition',
+              data.zip ? 'attachment; filename="Kanzlei.zip"' : 'attachment; filename="Dokument.pdf"'
+            )
+            .send(data.data)
+        return data.info
+      } catch {}
+    return reply.code(403).send({ error: 'Freigabe ungültig, geändert oder abgelaufen.' })
   })
   if (external)
     app.get('/.well-known/oauth-protected-resource/mcp', async () => ({
@@ -117,6 +154,19 @@ export async function createServer(db: Store & { directory?: Directory }, accoun
           responses: {
             200: { description: 'Erklärung durch das konfigurierte Modell' },
             403: { description: 'Kein Modell freigegeben' },
+          },
+        },
+      },
+      '/api/services': {
+        parameters: [tenantHeader],
+        post: {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: z.toJSONSchema(serviceInput) } },
+          },
+          responses: {
+            200: { description: 'Dienste und Freigaben' },
+            403: { description: 'Nur für Inhaber' },
           },
         },
       },
@@ -194,6 +244,21 @@ export async function createServer(db: Store & { directory?: Directory }, accoun
       const actor = tenant === undefined ? access[0] : access.find((a) => a.tenant === tenant)
       if (!actor) return reply.code(403).send({ error: 'Zugang verweigert' })
       const { route } = req.params as { route: string }
+      if (route === 'services' && req.method === 'POST') {
+        const data = serviceInput.parse(req.body)
+        if (actor.role !== 'owner' || data.tenant !== actor.tenant)
+          return reply.code(403).send({ error: 'Nur für Inhaber der Firma' })
+        try {
+          return await integration.owner(actor, data)
+        } catch {
+          return reply.code(409).send({
+            error:
+              data.request.type === 'send'
+                ? 'Versand unbestätigt. Vor erneutem Versand Postausgang und Protokoll prüfen.'
+                : 'Vorgang fehlgeschlagen. Daten aktualisieren und Einrichtung, Zeitraum und Dokument prüfen.',
+          })
+        }
+      }
       if (route === 'team') {
         if (!db.directory || actor.role !== 'owner' || !(await db.read(actor.tenant)))
           return reply.code(403).send({ error: 'Nur für Inhaber' })

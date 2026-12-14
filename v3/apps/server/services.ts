@@ -1,0 +1,233 @@
+import { randomBytes, createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { z } from 'zod'
+import { execute, type Store } from '../../packages/core/index.ts'
+import { check, id, type State } from '../../packages/core/schema.ts'
+import type { Links } from '../../packages/database/links.ts'
+import type { Actor } from '../../packages/permissions/index.ts'
+import { advisorZip, selection } from '../../packages/reporting/advisor.ts'
+import { makePDF, quotePDF } from '../../packages/invoices/pdf.ts'
+import {
+  papers,
+  serviceInput,
+  type PortalView,
+  type Scope,
+  type Result,
+} from '../../packages/sdk/services.ts'
+import { incoming, outgoing, qontoRows } from './connectors.ts'
+
+const digest = (s: string) => createHash('sha256').update(s).digest('hex')
+const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' })
+const fonts = () =>
+  Promise.all(
+    ['regular', 'bold'].map((k) =>
+      readFile(new URL('../web/dist/fonts/' + k + '.ttf', import.meta.url)).catch(() =>
+        readFile(
+          new URL(
+            '../web/fonts/LiberationSans-' + (k === 'regular' ? 'Regular' : 'Bold') + '.ttf',
+            import.meta.url
+          )
+        )
+      )
+    )
+  )
+const portalAction = z.union([
+  z.strictObject({ type: z.enum(['view', 'download']) }),
+  z.strictObject({
+    type: z.literal('decision'),
+    name: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100)
+      .regex(/^[^\r\n]+$/),
+    status: z.enum(['Angenommen', 'Abgelehnt']),
+  }),
+])
+function document(s: State, p: Scope) {
+  const sign = (payload: unknown) => digest(JSON.stringify([s.company, s.year, payload]))
+  if (p.kind === 'advisor') {
+    const period = selection(s, p.month)
+    return {
+      title: 'Kanzlei · ' + period.scope + (p.attachments ? ' · inkl. Belege' : ''),
+      signature: sign([period.entries, period.seals]),
+      file: () => advisorZip(s, p.month, { datev: p, attachments: p.attachments }),
+    }
+  }
+  if (p.kind === 'quote') {
+    const q = s.quotes.find((q) => q.id === p.id)
+    check(q?.paper, 'Kein gesichertes Briefpapier')
+    const { history, invoice, ...saved } = q
+    const status = history?.at(-1)?.status ?? 'Offen'
+    const day = clock.format(new Date())
+    const decision =
+      !invoice &&
+      !s.jobs.some((j) => j.quoteId === p.id) &&
+      q.date <= day &&
+      day <= q.validUntil &&
+      ['Offen', 'Versendet'].includes(status)
+    return {
+      title: 'Angebot ' + q.number,
+      signature: sign(saved),
+      decision,
+      status,
+      until: q.validUntil,
+      file: async () => quotePDF(q, s, await fonts()),
+    }
+  }
+  const i = s.invoices.find((i) => i.id === p.id),
+    l = s.letters.find((l) => l.invoice === p.id)
+  check(i?.direction === 'out' && l, 'Ausgestellte Rechnung fehlt')
+  return {
+    title: 'Rechnung ' + l.number,
+    signature: sign([l, i.description, i.lines, i.cents, i.due]),
+    file: async () => makePDF(i, l, await fonts()),
+  }
+}
+const transports = { incoming, outgoing, qontoRows }
+export function services(
+  db: Store & { links?: Links },
+  env: NodeJS.ProcessEnv = process.env,
+  io = transports
+) {
+  const tenant = env.OB_CONNECT_TENANT
+  const imap = !!(tenant && env.OB_IMAP_HOST && env.OB_IMAP_USER && env.OB_IMAP_PASS)
+  const smtp = !!(
+    tenant &&
+    env.OB_SMTP_HOST &&
+    env.OB_SMTP_USER &&
+    env.OB_SMTP_PASS &&
+    z.email().safeParse(env.OB_SMTP_FROM).success &&
+    ['465', '587'].includes(env.OB_SMTP_PORT || '465')
+  )
+  const bank = !!(tenant && env.OB_QONTO_ACCOUNT && env.OB_QONTO_TOKEN)
+  const interval = Number(env.OB_MAIL_INTERVAL)
+  const minutes = imap && Number.isInteger(interval) && interval >= 5 && interval <= 1440 ? interval : 0
+  let running = false
+  async function inbox(revision?: number) {
+    check(tenant && imap && !running, 'Postfach nicht bereit')
+    running = true
+    try {
+      const s = await db.read(tenant)
+      check(s && (revision === undefined || revision === s.revision), 'Stand prüfen')
+      const payload = await io.incoming(env, s)
+      if (payload.length)
+        await execute(db, { name: 'IMAP', tenant, role: 'approve' }, s.revision, {
+          type: 'documents',
+          payload,
+        })
+      return { message: payload.length + ' neue Belege übernommen.' }
+    } finally {
+      running = false
+    }
+  }
+  async function owner(actor: Actor, input: unknown): Promise<Result> {
+    const data = serviceInput.parse(input),
+      r = data.request
+    check(actor.role === 'owner' && data.tenant === actor.tenant, 'Keine Berechtigung')
+    const s = await db.read(actor.tenant)
+    check(s, 'Firma prüfen')
+    const enabled = actor.tenant === tenant
+    if (r.type === 'status') {
+      const grants = await db.links?.list(actor.tenant)
+      return {
+        links: grants?.map(({ id, title, expires }) => ({ id, title, expires })),
+        bank: enabled && bank,
+        imap: enabled && imap,
+        smtp: enabled && smtp,
+        minutes: enabled ? minutes : 0,
+      }
+    }
+    if (r.type === 'revoke') {
+      check(await db.links?.revoke(actor.tenant, r.id), 'Freigabe fehlt')
+      return { message: 'Zugang widerrufen.' }
+    }
+    check(s.revision === data.revision, 'Stand prüfen')
+    if (r.type === 'share') {
+      check(db.links, 'Freigaben fehlen')
+      const { title, signature, file } = document(s, r.scope)
+      await file()
+      const token = randomBytes(32).toString('base64url')
+      await db.links.add(
+        {
+          id: id(),
+          tenant: actor.tenant,
+          title,
+          signature,
+          scope: r.scope,
+          expires: new Date(Date.now() + r.days * 86400000).toISOString(),
+        },
+        digest(token)
+      )
+      return { token }
+    }
+    check(enabled, 'Anbindung fehlt')
+    if (r.type === 'mailbox') return inbox(s.revision)
+    if (r.type === 'bank') {
+      check(bank && !s.closed.includes(r.month), 'Verbindung und Monat prüfen')
+      const payload = await io.qontoRows(s, r.month, env.OB_QONTO_ACCOUNT!, env.OB_QONTO_TOKEN!)
+      if (payload.length) await execute(db, actor, s.revision, { type: 'bank', payload })
+      return {
+        message: payload.length
+          ? payload.length + ' Umsätze im Posteingang zur Prüfung.'
+          : 'Keine neuen Umsätze.',
+      }
+    }
+    const preview = papers(s).find((p) => p.scope.kind === r.paper.kind && p.scope.id === r.paper.id)
+    check(smtp && preview?.email === r.email, 'Empfänger prüfen')
+    const bytes = await document(s, r.paper).file()
+    // Reserve this revision before SMTP so a double click cannot send twice.
+    const record = async (state: State, result: string) => {
+      const next = structuredClone(state)
+      next.log.push({
+        at: new Date().toISOString(),
+        by: actor.name,
+        ref: r.paper.id,
+        revision: ++next.revision,
+        action: 'E-Mail · ' + preview.title + ' · ' + r.email + ' · ' + result,
+      })
+      await db.save(actor.tenant, state.revision, next)
+    }
+    await record(s, 'angefordert')
+    let outcome = 'SMTP-Status unklar'
+    try {
+      await io.outgoing(env, r.email, preview.subject, preview.body, bytes)
+      outcome = 'an Mailserver übergeben'
+    } finally {
+      const latest = await db.read(actor.tenant)
+      if (latest) await record(latest, outcome).catch(() => undefined)
+    }
+    return { message: 'PDF an den Mailserver übergeben.' }
+  }
+  async function exchange(token: string, input: unknown) {
+    const r = portalAction.parse(input)
+    const g = await db.links?.find(digest(token))
+    check(g && Date.parse(g.expires) > Date.now(), 'Freigabe fehlt')
+    const s = await db.read(g.tenant)
+    check(s, 'Firma fehlt')
+    const d = document(s, g.scope)
+    check(d.signature === g.signature, 'Stand geändert')
+    const info: PortalView = {
+      company: s.company,
+      expires: g.expires,
+      title: g.title,
+      advisor: g.scope.kind === 'advisor',
+      decision: d.decision,
+      status: d.status,
+      until: d.until,
+    }
+    if (r.type === 'download') return { data: Buffer.from(await d.file()), zip: info.advisor }
+    if (r.type === 'decision') {
+      check(d.decision && g.scope.kind === 'quote', 'Angebot nicht offen')
+      await execute(db, { name: 'Kundenportal', tenant: g.tenant, role: 'approve' }, s.revision, {
+        type: 'quoteStatus',
+        id: g.scope.id,
+        payload: { status: r.status, date: clock.format(new Date()), note: 'Kundenportal · ' + r.name },
+      })
+      info.decision = false
+      info.status = r.status
+    }
+    return { info }
+  }
+  return { owner, exchange, inbox, minutes }
+}
