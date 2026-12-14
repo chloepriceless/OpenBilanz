@@ -1,3 +1,4 @@
+import { testMail } from './intake-browser.ts'
 import { nativeStatements } from './statements-browser.ts'
 import { receiptBytes } from './receipt.ts'
 import { business } from './business-browser.ts'
@@ -85,6 +86,7 @@ try {
     console.error(e.message)
   })
   const url = process.env.PREVIEW || base + '/'
+  await testMail(browser, url)
   await page.goto(url)
   const click = async (name: string) => page.getByRole('button', { name, exact: true }).first().click()
   const field = (name: string) => page.getByLabel(name, { exact: true })

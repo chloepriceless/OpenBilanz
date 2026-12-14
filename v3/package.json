@@ -12,6 +12,7 @@
     "dev": "vite apps/web",
     "start": "tsx apps/server/index.ts",
     "mcp": "tsx apps/mcp/index.ts",
+    "intake": "tsx apps/intake/index.ts",
     "test": "vitest run",
     "desktop": "pnpm --filter @openbilanz/desktop exec electron main.cjs",
     "browser": "tsx tests/browser.ts",

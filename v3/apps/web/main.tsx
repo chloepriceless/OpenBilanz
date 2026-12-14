@@ -128,6 +128,13 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     setPanel('')
     setNative(true)
   }
+  const [pendingReceipts, setPendingReceipts] = useState(0)
+  useEffect(() => {
+    if (!vault?.intake) return
+    const update = (e: Event) => setPendingReceipts((e as CustomEvent<number>).detail)
+    window.addEventListener('ob-inbox', update)
+    return () => window.removeEventListener('ob-inbox', update)
+  }, [vault])
   const [changed, markChanged] = useState(false)
   useEffect(() => {
     if (!vault) return
@@ -429,6 +436,11 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
       <button title={name} onClick={() => go(name)} aria-current={page === name ? 'page' : undefined}>
         <Icon />
         <span>{name}</span>
+        {name === 'Belege' && pendingReceipts > 0 && (
+          <em aria-hidden="true" title="Ungeprüfte Zustellungen">
+            {pendingReceipts}
+          </em>
+        )}
         {name === 'Posteingang' && s.drafts.length > 0 && <em>{s.drafts.length}</em>}
       </button>
     </React.Fragment>
@@ -693,7 +705,9 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             />
           ) : page === 'Belege' ? (
             <Archive
-              key={focusedDoc ?? 'archive'}
+              key={scope}
+              save={save}
+              intake={vault?.intake}
               month={filters.month}
               focus={focusedDoc}
               target={s.entries.find(

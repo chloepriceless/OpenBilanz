@@ -24,6 +24,7 @@ export const serviceInput = z.strictObject({
     z.strictObject({ type: z.literal('revoke'), id: key }),
     z.strictObject({ type: z.literal('bank'), month }),
     z.strictObject({ type: z.literal('mailbox') }),
+    z.strictObject({ type: z.literal('paperless') }),
     z.strictObject({
       type: z.literal('send'),
       paper,
@@ -42,6 +43,8 @@ export type Result = {
   bank?: boolean
   smtp?: boolean
   imap?: boolean
+  historical?: boolean
+  paperless?: boolean
   minutes?: number
 }
 export type PortalView = {

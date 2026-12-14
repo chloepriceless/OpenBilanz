@@ -126,6 +126,7 @@ export const scenario = z.strictObject({
   reserve: planAmount,
 })
 export const invoice = z.strictObject({
+  receipt: key.optional(),
   contactId: key.optional(),
   number: label.max(60).optional(),
   lines: z.array(invoiceLine).min(1).max(100).optional(),
@@ -309,6 +310,25 @@ export const other = z
 import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex } from '@noble/hashes/utils'
 
+export function invoiceXML(bytes: Uint8Array) {
+  if (bytes.length > 1000000) return false
+  try {
+    const xml = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    let start = xml.trimStart().replace(/^<\?xml\s+[^?]*\?>\s*/, '')
+    while (start.startsWith('<!--')) {
+      const end = start.indexOf('-->')
+      if (end < 0) return false
+      start = start.slice(end + 3).trimStart()
+    }
+    return (
+      /^<(?:[\w.-]+:)?(?:Invoice|CrossIndustryInvoice|CreditNote)(?:\s|>)/.test(start) &&
+      !/<!DOCTYPE|<!ENTITY|<\?xml-stylesheet|<(?:[\w.-]+:)?(?:script|iframe|html|svg)\b/i.test(xml)
+    )
+  } catch {
+    return false
+  }
+}
+
 export function validOriginal(doc: { base64: string; mime: string; hash: string }) {
   try {
     const binary = atob(doc.base64)
@@ -319,9 +339,10 @@ export function validOriginal(doc: { base64: string; mime: string; hash: string 
         : doc.mime === 'image/png'
           ? '\x89PNG\r\n\x1a\n'
           : '\xff\xd8\xff'
-    if (!binary.startsWith(prefix)) return false
+    if (doc.mime !== 'application/xml' && !binary.startsWith(prefix)) return false
     const bytes = new Uint8Array(binary.length)
     for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
+    if (doc.mime === 'application/xml' && !invoiceXML(bytes)) return false
     return bytesToHex(sha256(bytes)) === doc.hash
   } catch {
     return false
@@ -331,7 +352,15 @@ export const attachment = z
   .strictObject({
     name: label,
     hash: z.string().regex(/^[0-9a-f]{64}$/),
-    mime: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+    mime: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'application/xml']),
+    source: z
+      .strictObject({
+        via: z.enum(['IMAP', 'EML', 'Paperless-ngx', 'Datei']),
+        sender: z.string().max(254).optional(),
+        subject: z.string().max(250).optional(),
+        paperlessId: z.int().positive().optional(),
+      })
+      .optional(),
     base64: z
       .string()
       .max(7000000)
@@ -705,7 +734,7 @@ const snapshot = z.strictObject({
       plan.extend({
         ...record,
         paused: z.boolean(),
-        template: invoice.omit({ number: true, due: true, direction: true }),
+        template: invoice.omit({ number: true, due: true, direction: true, receipt: true }),
       })
     )
     .default([]),

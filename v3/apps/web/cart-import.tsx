@@ -51,7 +51,7 @@ export function CartImport({
   const paid = outgoing
     ? s.invoices.filter((i) => i.direction === 'in' && i.paidBy && i.lines?.length)
     : []
-  const docs = s.documents.filter((d) => d.mime === 'application/pdf')
+  const docs = s.documents.filter((d) => d.mime === 'application/pdf' || d.mime === 'application/xml')
   const [source, choose] = useState('')
   async function read(key: string, file?: File) {
     set(undefined)
@@ -72,7 +72,7 @@ export function CartImport({
       const bytes = doc
         ? Uint8Array.from(atob(doc.base64), (c) => c.charCodeAt(0))
         : new Uint8Array(await file!.arrayBuffer())
-      if (doc || new TextDecoder().decode(bytes.slice(0, 5)) === '%PDF-') {
+      if (doc?.mime === 'application/pdf' || new TextDecoder().decode(bytes.slice(0, 5)) === '%PDF-') {
         const { invoiceData } = await import('../../packages/documents/pdf.ts')
         const result = await invoiceData(bytes)
         if (typeof result !== 'string') {
@@ -193,7 +193,7 @@ export function CartImport({
               </optgroup>
             )}
             {!!docs.length && (
-              <optgroup label="PDF aus dem Belegarchiv">
+              <optgroup label="PDF und XML aus dem Belegarchiv">
                 {docs.map((d) => (
                   <option key={d.id} value={'pdf-' + d.id}>
                     {d.name}

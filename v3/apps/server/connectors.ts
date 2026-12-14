@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto'
+import { readMail } from '../../packages/documents/incoming.ts'
 import { ImapFlow } from 'imapflow'
-import PostalMime from 'postal-mime'
 import nodemailer from 'nodemailer'
 import { z } from 'zod'
 import { check, bankRow, attachment, type State } from '../../packages/core/schema.ts'
@@ -87,38 +86,7 @@ export function permittedSenders(env: NodeJS.ProcessEnv) {
     .filter((s) => z.email().safeParse(s).success)
 }
 export async function attachments(data: Buffer, senders?: string[]) {
-  const mail = await PostalMime.parse(data)
-  if (senders && !senders.includes(mail.from?.address?.trim().toLowerCase() ?? '')) return []
-  return mail.attachments.flatMap((a) => {
-    if (a.disposition !== 'attachment' || typeof a.content === 'string') return []
-    const bytes = Buffer.from(new Uint8Array(a.content))
-    if (bytes.length > 5_000_000 || bytes.length < 8) return []
-    const magic = bytes.subarray(0, 8).toString('hex')
-    const ext = magic.startsWith('255044462d')
-      ? 'pdf'
-      : magic.startsWith('ffd8ff')
-        ? 'jpg'
-        : magic === '89504e470d0a1a0a'
-          ? 'png'
-          : null
-    if (!ext) return []
-    const name =
-      (a.filename || 'Beleg')
-        .split(/[\\/]/)
-        .pop()!
-        .replace(/\.[^.]+$/, '')
-        .replace(/[^\p{L}\d _.-]/gu, '_')
-        .slice(0, 100) || 'Beleg'
-    return [
-      attachment.parse({
-        name: name + '.' + ext,
-        hash: createHash('sha256').update(bytes).digest('hex'),
-        mime: ext === 'pdf' ? 'application/pdf' : ext === 'jpg' ? 'image/jpeg' : 'image/png',
-        base64: bytes.toString('base64'),
-        text: '',
-      }),
-    ]
-  })
+  return (await readMail(data, 'IMAP', senders)).documents
 }
 export async function incoming(env: NodeJS.ProcessEnv, s: State) {
   const client = new ImapFlow({

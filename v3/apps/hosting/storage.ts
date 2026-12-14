@@ -1,3 +1,4 @@
+import type { Delivery } from '../../packages/vault/intake.ts'
 import type { Signup } from './signup.ts'
 import { createCipheriv, createDecipheriv, randomBytes, createHash } from 'node:crypto'
 import { DatabaseSync, backup } from 'node:sqlite'
@@ -20,6 +21,7 @@ export type Org = {
   plan: Plan
   users: Account[]
   files: Pointer[]
+  receivers?: { box: string; channel: string; generation: string; verifier?: string }[]
   tickets: Ticket[]
   suggestions?: import('../../packages/vault/types.ts').Suggestion[]
   request?: import('../../packages/vault/types.ts').TierRequest
@@ -51,6 +53,9 @@ export class Storage {
       'PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS orgs(domain TEXT PRIMARY KEY, body BLOB NOT NULL); CREATE TABLE IF NOT EXISTS snapshots(domain TEXT REFERENCES orgs(domain) ON DELETE CASCADE,box TEXT,seq INTEGER,body BLOB NOT NULL, PRIMARY KEY(domain,box,seq))'
     )
     this.db.exec(`
+      CREATE TABLE IF NOT EXISTS deliveries(
+        domain TEXT REFERENCES orgs(domain) ON DELETE CASCADE,
+        channel TEXT, id TEXT, created INTEGER, body BLOB NOT NULL, PRIMARY KEY(domain,channel,id));
       CREATE TABLE IF NOT EXISTS signups(digest TEXT PRIMARY KEY,id TEXT UNIQUE NOT NULL, expires INTEGER NOT NULL,body BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS objects(
         domain TEXT REFERENCES orgs(domain) ON DELETE CASCADE,
@@ -112,6 +117,12 @@ export class Storage {
           throw Error('Belegspeicher beschädigt.')
       }
       const org = this.get(domain)!
+      for (const r of org.receivers ?? [])
+        for (const { id } of this.pending(domain, r.channel)) {
+          const packet = this.delivery(domain, r.channel, id)
+          if (packet?.id !== id || packet.channel !== r.channel)
+            throw Error('Rechnungseingang beschädigt.')
+        }
       let count = 0
       for (const h of org.files) {
         let expected = h.digest
@@ -189,13 +200,53 @@ export class Storage {
   remove(domain: string) {
     this.db.prepare('DELETE FROM orgs WHERE domain=?').run(domain)
   }
-  bytes(domain: string) {
+  pending(domain: string, channel: string) {
+    return this.db
+      .prepare('SELECT id,created FROM deliveries WHERE domain=? AND channel=? ORDER BY created,id')
+      .all(domain, channel) as { id: string; created: number }[]
+  }
+  enqueue(domain: string, item: Delivery) {
+    const { channel, id } = item
+    this.db
+      .prepare('INSERT INTO deliveries VALUES(?,?,?,?,?)')
+      .run(
+        domain,
+        channel,
+        id,
+        Date.now(),
+        this.encrypt([domain, 'inbox', channel, id].join('/'), item)
+      )
+  }
+  delivery(domain: string, channel: string, id: string): Delivery | undefined {
+    return this.decrypt(
+      [domain, 'inbox', channel, id].join('/'),
+      this.db
+        .prepare('SELECT body FROM deliveries WHERE domain=? AND channel=? AND id=?')
+        .get(domain, channel, id)
+    )
+  }
+  removeDelivery(domain: string, channel: string, id: string) {
+    this.db
+      .prepare('DELETE FROM deliveries WHERE domain=? AND channel=? AND id=?')
+      .run(domain, channel, id)
+  }
+  inboxBytes(domain: string) {
     return Number(
       this.db
-        .prepare(
-          'SELECT (SELECT coalesce(sum(length(body)),0) FROM snapshots WHERE domain=?)+(SELECT coalesce(sum(length(body)),0) FROM objects WHERE domain=?) AS size'
-        )
-        .get(domain, domain)?.size
+        .prepare('SELECT coalesce(sum(length(body)),0) AS size FROM deliveries WHERE domain=?')
+        .get(domain)?.size
+    )
+  }
+  bytes(domain: string) {
+    return (
+      this.inboxBytes(domain) +
+      Number(
+        this.db
+          .prepare(
+            'SELECT (SELECT coalesce(sum(length(body)),0) FROM snapshots WHERE domain=?)+(SELECT coalesce(sum(length(body)),0) FROM objects WHERE domain=?) AS size'
+          )
+          .get(domain, domain)?.size
+      )
     )
   }
   linked(domain: string, box: string, seq: number, id: string) {

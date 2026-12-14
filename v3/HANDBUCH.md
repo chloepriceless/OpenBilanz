@@ -210,6 +210,7 @@ Im Beispiel ergeben Material für 87,30 €, Arbeitszeit für 150 € und Anfahr
 
 - Journal mit Filtern, Sortierung, konfigurierbaren Spalten und CSV-Export. Einfache Eingabe für Bankbewegungen und Eingabe per Soll/Haben.
 - Bankimport in EUR als CSV, CAMT.053, MT940 oder IBKR Flex. Gleiche Referenzen oder identische Zeilen ohne Referenz werden beim Import zusammengefasst. Echte Mehrfachumsätze benötigen unterschiedliche Referenzen. Eine Kontierungsregel schlägt ein Konto vor.
+- **[Belege → Rechnungseingang](RECHNUNGSEINGANG.md)** übernimmt EML-Anhänge, PDF, JPEG, PNG und XML-Rechnungen bis 1 MB. Prüfe das Original und reiche den offenen Betrag als Verbindlichkeit ein. IMAP und ein vorhandenes Paperless-ngx lassen sich unabhängig voneinander anbinden.
 - Belege als PDF, JPEG oder PNG bis 5 MB je Datei. OCR für JPEG und PNG erfolgt im Browser. SHA-256, Zuordnung und Originaldatei werden mit dem Arbeitsbereich gespeichert.
 
 - **Automationen → Regel erstellen** verbindet Zahlungsrichtung, Text, Betragsgrenzen und Gegenkonto. Der Probelauf zeigt Treffer und Überschneidungen im gesamten Bankimport. Neue oder bearbeitete Regeln gehen zur Freigabe in den Posteingang. Berechtigte Personen können die Priorität ändern und Regeln pausieren. Regeln für eine bestimmte Zahlungsrichtung gelten ausschließlich für Bankumsätze. Bestehende Buchungen bleiben unverändert.
@@ -262,14 +263,14 @@ Im Beispiel ergeben Material für 87,30 €, Arbeitszeit für 150 € und Anfahr
 **Kanzlei → GoBD-Prüfungsexport → Prüfungspaket herunterladen** erstellt ein ZIP für eine Firma und ein Geschäftsjahr. Die Funktion steht der Inhaberrolle zur Verfügung. Die Monatsauswahl des Kanzleipakets und der monatliche Kanzleizugang bleiben davon unabhängig.
 
 1. Öffne das angeforderte Geschäftsjahr. Prüfe Buchungen ohne eigene Datei, offene Festschreibungen und im Einzelprofil die Zuordnungen der EÜR. Mit **Belege prüfen** kommst du ins Archiv.
-2. Verknüpfte Originaldateien aus Buchungen und Geschäftsfahrten sind automatisch enthalten. Weitere Dateien kannst du einzeln oder zusammen auswählen. Auch bei mehreren Buchungen wird ein Beleg nur einmal gespeichert.
+2. Verknüpfte Originaldateien aus Buchungen, freigegebenen Verbindlichkeiten und Geschäftsfahrten sind automatisch enthalten. Weitere Dateien kannst du einzeln oder zusammen auswählen. Auch bei mehreren Buchungen wird ein Beleg nur einmal gespeichert.
 3. Lade das ZIP herunter, entpacke es vollständig und öffne `Belegverzeichnis.html`. Klicke den Dateinamen neben einer Buchung an. Prüfe den Inhalt vor der Weitergabe. Das ZIP enthält personenbezogene Daten im Klartext, auch beim Export aus dem Tresor. Verwende einen geschützten Übertragungsweg.
 4. Für weitere Geschäftsjahre wiederhole die Schritte im jeweiligen Arbeitsbereich. Wenn nur ein Monat oder ein Teil der Daten angefordert wurde, gib kein ungeprüftes Jahrespaket weiter.
 
 | Bestandteil | Inhalt |
 | --- | --- |
-| `Belege/` und `Belege.csv` | Unveränderte PDFs, JPEGs und PNGs mit Originalname, Beleg-ID, relativem Pfad und SHA-256. Die generierten Dateinamen verhindern Kollisionen. |
-| `Rechnungskopien/` | Neu gerenderte PDFs aus dem gespeicherten Stand ausgestellter Rechnungen. Übermittelte Originale und externe E-Rechnungs-XML gesondert bereithalten. |
+| `Belege/` und `Belege.csv` | Unveränderte PDFs, JPEGs, PNGs und Rechnungs-XML mit Originalname, Beleg-ID, relativem Pfad und SHA-256. Die generierten Dateinamen verhindern Kollisionen. |
+| `Rechnungskopien/` | Neu gerenderte PDFs aus dem gespeicherten Stand ausgestellter Rechnungen. Nicht im Paket enthaltene Originale gesondert bereithalten. |
 | `index.xml` und `OpenBilanz.dtd` | Tabellenbeschreibung mit Feldtypen und Verknüpfungen nach dem GDPdU-Beschreibungsstandard. Die lokale DTD beschreibt das verwendete Teilprofil. Kein bestätigter IDEA-Import. |
 | CSV-Tabellen | Journal einschließlich Stornos, Kontensummen, zugeordnete Bankumsätze, Anlagen, geschäftliche Fahrten, Rechnungen, Positionen, Zahlungen und ein Protokollauszug mit direkt zuordenbaren Referenzen. Nur vorhandene Tabellen werden ausgegeben. |
 | `EUER.csv` und `EUERSummen.csv` | Im Einzelprofil die [EÜR-Arbeitsübersicht](#planung-und-eür) mit Einzelzuordnungen und Summen. Ungeklärte Fälle bleiben außerhalb des Ergebnisses. |
@@ -324,7 +325,7 @@ Für GmbH und UG öffnest du **Abschluss → E-Bilanz**. Bei einer übernommenen
 
 V3 deckt noch nicht alle bisherigen Funktionen ab. Grenzen bestehen beim Weiterbuchen abweichender Geschäftsjahre, bei steuerlichen Sonderfällen, DATEV-Import, integrierter Arelle-Prüfung und Anlagenabgängen. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
 
-Bankabruf, Postfach und E-Mail-Versand benötigen einen [eigens konfigurierten Server](BETRIEB.md#bank-und-e-mail). Der Qonto-Abruf erfolgt auf Anforderung. Für ein angebundenes Belegpostfach ist ein Abrufintervall möglich. Eine allgemeine Hintergrundsynchronisation gibt es nicht.
+Bankabruf und Versand erfordern einen [eigens konfigurierten Server](BETRIEB.md#bank-und-e-mail). Der Qonto-Abruf erfolgt auf Anforderung. Der [Rechnungseingang](RECHNUNGSEINGANG.md) unterstützt auch manuelle Importe direkt im Browser sowie einen lokalen Abrufdienst für gehostete Tresore.
 
 Eine unabhängige Sicherheitsprüfung, die fachliche Abnahme und Wiederherstellungstests unter realistischen Lasten stehen aus.
 

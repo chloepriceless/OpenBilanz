@@ -1,0 +1,15 @@
+services:
+  rechnungseingang:
+    build:
+      context: ..
+      dockerfile: docker/Intake.Dockerfile
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    env_file: ../.runtime/intake/.env
+    volumes:
+      - ../.runtime/intake:/config:ro
+      - fortschritt:/state
+volumes:
+  fortschritt:

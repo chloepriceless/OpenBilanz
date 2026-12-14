@@ -39,10 +39,12 @@ export default function Encrypted({
       }
       if (!ready.vault?.local)
         try {
-          const beat = await ready.login.call<{ seq?: number }>('heartbeat', {
+          const beat = await ready.login.call<{ seq?: number; pending?: number }>('heartbeat', {
             box: opened?.actor.tenant,
           })
           failed = false
+          if (alive && opened?.intake)
+            window.dispatchEvent(new CustomEvent('ob-inbox', { detail: beat.pending ?? 0 }))
           if (alive && opened && beat.seq !== undefined && beat.seq > opened.sequence())
             window.dispatchEvent(new Event('ob-vault-changed'))
         } catch (e) {

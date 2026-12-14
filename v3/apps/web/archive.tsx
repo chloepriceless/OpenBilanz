@@ -1,13 +1,16 @@
+import { IncomingInvoice, ReceiptInbox } from './intake.tsx'
 import { Preview } from './preview.tsx'
 import { ProofReview, ReceiptHint } from './pair-review.tsx'
 import { review } from '../../packages/automation/review.ts'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, useEffect } from 'react'
 import { FileText, Image as ImageIcon, Upload, ChevronRight } from 'lucide-react'
 import { Button, day, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Entry } from '../../packages/core/schema.ts'
 import { missing } from '../../packages/accounting/index.ts'
 import { catalog, findDocuments, suggestion } from '../../packages/documents/suggestions.ts'
 type Props = {
+  save: import('./forms.tsx').Save
+  intake?: import('../../packages/vault/intake.ts').Intake
   s: State
   approve: boolean
   canDraft: boolean
@@ -25,6 +28,7 @@ function Receipt({
   show,
   doIt,
   canDraft,
+  save,
   inspect,
   target,
   d,
@@ -72,7 +76,20 @@ function Receipt({
           )}
         </div>
       )}
+      {d.source && (
+        <small>
+          {[
+            d.source.via,
+            d.source.paperlessId && '#' + d.source.paperlessId,
+            d.source.sender,
+            d.source.subject,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </small>
+      )}
       <Preview d={d} />
+      {canDraft && !target && <IncomingInvoice s={s} d={d} save={save} />}
       {entries.map((e) => (
         <button key={e.id} className="listline" onClick={() => inspect(e)}>
           <FileText />
@@ -168,6 +185,14 @@ export function Archive(props: Props) {
     [state, filter] = useState(''),
     [format, restrict] = useState(''),
     [selected, select] = useState(focus)
+  useEffect(() => {
+    if (focus) {
+      select(focus)
+      query('')
+      filter('')
+      restrict('')
+    }
+  }, [focus])
   const rows = useMemo(() => catalog(s), [s])
   const matches = useMemo(() => review(s), [s])
   const results = findDocuments(rows, search, state, format)
@@ -221,10 +246,12 @@ export function Archive(props: Props) {
             <option value="">Alle Dateitypen</option>
             <option value="application/pdf">PDF</option>
             <option value="image/jpeg">JPEG</option>
+            <option value="application/xml">XML</option>
             <option value="image/png">PNG</option>
           </select>
         </div>
       </section>
+      {approve && !props.target && <ReceiptInbox s={s} save={props.save} intake={props.intake} />}
       {approve && !props.target && (
         <ProofReview
           key={JSON.stringify([s.revision, props.month, search, state, format])}
@@ -253,7 +280,11 @@ export function Archive(props: Props) {
                 }}
               >
                 <span className="ico">
-                  {d.mime === 'application/pdf' ? <FileText /> : <ImageIcon />}
+                  {d.mime === 'application/pdf' || d.mime === 'application/xml' ? (
+                    <FileText />
+                  ) : (
+                    <ImageIcon />
+                  )}
                 </span>
                 <span>
                   <b>{d.name}</b>

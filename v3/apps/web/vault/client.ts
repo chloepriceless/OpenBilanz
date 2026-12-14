@@ -1,3 +1,4 @@
+import { intake, type Intake } from '../../../packages/vault/intake.ts'
 import {
   startAuthentication,
   startRegistration,
@@ -165,6 +166,7 @@ export async function unlock(login: Login, manual: string, remember: boolean): P
   return { org, uid, owner, key, author: owner ? sk?.verifier : login.session.author }
 }
 export type Opened = {
+  intake?: Intake
   sequence: () => number
   initial: State
   actor: Actor
@@ -407,6 +409,7 @@ export class Vault {
       exit,
       lock,
       local: this.local,
+      intake: !this.local && owner ? intake(this.principal, p.box, this.call) : undefined,
       sequence: () => head.seq,
       load: async () => {
         const next = (await this.list()).files.find((f) => f.box === p.box)

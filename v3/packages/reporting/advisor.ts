@@ -69,7 +69,12 @@ export async function advisorZip(
     check(doc, 'Verknüpfter Beleg fehlt')
     let path = ''
     if (options.attachments) {
-      const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[doc.mime]
+      const ext = {
+        'application/pdf': 'pdf',
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'application/xml': 'xml',
+      }[doc.mime]
       path = 'Belege/' + (index.length + 1) + '.' + ext
       files[path] = await originalBytes(doc)
     }

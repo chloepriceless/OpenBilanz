@@ -109,6 +109,7 @@ export function Work({
                     {v.payload.direction === 'in' ? 'Verbindlichkeit' : 'Forderung'} ·{' '}
                     {day(v.payload.due)}
                   </p>
+                  {v.payload.receipt && <DocumentButton s={s} id={v.payload.receipt} />}
                   {d.slot && (
                     <small>
                       Serientermin {day(d.slot.date)} ·{' '}

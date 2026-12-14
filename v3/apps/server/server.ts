@@ -101,7 +101,7 @@ export async function createServer(
     let timer: ReturnType<typeof setInterval>
     app.addHook('onReady', async () => {
       timer = setInterval(() => {
-        void integration.inbox().catch(() => securityEvent('private', 'imap-failed', 500))
+        void integration.poll()
       }, integration.minutes * 60000)
       timer.unref()
     })

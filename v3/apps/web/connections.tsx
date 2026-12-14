@@ -142,7 +142,7 @@ export function Connections({ s, actor, client, save, refresh }: Props) {
     } catch (e) {
       fail(errorText(e))
     } finally {
-      if (['send', 'bank', 'mailbox'].includes(r.type)) await refresh()
+      if (['send', 'bank', 'mailbox', 'paperless'].includes(r.type)) await refresh()
       wait(false)
     }
   }
@@ -161,9 +161,9 @@ export function Connections({ s, actor, client, save, refresh }: Props) {
         <section>
           <h2>Server erforderlich</h2>
           <p>
-            Die Vorlage kannst du hier bearbeiten. Für Qonto, Belegeingang, PDF-Versand und zeitlich
-            begrenzte Links den OpenBilanz-Server öffnen und als Inhaber anmelden. Im lokalen Modus
-            bleiben die Daten auf diesem Gerät.
+            Die Vorlage kannst du hier bearbeiten. Den Rechnungseingang findest du unter Belege. Für
+            Qonto, direkten IMAP-Abruf, PDF-Versand und zeitlich begrenzte Links den OpenBilanz-Server
+            öffnen und als Inhaber anmelden. Im lokalen Modus bleiben die Daten auf diesem Gerät.
           </p>
         </section>
       )}
@@ -202,11 +202,27 @@ export function Connections({ s, actor, client, save, refresh }: Props) {
                   : 'nicht eingerichtet'}
               </b>
               <small>
-                PDF-, PNG- und JPEG-Anhänge der letzten 25 Nachrichten. Dubletten werden übersprungen.
+                PDF, XML, PNG und JPEG ·{' '}
+                {status?.historical ? 'ab gewähltem Startdatum' : 'letzte 25 Nachrichten'}. Dubletten
+                werden übersprungen.
               </small>
             </span>
             <Button disabled={busy || !status?.imap} onClick={() => perform({ type: 'mailbox' })}>
               Postfach abrufen
+            </Button>
+          </div>
+          <div className="row">
+            <span>
+              <b>Paperless-ngx · {status?.paperless ? 'verbunden' : 'optional'}</b>
+              <small>
+                Originale und OCR-Text mit dem konfigurierten Tag. Das Archiv bleibt unverändert.
+              </small>
+            </span>
+            <Button
+              disabled={busy || !status?.paperless}
+              onClick={() => perform({ type: 'paperless' })}
+            >
+              Paperless abrufen
             </Button>
           </div>
           <small>Die Zugangsdaten werden auf dem Server für diese Firma eingerichtet.</small>

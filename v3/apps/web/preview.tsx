@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { Download, Paperclip, ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button, Panel, download } from '../../packages/ui/index.tsx'
 import type { State } from '../../packages/core/schema.ts'
-type Doc = State['documents'][number]
+type Doc = Pick<State['documents'][number], 'base64' | 'name' | 'mime'>
 const bytes = (d: Doc) => Uint8Array.from(atob(d.base64), (c) => c.charCodeAt(0))
 export function Preview({ d }: { d: Doc }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -69,12 +69,16 @@ export function Preview({ d }: { d: Doc }) {
       ) : (
         <div className="preview-file" aria-label="Belegvorschau">
           <div style={{ width: zoom * 100 + '%' }} ref={ref}>
-            {!pdf && (
-              <img
-                alt={d.name}
-                onError={() => fail(true)}
-                src={'data:' + d.mime + ';base64,' + d.base64}
-              />
+            {d.mime === 'application/xml' ? (
+              <pre>{new TextDecoder().decode(bytes(d)).slice(0, 20000)}</pre>
+            ) : (
+              !pdf && (
+                <img
+                  alt={d.name}
+                  onError={() => fail(true)}
+                  src={'data:' + d.mime + ';base64,' + d.base64}
+                />
+              )
             )}
           </div>
         </div>

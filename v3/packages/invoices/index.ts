@@ -25,6 +25,14 @@ export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
       'Kontakt und Zahlungsrichtung prüfen'
     )
   }
+  if (i.receipt) {
+    check(i.direction === 'in' && s.documents.some((d) => d.id === i.receipt), 'Originalbeleg prüfen')
+    check(
+      !s.invoices.some((x) => x.receipt === i.receipt) &&
+        !s.drafts.some((d) => d.value.type === 'invoice' && d.value.payload.receipt === i.receipt),
+      'Beleg bereits einer Rechnung zugeordnet'
+    )
+  }
   const ref = reference(i)
   if (ref)
     check(

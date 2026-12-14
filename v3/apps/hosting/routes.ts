@@ -1,3 +1,4 @@
+import { manageInbox } from './intake.ts'
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { availableDomain, records } from './customer-dns.ts'
@@ -143,6 +144,13 @@ export function tenant(
   const own = () => requireThat(user.owner)
   const persist = () => db.save(org)
   switch (op) {
+    case 'inboxList':
+    case 'inboxSetup':
+    case 'inboxRead':
+    case 'inboxRemove':
+    case 'inboxStop':
+      own()
+      return manageInbox(db, org, op, args)
     case 'subscription':
       own()
       return { plan: org.plan, request: org.request }

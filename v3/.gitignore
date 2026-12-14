@@ -7,3 +7,6 @@ dist/
 playwright-report/
 test-results/
 dist-desktop/
+ziel.json
+quellen.json
+*.eml

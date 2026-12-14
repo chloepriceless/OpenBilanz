@@ -12,7 +12,12 @@ import { originalBytes, sha256 } from './advisor.ts'
 
 type Files = Record<string, Uint8Array>
 const fileNo = (i: number) => String(i + 1).padStart(6, '0')
-const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }
+const ext = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'application/xml': 'xml',
+}
 const link = (path: string, title: string) => `<a href="${path}">${esc(title)}</a>`
 const yes = (value: boolean) => (value ? 'ja' : 'nein')
 
@@ -37,6 +42,19 @@ function register(
 <p>${a.rows.length} Buchungen · ${a.documents.length} Originaldateien · ${copies.size} Rechnungskopien</p>
 <p>${a.missing.length} Buchungen ohne eigene Belegdatei (ohne Stornos) · ${a.unlocked} nicht festgeschrieben. ${link('Hinweise.txt', 'Hinweise zum Umfang')}</p>
 <h2>Buchungen</h2><table><thead><tr><th>Datum</th><th>Buchung und ID</th><th>EUR</th><th>Original oder Hinweis</th></tr></thead><tbody>${journal.join('\n')}</tbody></table>
+<h2>Eingangsrechnungen mit Original</h2><ul>${s.invoices
+    .filter((i) => i.receipt)
+    .map(
+      (i) =>
+        '<li>' +
+        esc(i.customer) +
+        ' · ' +
+        esc(i.number || i.description) +
+        ' · ' +
+        doc(i.receipt) +
+        '</li>'
+    )
+    .join('')}</ul>
 <h2>Alle Originaldateien</h2><ul>${a.documents.map((d) => '<li>' + doc(d.id) + ' · ' + esc(d.id) + (a.linked.has(d.id) ? '' : ' · ohne Zuordnung') + '</li>').join('')}</ul>
 <h2>Ausgestellte Rechnungen · neu erzeugte PDF-Kopien</h2><ul>${s.letters.map((l) => '<li>' + link(copies.get(l.invoice)!, l.number + ' · ' + l.date + ' · ' + l.recipient) + '</li>').join('')}</ul></html>`)
 }
@@ -189,7 +207,7 @@ export async function auditZip(
   table(
     'Rechnungen',
     'Rechnungsposten im Arbeitsbereich einschließlich offener Vorträge. Kopie ist ein neu erzeugtes PDF.',
-    'RechnungID Richtung Nummer Partner Beschreibung Datum:Datum Leistung:Datum Faellig:Datum Brutto:EUR VorjahrBezahlt:EUR Offen:EUR Kopie',
+    'RechnungID Richtung Nummer Partner Beschreibung Datum:Datum Leistung:Datum Faellig:Datum Brutto:EUR VorjahrBezahlt:EUR Offen:EUR Kopie BelegID',
     s.invoices.map((i) => {
       const l = letters.get(i.id)
       return [
@@ -205,6 +223,7 @@ export async function auditZip(
         i.priorPaid ?? 0,
         remaining(s, i),
         copies.get(i.id),
+        i.receipt,
       ]
     })
   )
@@ -286,7 +305,7 @@ ${paths.size} Originaldateien, davon ${paths.size - a.linked.size} ausdrücklich
 ${a.income ? 'EÜR-Arbeitsübersicht mit ' + a.income.open + ' ungeklärten Zuordnungen. Keine amtliche Anlage EÜR.' : ''}
 Umfang: Daten des Arbeitsbereichs zum Exportzeitpunkt. Enthält nur Tabellen mit Daten.
 Keine Entwürfe, privaten Fahrten, unzugeordneten Bankzeilen oder Rohdaten alter Sicherungen.
-Protokoll ist ein Auszug. E-Rechnungs-XML aus externen Systemen und fehlende Originale separat bereitstellen.
+Das Protokoll ist ein Auszug. Fehlende Originale und weitere angeforderte Unterlagen separat bereitstellen.
 Die Kopien ersetzen keine übermittelten Originalrechnungen. Bei V2-Belegen kann nur ein Dateihinweis vorliegen.
 Prüfungsanforderung, Verfahrensdokumentation und weitere Datenquellen gesondert prüfen.
 
@@ -320,7 +339,7 @@ Manifest.json enthält SHA-256 aller übrigen Dateien. Keine digitale Signatur.
   const unpacked = unzipSync(archive)
   const manifest = JSON.parse(strFromU8(unpacked['Manifest.json']))
   check(
-    manifest.counts.Journal === s.entries.length &&
+    (manifest.counts.Journal ?? 0) === s.entries.length &&
       Object.keys(unpacked).length === Object.keys(files).length,
     'Prüfpaket unvollständig.'
   )

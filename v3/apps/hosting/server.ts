@@ -1,3 +1,4 @@
+import { deliver } from './intake.ts'
 import { signup, reviewSignups } from './signup.ts'
 import { inspectDNS } from './customer-dns.ts'
 import { activateAlias, confirmed, requestedAlias } from './aliases.ts'
@@ -74,6 +75,10 @@ export async function hosting({
     clearInterval(timer)
   })
   const audited = new Set([
+    'inboxSetup',
+    'inboxStop',
+    'inboxRemove',
+    'deliver',
     'finish',
     'redeem',
     'pair',
@@ -242,6 +247,12 @@ export async function hosting({
     }
 
     const bearer = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] ?? ''
+    if (op === 'deliver' || op === 'checkDelivery') {
+      requireThat(!desktop && org.domain !== admin)
+      throttle('delivery:' + org.domain + ':' + ip, 90)
+      throttle('delivery:' + org.domain, 180)
+      return db.atomic(() => deliver(db, org, bearer, args, op === 'checkDelivery'))
+    }
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
@@ -323,7 +334,13 @@ export async function hosting({
       throttle('heartbeat:' + s.sid, 12)
       const head = org.files.find((f) => f.box === args.box)
       if (args.box) requireThat(head && (user.owner || head.grants.some((g) => g.uid === user.uid)))
-      return { remaining: s.expires - Date.now(), seq: head?.seq }
+      const channel =
+        user.owner && head ? org.receivers?.find((r) => r.box === head.box)?.channel : undefined
+      return {
+        remaining: s.expires - Date.now(),
+        seq: head?.seq,
+        pending: channel ? db.pending(org.domain, channel).length : undefined,
+      }
     }
     if (op === 'pair') {
       access.pair(org, s, opaque.parse(args.challenge))

@@ -63,7 +63,8 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
           {s.letters.length} ausgestellte Rechnungen werden als neue PDF-Kopien gekennzeichnet.
         </p>
         <p>
-          Externe E-Rechnungen im Original und weitere angeforderte Unterlagen bitte separat ergänzen.
+          Verknüpfte Eingangsrechnungen sind auch vor der Zahlung enthalten. Fehlende Originale bitte
+          separat ergänzen.
         </p>
       </details>
       {a.income && <p>EÜR-Arbeitsübersicht enthalten · {a.income.open} ungeklärte Zuordnungen</p>}

@@ -1,3 +1,4 @@
+import { DocumentButton } from './preview.tsx'
 import { jobForInvoice } from '../../packages/invoices/jobs.ts'
 import { PricingSettings } from './pricing.tsx'
 import { Numbers } from './sales.tsx'
@@ -50,6 +51,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
         {i.direction === 'out' ? 'Forderung' : 'Verbindlichkeit'} · Fällig am {day(i.due)}
         {due < i.cents && ' · Gesamt ' + money(i.cents)}
       </p>
+      {i.receipt && <DocumentButton s={s} id={i.receipt} />}
       {i.slot && <small>Serientermin {day(i.slot.date)}</small>}
       {i.lines && <LineSummary lines={i.lines} />}
       {!!i.priorPaid && <small>Bis zum Vorjahr bezahlt · {money(i.priorPaid)}</small>}

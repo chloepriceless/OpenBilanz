@@ -1,3 +1,10 @@
+import {
+  collectMail,
+  collectPaperless,
+  mailbox,
+  paperless as paperlessConfig,
+  type Progress,
+} from '../intake/sources.ts'
 import { securityEvent } from '../security-log.ts'
 import { randomBytes, createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -100,6 +107,7 @@ export function services(
     env.OB_IMAP_USER &&
     env.OB_IMAP_PASS
   )
+  const paperless = !!(tenant && env.OB_PAPERLESS_URL && env.OB_PAPERLESS_TOKEN && env.OB_PAPERLESS_TAG)
   const smtp = !!(
     tenant &&
     env.OB_SMTP_HOST &&
@@ -110,15 +118,74 @@ export function services(
   )
   const bank = !!(tenant && env.OB_QONTO_ACCOUNT && env.OB_QONTO_TOKEN)
   const interval = Number(env.OB_MAIL_INTERVAL)
-  const minutes = imap && Number.isInteger(interval) && interval >= 5 && interval <= 1440 ? interval : 0
+  const minutes =
+    (imap || paperless) && Number.isInteger(interval) && interval >= 5 && interval <= 1440
+      ? interval
+      : 0
+  let progress = new Map<string, string>()
   let running = false
-  async function inbox(revision?: number) {
-    check(tenant && imap && !running, 'Postfach nicht bereit')
+  async function inbox(revision?: number, archive = false) {
+    check(tenant && (archive ? paperless : imap) && !running, 'Postfach nicht bereit')
     running = true
     try {
       const s = await db.read(tenant)
       check(s && (revision === undefined || revision === s.revision), 'Stand prüfen')
-      const payload = await io.incoming(env, s)
+      const payload: Awaited<ReturnType<typeof io.incoming>> = []
+      let skipped = 0,
+        more = false
+      const next = new Map(progress)
+      if (!archive && !env.OB_IMAP_SINCE) payload.push(...(await io.incoming(env, s)))
+      else {
+        const seen = new Set(s.documents.map((d) => d.hash))
+        const full = Error('Stapel voll')
+        let size = 0
+        const batch: Progress = {
+          get: (key) => next.get(key),
+          put: (k, v) => next.set(k, v),
+          archive: async () => {},
+          skip: () => {
+            skipped++
+          },
+          async accept(doc) {
+            if (seen.has(doc.hash)) return
+            size += doc.base64.length
+            if (payload.length === 10 || size > 7000000) throw full
+            seen.add(doc.hash)
+            payload.push(doc)
+          },
+        }
+        try {
+          if (archive)
+            await collectPaperless(
+              paperlessConfig.parse({
+                type: 'paperless',
+                url: env.OB_PAPERLESS_URL,
+                tag: Number(env.OB_PAPERLESS_TAG),
+                since: env.OB_PAPERLESS_SINCE || s.year + '-01-01',
+                tokenEnv: 'OB_PAPERLESS_TOKEN',
+              }),
+              batch,
+              env
+            )
+          else
+            await collectMail(
+              mailbox.parse({
+                type: 'imap',
+                host: env.OB_IMAP_HOST,
+                user: env.OB_IMAP_USER,
+                folder: env.OB_IMAP_FOLDER || 'INBOX',
+                passwordEnv: 'OB_IMAP_PASS',
+                since: env.OB_IMAP_SINCE,
+                senders: permittedSenders(env),
+              }),
+              batch,
+              env
+            )
+        } catch (e) {
+          if (e !== full) throw e
+          more = true
+        }
+      }
       const cap = Number(env.OB_IMAP_LIMIT_MB ?? 100)
       check(Number.isSafeInteger(cap) && cap >= 1 && cap <= 1024, 'Postfachlimit prüfen')
       check(
@@ -126,11 +193,23 @@ export function services(
         'Belegkontingent ausgeschöpft'
       )
       if (payload.length)
-        await execute(db, { name: 'IMAP', tenant, role: 'approve' }, s.revision, {
-          type: 'documents',
-          payload,
-        })
-      return { message: payload.length + ' neue Belege übernommen.' }
+        await execute(
+          db,
+          { name: archive ? 'Paperless-ngx' : 'IMAP', tenant, role: 'approve' },
+          s.revision,
+          {
+            type: 'documents',
+            payload,
+          }
+        )
+      progress = next
+      return {
+        message:
+          payload.length +
+          ' neue Belege übernommen.' +
+          (skipped ? ' ' + skipped + ' Hinweise zu Dateiformat oder Größe.' : '') +
+          (more ? ' Weiterer Abruf nötig.' : ''),
+      }
     } finally {
       running = false
     }
@@ -148,6 +227,8 @@ export function services(
         links: grants?.map(({ id, title, expires }) => ({ id, title, expires })),
         bank: enabled && bank,
         imap: enabled && imap,
+        historical: enabled && imap && !!env.OB_IMAP_SINCE,
+        paperless: enabled && paperless,
         smtp: enabled && smtp,
         minutes: enabled ? minutes : 0,
       }
@@ -179,6 +260,7 @@ export function services(
       return { token }
     }
     check(enabled, 'Anbindung fehlt')
+    if (r.type === 'paperless') return inbox(s.revision, true)
     if (r.type === 'mailbox') return inbox(s.revision)
     if (r.type === 'bank') {
       check(bank && !s.closed.includes(r.month), 'Verbindung und Monat prüfen')
@@ -273,5 +355,10 @@ export function services(
     )
     return { info }
   }
-  return { owner, exchange, inbox, minutes }
+  async function poll() {
+    if (imap) await inbox().catch(() => securityEvent('private', 'imap-failed', 500))
+    if (paperless)
+      await inbox(undefined, true).catch(() => securityEvent('private', 'paperless-failed', 500))
+  }
+  return { owner, exchange, inbox, minutes, poll }
 }

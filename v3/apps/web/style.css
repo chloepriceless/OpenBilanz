@@ -2833,3 +2833,39 @@ label.statement-line {
     padding: 7px;
   }
 }
+
+.incoming {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.incoming summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+}
+.incoming[open] > summary,
+.incoming details[open] > summary {
+  margin-bottom: 10px;
+}
+.incoming .row,
+.incoming .tools {
+  flex-wrap: wrap;
+}
+.incoming p {
+  margin-block: 8px;
+}
+.incoming pre,
+.preview-file pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 300px;
+  overflow-wrap: anywhere;
+}
+.incoming input[type='file'] {
+  min-width: 0;
+  max-width: 100%;
+}
+.incoming .block {
+  display: grid;
+  gap: 8px;
+}

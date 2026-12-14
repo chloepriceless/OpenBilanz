@@ -1,3 +1,7 @@
+import { settings } from '../apps/intake/sources.ts'
+import { encryptReceipt, uploadToken, destination } from '../packages/vault/intake.ts'
+import { readMail } from '../packages/documents/incoming.ts'
+import { eml, xmlBill } from './intake-fixture.ts'
 import { empty } from '../packages/core/schema.ts'
 import { encryptBackup, decryptBackup } from '../packages/database/encrypted-backup.ts'
 import { receiptBytes } from './receipt.ts'
@@ -290,6 +294,74 @@ try {
     )
   )
   console.log('Lokale OB3 mit Beleg → eigener gehosteter Tresor → identischer lokaler Stand OK')
+  await row.locator('.vk-company').click()
+  await restored.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
+  await click(restored, 'Belege')
+  await click(restored, 'Eingang öffnen')
+  await restored.getByText('IMAP einrichten · Paperless-ngx optional').click()
+  await restored.getByLabel('IMAP-Server').fill('imap.example.org')
+  await restored.locator('input[name="user"]').fill('invoices@example.org')
+  await restored.getByLabel('Zugelassene Absender').fill('bill@example.org')
+  const sourcesFile = restored.waitForEvent('download')
+  await click(restored, 'Quellendatei herunterladen')
+  const sources = settings.parse(JSON.parse(await readFile(await (await sourcesFile).path(), 'utf8')))
+  assert.deepEqual(
+    sources.sources.map((x) => x.type),
+    ['imap']
+  )
+  const file = restored.waitForEvent('download')
+  await click(restored, 'Dienst koppeln und Zieldatei laden')
+  const target = destination.parse(JSON.parse(await readFile(await (await file).path(), 'utf8')))
+  const doc = (await readMail(eml, 'IMAP')).documents[0]
+  const packet = await encryptReceipt(target, doc)
+  const host = domain + ':' + port
+  const post = () =>
+    app.inject({
+      method: 'POST',
+      url: '/_vault',
+      headers: { host, origin: 'http://' + host, authorization: 'Bearer ' + '' },
+      payload: { op: 'deliver', args: packet },
+    })
+  assert.equal((await post()).statusCode, 403)
+  const token = await uploadToken(target)
+  const deliver = () =>
+    app.inject({
+      method: 'POST',
+      url: '/_vault',
+      headers: { host, origin: 'http://' + host, authorization: 'Bearer ' + token },
+      payload: { op: 'deliver', args: packet },
+    })
+  assert.equal((await deliver()).statusCode, 200)
+  await click(restored, 'Eingang aktualisieren')
+  await click(restored, 'Entschlüsseln')
+  await restored
+    .getByText(/Testlieferant Nord · OB-114477/)
+    .first()
+    .waitFor()
+  await click(restored, 'Als Beleg übernehmen')
+  await restored.getByText('Eingangsrechnung vorbereiten', { exact: true }).waitFor()
+  await restored
+    .getByRole('button', { name: 'Entschlüsseln', exact: true })
+    .waitFor({ state: 'detached' })
+  assert.equal(db.pending(domain, target.channel).length, 0)
+  restored.once('dialog', (d) => d.accept())
+  await click(restored, 'Zugang widerrufen')
+  await restored.getByText('Kein aktiver Dienst').waitFor()
+  assert.equal((await deliver()).statusCode, 403)
+  await restored.getByText('Eingangsrechnung vorbereiten', { exact: true }).click()
+  assert.equal(await restored.getByLabel('Offener Betrag in EUR').inputValue(), '109,00')
+  await click(restored, 'Verbindlichkeit zur Prüfung einreichen')
+  await restored.getByRole('heading', { name: 'Posteingang' }).first().waitFor()
+  await restored
+    .getByText(/Testlieferant Nord/)
+    .first()
+    .waitFor()
+  assert.ok(
+    !requests.some((r) =>
+      [target.secret, xmlBill, doc.base64, 'Testlieferant Nord'].some((secret) => r.includes(secret))
+    )
+  )
+  console.log('Verschlüsselte E-Rechnung mit Restbetrag als Entwurf übernommen')
   db.verify()
   console.log('Wiederherstellung mit neuem Passkey sowie separate Kopie aus Stand 1 OK')
   console.log(

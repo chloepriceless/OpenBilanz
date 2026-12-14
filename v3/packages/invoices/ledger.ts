@@ -224,6 +224,16 @@ export function consistent(s: State) {
       JSON.stringify(i.lines) === JSON.stringify(t.lines)
     )
   }
+  const receiptIds = new Set<string>()
+  const documentIds = new Set(s.documents.map((d) => d.id))
+  for (const i of [
+    ...s.invoices,
+    ...s.drafts.flatMap((d) => (d.value.type === 'invoice' ? [d.value.payload] : [])),
+  ]) {
+    if (!i.receipt) continue
+    if (i.direction !== 'in' || receiptIds.has(i.receipt) || !documentIds.has(i.receipt)) return false
+    receiptIds.add(i.receipt)
+  }
   const seen = new Set<string>(),
     numbers = new Set<string>(),
     ignore = corrections(s)

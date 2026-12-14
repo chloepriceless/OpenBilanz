@@ -6,6 +6,7 @@ await build({
     'apps/server/index.ts',
     'apps/server/manage.ts',
     'apps/mcp/index.ts',
+    'apps/intake/index.ts',
     'apps/hosting/index.ts',
   ],
   outbase: 'apps',
@@ -20,7 +21,7 @@ await build({
   outExtension: { '.js': '.mjs' },
   legalComments: 'eof',
 })
-for (const file of ['server/index', 'server/manage', 'mcp/index', 'hosting/index'])
+for (const file of ['server/index', 'server/manage', 'mcp/index', 'intake/index', 'hosting/index'])
   execFileSync(process.execPath, ['--check', 'dist/' + file + '.mjs'], { stdio: 'inherit' })
 await rm('dist/web/dist', { recursive: true, force: true })
 await cp('apps/web/dist', 'dist/web/dist', { recursive: true })

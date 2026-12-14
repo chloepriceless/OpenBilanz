@@ -137,6 +137,7 @@ export function nextYear(s: State, by: string) {
     const next = structuredClone(i)
     next.priorPaid = i.cents - remaining(s, i)
     delete next.instalments
+    delete next.receipt // Original bleibt beim Vorjahr.
     n.invoices.push(next)
   }
   for (const a of assetRegister(s)) {
