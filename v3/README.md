@@ -84,6 +84,8 @@ pnpm run manage backup kopie-2026 /pfad/gesichert.json
 pnpm run manage create firma-2027 "Meine GmbH" 2027
 ```
 
+Bei ungültigen Kalendertagen zeigt die Browser-Vorschau die betroffenen Zeilen an. Nur für offene Buchungen kann ein Ersatzdatum in der Kopie gewählt werden. Jede Korrektur erscheint im Protokoll. Die CLI sperrt den betroffenen Abschluss. Gültige Abschlüsse derselben Datei bleiben unabhängig verfügbar.
+
 Bei verschlüsselten Dateien `OB_PASSWORD` aus einem Secret-Store bereitstellen und danach entfernen. Der letzte Parameter von restore ist der Index aus inspect. Beim Import eines V2-Abschlusses bleiben der Unternehmensdatensatz und der gewählte Abschluss als Original erhalten. Der Vergleich prüft Bilanzsummen und Jahresergebnis gegenüber der Journalberechnung. Manuelle Bilanzwerte, spezielle Konten und abweichende Geschäftsjahre erfordern besondere Prüfung. Die OBZ-Ausgabe des Originals enthält keine nachträglichen V3-Änderungen.
 
 ## Grenzen dieser Alpha
@@ -100,4 +102,4 @@ pnpm exec playwright install chromium
 pnpm run browser
 ```
 
-Die Postgres-Prüfung benötigt eine disposable Testdatenbank über `DATABASE_URL`. Der bestehende Testlauf bleibt mit `npm test` im übergeordneten Projekt verfügbar.
+Die Postgres-Prüfung benötigt eine isolierte Testdatenbank über `DATABASE_URL`. Der bestehende Testlauf bleibt mit `npm test` im übergeordneten Projekt verfügbar.

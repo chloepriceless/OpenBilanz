@@ -166,3 +166,21 @@ it('Schließt unterschiedliche Belegverknüpfungen und doppelte Zahlungen aus', 
     change(done, { type: 'link', id: s.entries[0].id, document: 'fehlend' }, owner)
   ).toThrow()
 })
+import { preview } from '../packages/database/migration.ts'
+it('Isoliert ungültige Daten und protokolliert nur explizite Korrekturen offener Sätze', async () => {
+  const row = { datum: '2024-02-30', text: 'Bank', soll: '6855', haben: '1800', betrag: 14 }
+  const a = { stichtag: '2024-12-31', buchungen: [row] }
+  const data = {
+    unternehmen: { name: 'Prüfung' },
+    abschluesse: [a, { ...a, buchungen: [] }, { ...a, buchungen: [{ ...row, fest: true }] }],
+  }
+  const [problem, valid, locked] = await preview(new TextEncoder().encode(JSON.stringify(data)))
+  expect(valid.prepare().entries).toHaveLength(0)
+  expect(() => problem.prepare()).toThrow()
+  expect(() => problem.prepare({ 0: '2023-02-28' })).toThrow()
+  const result = problem.prepare({ 0: '2024-02-29' })
+  expect(result.entries[0].date).toBe('2024-02-29')
+  expect(result.log).toHaveLength(1)
+  expect(result.original?.closing.buchungen).toEqual([row])
+  expect(() => locked.prepare({ 0: '2024-02-29' })).toThrow()
+})

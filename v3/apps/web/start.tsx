@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { Button, download, money } from '../../packages/ui/index.tsx'
-import { inspect, comparison, originalBackup } from '../../packages/database/migration.ts'
+import {
+  preview,
+  type Candidate,
+  comparison,
+  originalBackup,
+} from '../../packages/database/migration.ts'
 import { empty, id, type State } from '../../packages/core/schema.ts'
 export function Workspace({
   s,
@@ -16,7 +21,7 @@ export function Workspace({
   const [name, setName] = useState(''),
     [year, setYear] = useState(new Date().getFullYear()),
     [password, setPassword] = useState(''),
-    [choices, setChoices] = useState<State[]>([]),
+    [choices, setChoices] = useState<Candidate[]>([]),
     [message, setMessage] = useState(''),
     [token, setToken] = useState('')
   const run = (task: () => Promise<unknown>) => {
@@ -96,36 +101,14 @@ export function Workspace({
             setChoices([])
             if (file)
               run(async () =>
-                setChoices(await inspect(new Uint8Array(await file.arrayBuffer()), password))
+                setChoices(await preview(new Uint8Array(await file.arrayBuffer()), password))
               )
           }}
         />
       </label>
-      {choices.map((c, i) => {
-        const diff = comparison(c)
-        return (
-          <div className="note" key={i}>
-            <b>
-              {c.company} · {c.year}
-            </b>
-            <p>
-              {c.entries.length} Buchungen.{' '}
-              {diff &&
-                'Aktiva zuvor ' +
-                  money(diff.previous * 100) +
-                  ', im Journal ' +
-                  money(diff.journal * 100) +
-                  '. ' +
-                  (diff.equal
-                    ? 'Summen und Ergebnis stimmen überein.'
-                    : 'Abweichung prüfen. V3 zeigt nur das Journal.')}
-            </p>
-            <Button onClick={() => run(() => open(id() + ' · ' + c.company + ' · ' + c.year, c))}>
-              Als separate Kopie importieren
-            </Button>
-          </div>
-        )
-      })}
+      {choices.map((candidate, i) => (
+        <ImportChoice key={i} candidate={candidate} open={open} run={run} />
+      ))}
       <h3>Eigener Server</h3>
       <p>
         Verbindet ausschließlich mit der API dieser Installation. Der Schlüssel bleibt im
@@ -142,5 +125,92 @@ export function Workspace({
         Verbinden
       </Button>
     </>
+  )
+}
+
+function ImportChoice({
+  candidate,
+  open,
+  run,
+}: {
+  candidate: Candidate
+  open: (key: string, s?: State) => Promise<void>
+  run: (task: () => Promise<unknown>) => void
+}) {
+  const [dates, correct] = useState<Record<number, string>>({})
+  const [ready, setReady] = useState<State>()
+  const [error, warn] = useState('')
+  const c = ready
+  if (!c)
+    return (
+      <div className="note">
+        <b>{candidate.title}</b>
+        {candidate.issues.map((issue) => (
+          <label key={issue.row}>
+            {issue.reference} · ungültiges Datum {issue.date}
+            {issue.locked ? (
+              <p>Festgeschrieben. Bitte Original prüfen.</p>
+            ) : (
+              <>
+                Ersatzdatum nur für die Kopie
+                <input
+                  type="date"
+                  required
+                  value={dates[issue.row] || ''}
+                  onChange={(e) => correct({ ...dates, [issue.row]: e.target.value })}
+                />
+              </>
+            )}
+          </label>
+        ))}
+        {error && <p role="alert">{error}</p>}
+        <Button
+          disabled={candidate.issues.some((x) => x.locked || !dates[x.row])}
+          onClick={() => {
+            try {
+              const state = candidate.prepare(dates)
+              comparison(state)
+              setReady(state)
+            } catch (e) {
+              warn(
+                e instanceof Error && e.name !== 'ZodError'
+                  ? e.message
+                  : 'Abschlussdaten prüfen. Übernahme nicht möglich.'
+              )
+            }
+          }}
+        >
+          Übernahme prüfen
+        </Button>
+      </div>
+    )
+  const diff = comparison(c)
+  return (
+    <div className="note">
+      <b>
+        {c.company} · {c.year}
+      </b>
+      <p>
+        {c.entries.length} Buchungen.{' '}
+        {diff &&
+          'Aktiva zuvor ' +
+            money(diff.previous * 100) +
+            ', im Journal ' +
+            money(diff.journal * 100) +
+            '. ' +
+            (diff.equal
+              ? 'Summen und Ergebnis stimmen überein.'
+              : 'Abweichung prüfen. V3 zeigt nur das Journal.')}
+      </p>
+      {candidate.issues.length > 0 && (
+        <>
+          <p>{candidate.issues.length} Korrektur(en) im Protokoll der Kopie</p>
+          <Button onClick={() => setReady(undefined)}>Zurück</Button>
+        </>
+      )}
+      <Button onClick={() => run(() => open(id() + ' · ' + c.company + ' · ' + c.year, c))}>
+        Als separate Kopie importieren
+      </Button>
+    </div>
   )
 }

@@ -57,6 +57,37 @@ try {
   await page.getByText('Erkannter Text').waitFor({ timeout: 40000 })
   assert.match((await page.locator('pre').textContent()) || '', /2468/)
   await click('Eigene Firma öffnen')
+  const sample = {
+    unternehmen: { name: 'Prüffirma' },
+    abschluesse: [
+      {
+        id: 'p',
+        art: 'JAHRESABSCHLUSS',
+        stichtag: '2024-12-31',
+        werte: { aktiva: {}, passiva: {}, guv: {} },
+        buchungen: [
+          { id: 'B1', datum: '2024-02-30', soll: '6855', haben: '1800', betrag: 14, text: 'Bank' },
+        ],
+      },
+    ],
+  }
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'alt.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(sample)),
+    })
+  const dryRun = page.getByRole('button', { name: 'Übernahme prüfen' })
+  await dryRun.waitFor()
+  assert.ok(await dryRun.isDisabled())
+  await page.locator('input[type=date]').fill('2024-02-29')
+  await dryRun.click()
+  await click('Als separate Kopie importieren')
+  await page.locator('.firm').filter({ hasText: 'Prüffirma' }).waitFor()
+  await click('Protokoll')
+  await page.getByText(/Datum in Kopie korrigiert/).waitFor()
+  await page.locator('.firm').click()
   await field('Firmenname').fill('Testbetrieb GmbH')
   await click('Im Browser anlegen')
   await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()

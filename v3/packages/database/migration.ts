@@ -14,7 +14,16 @@ const legacyRow = z.object({
   id: z.string().optional(),
   beleg: z.object({ name: z.string() }).nullish(),
 })
+type Issue = { row: number; reference: string; date: string; locked: boolean }
+export type Candidate = {
+  title: string
+  issues: Issue[]
+  prepare: (dates?: Record<number, string>) => State
+}
 export async function inspect(bytes: Uint8Array, password = '') {
+  return (await preview(bytes, password)).map((c) => c.prepare())
+}
+export async function preview(bytes: Uint8Array, password = ''): Promise<Candidate[]> {
   let input = JSON.parse(new TextDecoder().decode(bytes))
   if (input.format === 'obz') {
     check(
@@ -23,7 +32,10 @@ export async function inspect(bytes: Uint8Array, password = '') {
     )
     input = await legacy.backup.entpacken(bytes, () => password)
   }
-  if (input.version === 3) return [schema.parse(input)]
+  if (input.version === 3) {
+    const state = schema.parse(input)
+    return [{ title: state.company, issues: [], prepare: () => state }]
+  }
   if (input.art && input.buchungen) input = { unternehmen: null, abschluesse: [input] }
   const source = legacy.migrate.migriere(
     z
@@ -40,29 +52,67 @@ export async function inspect(bytes: Uint8Array, password = '') {
     check(firms.length <= 1, 'Mehrdeutige Mandanten-ID')
     const firm = firms[0] || { mandantId: m }
     const year = Number(z.iso.date().parse(a.stichtag).slice(0, 4))
-    const state = empty(String(firm.name || a.bezeichnung || m), year)
+    const company = String(firm.name || a.bezeichnung || m)
     const entries = z.array(raw).parse(a.buchungen ?? [])
     check(legacy.audit.pruefe(entries).ok, 'Prüfkette ist unterbrochen')
-    state.entries = entries.map((e) => {
-      const b = legacyRow.parse(e)
-      check(
-        Math.abs(b.betrag * 100 - Math.round(b.betrag * 100)) < 0.0001,
-        'Ungültige Nachkommastellen'
-      )
-      return {
-        id: id(),
-        date: b.datum,
-        debit: b.soll,
-        credit: b.haben,
-        text: b.text?.trim() || 'Übernahme',
-        cents: Math.round(b.betrag * 100),
-        locked: !!b.fest,
-        legacyId: b.id,
-        proof: b.beleg?.name,
-      }
-    })
-    state.original = { firm, closing: a }
-    return schema.parse(state)
+    const issues = entries.flatMap((e, row) =>
+      z.iso.date().safeParse(e.datum).success
+        ? []
+        : [
+            {
+              row,
+              reference: String(e.id || row + 1) + ' · ' + String(e.text || ''),
+              date: String(e.datum || 'fehlt'),
+              locked: !!e.fest,
+            },
+          ]
+    )
+    return {
+      title: company + ' · ' + String(a.bezeichnung || year),
+      issues,
+      prepare(dates = {}) {
+        const state = empty(company, year)
+        const changes = new Map<number, string>()
+        for (const issue of issues) {
+          check(!issue.locked, 'Festgeschriebene Buchung mit ungültigem Datum. Original prüfen.')
+          const replacement = dates[issue.row]
+          check(
+            replacement &&
+              z.iso.date().safeParse(replacement).success &&
+              replacement.startsWith(String(year) + '-'),
+            'Gültiges Ersatzdatum im Geschäftsjahr wählen'
+          )
+          changes.set(issue.row, replacement)
+          state.log.push({
+            at: new Date().toISOString(),
+            by: 'Import',
+            action: 'Datum in Kopie korrigiert · ' + issue.date.slice(0, 20) + ' → ' + replacement,
+            ref: issue.reference,
+            revision: ++state.revision,
+          })
+        }
+        state.entries = entries.map((e, row) => {
+          const b = legacyRow.parse(changes.has(row) ? { ...e, datum: changes.get(row) } : e)
+          check(
+            Math.abs(b.betrag * 100 - Math.round(b.betrag * 100)) < 0.0001,
+            'Ungültige Nachkommastellen'
+          )
+          return {
+            id: id(),
+            date: b.datum,
+            debit: b.soll,
+            credit: b.haben,
+            text: b.text?.trim() || 'Übernahme',
+            cents: Math.round(b.betrag * 100),
+            locked: !!b.fest,
+            legacyId: b.id,
+            proof: b.beleg?.name,
+          }
+        })
+        state.original = { firm, closing: a }
+        return schema.parse(state)
+      },
+    }
   })
 }
 export function comparison(s: State) {

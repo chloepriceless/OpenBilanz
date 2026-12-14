@@ -1,27 +1,40 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { database } from '../../packages/database/server.ts'
-import { inspect, comparison } from '../../packages/database/migration.ts'
+import { preview, comparison } from '../../packages/database/migration.ts'
 import { empty, key, check } from '../../packages/core/schema.ts'
 import { demo } from '../../packages/core/demo.ts'
 process.umask(0o077)
 const [cmd, tenantInput, arg, option] = process.argv.slice(2)
 const tenant = key.parse(tenantInput)
 if (cmd === 'inspect' || cmd === 'restore') {
-  const states = await inspect(await readFile(arg), process.env.OB_PASSWORD)
+  const candidates = await preview(await readFile(arg), process.env.OB_PASSWORD)
+  const states = candidates.map((c, index) => {
+    if (c.issues.length) {
+      console.warn('Index', index, c.title, '– Ersatzdaten in der Browser-Vorschau prüfen')
+      console.table(c.issues)
+      return null
+    }
+    return c.prepare()
+  })
   console.table(
-    states.map((s, index) => ({
-      index,
-      company: s.company,
-      year: s.year,
-      rows: s.entries.length,
-      ...comparison(s),
-    }))
+    states.map((s, index) =>
+      s === null
+        ? { index, blocked: true }
+        : {
+            index,
+            company: s.company,
+            year: s.year,
+            rows: s.entries.length,
+            ...comparison(s),
+          }
+    )
   )
   if (cmd === 'inspect') process.exit(0)
-  check(option !== undefined && states[Number(option)], 'Index aus inspect angeben')
+  const selected = states[Number(option)]
+  check(selected, 'Gültigen, ungeblockten Index aus inspect angeben')
   const db = await database()
   try {
-    await db.save(tenant, null, states[Number(option)])
+    await db.save(tenant, null, selected)
   } finally {
     await db.close()
   }
