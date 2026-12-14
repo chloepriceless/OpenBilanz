@@ -26,6 +26,14 @@ export const units = {
   CMT: 'cm',
   MLT: 'ml',
 }
+export function unitEUR(line: Line) {
+  return line.unitTenThousandths !== undefined ? line.unitTenThousandths / 10000 : line.unitCents / 100
+}
+export function linePrice(line: Line) {
+  return (
+    unitEUR(line).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + ' €'
+  )
+}
 export function lineNet(line: Line) {
   const milli = Math.round(line.quantity * 1000)
   if (
@@ -34,6 +42,18 @@ export function lineNet(line: Line) {
     !Number.isSafeInteger(line.unitCents)
   )
     return NaN
+  if (line.unitTenThousandths !== undefined) {
+    const precise = line.unitTenThousandths
+    if (
+      !Number.isSafeInteger(precise) ||
+      Math.round(precise / 100) !== line.unitCents ||
+      line.discount ||
+      line.travel ||
+      line.labor
+    )
+      return NaN
+    return Number((BigInt(milli) * BigInt(precise) + 50000n) / 100000n)
+  }
   return Number((BigInt(milli) * BigInt(line.unitCents) + 500n) / 1000n)
 }
 export function lineUnit(line: Line) {

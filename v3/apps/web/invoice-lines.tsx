@@ -13,11 +13,14 @@ import { measures, numberText } from './articles.tsx'
 import { Plus, Trash2, ArrowUp, ArrowDown, Copy, ShoppingCart } from 'lucide-react'
 import { cents, invoiceLine, type State } from '../../packages/core/schema.ts'
 import {
+  unitEUR,
+  linePrice,
   totals,
   laborSummary,
   travelNet,
   lineLabel,
   lineNet,
+  units,
   lineUnit,
   type Line,
 } from '../../packages/invoices/ledger.ts'
@@ -44,7 +47,7 @@ export function inputLine(l: Line): Input {
     text: l.text,
     quantity: numberText(l.quantity),
     rebate: numberText((l.discount?.bps ?? 0) / 100),
-    unit: numberText((l.discount?.listCents ?? l.unitCents) / 100),
+    unit: numberText(l.discount ? l.discount.listCents / 100 : unitEUR(l)),
     rate: String(l.rate),
     sku: l.sku ?? '',
     measure: l.measure ?? 'C62',
@@ -81,7 +84,15 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true,
       const travel = r.travel ? parseTravel(r.travel) : undefined
       if (r.travel && !travel) throw Error('Anfahrt prüfen')
       const bps = outgoing && !travel ? discountRate(rebate(r, discount)) : 0
-      const listCents = travel ? tripCost(travel).total : cents(r.unit)
+      const precise =
+        !travel && !r.labor && /^\d+[,\.]\d{3,4}$/.test(r.unit.trim())
+          ? Math.round(Number(r.unit.replace(',', '.')) * 10000)
+          : undefined
+      const listCents = travel
+        ? tripCost(travel).total
+        : precise !== undefined
+          ? Math.round(precise / 100)
+          : cents(r.unit)
       return invoiceLine.parse({
         discount: bps ? { bps, listCents } : undefined,
         travel,
@@ -94,6 +105,7 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true,
         sku: r.sku.trim() || undefined,
         measure: r.measure,
         unitCents: discountedCents(listCents, bps),
+        unitTenThousandths: bps ? undefined : precise,
         rate: small && outgoing ? 0 : r.rate === '' ? NaN : Number(r.rate),
       })
     })
@@ -130,6 +142,7 @@ export function LineEditor({
   const discount = outgoing ? customer?.discount : undefined
   const result = parseLines(lines, discount, outgoing, s.business?.small)
   const { articles } = s
+  const [expanded, expand] = useState<number[]>([])
   const [query, search] = useState(''),
     [picker, pick] = useState(false)
   const blank =
@@ -154,6 +167,7 @@ export function LineEditor({
   function move(i: number, to: number) {
     const next = lines.slice()
     next.splice(to, 0, ...next.splice(i, 1))
+    expand(expanded.map((k) => (k === i ? to : k === to ? i : k)))
     change(next)
   }
   const matches = articles.filter(
@@ -171,6 +185,7 @@ export function LineEditor({
         </small>
       )}
       <div className="tools line-tools">
+        <b className="line-count">Positionen · {lines.length}</b>
         <Button
           disabled={!capacity}
           onClick={() => append([{ ...newLine(), measure: 'HUR', labor: true }])}
@@ -284,7 +299,25 @@ export function LineEditor({
             : undefined
         const priced =
           result?.items[i] ?? parseLines([r], discount, outgoing, s.business?.small)?.items[0]
+        const compact = !r.travel && !r.labor
+        const details = expanded.includes(i)
         function field(key: 'text' | 'quantity' | 'unit' | 'rate', title: string) {
+          if (key === 'text' && compact)
+            return (
+              <label className="line-description">
+                {title}
+                <textarea
+                  aria-label={title}
+                  rows={1}
+                  required
+                  value={r.text}
+                  title={r.text}
+                  onChange={(e) =>
+                    change(lines.map((x, j) => (i === j ? { ...x, text: e.target.value } : x)))
+                  }
+                />
+              </label>
+            )
           return (
             <label>
               {title}
@@ -300,12 +333,27 @@ export function LineEditor({
           )
         }
         return (
-          <div key={i} className="line-editor">
+          <div
+            key={i}
+            className={
+              'line-editor' + (compact ? ' compact-position' : '') + (details ? ' expanded' : '')
+            }
+          >
             <div className="row">
               <b>
                 {r.travel ? 'Anfahrt' : r.labor ? 'Arbeitszeit' : 'Position'} {i + 1}
               </b>
               <div className="tools">
+                {compact && (
+                  <Button
+                    className="position-toggle"
+                    aria-expanded={details}
+                    aria-label={'Position ' + (i + 1) + ' Details'}
+                    onClick={() => expand(details ? expanded.filter((k) => k !== i) : [...expanded, i])}
+                  >
+                    {details ? 'Weniger' : 'Details'}
+                  </Button>
+                )}
                 <Button
                   disabled={!i}
                   aria-label={'Position ' + (i + 1) + ' nach oben'}
@@ -323,24 +371,34 @@ export function LineEditor({
                 <Button
                   disabled={lines.length >= 100}
                   aria-label={'Position ' + (i + 1) + ' kopieren'}
-                  onClick={() =>
+                  onClick={() => {
+                    expand(expanded.map((k) => (k > i ? k + 1 : k)))
                     change([
                       ...lines.slice(0, i + 1),
                       { ...r, source: undefined },
                       ...lines.slice(i + 1),
                     ])
-                  }
+                  }}
                 >
                   <Copy />
                 </Button>
                 <Button
                   aria-label={'Position ' + (i + 1) + ' entfernen'}
-                  onClick={() => change(lines.filter((_, j) => i !== j))}
+                  onClick={() => {
+                    expand(expanded.filter((k) => k !== i).map((k) => (k > i ? k - 1 : k)))
+                    change(lines.filter((_, j) => i !== j))
+                  }}
                 >
                   <Trash2 />
                 </Button>
               </div>
             </div>
+            {compact && (
+              <div className="position-net">
+                <small>Netto</small>
+                <b>{priced ? money(lineNet(priced)) : 'Offen'}</b>
+              </div>
+            )}
             {r.travel ? (
               <div className="stack">
                 {field('text', 'Bezeichnung der Anfahrt')}
@@ -375,7 +433,7 @@ export function LineEditor({
               </div>
             ) : (
               <>
-                <div className="pair">
+                <div className="pair line-identity">
                   <label>
                     Artikelnummer (optional)
                     <input
@@ -446,6 +504,22 @@ export function LineEditor({
                   {field('unit', r.labor ? 'Stundensatz netto (€)' : 'Einzelpreis netto (€)')}
                   {outgoing && s.business?.small ? <small>§ 19 UStG</small> : field('rate', 'USt (%)')}
                 </div>
+                {compact && (
+                  <small className="position-ref">
+                    {[
+                      r.sku,
+                      units[r.measure],
+                      priced?.discount
+                        ? numberText(priced.discount.bps / 100) +
+                          ' % Rabatt · ' +
+                          linePrice(priced) +
+                          ' je Einheit'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
+                )}
                 {outgoing && (
                   <div className="pair rebate-row">
                     <label>
@@ -464,7 +538,7 @@ export function LineEditor({
                           <small>
                             {priced.discount ? 'Nach Rabatt je Einheit' : 'Je Einheit netto'}
                           </small>
-                          <b>{money(priced.unitCents)}</b>
+                          <b>{linePrice(priced)}</b>
                         </>
                       )}
                       {r.rebate !== undefined && (
@@ -526,7 +600,7 @@ export function LineEditor({
             Position hinzufügen
           </Button>
           {result ? (
-            <div aria-live="polite">
+            <div className="sheet-total" aria-live="polite">
               <Labor lines={result.items} />
               <small>
                 {outgoing && s.business?.small ? (
@@ -537,7 +611,7 @@ export function LineEditor({
                   </>
                 )}
               </small>
-              <strong>{money(result.gross)}</strong>
+              <strong>Gesamt · {money(result.gross)}</strong>
             </div>
           ) : (
             <small>
@@ -561,7 +635,7 @@ export function LineSummary({ lines }: { lines: Line[] }) {
           <span>
             {lineLabel(l)}
             <small>
-              {numberText(l.quantity)} {lineUnit(l)} × {money(l.unitCents)} · {l.rate} % USt
+              {numberText(l.quantity)} {lineUnit(l)} × {linePrice(l)} · {l.rate} % USt
             </small>
           </span>
           <b>{money(lineNet(l))} netto</b>

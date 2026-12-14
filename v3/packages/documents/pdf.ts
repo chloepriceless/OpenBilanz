@@ -1,3 +1,4 @@
+import { wsCart, type Cell } from '../invoices/ws.ts'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 
 export async function readPDF(data: Uint8Array, ocr: (file: HTMLCanvasElement) => Promise<string>) {
@@ -60,7 +61,7 @@ export async function renderPage(data: Uint8Array, number: number) {
   }
 }
 
-export async function invoiceXML(data: Uint8Array) {
+export async function invoiceData(data: Uint8Array) {
   GlobalWorkerOptions.workerSrc = new URL('./ocr/pdf.worker.min.js', location.href).href
   const task = getDocument({ data, useWorkerFetch: false, disableFontFace: true })
   try {
@@ -73,6 +74,24 @@ export async function invoiceXML(data: Uint8Array) {
       .filter((x) => /\.xml$/i.test(x.filename) && x.content.length <= 1000000)
       .map((x) => new TextDecoder('utf-8', { fatal: true }).decode(x.content))
       .filter((text) => /<(?:[\w.-]+:)?(?:CrossIndustryInvoice|Invoice)\b/.test(text))
+    if (!invoices.length && !Object.values(attachments ?? {}).some((x) => /\.xml$/i.test(x.filename))) {
+      if (pdf.numPages > 16) throw Error('Für PDF-Tabellen werden höchstens 16 Seiten unterstützt.')
+      const pages: Cell[][] = []
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const page = await pdf.getPage(n)
+        const content = await page.getTextContent()
+        if (content.items.length > 10000) throw Error('Zu viele Textfelder im PDF.')
+        pages.push(
+          content.items.flatMap((c) =>
+            'str' in c && c.str.trim()
+              ? [{ str: c.str.trim(), x: c.transform[4], y: c.transform[5] }]
+              : []
+          )
+        )
+        page.cleanup()
+      }
+      return wsCart(pages)
+    }
     if (invoices.length !== 1)
       throw Error(
         'Genau eine eingebettete XML-Rechnung bis 1 MB erforderlich. Bei einfachen PDFs bitte CSV oder XML verwenden.'

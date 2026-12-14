@@ -1,6 +1,6 @@
 import { parse } from 'csv-parse/browser/esm/sync'
 import { check } from '../core/schema.ts'
-import { units, type Line, type Invoice } from './ledger.ts'
+import { unitEUR, units, type Line, type Invoice } from './ledger.ts'
 
 export const columns = {
   name: 'Bezeichnung',
@@ -8,13 +8,14 @@ export const columns = {
   qty: 'Menge',
   unit: 'Einheit',
   price: 'Einkaufspreis netto',
+  total: 'Positionssumme zur Kontrolle',
   base: 'Preiseinheit',
   currency: 'Währung',
 }
 type Field = keyof typeof columns
 export type Mapping = Record<Field, number>
 type Raw = Partial<Record<Field, string>>
-type Sheet = { format: string; headers: string[]; mapping: Mapping; rows: string[][] }
+type Sheet = { vatRate?: number; format: string; headers: string[]; mapping: Mapping; rows: string[][] }
 const fields = Object.keys(columns) as Field[]
 const unitAlias: Record<string, keyof typeof units> = {
   EA: 'C62',
@@ -47,11 +48,12 @@ const aliases: Record<Field, RegExp> = {
   qty: /^(anzahl|menge|qty|quantity|bestellmenge|stückzahl|lineitemquantity|orderedquantity|quantityordered)$/,
   unit: /^(einheit|mengeneinheit|me|unit|uom|unitcode)$/,
   price:
-    /^(preis|netto|preisnetto|einzelpreis|nettopreis|nettoeinzelpreis|einzelpreisnetto|ek|eknetto|unitprice|price|ep|netunitprice|unitpricenet|netprice|lineitemprice)$/,
+    /^(preis|netto|preisnetto|einzelpreis|nettopreis|nettoeinzelpreis|einzelpreisnetto|ek|eknetto|unitprice|singleprice|price|ep|netunitprice|unitpricenet|netprice|lineitemprice)$/,
+  total: /^totalprice$/,
   base: /^(preiseinheit|priceunit|basequantity)$/,
   currency: /^(währung|waehrung|currency|iso4217)$/,
 }
-function pack(format: string, items: Raw[]): Sheet {
+export function pack(format: string, items: Raw[]): Sheet {
   return {
     format,
     headers: fields.map((k) => columns[k]),
@@ -71,7 +73,7 @@ export function paidCart(invoice: Invoice) {
       sku: l.sku,
       qty: String(l.quantity),
       unit: l.measure ?? 'C62',
-      price: String(l.unitCents / 100),
+      price: String(unitEUR(l)),
       currency: 'EUR',
     }))
   )
@@ -87,6 +89,15 @@ function csv(text: string): Sheet {
   }
   return mappedSheet('CSV', rows)
 }
+function headerKey(h: string) {
+  return h
+    .toLowerCase()
+    .replace(/\(eur\)|[^a-zäöüß0-9]/g, '')
+    .replace(/eur$/, '')
+}
+export function singlePrice(sheet: Sheet) {
+  return headerKey(sheet.headers[sheet.mapping.price] ?? '') === 'singleprice'
+}
 export function mappedSheet(format: string, rows: string[][]): Sheet {
   check(rows.length >= 2 && rows.length <= 101, 'Eine Kopfzeile und 1 bis 100 Positionen auswählen.')
   const headers = rows.shift() ?? []
@@ -94,15 +105,12 @@ export function mappedSheet(format: string, rows: string[][]): Sheet {
     headers.length >= 2 && headers.length <= 100,
     'Tabelle mit Kopfzeile und 2 bis 100 Spalten auswählen.'
   )
-  const keys = headers.map((h) =>
-    h
-      .toLowerCase()
-      .replace(/\(eur\)|[^a-zäöüß0-9]/g, '')
-      .replace(/eur$/, '')
-  )
+  const keys = headers.map(headerKey)
   const mapping = Object.fromEntries(
     fields.map((k) => [k, keys.findIndex((h) => aliases[k].test(h))])
   ) as Mapping
+  // Some shops also export a basket total. Only pair TOTAL_PRICE with SINGLE_PRICE.
+  if (keys[mapping.price] !== 'singleprice') mapping.total = -1
   return { format, headers, mapping, rows }
 }
 function oci(text: string) {
@@ -308,9 +316,14 @@ export type CartItem = {
   quantity: string
   measure: NonNullable<Line['measure']>
   purchase?: number
+  totalCents?: number
 }
 export function cartItems(sheet: Sheet): CartItem[] {
   const map = sheet.mapping
+  check(
+    headerKey(sheet.headers[map.price] ?? '') !== 'totalprice',
+    'TOTAL_PRICE ist der Positionswert. SINGLE_PRICE als Einzelpreis wählen.'
+  )
   const assigned = Object.values(map).filter((n) => n >= 0)
   check(new Set(assigned).size === assigned.length, 'Jede Spalte nur einmal zuordnen.')
   if (map.price >= 0)
@@ -336,7 +349,16 @@ export function cartItems(sheet: Sheet): CartItem[] {
       check(!currency || currency === 'EUR' || currency === '€', 'Nur EUR möglich.')
       const raw = field('price').replace(/\s*(EUR|€)$/i, '')
       const purchase = raw ? decimal(raw, 6) / decimal(field('base') || '1', 3) : undefined
-      return { sku, text, quantity: String(quantity).replace('.', ','), measure, purchase }
+      const item = { sku, text, quantity: String(quantity).replace('.', ','), measure, purchase }
+      if (map.total < 0 || map.price < 0 || !field('total')) return item
+      check(purchase !== undefined, 'Einzelpreis fehlt. Preiszuordnung prüfen.')
+      const totalCents = Math.round(decimal(field('total').replace(/\s*(EUR|€)$/i, ''), 2) * 100)
+      const calculated = quantity * purchase * 100
+      check(
+        Math.round(calculated + Number.EPSILON * calculated * 3) === totalCents,
+        'Menge × Einzelpreis weicht von der Positionssumme ab. Preise und Spaltenzuordnung prüfen.'
+      )
+      return { ...item, totalCents }
     } catch (e) {
       throw Error('Position ' + (index + 1) + ' · ' + (e as Error).message)
     }

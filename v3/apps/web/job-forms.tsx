@@ -121,7 +121,10 @@ export function JobEditor({
   const fixed = !!j?.bills.length || !!j?.papers?.length
   const budget = q ? totals(q.lines)!.net : undefined
   const estimate = q?.costs?.every((x) => x != null)
-    ? q.lines.reduce((a, l, i) => a + lineNet({ ...l, unitCents: q.costs![i]! }), 0)
+    ? q.lines.reduce(
+        (a, l, i) => a + lineNet({ ...l, unitTenThousandths: undefined, unitCents: q.costs![i]! }),
+        0
+      )
     : undefined
 
   return (

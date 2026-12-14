@@ -9,6 +9,7 @@ import {
   totals,
   travelNet,
   laborSummary,
+  linePrice,
   lineNet,
   lineLabel,
   lineUnit,
@@ -292,7 +293,7 @@ export async function makePDF(
     else
       for (const [value, x] of [
         [String(row.quantity).replace('.', ','), 309],
-        [money(row.unitCents), 400],
+        [linePrice(row), 400],
         [l.small ? '' : row.rate + ' %', 445],
         [money(net), 543],
       ] as const)

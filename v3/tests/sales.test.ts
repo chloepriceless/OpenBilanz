@@ -249,3 +249,24 @@ it('rejects gross columns that were manually mapped as net', () => {
   sheet.mapping.price = 2
   expect(() => cartItems(sheet)).toThrow(/Bruttopreis/)
 })
+it('liest SINGLE_PRICE und prüft TOTAL_PRICE je Position ohne die Menge doppelt zu zählen', () => {
+  const header =
+    '"SKU";"QTY";"TITLE";"SINGLE_PRICE";"TOTAL_PRICE";"ITEM_COMMISSION";"CART_COMMISSION"\n'
+  const sheet = readCart(header + '"WS 01";"3";"Test 1/2""";"2,25";"6,75";"";"Vorhaben"')
+  expect(cartItems(sheet)[0]).toMatchObject({
+    sku: 'WS 01',
+    quantity: '3',
+    text: 'Test 1/2"',
+    purchase: 2.25,
+    totalCents: 675,
+  })
+  expect(() => cartItems(readCart(header + 'WS 02;4;Test;2,25;12,00;;'))).toThrow(
+    /Position 1.*Positionssumme/
+  )
+  expect(cartItems(readCart('TITLE;QTY;SINGLE_PRICE\nTest;2;3.49'))[0].purchase).toBe(3.49)
+  sheet.mapping.price = -1
+  expect(cartItems(sheet)[0].purchase).toBeUndefined()
+  sheet.mapping.price = sheet.mapping.total
+  sheet.mapping.total = -1
+  expect(() => cartItems(sheet)).toThrow(/TOTAL_PRICE/)
+})

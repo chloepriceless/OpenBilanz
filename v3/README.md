@@ -1,8 +1,18 @@
-# OpenBilanz 3.0 · Alpha 16
+# OpenBilanz 3.0 · Alpha 17
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
 Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur Prüfung vorlegen** legt einen Entwurf an. Der Posteingang zeigt auch Vorschläge von MCP-Clients. Nur berechtigte Benutzer können sie in der Oberfläche oder über die REST-API übernehmen.
+
+## Neu in Alpha 17 · Rechnungen, Angebote und Import von Weinmann & Schanz
+
+**Neu → Rechnung** und **Angebote → Angebot erstellen** öffnen den Editor auf der gesamten Bildschirmfläche. Die Materialzeilen zeigen Menge, Einzelpreis, Umsatzsteuer und Nettosumme. Unter **Details** kannst du Artikelnummer, Einheit, Rabatt und Kalkulation ändern. **Zurück** schließt den Editor.
+
+Unter **Warenkorb oder Rechnung importieren** liest OpenBilanz auch die getesteten PDF-Tabellen von Weinmann & Schanz für Bestelleingangsbestätigungen und Rechnungen mit Textschicht (bis 16 Seiten). Der Import prüft die rabattierten Positionssummen gegen Netto, Umsatzsteuer und Endbetrag. Für die Übernahme ohne Aufschlag sind bis zu vier Nachkommastellen beim Einzelpreis möglich. Für denselben Auftrag nur eines der beiden Dokumente übernehmen. Der Import legt Positionen an und erfasst keine Zahlung.
+
+Der Import liest `SKU`, `QTY`, `TITLE` und `SINGLE_PRICE` automatisch. Die optionale Spalte `TOTAL_PRICE` dient zur Kontrolle der Positionssumme. Bei Abweichungen zeigt der Import die betroffene Zeile. Die Auswahl zeigt den Gesamtpreis vor Kalkulation. Die Kommissionsfelder bleiben unberücksichtigt.
+
+Da `SINGLE_PRICE` keine Steuerangabe enthält, vor der Übernahme prüfen und bestätigen, dass der Export Nettopreise enthält. Ohne gespeicherte Kalkulation steht der Aufschlag danach auf 0 %. Eigene Margen und Warengruppen greifen wie bisher. Die USt für den Verkauf separat festlegen. Unter **Spalten zuordnen** können Preise auch abgewählt werden.
 
 ## Neu in Alpha 16 · Einkauf und Inventur
 
@@ -159,7 +169,7 @@ Beim Jahreswechsel übernimmt der neue Arbeitsbereich die noch gültigen Angebot
 4. Übernimm die Auswahl und passe Menge, Text, Artikelnummer und Preis an. Lieferanten-Artikelnummern sind auf der Rechnung sichtbar, solange du sie stehen lässt. Die Kalkulation und der Zahlungsstatus des Lieferanten werden nicht mitkopiert. Du kannst Artikel, Vorlagen und freie Einzelpositionen mischen, duplizieren und sortieren. Änderungen an einer Position lassen den Artikelstamm unverändert.
 5. Alle Platzhalter ersetzen, Summen kontrollieren und **Zur Prüfung vorlegen**. Nach Freigabe kannst du die Rechnung mit dem eingerichteten Briefpapier ausstellen. Die Übernahme verbucht keine zweite Ausgabe. Mehrfach übernommene Positionen werden nicht automatisch erkannt.
 
-**Dateien** werden im Browser gelesen. Unterstützt sind CSV und TSV mit Kopfzeile und anpassbaren Spalten, SAP-OCI-Formulardaten, cXML PunchOut, Peppol Punch Out, UBL Order, UBL- und CII-Rechnungen (Typ 380, EUR) sowie PDFs mit genau einer passenden Rechnungs-XML, etwa ZUGFeRD. [Beispiele](examples/carts) enthalten die für den Import relevanten Felder und sind keine vollständigen Rechnungen. Es gibt keine automatische Anmeldung beim Lieferanten, keine Zahlungsprüfung anhand von Dateien und keine Positionserkennung aus Scans.
+**Dateien** werden im Browser gelesen. Unterstützt sind CSV und TSV mit Kopfzeile und anpassbaren Spalten, SAP-OCI-Formulardaten, cXML PunchOut, Peppol Punch Out, UBL Order, UBL- und CII-Rechnungen (Typ 380, EUR) sowie PDFs mit genau einer passenden Rechnungs-XML, etwa ZUGFeRD, und die oben genannten PDF-Tabellen von Weinmann & Schanz. [Beispiele](examples/carts) enthalten die für den Import relevanten Felder und sind keine vollständigen Rechnungen. Es gibt keine automatische Anmeldung beim Lieferanten, keine Zahlungsprüfung anhand von Dateien und keine Positionserkennung aus Scans.
 
 Maximal 100 Positionen, 1 MB pro Textdatei und 5 MB pro PDF. Mengen mit bis zu drei Nachkommastellen ohne Tausendertrennzeichen. Fehlende Einheiten gelten als Stück, fehlende Währungen in Warenkörben als EUR. Bei Zu- oder Abschlägen auf einer Rechnungsposition wird deren Nettosumme auf die Menge verteilt. Versand und Nachlässe auf Dokumentebene bei der Kalkulation separat berücksichtigen. Verkaufspreise werden auf Cent je Einheit gerundet.
 

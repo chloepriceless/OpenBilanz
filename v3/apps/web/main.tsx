@@ -366,7 +366,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 16</small>
+              <small>OpenBilanz 3.0 · Alpha 17</small>
             </span>
           </button>
           <small>
@@ -624,7 +624,11 @@ function App() {
       </div>
       {notice && <div role="status">{notice}</div>}
       {panel && (
-        <Panel title={panel} onClose={() => setPanel('')}>
+        <Panel
+          page={panel === 'Rechnung'}
+          title={panel === 'Rechnung' ? 'Rechnung erstellen' : panel}
+          onClose={() => setPanel('')}
+        >
           {panel === 'Arbeitsbereich' && (
             <Workspace
               changeProfile={actor.role === 'owner' && !isDemo ? save : undefined}

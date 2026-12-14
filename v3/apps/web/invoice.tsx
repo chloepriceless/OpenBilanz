@@ -1,4 +1,4 @@
-import { lineLabel } from '../../packages/invoices/ledger.ts'
+import { unitEUR, lineLabel } from '../../packages/invoices/ledger.ts'
 import { useState } from 'react'
 import { Button, download } from '../../packages/ui/index.tsx'
 import { today, cents, check, type State } from '../../packages/core/schema.ts'
@@ -74,7 +74,7 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
                 bezeichnung: lineLabel(l),
                 menge: l.quantity,
                 einheit: l.measure ?? 'C62',
-                einzelpreis: l.unitCents / 100,
+                einzelpreis: unitEUR(l),
                 ustSatz: l.rate,
               })) ?? [
                 {

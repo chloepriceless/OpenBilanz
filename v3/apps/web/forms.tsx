@@ -262,40 +262,43 @@ export function Form({
       )}
       {kind === 'Rechnung' && (
         <>
-          {!!active.length && (
-            <label>
-              Kontakt auswählen
-              <select
-                value={selected}
-                onChange={(e) => {
-                  setLines(lines.map((l) => ({ ...l, rebate: undefined })))
-                  setSelected(e.target.value)
-                  const c = active.find((c) => c.id === e.target.value)
-                  if (c && c.kind !== 'Beides')
-                    setValue('direction', c.kind === 'Lieferant' ? 'in' : 'out')
-                }}
-              >
-                <option value="">Manuell eingeben</option>
-                {active.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} · {c.kind}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {select(
-            'direction',
-            'Offener Posten',
-            [
-              ['out', 'Forderung'],
-              ['in', 'Verbindlichkeit'],
-            ],
-            partner?.kind === 'Lieferant' ? 'in' : 'out'
-          )}
-          {!chosen && input('customer', 'Geschäftspartner')}
-          {input('number', 'Rechnungsnummer (optional)', '', 'text', false)}
-          {input('text', 'Leistung oder Referenz')}
+          <div className="document-fields">
+            {!!active.length && (
+              <label>
+                Kontakt auswählen
+                <select
+                  value={selected}
+                  onChange={(e) => {
+                    setLines(lines.map((l) => ({ ...l, rebate: undefined })))
+                    setSelected(e.target.value)
+                    const c = active.find((c) => c.id === e.target.value)
+                    if (c && c.kind !== 'Beides')
+                      setValue('direction', c.kind === 'Lieferant' ? 'in' : 'out')
+                  }}
+                >
+                  <option value="">Manuell eingeben</option>
+                  {active.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {c.kind}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {select(
+              'direction',
+              'Offener Posten',
+              [
+                ['out', 'Forderung'],
+                ['in', 'Verbindlichkeit'],
+              ],
+              partner?.kind === 'Lieferant' ? 'in' : 'out'
+            )}
+            {!chosen && input('customer', 'Geschäftspartner')}
+            {input('number', 'Rechnungsnummer (optional)', '', 'text', false)}
+            {input('text', 'Leistung oder Referenz')}
+            {input('date', 'Fällig am', today(), 'date')}
+          </div>
           <LineEditor
             s={s}
             customer={chosen}
@@ -305,8 +308,7 @@ export function Form({
             lines={lines}
             change={setLines}
           />
-          {!lines.length && price()}
-          {input('date', 'Fällig am', today(), 'date')}
+          {!lines.length && !importing && price()}
           <p>Erfasst einen offenen Posten. Es wird keine Rechnung versandt oder verbucht.</p>
         </>
       )}

@@ -1,5 +1,6 @@
 import { jobsBrowser } from './jobs-browser.ts'
 import { conditions } from './conditions-browser.ts'
+import { example } from './ws-example.ts'
 import { PDFDocument } from 'pdf-lib'
 import { readFile } from 'node:fs/promises'
 import { strict as assert } from 'node:assert'
@@ -27,6 +28,34 @@ export async function sales(page: Page) {
     .click()
   await click('Rechnungen')
   await click('Artikel')
+  await click('Artikel importieren')
+  await field('Warenkorbdatei oder Rechnung').setInputFiles({
+    name: 'shop.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      '"SKU";"QTY";"TITLE";"SINGLE_PRICE";"TOTAL_PRICE";"ITEM_COMMISSION";"CART_COMMISSION"\n"WS 01";"3";"Muster";"2,25";"6,75";"";""'
+    ),
+  })
+  await page
+    .locator('.cart-import')
+    .getByText(/Auswahl · 6,75/)
+    .waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: 'Auswahl übernehmen (1)', exact: true }).isDisabled(),
+    true
+  )
+  await page
+    .locator('.cart-import')
+    .getByRole('checkbox', { name: /SINGLE_PRICE/ })
+    .check()
+  assert.equal(await field('Aufschlag in %').inputValue(), '0')
+  await field('USt für Auswahl (%)').fill('19')
+  await click('Auswahl übernehmen (1)')
+  await page
+    .locator('.contact-preview')
+    .getByText(/VK 2,25.*EK 2,25/)
+    .waitFor()
+  await click('Schließen')
   for (const kind of ['Artikel', 'Vorlage']) {
     await click(kind + ' anlegen')
     await field('Interner Name').fill(kind === 'Artikel' ? 'Klemme' : 'Montagestunde')
@@ -39,6 +68,7 @@ export async function sales(page: Page) {
   }
   await click('Posten')
   await click('Posten erfassen')
+  assert.ok(await page.locator('.document-page').evaluate((el) => el.clientWidth === innerWidth))
   await field('Geschäftspartner').fill('Elbtal AG')
   await field('Leistung oder Referenz').fill('Mischauftrag')
   await field('Fällig am').fill('2024-12-30')
@@ -48,6 +78,12 @@ export async function sales(page: Page) {
   }
   await click('Zur Prüfung vorlegen')
   await page.locator('.panel [role=alert]').waitFor()
+  const sku = field('Artikelnummer (optional)').first()
+  assert.ok(await sku.isHidden())
+  await click('Position 1 Details')
+  assert.equal(await sku.inputValue(), 'KL-44')
+  assert.ok(await sku.isVisible())
+  await click('Position 1 Details')
   await field('Bezeichnung').nth(1).fill('Montage Hamburg')
   const pdf = await PDFDocument.create()
   pdf.addPage()
@@ -62,6 +98,25 @@ export async function sales(page: Page) {
     .locator('.cart-import [role=alert]')
     .filter({ hasText: 'eingebettete XML-Rechnung' })
     .waitFor()
+  const table = await PDFDocument.create()
+  for (const cells of example('Rechnung')) {
+    const sheet = table.addPage()
+    for (const { str, x, y } of cells) sheet.drawText(str, { x, y, size: 9 })
+  }
+  await input.setInputFiles({
+    name: 'ws.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(await table.save()),
+  })
+  await page
+    .locator('.cart-import')
+    .getByText(/Auswahl · 2,50/)
+    .waitFor()
+  assert.equal(await field('USt für Auswahl (%)').inputValue(), '19')
+  await click('Auswahl übernehmen (1)')
+  assert.equal(await field('Einzelpreis netto (€)').last().inputValue(), '0,8333')
+  await click('Position 3 entfernen')
+  await click('Warenkorb oder Rechnung importieren')
   await page.getByRole('combobox', { name: 'Aus OpenBilanz' }).selectOption({ value: 'invoice-order' })
   await page.locator('.cart-rows').getByText(/K-42/).waitFor()
   await page

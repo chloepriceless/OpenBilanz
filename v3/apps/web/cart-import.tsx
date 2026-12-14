@@ -6,6 +6,7 @@ import { Button, download, money } from '../../packages/ui/index.tsx'
 import { units } from '../../packages/invoices/ledger.ts'
 import {
   cartItems,
+  singlePrice,
   paidCart,
   readCart,
   columns,
@@ -20,6 +21,7 @@ export function CartImport({
   s,
   outgoing,
   discountBps = 0,
+  catalog = false,
   capacity,
   lines,
   update,
@@ -29,6 +31,7 @@ export function CartImport({
   s: State
   outgoing: boolean
   discountBps?: number
+  catalog?: boolean
   capacity: number
   lines: Input[]
   update: (lines: Input[]) => void
@@ -70,8 +73,14 @@ export function CartImport({
         ? Uint8Array.from(atob(doc.base64), (c) => c.charCodeAt(0))
         : new Uint8Array(await file!.arrayBuffer())
       if (doc || new TextDecoder().decode(bytes.slice(0, 5)) === '%PDF-') {
-        const { invoiceXML } = await import('../../packages/documents/pdf.ts')
-        const invoice = readCart(await invoiceXML(bytes))
+        const { invoiceData } = await import('../../packages/documents/pdf.ts')
+        const result = await invoiceData(bytes)
+        if (typeof result !== 'string') {
+          tax(String(result.vatRate))
+          if (!defaults) adjust({ method: 'markup', percent: '0' })
+          return set(result)
+        }
+        const invoice = readCart(result)
         if (!['CII-Rechnung', 'UBL-Rechnung'].includes(invoice.format))
           throw Error('Keine unterstützte Rechnung im PDF.')
         return set(invoice)
@@ -107,6 +116,7 @@ export function CartImport({
     ['CSV', 'XLSX'].includes(sheet.format) &&
     sheet.mapping.price >= 0 &&
     !/netto|net\s*price|net\s*unit|^ek$/i.test(sheet.headers[sheet.mapping.price])
+  const single = !!sheet && singlePrice(sheet)
   const calc = parseRule(rule)
   const assigned = new Map(
     items.map((r, j) => [
@@ -121,9 +131,24 @@ export function CartImport({
     const active = groupFor(r)?.rule ?? calc
     return active && (!ambiguous || confirmed) && r.purchase ? (saleCents(r.purchase, active) ?? 0) : 0
   }
+  const unitText = (r: CartItem) => {
+    const active = groupFor(r)?.rule ?? calc
+    if (
+      !catalog &&
+      (sheet?.vatRate !== undefined || source.startsWith('invoice-')) &&
+      r.purchase &&
+      active?.bps === 0
+    )
+      return numberText(r.purchase)
+    return price(r) ? numberText(price(r) / 100) : ''
+  }
   const costOf = (r: CartItem) =>
     r.purchase && (!ambiguous || confirmed) ? numberText(Math.round(r.purchase * 100) / 100) : undefined
   const selected = items.filter((_, idx) => !skip.includes(idx))
+  const checkedTotal =
+    selected.length && selected.every((r) => r.totalCents !== undefined)
+      ? selected.reduce((sum, r) => sum + r.totalCents!, 0)
+      : undefined
   function match(item: CartItem) {
     if (!item.sku || items.filter((r) => r.sku === item.sku).length !== 1) return
     const matches = lines.filter((l) => l.sku.trim() === item.sku)
@@ -138,6 +163,7 @@ export function CartImport({
   const ok =
     selected.length > 0 &&
     selected.length <= capacity &&
+    (!single || confirmed) &&
     (!rule.percent || !!calc) &&
     (!rate || (/^\d{1,3}$/.test(rate) && +rate <= 100))
   return (
@@ -147,10 +173,10 @@ export function CartImport({
         <Button onClick={close}>Abbrechen</Button>
       </div>
       <small>
-        E-Rechnung als XML (UBL, CII) oder PDF mit Rechnungs-XML, Excel (.xlsx mit einem Blatt ohne
-        Formeln), CSV, TSV, OCI-Formulardaten, UBL Order, Peppol Punch Out oder cXML PunchOut. Bis 100
-        Positionen, 1 MB (PDF 5 MB). Dateien werden lokal gelesen. Der Import prüft und ändert keinen
-        Zahlungsstatus.
+        E-Rechnung als XML (UBL, CII) oder PDF mit Rechnungs-XML, PDF-Tabellen von Weinmann &amp;
+        Schanz, Excel (.xlsx mit einem Blatt ohne Formeln), CSV, TSV, OCI-Formulardaten, UBL Order,
+        Peppol Punch Out oder cXML PunchOut. Bis 100 Positionen, 1 MB (PDF 5 MB). Dateien werden lokal
+        gelesen. Der Import prüft und ändert keinen Zahlungsstatus.
       </small>
       {(!!paid.length || !!docs.length) && (
         <label>
@@ -242,6 +268,21 @@ export function CartImport({
                 Prüfe EUR-Nettopreise und Einheiten. Ohne Einheit gilt Stück, ohne Währung EUR. Versand
                 und Rabatte außerhalb der Positionen werden nicht übernommen.
               </small>
+              {checkedTotal !== undefined && (
+                <div className="note">
+                  <b>Auswahl · {money(checkedTotal)}</b>
+                  <small>
+                    {selected.length} Positionssummen mit Menge und Einzelpreis abgeglichen.
+                  </small>
+                </div>
+              )}
+              {sheet.vatRate !== undefined && (
+                <p className="note">
+                  Rabatte sind in den Positionssummen enthalten. Für die genaue Summe können
+                  Einzelpreise bis zu vier Nachkommastellen haben. Steuersatz und Aufschlag für den
+                  Verkauf prüfen. {catalog && 'Im Artikelstamm werden Stückpreise auf Cent gerundet.'}
+                </p>
+              )}
               {ambiguous && (
                 <label className="check">
                   <input
@@ -249,11 +290,15 @@ export function CartImport({
                     checked={confirmed}
                     onChange={(e) => {
                       confirmPrice(e.target.checked)
-                      adjust(materialInput(defaults))
+                      const next = materialInput(defaults)
+                      if (single && !defaults && e.target.checked) next.percent = '0'
+                      adjust(next)
                     }}
                   />
                   Die Spalte „{sheet.headers[sheet.mapping.price]}“ enthält Nettopreise je Preiseinheit.
-                  Ohne Bestätigung bleiben Verkaufspreise offen.
+                  {single
+                    ? 'Bitte vor der Übernahme prüfen. Ohne eigene Kalkulation wird nach Bestätigung 0 % Aufschlag vorbelegt.'
+                    : 'Ohne Bestätigung bleiben Verkaufspreise offen.'}
                 </label>
               )}
               <MaterialFields value={rule} change={adjust} disabled={!!ambiguous && !confirmed} />
@@ -305,8 +350,13 @@ export function CartImport({
                           {r.purchase
                             ? r.purchase.toLocaleString('de-DE', { maximumFractionDigits: 6 }) + ' €'
                             : 'offen'}{' '}
+                          {r.totalCents !== undefined && <>· Position {money(r.totalCents)} </>}
                           {match(r)?.unit && <>· Bisher {match(r)?.unit} € </>}· VK{' '}
-                          {price(r) ? money(price(r)) : 'offen'}
+                          {price(r)
+                            ? /,\d{3,4}$/.test(unitText(r))
+                              ? unitText(r) + ' €'
+                              : money(price(r))
+                            : 'offen'}
                           {!!discountBps && !!price(r) && (
                             <> · nach Kundenrabatt {money(discountedCents(price(r), discountBps))}</>
                           )}
@@ -350,7 +400,7 @@ export function CartImport({
                             : {
                                 ...l,
                                 cost: costOf(selected[index]),
-                                unit: numberText(price(selected[index]) / 100),
+                                unit: unitText(selected[index]),
                               }
                         })
                       )
@@ -375,7 +425,7 @@ export function CartImport({
                       sku: r.sku,
                       quantity: r.quantity,
                       measure: r.measure,
-                      unit: price(r) ? numberText(price(r) / 100) : '',
+                      unit: unitText(r),
                       rate,
                     }))
                   )

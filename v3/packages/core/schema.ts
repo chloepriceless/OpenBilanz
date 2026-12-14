@@ -47,6 +47,7 @@ const quantity = z
   .refine((n) => Number(n.toFixed(3)) === n, 'Maximal drei Nachkommastellen')
 const discountBps = z.int().min(1).max(9999)
 export const invoiceLine = z.strictObject({
+  unitTenThousandths: z.int().min(1).max(10_000_000_000_000).optional(),
   discount: z.strictObject({ listCents: amount, bps: discountBps }).optional(),
   travel: travel.optional(),
   labor: z.boolean().optional(),
@@ -59,7 +60,7 @@ export const invoiceLine = z.strictObject({
   rate: z.int().min(0).max(100),
 })
 export const article = invoiceLine
-  .omit({ labor: true, workedOn: true, travel: true, discount: true })
+  .omit({ unitTenThousandths: true, labor: true, workedOn: true, travel: true, discount: true })
   .partial({ unitCents: true, rate: true })
   .extend({
     purchaseCents: amount.optional(),

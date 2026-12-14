@@ -302,7 +302,16 @@ function CatalogImport({ s, save, close }: { s: State; save: Save; close: () => 
         unverändert.
       </p>
       {!rows.length ? (
-        <CartImport s={s} outgoing capacity={100} lines={[]} update={set} insert={set} close={close} />
+        <CartImport
+          s={s}
+          outgoing
+          catalog
+          capacity={100}
+          lines={[]}
+          update={set}
+          insert={set}
+          close={close}
+        />
       ) : (
         <>
           <b>

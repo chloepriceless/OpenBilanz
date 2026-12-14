@@ -35,7 +35,11 @@ export async function conditions(page: Page) {
   await click('Auswahl übernehmen (2)')
   assert.equal(await field('Einzelpreis netto (€)').first().inputValue(), '24')
   assert.equal(await field('Rabatt (%)').first().inputValue(), '10')
-  await page.locator('.line-editor').first().getByText(/21,60/).waitFor()
+  await page
+    .locator('.position-ref')
+    .filter({ hasText: /10 % Rabatt · 21,60/ })
+    .first()
+    .waitFor()
   await click('Anfahrt hinzufügen')
   await page.locator('.distance summary').click()
   assert.equal(await field('Ziel-PLZ').inputValue(), '24103')
@@ -52,6 +56,10 @@ export async function conditions(page: Page) {
     .click()
   assert.equal(await field('Einfache Strecke (km)').inputValue(), km)
   assert.equal(await field('Einzelpreis netto (€)').first().inputValue(), '24')
-  await page.locator('.line-editor').first().getByText(/21,60/).waitFor()
+  await page
+    .locator('.position-ref')
+    .filter({ hasText: /10 % Rabatt · 21,60/ })
+    .first()
+    .waitFor()
   await click('Schließen')
 }

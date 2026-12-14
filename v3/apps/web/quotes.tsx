@@ -35,7 +35,7 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
   const destination = { street: '', zip: '', city: '', ...initial, ...edited }
   const date = today().startsWith(s.year + '-') ? today() : s.year + '-01-01'
   return (
-    <Panel title={convert ? 'Rechnung aus Angebot' : 'Angebot erstellen'} onClose={close}>
+    <Panel page title={convert ? 'Rechnung aus Angebot' : 'Angebot erstellen'} onClose={close}>
       <form
         onChange={(e) => {
           const el = e.target
@@ -84,74 +84,76 @@ function Editor({ s, save, edit, close }: { edit: Edit; close: () => void } & Pr
           }
         }}
       >
-        {convert && source ? (
-          <>
-            <b>
-              {source.number} · {source.customer} · {source.description}
-            </b>
-            <small>
-              Arbeitszeit und Material anpassen. Das gespeicherte Angebot bleibt unverändert.
-            </small>
-            <label>
-              Fällig am
-              <input
-                type="date"
-                name="due"
-                required
-                min={source.date}
-                defaultValue={plusDays(date < source.date ? source.date : date, 14)}
-              />
-            </label>
-          </>
-        ) : (
-          <>
-            <label>
-              Angebotsnummer
-              <input name="number" maxLength={60} required defaultValue={nextNumber(s, 'quote')} />
-            </label>
-            <div className="pair">
+        <div className="document-fields">
+          {convert && source ? (
+            <>
+              <b>
+                {source.number} · {source.customer} · {source.description}
+              </b>
+              <small>
+                Arbeitszeit und Material anpassen. Das gespeicherte Angebot bleibt unverändert.
+              </small>
               <label>
-                Angebotsdatum
-                <input type="date" name="date" required defaultValue={date} />
+                Fällig am
+                <input
+                  type="date"
+                  name="due"
+                  required
+                  min={source.date}
+                  defaultValue={plusDays(date < source.date ? source.date : date, 14)}
+                />
               </label>
+            </>
+          ) : (
+            <>
               <label>
-                Gültig bis
-                <input type="date" name="until" required defaultValue={plusDays(date, 30)} />
+                Angebotsnummer
+                <input name="number" maxLength={60} required defaultValue={nextNumber(s, 'quote')} />
               </label>
-            </div>
-            {!!available.length && (
+              <div className="pair">
+                <label>
+                  Angebotsdatum
+                  <input type="date" name="date" required defaultValue={date} />
+                </label>
+                <label>
+                  Gültig bis
+                  <input type="date" name="until" required defaultValue={plusDays(date, 30)} />
+                </label>
+              </div>
+              {!!available.length && (
+                <label>
+                  Kundenkontakt
+                  <select
+                    value={contact}
+                    onChange={(e) => {
+                      change(lines.map((l) => ({ ...l, rebate: undefined })))
+                      select(e.target.value)
+                      revise({})
+                    }}
+                  >
+                    <option value="">Manuell eingeben</option>
+                    {available.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {!c && (
+                <label>
+                  Kundenname
+                  <input name="customer" required defaultValue={source?.customer} />
+                </label>
+              )}
+              <Address key={contact} value={initial} />
               <label>
-                Kundenkontakt
-                <select
-                  value={contact}
-                  onChange={(e) => {
-                    change(lines.map((l) => ({ ...l, rebate: undefined })))
-                    select(e.target.value)
-                    revise({})
-                  }}
-                >
-                  <option value="">Manuell eingeben</option>
-                  {available.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                Betreff
+                <input name="description" required defaultValue={source?.description} />
               </label>
-            )}
-            {!c && (
-              <label>
-                Kundenname
-                <input name="customer" required defaultValue={source?.customer} />
-              </label>
-            )}
-            <Address key={contact} value={initial} />
-            <label>
-              Betreff
-              <input name="description" required defaultValue={source?.description} />
-            </label>
-          </>
-        )}
+            </>
+          )}
+        </div>
         <LineEditor
           costs={!convert}
           s={s}
