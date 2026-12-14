@@ -5,6 +5,7 @@ import { Button, download, money } from '../../packages/ui/index.tsx'
 import { preview, type Candidate, comparison } from '../../packages/database/migration.ts'
 import { empty, id, type State } from '../../packages/core/schema.ts'
 export function Workspace({
+  openNative,
   s,
   accounts,
   server,
@@ -13,6 +14,7 @@ export function Workspace({
   open: enter,
   connect,
 }: {
+  openNative: () => void
   s?: State
   server: boolean
   rescue: (key: string) => Promise<unknown>
@@ -70,6 +72,7 @@ export function Workspace({
           </small>
         </label>
       )}
+      <Button onClick={openNative}>V2-Datei öffnen</Button>
       <h3>Arbeitsbereich wechseln</h3>
       <Button onClick={() => run(() => open('demo'))}>Beispieldaten · Änderungen verwerfen</Button>
       {accounts.map((a) => (

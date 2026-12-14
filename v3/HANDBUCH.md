@@ -308,9 +308,21 @@ Unter **Arbeitsbereich** kannst du den [lokalen Tresor](https://openbilanz.de/ap
 
 Öffne **Arbeitsbereich → Fehlerbericht erstellen**. Wähle Bereich, Aktion und Fehlerbild. Wenn möglich, wiederhole den Vorgang in der Beispielfirma mit fiktiven Daten. Die Vorschau zeigt die vollständige Textdatei. Prüfe sie, lade sie herunter und teile sie bei Bedarf selbst. Veröffentliche keine echten Belege, Zugangsschlüssel, Bildschirmfotos oder Sicherungen in einem GitHub-Issue.
 
+## Jahresabschluss und E-Bilanz
+
+Für GmbH und UG öffnest du **Abschluss → E-Bilanz**. Bei einer übernommenen Sicherung wählst du zwischen dem Originalabschluss und dem aktuellen V3-Journal. Das V3-Journal verwendet das Kalenderjahr und das Gesamtkostenverfahren. Prüfe Größenklasse, Firma, Rechtsform, Adresse und Anhang. Deine Exportangaben gelten nur für diese Ansicht.
+
+1. Vergleiche Aktiva und Passiva, GuV und Kontensalden. Der Kontennachweis gibt Salden als Soll minus Haben aus. Bei Abweichungen zwischen gespeichertem Abschluss und zugrunde liegendem Journal ist der Export gesperrt.
+2. Lade das ausfüllbare Abschluss-PDF herunter. Für den XML-Export ist zusätzlich eine 13-stellige Steuernummer erforderlich. Die App prüft deren Format.
+3. Das unverschlüsselte ZIP enthält PDF, XBRL, E-Bilanz-XML, Hinweise und bei vorhandenen Salden eine CSV. Bei Direkteingabe fehlen Kontennachweise. Es wird keine Härtefallerklärung erzeugt.
+
+**Taxonomie wählen.** Für einen Geschäftsjahresbeginn 2025 bietet die App [6.9](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2025-06-10-ebilanz-taxonomien-6-9.html) an. Für 2026 ist 6.9 voreingestellt, [6.10](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Einkommensteuer/2026-06-08-ebilanz-taxonomien-6-10.html) ist wählbar. Für 2027 ist 6.10 vorgesehen. Andere Jahre lassen sich als PDF ausgeben. Die Dateien sind HGB-Entwürfe. Eine Steuerüberleitung, fachliche Vollständigkeitsprüfung, ERiC-Prüfung und Übermittlung sind nicht enthalten.
+
+**Direkt arbeiten.** Unter [V2-Datei öffnen](https://openbilanz.de/app/?open=v2) kannst du auch eine neue Eröffnungsbilanz oder einen Jahresabschluss anlegen. Bearbeite Positionen in einem Entwurf und übernimm die Änderungen. Vor dem Schließen die verschlüsselte OBZ herunterladen. Ein bestehendes Journal bleibt in dieser Ansicht schreibgeschützt. [Hinweise zur Übernahme](BETRIEB.md#sicherung-und-migration)
+
 ## Funktionsgrenzen
 
-Für produktive Abschlüsse weiterhin [OpenBilanz 2](https://openbilanz.de/v2/) verwenden. V3 bietet noch keine vollständige Übernahme aller V2-Funktionen. Das betrifft insbesondere abweichende Geschäftsjahre, steuerliche Sonderfälle, DATEV-Import, XBRL und Arelle sowie Anlagenabgänge. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
+V3 deckt noch nicht alle bisherigen Funktionen ab. Grenzen bestehen beim Weiterbuchen abweichender Geschäftsjahre, bei steuerlichen Sonderfällen, DATEV-Import, integrierter Arelle-Prüfung und Anlagenabgängen. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
 
 Bankabruf, Postfach und E-Mail-Versand benötigen einen [eigens konfigurierten Server](BETRIEB.md#bank-und-e-mail). Der Qonto-Abruf erfolgt auf Anforderung. Für ein angebundenes Belegpostfach ist ein Abrufintervall möglich. Eine allgemeine Hintergrundsynchronisation gibt es nicht.
 

@@ -20,6 +20,9 @@ try {
     await page.setViewportSize({ width, height: 880 })
     await page.goto(base)
     await page.getByText('Hosting mit Passkey').waitFor()
+    assert.equal(await page.locator('a[href="/v2/"]').count(), 0)
+    assert.equal(await page.locator('.notice a').getAttribute('href'), '/app/?open=v2')
+    assert.equal(await page.locator('nav .button').getAttribute('href'), '/app/')
     for (const selector of [
       'nav .signup',
       '.hero .signup',

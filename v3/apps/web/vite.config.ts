@@ -53,7 +53,7 @@ export default defineConfig({
           return buildSync({
             entryPoints: [path('../../packages/accounting/legacy.cjs')],
             platform: 'browser',
-            external: ['zlib'],
+            external: ['zlib', 'pdf-lib'],
             format: 'esm',
             bundle: true,
             write: false,

@@ -72,6 +72,7 @@ import { report } from '../../packages/reporting/index.ts'
 import { Dashboard } from './dashboard.tsx'
 import { Work } from './work.tsx'
 import { Journal } from './journal.tsx'
+import { V2Workspace } from './v2-workspace.tsx'
 import { Workspace } from './start.tsx'
 import { Plugins } from './plugins.tsx'
 import { Form, kinds } from './forms.tsx'
@@ -120,6 +121,13 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
   const [s, set] = useState<State>(vault?.initial ?? demo),
     [actor, setActor] = useState(vault?.actor ?? personal),
     [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [native, setNative] = useState(
+    !vault && new URLSearchParams(location.search).get('open') === 'v2'
+  )
+  function openNative() {
+    setPanel('')
+    setNative(true)
+  }
   const [changed, markChanged] = useState(false)
   useEffect(() => {
     if (!vault) return
@@ -321,7 +329,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        show('Suche')
+        if (!document.querySelector('.v2-workspace')) show('Suche')
       }
       if (e.key === 'Escape') menu(false)
     }
@@ -466,8 +474,6 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
           </small>
           {location.hostname === 'openbilanz.de' && (
             <small>
-              <a href="/v2/">OpenBilanz 2 &amp; E-Bilanz</a>
-              <br />
               <a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a> ·{' '}
               <a href="/haftungsausschluss">Haftungsausschluss</a>
             </small>
@@ -522,16 +528,10 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
           {isDemo && (
             <div className="demo">
               <span>
-                Beispielmodus · Änderungen sind flüchtig.
-                {location.pathname.startsWith('/app/') && (
-                  <>
-                    {' '}
-                    ·{' '}
-                    <a className="underline" href="/v2/">
-                      Bisherige Daten in OpenBilanz 2 öffnen
-                    </a>
-                  </>
-                )}
+                Beispielmodus · Änderungen sind flüchtig.{' '}
+                <button className="underline" onClick={openNative}>
+                  V2-Datei öffnen
+                </button>
               </span>
               <button onClick={() => show('Arbeitsbereich')}>
                 Eigene Firma öffnen <ArrowRight />
@@ -792,11 +792,21 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
           )}
         </main>
       </div>
+      {native && !vault && (
+        <V2Workspace
+          close={() => {
+            setNative(false)
+            if (new URLSearchParams(location.search).get('open') === 'v2')
+              history.replaceState(null, '', location.pathname)
+          }}
+        />
+      )}
       {notice && <div role="status">{notice}</div>}
       {panel && (
         <Panel title={panel} onClose={() => setPanel('')}>
           {!vault && panel === 'Arbeitsbereich' && (
             <Workspace
+              openNative={openNative}
               changeProfile={actor.role === 'owner' && !isDemo ? save : undefined}
               s={isDemo ? undefined : s}
               accounts={accounts}

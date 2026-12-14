@@ -9,7 +9,22 @@ type BankResult = {
   }[]
   fehler?: string
 }
-type Account = { nr: string; name: string; seite: string; kat?: string }
+type Account = { nr: string; name: string; seite: string; kat?: string; pos?: string }
+type Position = {
+  id: string
+  nr: string
+  label: string
+  auto?: boolean
+  formel?: string[]
+  kinder?: Position[]
+}
+type Output = { xml: string; warnungen: string[] }
+type Options = {
+  taxonomy: '6.9' | '6.10'
+  version: string
+  legal: string
+  balances: { nr: string; name: string; tag: string; amount: number }[]
+}
 declare const legacy: {
   datev: {
     erzeuge(a: unknown, u: unknown): string
@@ -22,13 +37,39 @@ declare const legacy: {
     pruefe(i: unknown, u: unknown): { ok: boolean; fehler: string[] }
     summen(i: unknown): { brutto: number }
   }
+  statements: { erzeuge: (u: unknown, a: unknown, r: unknown, lib: unknown) => Promise<Uint8Array> }
+  positions: { AKTIVA: Position[]; PASSIVA: Position[]; guvSchema: (v: string) => Position[] }
+  taxonomy: {
+    KAPITAL: { nichtEingefordert: string }
+    VERSION: string
+    bilanzElement: (id: string) => string | null
+    guvElement: (id: string) => string | null
+  }
+  xbrl: {
+    erzeugeXBRL: (u: unknown, a: unknown, o: Options) => Output
+    erzeugeEBilanz: (u: unknown, a: unknown, o: Options) => Output
+  }
   calc: {
+    num: (v: unknown) => number
+    pruefe: (a: unknown) => { meldungen: { stufe: string; text: string }[] }
+
     berechne(a: unknown): {
-      bilanz: { summeAktiva: number; summePassiva: number; differenz: number; ausgeglichen: boolean }
+      bilanz: {
+        aktiva: Record<string, number>
+        passiva: Record<string, number>
+        summeAktiva: number
+        summePassiva: number
+        differenz: number
+        ausgeglichen: boolean
+      }
       guv: { jahresergebnis: number; werte: Record<string, number> }
     }
   }
-  accounts: { kontoFinden(n: string): Account | undefined; KONTEN: Account[] }
+  accounts: {
+    KAT_GUV: Record<string, Record<string, string>>
+    kontoFinden(n: string): Account | undefined
+    KONTEN: Account[]
+  }
   transfer: {
     salden2werte(
       s: unknown,
@@ -61,6 +102,7 @@ declare const legacy: {
     ): { frist: string; titel: string; restTage: number }[]
   }
   audit: {
+    pruefeImport(book: unknown): number
     sha256(s: string): string
     pruefe(b: unknown[]): { ok: boolean; bruchId: string | null; ohneHash: number }
   }
@@ -73,6 +115,7 @@ declare const legacy: {
   }
   migrate: {
     migriere(s: unknown): {
+      mandanten: Record<string, unknown>[]
       unternehmen: Record<string, unknown>[]
       abschluesse: Record<string, unknown>[]
     }

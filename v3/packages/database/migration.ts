@@ -1,3 +1,4 @@
+import { decodeFile, v2Book, firmOf } from './v2.ts'
 import { isEncryptedBackup, decryptBackup } from './encrypted-backup.ts'
 import { z } from 'zod'
 import legacy from '../accounting/legacy.cjs'
@@ -44,34 +45,13 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
     const state = await decryptBackup(bytes, password)
     return [ready(state)]
   }
-  let input = JSON.parse(new TextDecoder().decode(bytes))
-  if (input.format === 'obz') {
-    check(
-      !input.verschluesselt || input.kdf?.iterations === legacy.backup.ITERATIONEN,
-      'Unbekannte Verschlüsselungsparameter'
-    )
-    input = await legacy.backup.entpacken(bytes, () => password)
-  }
-  if (input.version === 3) {
-    const state = schema.parse(input)
-    return [ready(state)]
-  }
-  if (input.art && input.buchungen) input = { unternehmen: null, abschluesse: [input] }
-  const source = legacy.migrate.migriere(
-    z
-      .object({
-        unternehmen: z.union([raw, z.array(raw)]).nullish(),
-        abschluesse: z.array(raw).min(1),
-        mandanten: z.array(raw).optional(),
-      })
-      .parse(input)
-  )
+  const input = z.record(z.string(), z.unknown()).parse(await decodeFile(bytes, password))
+  if (input.version === 3) return [ready(schema.parse(input))]
+  const source = v2Book(input)
   return source.abschluesse.map((a, index): Candidate => {
     try {
       const m = String(a.mandantId)
-      const firms = source.unternehmen.filter((u) => u.mandantId === m)
-      check(firms.length <= 1, 'Mehrdeutige Mandanten-ID')
-      const firm = firms[0] || { mandantId: m }
+      const firm = firmOf(source, a)
       const year = Number(z.iso.date().parse(a.stichtag).slice(0, 4))
       const company = String(firm.name || a.bezeichnung || m)
       const entries = z.array(raw).parse(a.buchungen ?? [])

@@ -69,6 +69,10 @@ OB_DEMO=1 docker compose -p openbilanz-next -f docker/compose.yaml up -d --build
 
 ## Sicherung und Migration
 
+[Direkt öffnen](https://openbilanz.de/app/?open=v2) genügt zum Ansehen, Bearbeiten von Direkteingaben und Exportieren eines V2-Abschlusses. **V2-Daten aus diesem Browser lesen** setzt dasselbe Browserprofil und dieselbe Herkunft voraus. Die ursprüngliche Datenbank bleibt unverändert. Änderungen vor dem Schließen über **Als verschlüsselte OBZ sichern** herunterladen. Die Sicherung enthält alle Mandanten der geöffneten Datei.
+
+Zum Weiterbuchen oder Wechsel in den Tresor übernimmst du das gewünschte Firmenjahr als Kopie. Ein reiner Positionsabschluss erzeugt keine Buchungen. Sein gespeicherter Stand ist nach der Übernahme unter **Abschluss → E-Bilanz → Datenquelle** zugänglich.
+
 ### Im Browser
 
 1. **Sichern.** In Version 2 wählst du **Sichern** für die `.obz`-Datei. In Version 3 klickst du im eigenen Arbeitsbereich links oben auf den Firmennamen und wählst unter **Datensicherung** ein eigenes Passwort. Bestätige es und klicke auf **Verschlüsselte Sicherung herunterladen**. Die Datei endet auf `.ob3`. Bewahre das Passwort getrennt auf. Bei Verlust gibt es keinen Generalschlüssel.

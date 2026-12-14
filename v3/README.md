@@ -26,4 +26,4 @@ Beim Wechsel zu einer anderen Seite bleibt deine Eingabe erhalten. Klicke links 
 | Verschlüsselt arbeiten | [Lokaler Tresor](https://openbilanz.de/app/?tresor) · [Hosting und Desktop im Pilotbetrieb](HOSTING.md) |
 | Technik einrichten | [Server](BETRIEB.md#lokaler-server) · [Docker](BETRIEB.md#docker) · [MCP und API](BETRIEB.md#mcp-und-api) · [Zugänge](BETRIEB.md#zugänge-und-rollen) |
 
-> **Version 3 speichert getrennt.** Sichere deine Daten regelmäßig außerhalb des Browsers. Für E-Bilanz, XBRL und produktive Abschlüsse verwende [OpenBilanz 2](https://openbilanz.de/v2/). [Funktionsgrenzen](HANDBUCH.md#funktionsgrenzen)
+> **Version 3 speichert getrennt.** Sichere deine Daten regelmäßig außerhalb des Browsers. [V2-Datei direkt öffnen](https://openbilanz.de/app/?open=v2) · [Jahresabschluss und E-Bilanz](HANDBUCH.md#jahresabschluss-und-e-bilanz) · [Funktionsgrenzen](HANDBUCH.md#funktionsgrenzen)

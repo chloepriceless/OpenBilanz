@@ -961,7 +961,8 @@ th:last-child {
   white-space: nowrap;
 }
 .closing-tabs {
-  width: min(360px, 100%);
+  flex-wrap: wrap;
+  width: min(540px, 100%);
   background: var(--line);
 }
 .closing-tabs .btn[aria-pressed='false'] {
@@ -2755,5 +2756,80 @@ nav .draft-jump {
   }
   .account-day span:first-child {
     grid-column: 1/-1;
+  }
+}
+
+.panel:has(.v2-workspace) {
+  inset: 3vh 0 auto;
+  margin: auto;
+  border-radius: 18px;
+  width: min(960px, 96%);
+  max-height: 94dvh;
+}
+.statement {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.statement details {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.statement summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 620;
+}
+.statement details[open] > summary {
+  margin-bottom: 14px;
+}
+.statement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+.statement-grid > div {
+  background: var(--soft);
+  padding: 14px;
+  border-radius: 12px;
+}
+.statement-grid strong {
+  display: block;
+  font-size: 19px;
+}
+.statement-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, auto);
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+label.statement-line {
+  grid-template-columns: minmax(0, 1fr) minmax(95px, 23%);
+}
+.statement-line small {
+  display: block;
+}
+.statement-line b,
+.statement-line input {
+  text-align: right;
+}
+.statement .tools {
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .panel:has(.v2-workspace) {
+    inset: 0;
+    width: 100%;
+    border-radius: 0;
+    max-height: 100dvh;
+    padding: 14px;
+  }
+  .statement section {
+    padding: 12px;
+  }
+  .closing-tabs .btn {
+    font-size: 12px;
+    padding: 7px;
   }
 }

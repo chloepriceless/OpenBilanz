@@ -165,9 +165,9 @@
   }
 
   /* ---- Renderer --------------------------------------------------------- */
-  function erzeuge(u, a, r) {
+  function erzeuge(u, a, r, pdfLib) {
     u = u || {}; a = a || {};
-    return ladePdfLib().then(function (PL) {
+    return (pdfLib ? Promise.resolve(pdfLib) : ladePdfLib()).then(function (PL) {
       return PL.PDFDocument.create().then(function (doc) {
         return Promise.all([
           doc.embedFont(PL.StandardFonts.Helvetica),
@@ -245,7 +245,7 @@
           if (u.hrNummer) kopfSub += (kopfSub ? '  ·  ' : '') + u.hrNummer;
           if (kopfSub) { drawCenter(kopfSub, st.y, 9.5, font, grau); st.y -= 22; } else st.y -= 8;
           var istEB = a.art === 'EROEFFNUNGSBILANZ';
-          drawCenter(istEB ? 'Eröffnungsbilanz' : 'Jahresabschluss', st.y, 15, bold); st.y -= 15;
+          drawCenter((a.entwurf ? 'Entwurf · ' : '') + (istEB ? 'Eröffnungsbilanz' : 'Jahresabschluss'), st.y, 15, bold); st.y -= 15;
           var z2 = 'zum ' + datumDe(a.stichtag) +
             (istEB ? '' : '  ·  Geschäftsjahr ' + datumDe(a.gjVon) + ' bis ' + datumDe(a.gjBis));
           drawCenter(z2, st.y, 9.5, font, grau); st.y -= 12;
@@ -316,7 +316,8 @@
 
           /* --- Fuß --- */
           st.y -= 10; room(18);
-          draw('Aufgestellt nach den Vorschriften des HGB. Erstellt mit OpenBilanz.',
+          draw(a.entwurf ? 'HGB-Entwurf zur fachlichen Prüfung. Erstellt mit OpenBilanz.' :
+            'Aufgestellt nach den Vorschriften des HGB. Erstellt mit OpenBilanz.',
             ML, st.y, 8.5, font, grau);
           st.y -= 44;
 

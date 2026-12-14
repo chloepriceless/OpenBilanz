@@ -6,9 +6,9 @@
 
 **[Für Hosting registrieren →](https://anmelden.kunden.openbilanz.de/)** · Kostenloser Pilot mit persönlicher Freischaltung, nur für Beispieldaten
 
-**[OpenBilanz 2 öffnen →](https://openbilanz.de/v2/)** · Bisherige Daten, Jahresabschluss und E-Bilanz
+**[Vorhandene Bilanz öffnen →](https://openbilanz.de/app/?open=v2)** · OBZ, JSON oder bisherige Browserdaten
 
-Beide Versionen speichern getrennt im Browser. [Daten als Kopie in Version 3 übernehmen](v3/BETRIEB.md#sicherung-und-migration)
+[Jahresabschluss und E-Bilanz](v3/HANDBUCH.md#jahresabschluss-und-e-bilanz) · [Journal als Kopie übernehmen](v3/BETRIEB.md#sicherung-und-migration)
 
 ## Direkt zur Anleitung
 

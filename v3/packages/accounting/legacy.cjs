@@ -2,6 +2,10 @@
 module.exports = {
   datev: require('../../../public/shared/datev.js'),
   ubl: require('../../../public/shared/xrechnung-ubl.js'),
+  statements: require('../../../public/shared/bilanz-pdf.js'),
+  positions: require('../../../public/shared/positionen.js'),
+  taxonomy: require('../../../public/shared/taxonomie.js'),
+  xbrl: require('../../../public/shared/xbrl.js'),
   calc: require('../../../public/shared/berechnung.js'),
   accounts: require('../../../public/shared/skr04.js'),
   transfer: require('../../../public/shared/kontenabschluss.js'),

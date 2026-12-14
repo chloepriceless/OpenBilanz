@@ -2,7 +2,7 @@
  * xbrl.js  -  Erzeugung der E-Bilanz als XBRL-Instanz
  * ---------------------------------------------------------------------------
  * Erzeugt aus einem Abschluss die E-Bilanz nach der amtlichen
- * E-Bilanz-Kerntaxonomie 6.9 (§ 5b EStG). Zwei Ausgabeformen:
+ * E-Bilanz-Kerntaxonomien 6.9 und 6.10 (§ 5b EStG). Zwei Ausgabeformen:
  *
  *   erzeugeXBRL(u,a)    -> reine XBRL-Instanz <xbrli:xbrl> (zum Validieren,
  *                          z. B. mit Arelle gegen die amtliche Taxonomie)
@@ -18,7 +18,7 @@
  *  - Die Übermittlung ans Finanzamt erfolgt technisch über ERiC
  *    (ELSTER Rich Client). Diese Datei erzeugt die Nutzdaten.
  *  - Vor Echtuebermittlung mit einem XBRL-Validator (Arelle) gegen die
- *    amtliche Taxonomie 6.9 prüfen.
+ *    jeweilige amtliche Taxonomie prüfen.
  * ========================================================================= */
 (function (root, factory) {
   if (typeof module !== 'undefined' && module.exports) {
@@ -28,7 +28,7 @@
     root.Xbrl = factory(root.Taxonomie, root.Berechnung, root.SKR04, root.Version,
       root.Positionen);
   }
-})(typeof self !== 'undefined' ? self : this, function (Taxonomie, Berechnung, SKR04, Version,
+})(typeof self !== 'undefined' ? self : this, function (Standard, Berechnung, SKR04, Version,
                                                       Positionen) {
   'use strict';
 
@@ -73,12 +73,13 @@
 
   /* Baut die reine XBRL-Instanz (<xbrli:xbrl> ... </xbrli:xbrl>).
    * Rueckgabe: { zeilen: [String], warnungen: [String], stichtag: 'YYYY-MM-DD' } */
-  function xbrlInstanz(unternehmen, abschluss) {
+  function xbrlInstanz(unternehmen, abschluss, options) {
+    var Taxonomie = options ? Standard.forVersion(options.taxonomy) : Standard;
     var warn = [];
     var u = unternehmen || {};
     var r = Berechnung.berechne(abschluss);
     var istEB = abschluss.art === 'EROEFFNUNGSBILANZ';
-    var kn = kontennachweis(abschluss);
+    var kn = options ? [] : kontennachweis(abschluss);
 
     var stichtag = abschluss.stichtag || u.gruendungsdatum || '';
     var gjVon = abschluss.gjVon || stichtag;
@@ -134,20 +135,55 @@
     gcd('genInfo.report.period.fiscalYearBegin', 'D', gjVon);
     gcd('genInfo.report.period.fiscalYearEnd', 'D', gjBis);
     gcd('genInfo.doc.id.generationDate', 'D', new Date().toISOString().slice(0, 10));
-    warn.push('GCD-Auswahlfelder (Rechtsform, Bilanzart, GuV-Format, Rechnungslegungs' +
-              'standard) sind je nach ERiC-/Taxonomie-Version als Auswahlwerte zu ergaenzen.');
-    if (!istEB) {
-      // Elementname laut de-gcd-2025-04-01.xsd (Issue #4): ...reportElement.reportElements...
-      gcd('genInfo.report.id.reportElement.reportElements.transmissionNotYetPossible', 'D',
-        kn.length
-          ? 'Zu den werthaltigen Positionen liegen unverdichtete Kontennachweise vor. ' +
-            'Sie sind dieser Datei als Kontensalden-Aufstellung beigefügt; eine ' +
-            'taxonomiekonforme Einzelfeld-Übermittlung der Kontennachweise erfolgt mit ' +
-            'dieser Programmversion noch nicht.'
-          : 'Der Abschluss wurde ohne kontengenaue Buchführung erstellt (Direkteingabe ' +
-            'der Bilanz-/GuV-Positionen); unverdichtete Kontennachweise liegen nicht vor.');
-      warn.push('Kontennachweis-Pflicht (§ 5b EStG i. d. F. JStG 2024): das Härtefall-Feld ' +
-        '"transmissionNotYetPossible" wurde mit einer Erläuterung gesetzt.');
+    if (options) {
+      // Only emit codes from the fixed taxonomy, never element names from the input file.
+      function choice(parent, child, codes) {
+        L.push('    <de-gcd:' + parent + '>');
+        codes.forEach(function (code) { gcd(parent + '.' + child + '.' + code, 'D', code); });
+        L.push('    </de-gcd:' + parent + '>');
+      }
+      var parts = istEB ? ['EB'] : ['B', abschluss.guvVerfahren === 'KLEINST' ? 'GuVMicroBilG' : 'GuV'];
+      if (options.balances.length) parts.push('KS');
+      choice('genInfo.report.id.reportElement', 'reportElements', parts);
+      choice('genInfo.report.id.statementType', 'statementType', [istEB ? 'EB' : 'E']);
+      choice('genInfo.report.id.accountingStandard', 'accountingStandard', ['HGBM']);
+      if (options.legal === 'UG' || options.legal === 'GmbH')
+        choice('genInfo.company.id.legalStatus', 'legalStatus', [options.legal === 'UG' ? 'UG' : 'GMBH']);
+      if (!istEB && abschluss.guvVerfahren !== 'KLEINST')
+        choice('genInfo.report.id.incomeStatementFormat', 'incomeStatementFormat',
+               [abschluss.guvVerfahren === 'UKV' ? 'UKV' : 'GKV']);
+      // No automatic hardship declaration. Account balances are real XBRL tuples.
+      options.balances.forEach(function (row) {
+        var prefix = 'detailedInformation.accountbalances.';
+        L.push('    <de-gaap-ci:detailedInformation.accountBalances>');
+        function field(suffix, value) {
+          var name = 'de-gaap-ci:' + prefix + suffix;
+          L.push('      <' + name + ' contextRef="D">' + esc(value) + '</' + name + '>');
+        }
+        field('positionName', 'de-gaap-ci:' + row.tag);
+        field('accountNumber', row.nr);
+        field('accountDescription', row.name);
+        fakt(prefix + 'amount', 'D', row.amount);
+        if (Taxonomie.VERSION === '6.10') field('notPossible', 'false');
+        L.push('    </de-gaap-ci:detailedInformation.accountBalances>');
+      });
+    } else {
+      warn.push('GCD-Auswahlfelder (Rechtsform, Bilanzart, GuV-Format, Rechnungslegungs' +
+                'standard) sind je nach ERiC-/Taxonomie-Version als Auswahlwerte zu ergaenzen.');
+      if (!istEB) {
+        // Elementname laut de-gcd-2025-04-01.xsd (Issue #4): ...reportElement.reportElements...
+        gcd('genInfo.report.id.reportElement.reportElements.transmissionNotYetPossible', 'D',
+          kn.length
+            ? 'Zu den werthaltigen Positionen liegen unverdichtete Kontennachweise vor. ' +
+              'Sie sind dieser Datei als Kontensalden-Aufstellung beigefügt; eine ' +
+              'taxonomiekonforme Einzelfeld-Übermittlung der Kontennachweise erfolgt mit ' +
+              'dieser Programmversion noch nicht.'
+            : 'Der Abschluss wurde ohne kontengenaue Buchführung erstellt (Direkteingabe ' +
+              'der Bilanz-/GuV-Positionen); unverdichtete Kontennachweise liegen nicht vor.');
+        warn.push('Kontennachweis-Pflicht (§ 5b EStG i. d. F. JStG 2024): das Härtefall-Feld ' +
+          '"transmissionNotYetPossible" wurde mit einer Erläuterung gesetzt.');
+      }
+
     }
 
     /* --- GAAP-Modul: Bilanz (Stichtagswerte, context I) --- */
@@ -244,28 +280,28 @@
     }
 
     L.push('  </xbrli:xbrl>');
-    return { zeilen: L, warnungen: warn, stichtag: stichtag };
+    return { zeilen: L, warnungen: warn, stichtag: stichtag, taxonomy: Taxonomie };
   }
 
   /* Reine XBRL-Instanz (standalone, validierbar). */
-  function erzeugeXBRL(unternehmen, abschluss) {
-    var inst = xbrlInstanz(unternehmen, abschluss);
+  function erzeugeXBRL(unternehmen, abschluss, options) {
+    var inst = xbrlInstanz(unternehmen, abschluss, options);
     var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-      '<!-- E-Bilanz XBRL-Instanz, Kerntaxonomie ' + Taxonomie.VERSION +
-      ' (Stand ' + Taxonomie.STAND + ')\n' +
-      '     erzeugt mit ' + Version.signatur() + ' am ' +
+      '<!-- E-Bilanz XBRL-Instanz, Kerntaxonomie ' + inst.taxonomy.VERSION +
+      ' (Stand ' + inst.taxonomy.STAND + ')\n' +
+      '     erzeugt mit ' + (options ? 'OpenBilanz v' + String(options.version).replace(/[^0-9.]/g, '') + ' Entwurf' : Version.signatur()) + ' am ' +
       new Date().toISOString().slice(0, 10) + ' -->\n' +
       inst.zeilen.join('\n').replace(/^  /, '').replace(/\n  /g, '\n');
     return { xml: xml, warnungen: inst.warnungen };
   }
 
   /* XBRL eingebettet in den ELSTER-EBilanz-Container (Übermittlungsform). */
-  function erzeugeEBilanz(unternehmen, abschluss) {
-    var inst = xbrlInstanz(unternehmen, abschluss);
+  function erzeugeEBilanz(unternehmen, abschluss, options) {
+    var inst = xbrlInstanz(unternehmen, abschluss, options);
     var xml = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-      '<!-- E-Bilanz im ELSTER-EBilanz-Container, Kerntaxonomie ' + Taxonomie.VERSION + '\n' +
-      '     erzeugt mit ' + Version.signatur() + ' am ' +
-      new Date().toISOString().slice(0, 10) + ' - Übermittlung über ERiC. -->\n' +
+      '<!-- E-Bilanz im ELSTER-EBilanz-Container, Kerntaxonomie ' + inst.taxonomy.VERSION + '\n' +
+      '     erzeugt mit ' + (options ? 'OpenBilanz v' + String(options.version).replace(/[^0-9.]/g, '') + ' Entwurf' : Version.signatur()) + ' am ' +
+      new Date().toISOString().slice(0, 10) + (options ? ' - Keine Übermittlung.' : ' - Übermittlung über ERiC.') + ' -->\n' +
       '<EBilanz xmlns="' + EBILANZ_NS + '" version="1">\n' +
       '  <stichtag>' + esc(ohneTrenn(inst.stichtag)) + '</stichtag>\n' +
       inst.zeilen.join('\n') + '\n' +

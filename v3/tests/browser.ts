@@ -1,3 +1,4 @@
+import { nativeStatements } from './statements-browser.ts'
 import { receiptBytes } from './receipt.ts'
 import { business } from './business-browser.ts'
 import { sales } from './sales-browser.ts'
@@ -89,6 +90,7 @@ try {
   const field = (name: string) => page.getByLabel(name, { exact: true })
   const title = (name: string) => page.getByRole('heading', { name, exact: true, level: 1 }).waitFor()
   await title('Finanzübersicht')
+  await nativeStatements(page)
   await business(page)
   await click('KI-Assistent')
   await field('Finanzfrage').fill('Was fehlt für den Monatsabschluss im Februar?')

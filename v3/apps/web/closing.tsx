@@ -1,3 +1,4 @@
+import { JournalReport } from './statements.tsx'
 import type { Client } from '../../packages/sdk/index.ts'
 import { MonthAnalysis } from './month-analysis.tsx'
 import { MonthGuide } from './month-guide.tsx'
@@ -213,6 +214,7 @@ export function Closing({
   month: number
   select: (m: number) => void
 }) {
+  const [report, setReport] = useState(false)
   const year = months.map((_, i) => monthStatus(s, i + 1)),
     info = year[month - 1]
   const seal = s.seals.find((x) => x.month === month)
@@ -246,14 +248,31 @@ export function Closing({
   return (
     <div className="closing">
       <div className="segments closing-tabs">
-        <Button aria-pressed={!annual} onClick={() => toggle(false)}>
+        <Button
+          aria-pressed={!report && !annual}
+          onClick={() => {
+            setReport(false)
+            toggle(false)
+          }}
+        >
           Monate
         </Button>
-        <Button aria-pressed={annual} onClick={() => toggle(true)}>
+        <Button
+          aria-pressed={!report && annual}
+          onClick={() => {
+            setReport(false)
+            toggle(true)
+          }}
+        >
           Jahresabschluss
         </Button>
+        <Button aria-pressed={report} onClick={() => setReport(true)}>
+          E-Bilanz
+        </Button>
       </div>
-      {annual ? (
+      {report ? (
+        <JournalReport s={s} />
+      ) : annual ? (
         <Annual
           transfer={transfer}
           s={s}

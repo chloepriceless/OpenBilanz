@@ -8,11 +8,11 @@ enthalten.
 ## Beschaffung
 
 ```bash
-./tools/setup-taxonomie.sh
+./tools/setup-taxonomie.sh 6.9
+./tools/setup-taxonomie.sh 6.10
 ```
 
-Das Skript laedt `german-gaap-taxonomy-v6.9-2025-04-01.zip` herunter und legt
-es als `taxonomie/taxonomy-6.9.zip` ab.
+Das Skript prüft die SHA-256-Prüfsumme und legt das jeweilige Paket als `taxonomie/taxonomy-6.9.zip` oder `taxonomie/taxonomy-6.10.zip` ab. Der Validator wählt das Paket anhand des GAAP-Namensraums. Ohne Argument installiert das Skript 6.9 für V2.
 
 Alternativ das ZIP manuell von **https://www.esteuer.de** bzw.
 **https://de.xbrl.org/taxonomien/** herunterladen und hier ablegen.

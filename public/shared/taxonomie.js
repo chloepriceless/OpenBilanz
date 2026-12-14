@@ -1,5 +1,5 @@
 /* ===========================================================================
- * taxonomie.js  -  Abbildung HGB-Positionen -> E-Bilanz-Taxonomie 6.9
+ * taxonomie.js  -  Abbildung HGB-Positionen -> E-Bilanz-Taxonomien 6.9 und 6.10
  * ---------------------------------------------------------------------------
  * Ordnet jeder HGB-Bilanz-/GuV-Position das zugehoerige XBRL-Element der
  * amtlichen Kerntaxonomie (Modul "de-gaap-ci", Version 6.9, Stand 01.04.2025)
@@ -23,11 +23,12 @@
   var api = factory();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Taxonomie = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function forVersion(version) {
   'use strict';
 
-  var VERSION = '6.9';
-  var STAND = '2025-04-01';
+  if (version !== undefined && version !== '6.9' && version !== '6.10') throw Error('Taxonomie unbekannt.');
+  var VERSION = version || '6.9';
+  var STAND = VERSION === '6.10' ? '2026-04-01' : '2025-04-01';
 
   var NS = {
     'de-gaap-ci': 'http://www.xbrl.de/taxonomies/de-gaap-ci-' + STAND,
@@ -237,7 +238,7 @@
   function guvElement(posId) { return GUV[posId] || null; }
 
   return {
-    VERSION: VERSION, STAND: STAND, NS: NS, SCHEMA: SCHEMA,
+    forVersion: forVersion, VERSION: VERSION, STAND: STAND, NS: NS, SCHEMA: SCHEMA,
     BILANZ: BILANZ, KAPITAL: KAPITAL, GUV: GUV, GUV_SUMMEN: GUV_SUMMEN,
     bilanzElement: bilanzElement, guvElement: guvElement, guvFakten: guvFakten
   };
