@@ -18,6 +18,7 @@
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="ui/arbeit.css">
 </head>
 <body>
 <a class="skip-link" href="#main">Zum Inhalt springen</a>
@@ -47,6 +48,8 @@
     <span id="modus"></span>
     <button id="tour"></button>
   </header>
+  <div id="beispielHinweis" hidden>Beispielmodus · Änderungen gehen beim Neuladen verloren.
+    <button id="beenden">Beispiel beenden</button></div>
   <button class="btn no-print" id="ungespeichert" hidden>Änderungen nicht gespeichert · Erneut speichern</button>
   <main class="main" id="main" tabindex="-1">
     <div class="lade">Lade &hellip;</div>
@@ -104,6 +107,12 @@
      ersetzt - im Browser nicht mehr geladen. Modul bleibt im Repo für die Node-Tests. -->
 <script src="shared/bilanz-pdf.js"></script>
 <script src="arbeitsbereich.js"></script>
+<script src="ui/navigation.js"></script>
+<script src="ui/editor.js"></script>
+<script src="ui/buchhaltung.js"></script>
+<script src="ui/faktura.js"></script>
+<script src="ui/ausgabe.js"></script>
+<script src="ui/beispiel.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

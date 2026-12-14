@@ -19,9 +19,46 @@ async function pruefe(browser, website, url) {
   const klick = selector => page.locator(selector).click();
   const feld = (selector, wert) => page.locator(selector).fill(wert);
   const sichtbar = selector => page.locator(selector).waitFor({ state: 'visible' });
+  await page.route('**/rechtliche-links.json', route => route.fulfill({
+    json: {links:[{text:'Impressum',url:'/impressum'},{text:'Fehler',url:'javascript:alert(1)'}]}
+  }));
   await page.goto(url);
+  await sichtbar('#rechtlicheLinks a');
+  assert.equal(await page.getAttribute('#rechtlicheLinks a','href'), '/impressum');
+  assert.equal(await page.locator('#rechtlicheLinks a').count(),1);
   await sichtbar('#weiter');
   assert.equal(await page.textContent('#modus'), website ? 'Im Browser' : 'Selbsthosting');
+  await klick('#beispiel');
+  await sichtbar('#beispielHinweis');
+  await sichtbar('#verlauf');
+  assert.equal(await page.locator('[data-monat]').count(),12);
+  await klick('[data-monat$="-11"]');
+  await sichtbar('#journalMonat');
+  assert.match(await page.inputValue('#journalMonat'), /-11$/);
+  await page.selectOption('#journalSort', 'betrag');
+  assert.equal(await page.locator('#journal tbody tr:visible').count(),12);
+  await page.locator('[data-bu-edit]:visible').first().click();
+  assert.equal(await page.inputValue('#bueText'),'Designauftrag 11/10');
+  await feld('#bueText','Geänderter Beispielsatz');
+  await klick('#bueOk');
+  await sichtbar('#journal td:text-is("Geänderter Beispielsatz")');
+  await klick('[data-bereich=salden]');
+  await sichtbar('#salden');
+  await klick('[data-bereich=buchen]');
+  assert.equal(await page.inputValue('#journalSort'),'betrag');
+  await klick('[data-akt=neu]');
+  await page.selectOption('#naArt', 'EROEFFNUNGSBILANZ');
+  await klick('#naOk');
+  await klick('[data-assi-formular]');
+  await sichtbar('#edSpeichern');
+  assert.equal(await page.locator('[data-bereich=guv]').count(),0);
+  await klick('[data-bereich=bilanz]');
+  await klick('#chkErkl');
+  await sichtbar('.bilanz-seiten');
+  await page.selectOption('#abschlussWahl', 'beispiel');
+  await sichtbar('[data-bereich=guv]');
+  await klick('#beenden');
+  await sichtbar('#weiter');
   await klick('#startTour');
   await klick('#obSkip');
   await sichtbar('[data-u=name]');
@@ -32,6 +69,17 @@ async function pruefe(browser, website, url) {
   await feld('#naJahr', '2026');
   await klick('#naOk');
   await sichtbar('#edSpeichern');
+  await klick('[data-bereich=bilanz]');
+  const wert = page.locator('[data-werte=aktiva]').first();
+  await wert.fill('42,50');
+  await klick('[data-bereich=guv]');
+  await sichtbar('#guvBox');
+  await klick('[data-bereich=pruefung]');
+  await sichtbar('#pruefMeldungen');
+  await klick('[data-bereich=bilanz]');
+  assert.equal(await wert.inputValue(),'42,50');
+  await wert.fill('');
+  await klick('[data-bereich=daten]');
   if (!website) {
     await page.route('**/api/abschluss?*', route =>
       route.fulfill({ status: 507, json: { fehler: 'Speicher voll' } }), { times: 1 });
@@ -60,6 +108,7 @@ async function pruefe(browser, website, url) {
   await sichtbar('#journal td:text-is("137,13")');
   assert.equal(await page.inputValue('#journalSuche'), 'neben 1800');
   const download = page.waitForEvent('download');
+  await klick('[data-bereich=export]');
   await klick('#journalCsv');
   const csv = fs.readFileSync(await (await download).path(), 'utf8');
   assert.ok(csv.includes('Miete') && csv.includes('Nebenkosten'));
@@ -127,6 +176,13 @@ async function pruefe(browser, website, url) {
   await page.selectOption('#mandantWahl','standard');
   await sichtbar('[data-journal]');
   assert.match(await page.textContent('h1'), /Test & Prüfung/);
+  await page.goto(url + '?beispiel');
+  await sichtbar('#verlauf');
+  assert.match(await page.textContent('h1'), /Hafenblick/);
+  await klick('#beenden');
+  await sichtbar('[data-journal]');
+  assert.match(await page.textContent('h1'), /Test & Prüfung/);
+  assert.match(await page.textContent('[data-ziel=offen]'), /0 von 2/);
   assert.deepEqual(fehler, []);
   await page.close();
   console.log(website ? 'Website und Offline-Start OK' : 'Selbsthosting und Speicherwiederholung OK');

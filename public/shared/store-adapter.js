@@ -116,12 +116,12 @@
   }
 
   /* ---- Website-Modus: IndexedDB + XBRL/Validierung im Browser ---------- */
-  function IdbAdapter() {
-    var S = root.StoreIDB;
+  function IdbAdapter(speicher) {
+    var S = speicher || root.StoreIDB;
     var aktiv = STD;
-    return {
+    var adapter = {
       modus: 'website',
-      unterstuetztExport: true,
+      unterstuetztExport: !speicher,
       get aktiverMandant() { return aktiv; },
       setMandant: function (id) { aktiv = sicher(id); return aktiv; },
       getMandant: function () { return aktiv; },
@@ -167,7 +167,10 @@
           erg.warnungen = (erg.warnungen || []).concat(inst.warnungen || []);
           return erg;
         });
-      },
+      }
+    };
+    if (speicher) return adapter;
+    return Object.assign(adapter, {
       /* Browser-spezifisch: Voll-Snapshot (mandantenuebergreifend), Backup, Meta */
       leseSnapshot:   function ()       { return S.leseSnapshot(); },
       schreibeSnapshot: function (snap) { return S.schreibeSnapshot(snap); },
@@ -175,7 +178,7 @@
       markiereExport: function ()       { return S.markiereExport(); },
       getMeta:        function (k)      { return S.getMeta(k); },
       setMeta:        function (k, v)   { return S.setMeta(k, v); }
-    };
+    });
   }
 
   /* Waehlt den Adapter anhand des Betriebsmodus. */

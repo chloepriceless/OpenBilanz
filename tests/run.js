@@ -3900,6 +3900,26 @@ test('Arelle: Prozessabbruch und leere Ausgabe ergeben kein positives Urteil', f
   eq(lauf('[info] validated in 5s',0).ok,true);
 });
 
+test('Monatsübersicht über den Jahreswechsel mit Lücke und Buchung außerhalb des Zeitraums', function () {
+  var a = {gjVon:'2025-11-30', gjBis:'2026-01-31', buchungen:[
+    {datum:'2025-11-30', fest:true}, {datum:'2025-11-30'}, {datum:'2026-02-01'}
+  ]};
+  assertNeu.deepEqual(Journal.verlauf(Journal.kurzinfo(a)), [
+    {monat:'2025-11',fest:1,offen:1,anzahl:2}, {monat:'2025-12',fest:0,offen:0,anzahl:0},
+    {monat:'2026-01',fest:0,offen:0,anzahl:0}, {monat:'2026-02',fest:0,offen:1,anzahl:1}
+  ]);
+  eq(Journal.verlauf({stichtag:'2025-12-31'}).length,12);
+  eq(Journal.verlauf({gjVon:'1000-01-01', gjBis:'9999-12-31'}).length,0);
+});
+
+test('Sortieren mit Filter behält die ursprünglichen Indizes und die Buchungsfolge', function () {
+  var b = Object.freeze([{datum:'2026-02-05',betrag:2},{datum:'2026-02-04',betrag:25},
+    {datum:'2026-02-06',betrag:8,fest:true},{datum:'2026-02-05',betrag:25}]);
+  assertNeu.deepEqual(Journal.filter(b,{sortierung:'betrag',status:'offen'}),[1,3,0]);
+  assertNeu.deepEqual(Journal.filter(b,{sortierung:'datum'}),[2,0,3,1]);
+  assertNeu.deepEqual(Journal.filter(b,{}),[0,1,2,3]);
+});
+
 /* ---- Lauf ------------------------------------------------------------- */
 /* Sequenziell laufen lassen, async-Tests (Promise-Rückgabewert) werden
  * abgewartet, ohne dass synchrone Tests darauf umgeschrieben werden müssen. */

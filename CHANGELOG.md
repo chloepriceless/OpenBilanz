@@ -11,6 +11,15 @@ nachvollziehbar, welcher Programmstand einen Abschluss erzeugt hat.
 
 ## [Unreleased]
 
+### Arbeitsstand 2.23.0-dev.1
+
+- Die Startseite zeigt den Buchungsverlauf. Ein Monatsbalken führt direkt zum gefilterten Journal.
+- Über „Beispiel ausprobieren“ lässt sich eine fiktive Firma in einem flüchtigen Speicher bearbeiten.
+- Bilanzeditor und Buchhaltung sind in Bereiche gegliedert. Beim Wechsel bleiben die Formularwerte erhalten.
+- Journal nach Datum und Betrag sortieren und auf dem Smartphone als einzelne Einträge bearbeiten.
+- Gemeinsames Seitenverzeichnis für Menü und Suche. Editor, Buchhaltung, Faktura und Ausgabe liegen in eigenen Modulen.
+- Die Links für Impressum, Datenschutz und Haftungsausschluss unterstützen die Pfade aus der Hosting-Vorlage.
+
 ### Arbeitsstand 2.23.0-dev.0
 
 - Neue Startseite mit Kurztour, mobilen Menüs, Kontensuche, Fristen und direktem Einstieg ins Journal.

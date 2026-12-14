@@ -15,7 +15,7 @@
  * ========================================================================= */
 'use strict';
 
-var CACHE = 'openbilanz-v9';
+var CACHE = 'openbilanz-v10';
 
 // Vollständiger Modulbestand von public/shared/ — sonst fehlen Module beim
 // Offline-Start (Network-First fällt offline auf den Cache zurück). Bei einem
@@ -23,6 +23,7 @@ var CACHE = 'openbilanz-v9';
 // build-seitig aus dem Verzeichnis generieren).
 var SHELL = [
   './', './index.html', './styles.css', './app.js', './arbeitsbereich.js', './assets/stadt.svg', './manifest.webmanifest',
+  './ui/navigation.js', './ui/editor.js', './ui/buchhaltung.js', './ui/faktura.js', './ui/ausgabe.js', './ui/arbeit.css', './ui/beispiel.js',
   './pyodide-worker.js',
   './shared/ausgangsrechnung.js', './shared/autocomplete.js', './shared/belege.js',
   './shared/belegnummern.js', './shared/berechnung.js', './shared/bilanz-pdf.js',

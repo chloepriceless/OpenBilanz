@@ -93,10 +93,21 @@ Gerät des Nutzers — der Server liefert nur statische Dateien aus.
 
 ## Einstieg und Übersicht
 
+Mit [Beispiel ausprobieren](https://openbilanz.de/app/?beispiel) öffnest du die
+fiktive Hafenblick GmbH. Ihre Daten bleiben im Arbeitsspeicher des Tabs.
+Beim Neuladen beginnt die Übung von vorn. **Beispiel beenden** führt zu
+deinen eigenen Daten zurück.
+
 Wähle **Unternehmen einrichten** oder starte die optionale Kurztour. Wenn du bereits
 Daten hast, zeigt die Startseite die Abschlüsse des gewählten Mandanten. Klicke auf
 **Offene Buchungen** und dann auf **Journal**, um direkt zu den offenen Zeilen zu
 gelangen. **Alle Abschlüsse anzeigen** setzt die Auswahl zurück.
+
+Das Monatsdiagramm öffnet per Klick auf einen Balken das gefilterte Journal.
+Du kannst nach Datum oder Betrag sortieren. Die Reihenfolge der gespeicherten
+Buchungen bleibt erhalten. Festschreibung, Salden und Exporte beziehen sich auf
+das ganze Journal. Im Menü wechselst du zwischen Abschlüssen. Der Editor
+zeigt die Bilanzsummen und die Differenz über den Eingabebereichen an.
 
 Die Fristenübersicht zählt auch verstrichene Termine. OpenBilanz kennt den
 tatsächlichen Abgabestatus nicht. Die UStVA-Anzeige verwendet den monatlichen
@@ -465,7 +476,8 @@ start.sh                      Startskript
 lib/store.js                  Persistenz JSON-Dateien (Selbst-Hosting)
 lib/validate.js               Validierung gegen die Taxonomie via Arelle (Selbst-Hosting)
 public/index.html, app.js     Oberfläche
-public/arbeitsbereich.js      Startseite, Navigation, Journalfilter, Währungsrechner
+public/arbeitsbereich.js      Startseite, Monatsdiagramm und Währungsrechner
+public/ui/                    Navigation, Editor, Buchhaltung, Faktura, Ausgabe und Beispielmodus
 public/shared/journal.js      Kurzinfos und Suche in Buchungen
 public/styles.css             Gestaltung inkl. Druck-Layout
 public/manifest.webmanifest   PWA-Manifest (Website-Modus)

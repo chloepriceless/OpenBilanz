@@ -3,6 +3,11 @@
 
 function symbol(name) {
   var pfade = {
+    druck: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6z',
+    rechnung: 'M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6m-6 4h6',
+    diagramm: 'M4 3v18h17M8 16v-4m5 4V6m5 10V9',
+    prozent: 'M5 19 19 5M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M20 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+    export: 'M4 14v6h16v-6M12 15V3m-5 5 5-5 5 5',
     start: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     abschluss: 'M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3m3 3v-6m3 6v-4',
     neu: 'M12 5v14M5 12h14',
@@ -46,7 +51,7 @@ function installRahmen() {
     (/Mac/.test(navigator.platform) ? '⌘ K' : 'Strg K') + '</kbd>';
   suche.onclick = oeffneCommandPalette;
   document.getElementById('modus').innerHTML = symbol('sicher') +
-    (Store.modus === 'website' ? 'Im Browser' : 'Selbsthosting');
+    (Store.beispiel ? 'Beispiel' : Store.modus === 'website' ? 'Im Browser' : 'Selbsthosting');
   document.getElementById('tour').innerHTML = symbol('hilfe') + 'Kurztour';
   document.getElementById('tour').onclick = function () { zeigeOnboarding(); };
 }
@@ -56,6 +61,46 @@ function fristRest(tage) {
   if (tage === 1) return 'Morgen';
   if (tage < 0) return 'Seit ' + -tage + (tage === -1 ? ' Tag' : ' Tagen') + ' überfällig';
   return 'In ' + tage + ' Tagen';
+}
+
+function zeichneVerlauf(box, jahre, id) {
+  var a = jahre.find(function (x) { return x.id === id; }) || jahre[0];
+  var namen = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+  var daten = Journal.verlauf(a);
+  var max = Math.max.apply(null, [1].concat(daten.map(function (d) { return d.anzahl; })));
+  box.innerHTML = '<div class="karte-kopf"><h2>Buchungen pro Monat</h2>' +
+    (jahre.length === 1 ? '<small>' + esc(a.bezeichnung) + '</small>' :
+      '<select aria-label="Zeitraum">' + jahre.map(function (x) {
+        return '<option value="' + esc(x.id) + '"' + (x === a ? ' selected' : '') + '>' +
+          esc(x.bezeichnung) + '</option>';
+      }).join('') + '</select>') + '</div>' +
+    '<div class="legende"><span>Festgeschrieben</span><span>Offen</span></div>' +
+    '<div class="monate">' + daten.map(function (d) {
+      var monat = namen[Number(d.monat.slice(5))-1] || '?';
+      var titel = monat + ' ' + d.monat.slice(0,4) + ' · ' + d.fest + ' festgeschrieben, ' + d.offen + ' offen';
+      return '<button data-monat="' + esc(d.monat) + '" title="' + esc(titel) + '" aria-label="' + esc(titel) +
+        '"' + (d.anzahl ? '' : ' disabled') + '><b>' + d.anzahl + '</b>' +
+        '<i' + (d.offen ? ' class="offen"' : '') + ' style="height:' + (d.offen/max*100) + 'px"></i><i style="height:' + (d.fest/max*100) +
+        'px"></i><span>' + monat + '</span></button>';
+    }).join('') + '</div><button class="text-btn" id="zumJournal">' +
+    (a.anzahl ? 'Gesamtes Journal öffnen' : 'Erste Buchung erfassen') + symbol('pfeil') + '</button>';
+  var auswahl = box.querySelector('select');
+  if (auswahl) auswahl.onchange = function () {
+    zeichneVerlauf(box, jahre, auswahl.value);
+    box.querySelector('select').focus();
+  };
+  box.querySelector('#zumJournal').onclick = function () { oeffneAbschluss(a.id, 'buchhaltung'); };
+  box.querySelectorAll('[data-monat]').forEach(function (el) {
+    el.onclick = async function () {
+      if (!await oeffneAbschluss(a.id, 'buchhaltung')) return;
+      var filter = document.getElementById('journalMonat');
+      if (!filter) return;
+      filter.value = el.dataset.monat;
+      filter.dispatchEvent(new Event('input'));
+      filter.focus({preventScroll:true});
+      document.getElementById('journal').scrollIntoView();
+    };
+  });
 }
 
 function renderStart(m) {
@@ -75,7 +120,8 @@ function renderStart(m) {
   var fristen = !neu ? Fristen.naechsteFristen(firma, liste) : [];
   var grenze = new Date();
   grenze.setDate(grenze.getDate() + 30);
-  var html = '<div class="start"><div class="willkommen"><div class="auftakt">' +
+  var jahre = liste.filter(function (a) { return a.art === 'JAHRESABSCHLUSS'; });
+  var html = '<div class="start' + (neu ? '' : ' eingerichtet') + '"><div class="willkommen"><div class="auftakt">' +
     (neu ? 'Erste Schritte' : 'Übersicht &nbsp; / &nbsp; ' + new Date().toLocaleDateString('de-DE', {day:'numeric', month:'long', year:'numeric'})) +
     '</div><h1>' + (neu ? 'Willkommen bei OpenBilanz' : esc(firma.name || 'OpenBilanz')) + '</h1><p>' +
     (neu ? 'Trage zuerst deine Unternehmensdaten ein. Danach kannst du deine Eröffnungsbilanz Schritt für Schritt erstellen.'
@@ -84,12 +130,12 @@ function renderStart(m) {
     '</p><div class="btn-reihe"><button class="btn btn-pri" id="weiter">' +
     (neu ? 'Unternehmen einrichten' : aktuell ? 'Abschluss öffnen' : 'Eröffnungsbilanz anlegen') +
     symbol('pfeil') + '</button>' +
-    (neu ? '<button class="btn" id="startTour">Kurztour starten</button>' :
+    (neu ? '<button class="btn" id="beispiel">Beispiel ausprobieren</button>' :
       '<button class="btn" data-neu="JAHRESABSCHLUSS">' + symbol('neu') + 'Jahresabschluss</button>') +
     '</div></div>';
 
   if (neu) {
-    html += '<h2>So funktioniert OpenBilanz</h2><div class="start-stufen">';
+    html += '<div class="einleitung"><h2>So funktioniert OpenBilanz</h2><button class="text-btn" id="startTour">' + symbol('hilfe') + 'Kurztour starten</button></div><div class="start-stufen">';
     [['stammdaten', 'Firma einrichten', 'Erfasse Stammdaten, Geschäftsjahr und Stammkapital.'],
      ['abschluss', 'Bilanz erstellen', 'Nutze den Assistenten oder erfasse deine Buchungen mit SKR04.'],
      ['sicher', 'Prüfen und exportieren', 'Prüfe die Bilanz und erstelle eine Druckansicht oder eine E-Bilanz als XML.']
@@ -98,7 +144,7 @@ function renderStart(m) {
         (i + 1) + '. ' + x[1] + '</h3><p>' + x[2] + '</p></div>';
     });
     html += '</div><div class="karte ort">' + symbol('sicher') + '<div><h3>Deine Daten</h3><p>' +
-      (Store.unterstuetztExport ? 'Deine Daten liegen im Browser. Sichere sie regelmäßig als .obz-Datei.' :
+      (Store.beispiel ? 'Alle Änderungen bleiben in diesem Tab und werden beim Neuladen verworfen.' : Store.unterstuetztExport ? 'Deine Daten liegen im Browser. Sichere sie regelmäßig als .obz-Datei.' :
       'Deine Daten liegen als JSON-Dateien im Ordner data/ auf dem Server. Sichere diesen Ordner regelmäßig.') +
       '</p></div>' + (Store.unterstuetztExport ? '<button id="backupLaden" class="btn">Backup öffnen</button>' : '') + '</div>';
   } else {
@@ -109,7 +155,8 @@ function renderStart(m) {
     html += '<div class="start-stufen">' + zahl('abschluss','Abschlüsse',liste.length,'abschluesse') +
       zahl('journal','Offene Buchungen',offen + '<small> von ' + anzahl + '</small>','offen') +
       zahl('zeit','Fristen bis ' + grenze.toLocaleDateString('de-DE'),fristen.filter(function (f) { return f.restTage <= 30; }).length,'fristen') +
-      '</div><div class="start-spalten"><section class="karte" id="abschluesse"><div class="karte-kopf">' +
+      '</div><div class="start-spalten"><div>' + (jahre.length ? '<section class="karte" id="verlauf"></section>' : '') +
+      '<section class="karte" id="abschluesse"><div class="karte-kopf">' +
       '<h2>Abschlüsse</h2><button class="btn btn-sm" data-neu="">' + symbol('neu') + 'Neu</button></div>' +
       '<div id="abschlussListe">';
     if (liste.length > 1) {
@@ -131,7 +178,7 @@ function renderStart(m) {
         (firma.loeschenAktiv ? '<button class="btn btn-sm btn-gefahr" data-abdel="' + esc(a.id) + '">Löschen</button>' : '') + '</div>';
     });
     html += '</div><p id="leer"' + (liste.length ? ' hidden' : '') + '>Noch kein Abschluss angelegt.</p>' +
-      '<button class="text-btn" id="alle" hidden>Alle Abschlüsse anzeigen</button></section>' +
+      '<button class="text-btn" id="alle" hidden>Alle Abschlüsse anzeigen</button></section></div>' +
       '<section class="karte"><div class="karte-kopf"><h2>Fristen</h2><button class="text-btn" data-ziel="fristen">Alle ansehen</button></div>';
     html += '<p class="karte-hint">Die Zahl oben umfasst auch verstrichene Termine. Erledigungen werden nicht erfasst.</p>';
     if (!fristen.length) html += '<p>Keine Termine berechnet.</p>';
@@ -149,10 +196,12 @@ function renderStart(m) {
     else dialogNeuerAbschluss('EROEFFNUNGSBILANZ');
   };
   if (neu) {
+    m.querySelector('#beispiel').onclick = function () { location.assign('?beispiel'); };
     m.querySelector('#startTour').onclick = function () { zeigeOnboarding(function () { setView('stammdaten'); }); };
     if (Store.unterstuetztExport) m.querySelector('#backupLaden').onclick = importiereBackup;
     return;
   }
+  if (jahre.length) zeichneVerlauf(m.querySelector('#verlauf'), jahre, aktuell.id);
   function zeigeListe(nurOffen) {
     m.querySelectorAll('.abschluss-row').forEach(function (row) { row.hidden = nurOffen && !Number(row.dataset.offen); });
     m.querySelector('#alle').hidden = !nurOffen;
@@ -204,7 +253,7 @@ function renderStart(m) {
   var box = m.querySelector('#healthListe');
   function datenstand(b) {
     if (!box.isConnected) return;
-    var punkte = HealthCheck.pruefe(firma, liste, { modus: Store.modus, letzteBuchung: letzte,
+    var punkte = HealthCheck.pruefe(firma, liste, { modus: Store.beispiel ? 'beispiel' : Store.modus, letzteBuchung: letzte,
       letzteSicherung: b && b.exportiertAm });
     box.innerHTML = punkte.map(function (p) {
       return '<div class="stand ' + p.status + '"><b>' + esc(p.titel) + '</b><p>' + esc(p.detail) + '</p></div>';
@@ -212,44 +261,6 @@ function renderStart(m) {
   }
   if (Store.backupStatus) Store.backupStatus().then(datenstand, function () { datenstand(); });
   else datenstand();
-}
-
-var journalFilter = {};
-function journalWerkzeuge(buchungen) {
-  var monate = Array.from(new Set(buchungen.map(function (b) { return String(b.datum || '').slice(0,7); })));
-  return '<div class="filter"><input type="search" aria-label="Journal durchsuchen" id="journalSuche" placeholder="Text, Konto, Betrag oder Beleg">' +
-    '<select aria-label="Buchungsstatus" id="journalStatus"><option value="">Alle Buchungen</option>' +
-    '<option value="offen">Offen</option><option value="fest">Festgeschrieben</option>' +
-    '<option value="storno">Stornos und Originale</option><option value="ohneBeleg">Ohne Beleg</option></select>' +
-    '<select aria-label="Buchungsmonat" id="journalMonat"><option value="">Alle Monate</option>' +
-    monate.filter(Boolean).sort().reverse().map(function (m) {
-      return '<option value="' + esc(m) + '">' + esc(m.split('-').reverse().join('.')) + '</option>';
-    }).join('') + '</select><button class="btn" id="filterReset">Zurücksetzen</button></div>' +
-    '<div class="karte-hint" id="treffer" role="status"></div>';
-}
-function bindeJournal(m, buchungen) {
-  var suche = m.querySelector('#journalSuche');
-  if (!suche) return;
-  var status = m.querySelector('#journalStatus'), monat = m.querySelector('#journalMonat');
-  var zeilen = m.querySelectorAll('#journal tbody tr');
-  function anwenden() {
-    journalFilter = { suche: suche.value, status: status.value, monat: monat.value };
-    var ids = new Set(Journal.filter(buchungen, journalFilter));
-    zeilen.forEach(function (tr, i) { tr.hidden = !ids.has(i) && !tr.classList.contains('bu-edit'); });
-    m.querySelector('#treffer').textContent = (ids.size ? ids.size + ' von ' + buchungen.length + ' Buchungen' : 'Keine Treffer') +
-      (ids.size !== buchungen.length ? ' · Festschreiben, Salden und Exporte betreffen weiterhin das gesamte Journal.' : '');
-  }
-  suche.value = journalFilter.suche || '';
-  monat.value = journalFilter.monat || '';
-  if (monat.selectedIndex < 0) monat.value = '';
-  status.value = journalFilter.status || '';
-  suche.oninput = status.oninput = monat.oninput = anwenden;
-  m.querySelector('#filterReset').onclick = function () {
-    suche.value = status.value = monat.value = '';
-    anwenden();
-    suche.focus();
-  };
-  anwenden();
 }
 
 /* Rechenhilfe ohne Buchungswirkung. Keine automatischen Kursabfragen. */

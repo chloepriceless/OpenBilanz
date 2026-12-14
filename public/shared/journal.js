@@ -8,7 +8,7 @@
   // Für die Startseite genügen Zähler und Meldezeiträume. Keine Buchungstexte
   // oder Beleginformationen mit der gesamten Abschlussliste transportieren.
   function kurzinfo(a) {
-    var monate = new Set(), offen = 0, letzte = '';
+    var monate = new Set(), aktivitaet = {}, offen = 0, letzte = '';
     var buchungen = a.buchungen || [];
     buchungen.forEach(function (b) {
       if (!b) return;
@@ -16,12 +16,16 @@
       var d = String(b.datum || '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
       if (d > letzte) letzte = d;
+      var monat = d.slice(0,7);
+      if (!aktivitaet[monat]) aktivitaet[monat] = {offen:0, fest:0};
+      aktivitaet[monat][b.fest ? 'fest' : 'offen']++;
       if (['3837', '3835', '3804', '3802'].some(function (nr) {
         return String(b.soll) === nr || String(b.haben) === nr;
       })) monate.add(d.slice(0, 7));
     });
     return { id: a.id, art: a.art, bezeichnung: a.bezeichnung, stichtag: a.stichtag,
       groessenklasse: a.groessenklasse, status: a.status, geaendertAm: a.geaendertAm,
+      gjVon: a.gjVon, gjBis: a.gjBis, aktivitaet: aktivitaet,
       anzahl: buchungen.length, offen: offen, letzteBuchung: letzte,
       ustSonderMonate: Array.from(monate).sort() };
   }
@@ -43,7 +47,32 @@
         zahl.format(b.betrag), Number(b.betrag).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
       if (worte.every(function (w) { return text.indexOf(w) !== -1; })) treffer.push(i);
     });
+    if (f.sortierung === 'datum' || f.sortierung === 'betrag') {
+      treffer.sort(function (i,j) {
+        return f.sortierung === 'betrag' ? buchungen[j].betrag - buchungen[i].betrag :
+          String(buchungen[j].datum).localeCompare(String(buchungen[i].datum));
+      });
+    }
     return treffer;
   }
-  return { kurzinfo: kurzinfo, filter: filter };
+  // Kalender- und abweichende Geschäftsjahre ohne lokale Zeitzonen rechnen.
+  // Auch Buchungen außerhalb des Zeitraums sichtbar lassen.
+  function verlauf(a) {
+    var werte = a.aktivitaet || {}, monate = new Set(Object.keys(werte));
+    function index(d) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])-/.test(d)) return NaN;
+      return Number(d.slice(0,4)) * 12 + Number(d.slice(5,7)) - 1;
+    }
+    var ende = index(a.gjBis || a.stichtag), start = a.gjVon ? index(a.gjVon) : ende - 11;
+    if (ende - start <= 12) {
+      for (var i = start; i <= ende; i++) {
+        monate.add(Math.floor(i/12) + '-' + String(i%12 + 1).padStart(2,'0'));
+      }
+    }
+    return Array.from(monate).sort().map(function (monat) {
+      var m = werte[monat] || {offen:0, fest:0};
+      return {monat:monat, offen:m.offen, fest:m.fest, anzahl:m.fest + m.offen};
+    });
+  }
+  return { kurzinfo: kurzinfo, filter: filter, verlauf: verlauf };
 });
