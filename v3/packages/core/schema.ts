@@ -200,7 +200,21 @@ export const job = z.strictObject({
 })
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const dayEnd = z.union([clock, z.literal('24:00')])
+export const timeKinds = [
+  'Arbeit',
+  'Fahrt',
+  'Wartezeit',
+  'Rüstzeit',
+  'Bereitschaft',
+  'Besprechung',
+  'Schulung',
+  'Sonstiges',
+] as const
+const timeKind = z.enum(timeKinds)
+const breaks = z.array(z.strictObject({ from: clock, to: dayEnd })).max(100)
 const timer = z.strictObject({
+  breaks: breaks.optional(),
+  kind: timeKind.optional(),
   id: key,
   worker: short,
   task: label,
@@ -211,6 +225,10 @@ const timer = z.strictObject({
   status: z.enum(['running', 'paused', 'stopped']),
 })
 const shift = z.strictObject({
+  kind: timeKind.optional(),
+  breaks: breaks.optional(),
+  billedMinutes: z.int().min(1).max(1500).optional(),
+  clockChange: z.union([z.literal(-60), z.literal(60)]).optional(),
   worker: short,
   from: clock,
   to: dayEnd,
@@ -219,7 +237,7 @@ const shift = z.strictObject({
 export const jobItem = z.strictObject({
   source: z.int().min(0).max(99).optional(),
   date,
-  line: invoiceLine,
+  line: invoiceLine.extend({ unitCents: planAmount }),
   cost: planAmount.optional(),
   billable: z.boolean(),
   shift: shift.optional(),
@@ -484,6 +502,7 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('dispatch'), id: key, payload: dispatch }),
   z.strictObject({
     type: z.literal('startTimer'),
+    kind: timeKind.optional(),
     id: key,
     worker: short,
     task: label,
@@ -492,6 +511,7 @@ export const action = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     type: z.literal('tickTimer'),
+    next: z.strictObject({ job: key, task: label, kind: timeKind }).optional(),
     id: key,
     timer: key,
     command: z.enum(['pause', 'resume', 'stop']),

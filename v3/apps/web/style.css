@@ -2681,3 +2681,36 @@ nav .draft-jump {
   min-width: 0;
   width: 100%;
 }
+.shift-day {
+  padding: 14px;
+  background: var(--base);
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.shift-break,
+.crew-person {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.crew-person {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.shift-break .check {
+  grid-column: 1/-1;
+}
+.shift-break input,
+.shift-break label,
+.shift-day input,
+.shift-day select {
+  min-width: 0;
+}
+.shift-day details label {
+  margin-block: 10px;
+}
+.job-clock small {
+  display: block;
+}

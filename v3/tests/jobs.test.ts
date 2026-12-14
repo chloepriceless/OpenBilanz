@@ -268,3 +268,167 @@ it('keeps the filtered customer proof separate from internal shifts, reports, st
   ])
   expect(customerTime(j, { status: 'Intern' })).toEqual([])
 })
+
+it('splits the next calendar day including pauses that span midnight', () => {
+  const s = setup()
+  const id = s.jobs[0].id
+  const night = run(s, {
+    type: 'startTimer',
+    id,
+    worker: 'LM',
+    task: 'Störung',
+    kind: 'Fahrt',
+    date: start,
+    from: '22:30',
+  })
+  const timer = night.jobs[0].timers![0].id
+  const next = '2026-03-20'
+  const paused = run(night, {
+    type: 'tickTimer',
+    id,
+    timer,
+    command: 'pause',
+    date: start,
+    at: '23:50',
+  })
+  const resumed = run(paused, {
+    type: 'tickTimer',
+    id,
+    timer,
+    command: 'resume',
+    date: next,
+    at: '00:15',
+  })
+  expect(resumed.jobs[0].timers).toMatchObject([
+    {
+      date: start,
+      status: 'stopped',
+      last: '24:00',
+      pause: 10,
+      breaks: [{ from: '23:50', to: '24:00' }],
+    },
+    {
+      date: next,
+      status: 'running',
+      from: '00:00',
+      kind: 'Fahrt',
+      pause: 15,
+      breaks: [{ from: '00:00', to: '00:15' }],
+    },
+  ])
+  const other = resumed.jobs[0].timers![1].id
+  const done = run(resumed, {
+    type: 'tickTimer',
+    id,
+    timer: other,
+    command: 'stop',
+    date: next,
+    at: '02:05',
+  })
+  expect(done.jobs[0].timers![1].last).toEqual('02:05')
+  const early = run(paused, { type: 'tickTimer', id, timer, command: 'stop', date: next, at: '00:05' })
+  expect(early.jobs[0].timers).toHaveLength(1)
+  const midnight = run(night, {
+    type: 'tickTimer',
+    id,
+    timer,
+    command: 'stop',
+    date: next,
+    at: '00:00',
+  })
+  expect(midnight.jobs[0].timers).toHaveLength(1)
+  const overnight = run(night, {
+    type: 'tickTimer',
+    id,
+    timer,
+    command: 'stop',
+    date: next,
+    at: '01:00',
+  })
+  expect(overnight.jobs[0].timers).toHaveLength(2)
+})
+it('switches jobs at one exact boundary and rolls back an invalid switch', () => {
+  let s = run(setup(), { type: 'job', payload: { ...job, number: 'AU-2' } })
+  const id = s.jobs[0].id,
+    target = s.jobs[1].id
+  s = run(s, { type: 'startTimer', id, worker: 'LM', task: 'Montage', date: start, from: '08:30' })
+  const timer = s.jobs[0].timers![0].id
+  const next = { job: target, task: 'Zum Kunden', kind: 'Fahrt' as const }
+  const cmd = { type: 'tickTimer', command: 'stop', id, timer, at: '09:45', date: start, next } as const
+  expect(() => run(s, { ...cmd, next: { ...next, job: 'missing' } })).toThrow()
+  expect(() => run(s, { ...cmd, command: 'pause' })).toThrow()
+  expect(s.jobs[0].timers![0].status).toBe('running')
+  const changed = run(s, cmd)
+  expect(changed.jobs[0].timers![0]).toMatchObject({ last: '09:45', status: 'stopped' })
+  expect(changed.jobs[1].timers![0]).toMatchObject({
+    worker: 'LM',
+    from: '09:45',
+    status: 'running',
+    kind: 'Fahrt',
+  })
+  expect(() => run(changed, cmd)).toThrow()
+})
+it('keeps entered breaks consistent with the total on edits and restores', () => {
+  const breaks = [
+    { from: '09:00', to: '09:10' },
+    { from: '09:15', to: '09:35' },
+  ]
+  const s = record(setup(), [{ ...work, shift: { ...shift, breaks } }])
+  for (const b of [
+    [{ from: '07:59', to: '08:29' }],
+    [{ from: '10:40', to: '11:10' }],
+    [
+      { from: '09:00', to: '09:20' },
+      { from: '09:10', to: '09:20' },
+    ],
+    [{ from: '09:00', to: '09:15' }],
+    breaks.slice().reverse(),
+  ]) {
+    const copy = structuredClone(s)
+    copy.jobs[0].items[0].shift!.breaks = b
+    expect(schema.safeParse(copy).success).toBe(false)
+  }
+})
+it('uses actual minutes for cost and proof, agreed minutes for billing and distinct types for reporting', async () => {
+  const { timeRows, timeCSV, customerTime, dailyTime } =
+    await import('../packages/invoices/timesheet.ts')
+  const s = record(setup(), [
+    {
+      ...work,
+      line: { ...work.line, quantity: 2 },
+      shift: { ...shift, kind: 'Fahrt', billedMinutes: 120 },
+    },
+    {
+      ...work,
+      billable: false,
+      line: { ...work.line, quantity: 1, rate: 0, unitCents: 0 },
+      shift: { worker: 'MAX', from: '11:00', to: '12:00', pause: 0, kind: 'Rüstzeit' },
+    },
+  ])
+  const j = s.jobs[0]
+  expect(jobReport(s, j)).toMatchObject({ minutes: 210, cost: 10500, net: 12000 })
+  expect(timeRows([j], { kind: 'Fahrt' })[0]).toMatchObject({ minutes: 150, billed: 120 })
+  expect(timeCSV(timeRows([j]))).toContain('"Rüstzeit"')
+  expect(dailyTime(timeRows([j]))).toMatchObject([{ minutes: 210, billed: 120, count: 2, pause: 30 }])
+  expect(customerTime(j)).toHaveLength(1)
+  expect(customerTime(j)[0].minutes).toEqual(150)
+  const issued = approve(bill(s, [0], true)).invoices[0]
+  expect(issued.lines![0].quantity).toBe(2)
+  expect(JSON.stringify(issued)).not.toMatch(/Max|Fahrt|Rüstzeit|billedMinutes/)
+  expect(() => record(setup(), [{ ...work, line: { ...work.line, unitCents: 0 } }])).toThrow()
+  expect(() =>
+    record(setup(), [{ ...work, billable: false, shift: { ...shift, billedMinutes: 150 } }])
+  ).toThrow()
+})
+it('rejects a conflicting team batch and handles an explicit clock correction', () => {
+  const s = record(setup(), [work])
+  expect(() => record(s, [{ ...work, shift: { ...shift, worker: 'Alex' } }, work])).toThrow(
+    /überschneiden/
+  )
+  expect(s.jobs[0].items).toHaveLength(1)
+  for (const clockChange of [-60, 60] as const) {
+    const v = { worker: 'LM', from: '01:00', to: '04:00', pause: 0, clockChange }
+    const a = record(setup(), [{ ...work, shift: v, line: { ...work.line, quantity: shiftHours(v) } }])
+    expect(jobReport(a, a.jobs[0]).minutes).toBe(180 + clockChange)
+  }
+})

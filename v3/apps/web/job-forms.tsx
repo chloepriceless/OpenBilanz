@@ -1,9 +1,9 @@
+import { ShiftFields, dayInput, readShift } from './shift-fields.tsx'
 import { useState, type ReactNode } from 'react'
 import { Button, Panel, money, day } from '../../packages/ui/index.tsx'
-import { cents, check, today, type State, type Action } from '../../packages/core/schema.ts'
+import { cents, check, today, timeKinds, type State, type Action } from '../../packages/core/schema.ts'
 import {
   billState,
-  duration,
   lockedItems,
   shiftHours,
   type Job,
@@ -318,9 +318,14 @@ export function TimeEditor({
   const [report, setReport] = useState(item?.report ?? '')
   const [from, start] = useState(prior?.from ?? '08:00'),
     [to, end] = useState(prior?.to ?? '')
-  const [pause, rest] = useState(String(prior?.pause ?? 0))
-  const shift = { from, to, pause: Number(pause), worker: '' }
-  const minutes = duration(shift)
+  const [first, setFirst] = useState(() => dayInput(timer ?? item?.shift))
+  const [second, setSecond] = useState(() => dayInput())
+  const [overnight, setOvernight] = useState(false)
+  const [crew, setCrew] = useState<string[]>([])
+  const [internal, setInternal] = useState(!!item && !item.billable)
+  const [kind, setKind] = useState(timer?.kind ?? item?.shift?.kind ?? 'Arbeit')
+  const following = workDate ? plusDays(workDate, 1) : ''
+  const split = overnight && to !== '00:00'
   const customer = s.contacts.find((c) => c.id === j.contactId)
   const discount = item
     ? (item.line.discount?.bps ?? 0)
@@ -333,41 +338,64 @@ export function TimeEditor({
       button="Arbeitszeit speichern"
       close={close}
       submit={async (f) => {
-        check(minutes > 0, 'Ende und Pause prüfen. Beginn und Ende müssen am selben Tag liegen.')
-        const parsed = parseLines(
-          [
-            {
-              ...newLine(),
-              text: f.task,
-              workedOn: f.date,
-              labor: true,
-              measure: 'HUR',
-              quantity: numberText(shiftHours(shift)),
-              unit: f.hourly,
-              rate: f.rate,
-              rebate: f.rebate,
-            },
-          ],
-          undefined,
-          true,
-          s.business?.small
+        const workers = [f.worker, ...crew].map((w) => w.trim())
+        check(
+          new Set(workers.map((w) => w.toLowerCase())).size === workers.length &&
+            workers.every(Boolean),
+          'Personen bitte eindeutig und vollständig eintragen.'
         )
+        check(
+          !split || following.startsWith(s.year + '-'),
+          'Zum Jahreswechsel beide Teile in den jeweiligen Geschäftsjahren erfassen.'
+        )
+        const sections = [
+          { date: workDate, shift: readShift(first, from, overnight ? '24:00' : to, internal) },
+        ]
+        if (split) sections.push({ date: following, shift: readShift(second, '00:00', to, internal) })
+        const parsed = internal
+          ? {
+              items: sections.map(({ date, shift }) => ({
+                text: f.task.trim(),
+                workedOn: date,
+                labor: true,
+                measure: 'HUR' as const,
+                quantity: shiftHours(shift),
+                unitCents: 0,
+                rate: 0,
+              })),
+            }
+          : parseLines(
+              sections.map(({ date, shift }) => ({
+                ...newLine(),
+                text: f.task,
+                workedOn: date,
+                labor: true,
+                measure: 'HUR' as const,
+                quantity: numberText(shiftHours(shift)),
+                unit: f.hourly,
+                rate: f.rate,
+                rebate: f.rebate,
+              })),
+              undefined,
+              true,
+              s.business?.small
+            )
         check(parsed, 'Stundensatz, Tätigkeit, Steuersatz und Rabatt prüfen.')
         await save({
           type: 'recordJob',
           id: j.id,
           replace: item?.id,
           timer: timer?.id,
-          payload: [
-            {
-              line: parsed.items[0],
-              date: f.date,
-              billable: !f.internal,
+          payload: workers.flatMap((worker) =>
+            sections.map(({ date, shift }, i) => ({
+              line: parsed.items[i],
+              date,
+              billable: !internal,
               cost: value(f.wage),
-              shift: { ...shift, worker: f.worker },
+              shift: { ...shift, worker, kind },
               report: report.trim() || undefined,
-            },
-          ],
+            }))
+          ),
         })
       }}
     >
@@ -380,6 +408,7 @@ export function TimeEditor({
             onClick={() => {
               const now = new Date()
               workDay(localDay(now))
+              setOvernight(false)
               start(localClock(now))
               end('')
               mark(now.getTime())
@@ -410,6 +439,39 @@ export function TimeEditor({
           defaultValue={prior?.worker}
         />
       </label>
+      {!item && !timer && (
+        <>
+          {crew.map((w, i) => (
+            <div className="crew-person" key={i}>
+              <label>
+                Weitere Person {i + 1}
+                <input
+                  required
+                  maxLength={120}
+                  list="workers"
+                  value={w}
+                  onChange={(e) => setCrew(crew.map((v, n) => (n === i ? e.target.value : v)))}
+                />
+              </label>
+              <Button
+                aria-label={'Weitere Person ' + (i + 1) + ' entfernen'}
+                onClick={() => setCrew(crew.filter((_, n) => n !== i))}
+              >
+                ×
+              </Button>
+            </div>
+          ))}
+          <Button disabled={crew.length >= 49} onClick={() => setCrew([...crew, ''])}>
+            Person hinzufügen
+          </Button>
+          {!!crew.length && (
+            <small>
+              Für alle {crew.length + 1} Personen gelten dieselben Zeiten und Sätze. Jede Person erhält
+              eigene Positionen. Bei einer Überschneidung wird die gesamte Eingabe zurückgehalten.
+            </small>
+          )}
+        </>
+      )}
       <datalist id="workers">
         {[
           ...new Set(s.jobs.flatMap((p) => p.items.flatMap((r) => (r.shift ? [r.shift.worker] : [])))),
@@ -425,7 +487,11 @@ export function TimeEditor({
           name="date"
           value={workDate}
           readOnly={!!timer}
-          onChange={(e) => workDay(e.target.value)}
+          onChange={(e) => {
+            workDay(e.target.value)
+            setFirst({ ...first, change: 0 })
+            setSecond({ ...second, change: 0 })
+          }}
         />
       </label>
       <div className="pair">
@@ -444,34 +510,67 @@ export function TimeEditor({
           />
         </label>
       </div>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={to === '24:00'}
-          onChange={(e) => end(e.target.checked ? '24:00' : '')}
-        />
-        Bis Mitternacht (24:00)
-      </label>
       <label>
-        Pause (Minuten)
-        <input
-          type="number"
-          min={0}
-          required
-          max={1439}
-          value={pause}
-          onChange={(e) => rest(e.target.value)}
-        />
+        Schichtende
+        <select
+          value={overnight ? 'next' : to === '24:00' ? 'midnight' : 'same'}
+          onChange={(e) => {
+            setOvernight(e.target.value === 'next')
+            if (e.target.value === 'midnight') end('24:00')
+            else if (to === '24:00') end('')
+          }}
+        >
+          <option value="same">Am selben Tag</option>
+          <option value="midnight">Bis Mitternacht (24:00)</option>
+          {!timer && !item && <option value="next">Am Folgetag</option>}
+        </select>
       </label>
-      {minutes > 0 && (
-        <div className="note">
-          <b>
-            {Math.floor(minutes / 60)} Std. {minutes % 60} Min.
-          </b>
-          <small>
-            Rechnungsmenge {numberText(shiftHours(shift))} Std. · auf drei Dezimalstellen gerundet
-          </small>
-        </div>
+      {overnight && (
+        <small>
+          Pro Kalendertag entsteht eine eigene Position. Pausen über Mitternacht bitte auf beide Tage
+          verteilen.
+        </small>
+      )}
+      {!overnight && from && to && to < from && !item && !timer && (
+        <Button onClick={() => setOvernight(true)}>Ende am Folgetag übernehmen</Button>
+      )}
+      <label>
+        Zeitart
+        <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+          {timeKinds.map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+      </label>
+      {kind === 'Fahrt' && (
+        <small>
+          Erfasst die Fahrt als Arbeitszeit. Prüfe, ob Fahrzeit schon in deiner Anfahrtspauschale
+          steckt.
+        </small>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />
+        Nur intern erfassen, nicht berechnen
+      </label>
+      <ShiftFields
+        date={workDate}
+        from={from}
+        to={overnight ? '24:00' : to}
+        input={first}
+        update={setFirst}
+        internal={internal}
+        split={split}
+      />
+      {split && (
+        <ShiftFields
+          date={following}
+          from="00:00"
+          to={to}
+          input={second}
+          update={setSecond}
+          internal={internal}
+          split
+        />
       )}
       <label>
         Tätigkeit
@@ -495,33 +594,36 @@ export function TimeEditor({
         <small>Bleibt am Einsatz und erscheint nicht auf der Rechnung.</small>
       </label>
       <div className="pair">
-        <Amount
-          label="Stundensatz netto (€)"
-          name="hourly"
-          required
-          initial={item?.line.discount?.listCents ?? item?.line.unitCents ?? j.hourly}
-        />
+        {!internal && (
+          <Amount
+            label="Stundensatz netto (€)"
+            name="hourly"
+            required
+            initial={item?.line.discount?.listCents ?? (item?.line.unitCents || j.hourly)}
+          />
+        )}
         <Amount label="Kosten pro Stunde (€)" name="wage" initial={item ? item.cost : j.wage} />
       </div>
-      <div className="pair">
-        <label>
-          USt (%)
-          <input
-            type="number"
-            required
-            min={0}
-            max={100}
-            name="rate"
-            readOnly={s.business?.small}
-            defaultValue={s.business?.small ? 0 : (item?.line.rate ?? j.rate)}
-          />
-        </label>
-        <label>
-          Rabatt (%)
-          <input inputMode="decimal" name="rebate" defaultValue={numberText(discount / 100)} />
-        </label>
-      </div>
-      <Internal item={item} />
+      {!internal && (
+        <div className="pair">
+          <label>
+            USt (%)
+            <input
+              type="number"
+              required
+              min={0}
+              max={100}
+              name="rate"
+              readOnly={s.business?.small}
+              defaultValue={s.business?.small ? 0 : item?.billable ? item.line.rate : j.rate}
+            />
+          </label>
+          <label>
+            Rabatt (%)
+            <input inputMode="decimal" name="rebate" defaultValue={numberText(discount / 100)} />
+          </label>
+        </div>
+      )}
       <small>
         Die Rechnung zeigt Tätigkeit, Arbeitstag und Stunden. Personalangaben und interne Kosten bleiben
         im Auftrag.

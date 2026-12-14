@@ -469,7 +469,18 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
         </section>
       ) : (
         <section className="stack">
-          {available && <JobClock j={j} s={s} save={save} />}
+          {available && (
+            <JobClock
+              key={j.id}
+              j={j}
+              s={s}
+              save={save}
+              openJob={(id) => {
+                select(id)
+                limit('Alle')
+              }}
+            />
+          )}
           {available && (
             <div className="tools job-actions">
               <Button className="primary" onClick={() => show('time')}>
@@ -510,7 +521,7 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
               <div className="job-entry" key={x.id}>
                 <div className="row">
                   <small>
-                    {day(x.date)} · {kind(x)}{' '}
+                    {day(x.date)} · {x.shift?.kind ?? kind(x)}{' '}
                     {x.shift &&
                       ' · ' +
                         x.shift.worker +
@@ -538,7 +549,8 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
                 )}
                 <small>
                   {x.shift
-                    ? hours(duration(x.shift))
+                    ? hours(duration(x.shift)) +
+                      (x.shift.billedMinutes ? ' · Rechnungszeit ' + hours(x.shift.billedMinutes) : '')
                     : numberText(x.line.quantity) + ' ' + lineUnit(x.line)}{' '}
                   · {cost == null ? 'Kosten offen' : 'Kosten ' + money(cost)}
                 </small>

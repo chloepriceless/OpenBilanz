@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, day, download, Panel } from '../../packages/ui/index.tsx'
-import { timeRows, timeCSV } from '../../packages/invoices/timesheet.ts'
-import type { State } from '../../packages/core/schema.ts'
+import { timeRows, timeCSV, dailyTime } from '../../packages/invoices/timesheet.ts'
+import { timeKinds, type State } from '../../packages/core/schema.ts'
 import type { Job } from '../../packages/invoices/jobs.ts'
 import { hours } from './job-clock.tsx'
 import { PDFPreview, errorText } from './letters.tsx'
@@ -15,11 +15,17 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
     [busy, wait] = useState(false),
     [error, warn] = useState('')
   const jobs = j ? [j] : s.jobs
-  const workers = new Set(
-    jobs.flatMap((p) => p.items.flatMap((r) => (r.shift ? [r.shift.worker] : [])))
-  )
-  const filter = { worker, from, to, status }
+  const workers = new Map<string, string>()
+  for (const p of jobs)
+    for (const r of p.items) {
+      if (r.shift && !workers.has(r.shift.worker.toLowerCase()))
+        workers.set(r.shift.worker.toLowerCase(), r.shift.worker)
+    }
+  const [category, choose] = useState('')
+  const filter = { worker, from, to, status, kind: category }
   const rows = timeRows(jobs, filter)
+  const days = dailyTime(rows)
+  const charged = days.reduce((n, r) => n + r.billed, 0)
   const minutes = rows.reduce((n, r) => n + r.minutes, 0)
   const external = rows.filter((r) => r.status !== 'Intern')
   const count = external.length
@@ -60,7 +66,7 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
           Person
           <select value={worker} onChange={(e) => person(e.target.value)}>
             <option value="">Alle</option>
-            {[...workers].sort().map((w) => (
+            {[...workers.values()].sort().map((w) => (
               <option key={w}>{w}</option>
             ))}
           </select>
@@ -72,6 +78,15 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
         <label>
           Zeitraum bis
           <input type="date" value={to} onChange={(e) => end(e.target.value)} />
+        </label>
+        <label>
+          Zeitart
+          <select value={category} onChange={(e) => choose(e.target.value)}>
+            <option value="">Alle</option>
+            {timeKinds.map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
         </label>
         <label>
           Abrechnungsstatus
@@ -86,9 +101,9 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
       {from && to && to < from && <p role="alert">Das Ende liegt vor dem Beginn.</p>}
       <div className="job-metrics">
         {[
-          ['Schichten', rows.length],
+          ['Rechnungszeit', hours(charged)],
           ['Gesamt', hours(minutes)],
-          ['Für Kunden', hours(billable)],
+          ['Kundeneinsatz', hours(billable)],
           ['Intern', hours(minutes - billable)],
         ].map(([key, value]) => (
           <div key={key}>
@@ -97,6 +112,30 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
           </div>
         ))}
       </div>
+      {!!days.length && (
+        <details>
+          <summary>Tagessummen je Person · {days.length}</summary>
+          {days.map((x) => (
+            <div key={x.date + x.worker} className="job-entry">
+              <div className="row">
+                <b>
+                  {day(x.date)} · {x.worker}
+                </b>
+                <strong>{hours(x.minutes)}</strong>
+              </div>
+              <small>
+                {x.count} Abschnitte · {x.pause} Min. erfasste Pausen · {hours(x.billed)} Rechnungszeit
+              </small>
+            </div>
+          ))}
+        </details>
+      )}
+      {charged !== billable && (
+        <p className="note">
+          Die Rechnungszeit weicht vom Kundeneinsatz ab. Der Stundennachweis dokumentiert die
+          tatsächlich geleistete Arbeit.
+        </p>
+      )}
       {j ? (
         <>
           <div className="tools">
@@ -118,7 +157,7 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
         <div key={r.job + ':' + r.id} className="job-entry">
           <div className="row">
             <b>
-              {day(r.date)} · {r.number} · {r.shift.worker}
+              {day(r.date)} · {r.number} · {r.shift.worker} · {r.shift.kind ?? 'Arbeit'}
             </b>
             <strong>{hours(r.minutes)}</strong>
           </div>
@@ -128,6 +167,11 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
           </div>
           <small>
             {r.shift.from}–{r.shift.to} · {r.shift.pause} Min. Pause
+            {r.shift.breaks?.length
+              ? ' (' + r.shift.breaks.map((b) => b.from + '–' + b.to).join(', ') + ')'
+              : ''}
+            {r.shift.clockChange ? ' · Zeitumstellung ' + r.shift.clockChange + ' Min.' : ''}
+            {r.shift.billedMinutes ? ' · Rechnung ' + hours(r.billed) : ''}
           </small>
         </div>
       ))}

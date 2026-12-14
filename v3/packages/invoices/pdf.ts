@@ -467,6 +467,8 @@ export async function timePDF(
   start()
   for (const r of rows) {
     const lines = wrap(r.task, 225)
+    if (r.clockChange)
+      lines.push('Zeitumstellung ' + (r.clockChange > 0 ? '+' : '') + r.clockChange + ' min')
     const height = lines.length * 14 + 12
     if (y - height < 60) start()
     draw(day(r.date), 44)

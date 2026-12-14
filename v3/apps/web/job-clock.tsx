@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Timer as Clock, Pause, Play, Square } from 'lucide-react'
-import { today, type State } from '../../packages/core/schema.ts'
-import { timerMinutes, type Timer, type Job } from '../../packages/invoices/jobs.ts'
+import { today, timeKinds, type State } from '../../packages/core/schema.ts'
+import { followingDay } from '../../packages/invoices/worktime.ts'
+import { timerMinutes, settled, type Timer, type Job } from '../../packages/invoices/jobs.ts'
 import { Button, day, Panel } from '../../packages/ui/index.tsx'
 import { errorText, readForm } from './letters.tsx'
 import { TimeEditor, type Props } from './job-forms.tsx'
@@ -20,7 +21,19 @@ export function ClockLink({ s, open }: { s: State; open: (id: string) => void })
     </Button>
   )
 }
-export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save'] }) {
+export function JobClock({
+  s,
+  j,
+  save,
+  openJob,
+}: {
+  s: State
+  j: Job
+  save: Props['save']
+  openJob: (id: string) => void
+}) {
+  const [switching, switchTask] = useState<string>()
+  const target = j.timers?.find((t) => t.id === switching && t.status !== 'stopped')
   const [now, setNow] = useState(() => new Date())
   const [start, show] = useState(false),
     [selected, select] = useState<string>()
@@ -44,7 +57,9 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
     warn('')
     try {
       await save(a)
+      if (a.type === 'tickTimer' && a.next && a.next.job !== j.id) openJob(a.next.job)
       show(false)
+      switchTask(undefined)
       setNow(new Date())
     } catch (e) {
       warn(errorText(e))
@@ -60,6 +75,7 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
     <>
       {timers.map((t) => {
         const old = t.date < today(now)
+        const stale = old && !followingDay(t.date, today(now))
         return (
           <div key={t.id} className="job-clock">
             <div className="row">
@@ -69,7 +85,7 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
               <strong>{hours(timerMinutes(t, today(now), clock(now)))}</strong>
             </div>
             <small>
-              {day(t.date)} · {t.from} Uhr ·{' '}
+              {day(t.date)} · {t.kind ?? 'Arbeit'} · {t.from} Uhr ·{' '}
               {t.status === 'running'
                 ? 'Läuft'
                 : t.status === 'paused'
@@ -78,9 +94,13 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
             </small>
             {old && t.status !== 'stopped' && (
               <p>
-                Beim Stoppen endet die Zeit um 24:00 Uhr. Ende vor dem Speichern prüfen und Folgezeit
-                getrennt erfassen.
+                {stale
+                  ? 'Mehrere Tage oder Jahreswechsel. Die Uhr endet um 24 Uhr am Starttag. Weitere Zeiten bitte manuell erfassen.'
+                  : 'Nachtschicht · Beim nächsten Schritt werden beide Tage getrennt zur Prüfung gespeichert.'}
               </p>
+            )}
+            {!!t.breaks?.length && (
+              <small>Pausen · {t.breaks.map((b) => b.from + '–' + b.to).join(', ')}</small>
             )}
             <div className="tools">
               {t.status === 'stopped' ? (
@@ -89,7 +109,7 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
                 </Button>
               ) : (
                 <>
-                  {!old &&
+                  {!stale &&
                     (t.status === 'running' ? (
                       <Button disabled={busy} onClick={() => tick(t, 'pause')}>
                         <Pause />
@@ -101,11 +121,39 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
                         Fortsetzen
                       </Button>
                     ))}
+                  {!stale && (
+                    <Button
+                      disabled={busy}
+                      onClick={() => {
+                        warn('')
+                        switchTask(t.id)
+                      }}
+                    >
+                      Wechseln
+                    </Button>
+                  )}
                   <Button disabled={busy} onClick={() => tick(t, 'stop')}>
                     <Square />
                     Stoppen
                   </Button>
                 </>
+              )}
+              {old && !stale && t.status !== 'stopped' && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    send({
+                      type: 'tickTimer',
+                      id: j.id,
+                      timer: t.id,
+                      at: '00:00',
+                      date: today(new Date()),
+                      command: 'stop',
+                    })
+                  }
+                >
+                  Nur bis Mitternacht
+                </Button>
               )}
               <Button
                 disabled={busy}
@@ -132,6 +180,60 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
           Stempeluhr starten
         </Button>
       )}
+      {target && (
+        <Panel title="Auftrag oder Tätigkeit wechseln" onClose={() => switchTask(undefined)}>
+          <form
+            className="job-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const f = readForm(e.currentTarget),
+                d = new Date()
+              void send({
+                type: 'tickTimer',
+                command: 'stop',
+                id: j.id,
+                timer: target.id,
+                date: today(d),
+                at: clock(d),
+                next: { job: f.job, task: f.task, kind: f.kind as (typeof timeKinds)[number] },
+              })
+            }}
+          >
+            <p>
+              Die aktuelle Zeit von {target.worker} bleibt zur Prüfung erhalten. Die nächste Tätigkeit
+              beginnt in derselben Minute.
+            </p>
+            <label>
+              Zielauftrag
+              <select name="job" defaultValue={j.id}>
+                {s.jobs
+                  .filter((p) => p.status !== 'Fertig' && !settled(p))
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.number} · {p.customer} · {p.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label>
+              Zeitart
+              <select name="kind" defaultValue={target.kind}>
+                {timeKinds.map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Neue Tätigkeit
+              <input name="task" required maxLength={400} />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <Button type="submit" className="primary" disabled={busy}>
+              Jetzt wechseln
+            </Button>
+          </form>
+        </Panel>
+      )}
       {start ? (
         <Panel title="Stempeluhr" onClose={() => show(false)}>
           <form
@@ -144,6 +246,7 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
                 type: 'startTimer',
                 id: j.id,
                 worker: f.worker,
+                kind: f.kind as (typeof timeKinds)[number],
                 task: f.task,
                 date: today(d),
                 from: clock(d),
@@ -167,6 +270,14 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
               ))}
             </datalist>
             <label>
+              Zeitart
+              <select name="kind">
+                {timeKinds.map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+            </label>
+            <label>
               Tätigkeit
               <input required name="task" maxLength={400} />
             </label>
@@ -181,7 +292,7 @@ export function JobClock({ s, j, save }: { s: State; j: Job; save: Props['save']
           </form>
         </Panel>
       ) : (
-        error && <p role="alert">{error}</p>
+        !target && error && <p role="alert">{error}</p>
       )}
       {current && (
         <TimeEditor s={s} j={j} save={save} timer={current} close={() => select(undefined)} />

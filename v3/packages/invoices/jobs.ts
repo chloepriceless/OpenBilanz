@@ -1,3 +1,5 @@
+import { minute, duration, shiftHours, validateShift, checkPauses, tick } from './worktime.ts'
+export { duration, shiftHours, timerMinutes } from './worktime.ts'
 import { check, id, sum, type State, type Action } from '../core/schema.ts'
 import { totals, remaining, lineNet } from './ledger.ts'
 import { validateInvoice } from './index.ts'
@@ -21,20 +23,6 @@ type Command = Extract<
       | 'billJob'
   }
 >
-const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
-export function timerMinutes(t: Timer, date: string, at: string) {
-  const end =
-    t.status === 'running'
-      ? date > t.date
-        ? '24:00'
-        : date === t.date && at > t.last
-          ? at
-          : t.last
-      : t.last
-  return minute(end) - minute(t.from) - t.pause
-}
-export const duration = (v: Shift) => minute(v.to) - minute(v.from) - v.pause
-export const shiftHours = (v: Shift) => Math.round((duration(v) * 1000) / 60) / 1000
 export const lockedItems = (j: Job) => new Set(j.bills.flatMap((b) => b.items))
 export const settled = (j: Job) => j.bills.some((b) => b.final)
 export function itemCost(r: Item) {
@@ -122,6 +110,7 @@ function validJobs(s: State) {
           (t.last !== '24:00' || t.status === 'stopped'),
         'Stempelzeit prüfen.'
       )
+      checkPauses({ ...t, to: t.last })
       timerIds.add(t.id)
       if (t.status !== 'stopped') {
         const worker = t.worker.toLowerCase()
@@ -145,13 +134,28 @@ function validJobs(s: State) {
         )
         sources.add(r.source)
       }
+      const internalTime =
+        !r.billable &&
+        r.shift &&
+        r.line.labor &&
+        r.line.measure === 'HUR' &&
+        r.line.unitCents === 0 &&
+        !r.line.discount &&
+        !r.line.travel &&
+        r.line.unitTenThousandths === undefined &&
+        !r.line.rate
       check(
-        totals([r.line]) &&
+        (internalTime || (r.line.unitCents > 0 && totals([r.line]))) &&
           (!r.line.labor || r.line.workedOn === r.date) &&
           (!r.line.workedOn || r.date === r.line.workedOn),
         'Leistung, Datum und Preis prüfen.'
       )
       if (r.shift) {
+        validateShift(r.shift)
+        check(
+          r.billable || r.shift.billedMinutes === undefined,
+          'Interne Zeit hat keine Abrechnungsminuten.'
+        )
         check(
           r.line.labor && duration(r.shift) > 0 && shiftHours(r.shift) === r.line.quantity,
           'Arbeitszeit und Pause prüfen.'
@@ -209,7 +213,7 @@ function validJobs(s: State) {
     list.sort((a, b) => a.from.localeCompare(b.from))
     check(
       list.every((v, n) => !n || list[n - 1].to <= v.from),
-      'Die Arbeitszeiten dieser Person überschneiden sich.'
+      'Die Arbeitszeiten von ' + list[0].worker + ' überschneiden sich.'
     )
   }
 }
@@ -280,6 +284,7 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
       ;(j.timers ??= []).push({
         id: id(),
         date: a.date,
+        kind: a.kind,
         worker: a.worker,
         task: a.task,
         from: a.from,
@@ -295,25 +300,31 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
         j.timers = j.timers!.filter((row) => row !== t)
         action = 'Stempelzeit verworfen'
       } else {
-        check(
-          t.status !== 'stopped' &&
-            (a.command === 'stop' ||
-              (a.command === 'pause' ? t.status === 'running' : t.status === 'paused')),
-          'Status der Stempeluhr prüfen.'
-        )
-        check(
-          a.date === t.date || (a.date > t.date && a.command === 'stop'),
-          'Nach Mitternacht zuerst die Stempeluhr des Vortags stoppen.'
-        )
-        const at = a.date > t.date ? '24:00' : a.at
-        check(at >= t.last, 'Uhrzeit liegt vor der letzten Änderung.')
-        if (t.status === 'paused') t.pause += minute(at) - minute(t.last)
-        t.last = at
-        t.status = a.command === 'pause' ? 'paused' : a.command === 'resume' ? 'running' : 'stopped'
+        const continuation = tick(t, a)
+        if (continuation) j.timers!.push(continuation)
+        if (a.next) {
+          const next = s.jobs.find((job) => job.id === a.next!.job)
+          check(
+            next && next.status !== 'Fertig' && !settled(next),
+            'Zielauftrag ist bereits abgeschlossen oder fehlt.'
+          )
+          next.status = 'In Arbeit'
+          ;(next.timers ??= []).push({
+            id: id(),
+            worker: t.worker,
+            task: a.next.task,
+            kind: a.next.kind,
+            date: a.date,
+            from: a.at,
+            last: a.at,
+            status: 'running',
+            pause: 0,
+          })
+        }
         action = {
           pause: 'Stempeluhr pausiert',
           resume: 'Stempeluhr fortgesetzt',
-          stop: 'Stempeluhr gestoppt',
+          stop: a.next ? 'Tätigkeit gewechselt' : 'Stempeluhr gestoppt',
         }[a.command]
       }
     } else if (a.type === 'recordJob') {
