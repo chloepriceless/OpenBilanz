@@ -53,6 +53,9 @@ importers:
       imapflow:
         specifier: 2.12.4
         version: 2.12.4
+      ipaddr.js:
+        specifier: 2.5.0
+        version: 2.5.0
       jose:
         specifier: ^6.3.1
         version: 6.3.1

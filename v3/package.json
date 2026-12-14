@@ -38,6 +38,7 @@
     "fastify": "^5.12.9",
     "fflate": "^0.8.4",
     "imapflow": "2.12.4",
+    "ipaddr.js": "2.5.0",
     "jose": "^6.3.1",
     "lucide-react": "^1.91.0",
     "nodemailer": "10.6.7",

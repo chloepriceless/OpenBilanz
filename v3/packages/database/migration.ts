@@ -19,8 +19,22 @@ type Issue = { row: number; reference: string; date: string; locked: boolean }
 export type Candidate = {
   blocked?: boolean
   title: string
+  details?: { year: number; entries: number; documents: number; invoices: number }
   issues: Issue[]
   prepare: (dates?: Record<number, string>) => State
+}
+function ready(state: State): Candidate {
+  return {
+    title: state.company,
+    issues: [],
+    prepare: () => state,
+    details: {
+      year: state.year,
+      entries: state.entries.length,
+      documents: state.documents.length,
+      invoices: state.invoices.length,
+    },
+  }
 }
 export async function inspect(bytes: Uint8Array, password = '') {
   return (await preview(bytes, password)).map((c) => c.prepare())
@@ -28,7 +42,7 @@ export async function inspect(bytes: Uint8Array, password = '') {
 export async function preview(bytes: Uint8Array, password = ''): Promise<Candidate[]> {
   if (isEncryptedBackup(bytes)) {
     const state = await decryptBackup(bytes, password)
-    return [{ title: state.company, issues: [], prepare: () => state }]
+    return [ready(state)]
   }
   let input = JSON.parse(new TextDecoder().decode(bytes))
   if (input.format === 'obz') {
@@ -40,7 +54,7 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
   }
   if (input.version === 3) {
     const state = schema.parse(input)
-    return [{ title: state.company, issues: [], prepare: () => state }]
+    return [ready(state)]
   }
   if (input.art && input.buchungen) input = { unternehmen: null, abschluesse: [input] }
   const source = legacy.migrate.migriere(

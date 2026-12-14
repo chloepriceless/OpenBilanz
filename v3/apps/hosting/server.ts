@@ -1,3 +1,4 @@
+import { changeRules, clientIP, enforce, type Edge } from './network.ts'
 import { securityEvent } from '../security-log.ts'
 import Fastify from 'fastify'
 import { readFile, readdir } from 'node:fs/promises'
@@ -7,11 +8,21 @@ import { Access, Failure, opaque, requireThat } from './access.ts'
 import { type Storage, issue } from './storage.ts'
 import { provider, tenant } from './routes.ts'
 export const desktopOrigin = 'obdesktop://local'
-type Options = { db: Storage; host: string; assets?: string; supportKey?: string; testPort?: number }
-export async function hosting({ db, host, assets, supportKey, testPort }: Options) {
+type Options = {
+  db: Storage
+  host: string
+  assets?: string
+  supportKey?: string
+  testPort?: number
+  edge?: Edge
+}
+export async function hosting({ db, host, assets, supportKey, testPort, edge }: Options) {
   const local = host === 'localhost' && !!testPort
   requireThat(local || (!testPort && /^(?:[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.)+[a-z]{2,24}$/.test(host)))
-  const admin = 'verwaltung.' + host
+  requireThat(local ? !edge : !!edge && !edge.portal.endsWith('.' + host))
+  const admin = edge?.portal ?? 'verwaltung.' + host
+  const ipOf = (req: import('fastify').FastifyRequest) =>
+    clientIP(edge, req.ip, req.headers['x-openbilanz-ip'])
   const api = Fastify({ logger: false, bodyLimit: 25000000, requestTimeout: 30000 })
   const access = new Access(db, admin)
   const attempts = new Map<string, number>()
@@ -59,6 +70,7 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
     'write',
     'report',
     'withdraw',
+    'setNetworks',
   ])
   api.addHook('onResponse', async (req, reply) => {
     const op = (req.body as { op?: string } | undefined)?.op
@@ -83,12 +95,15 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     })
     const origin = (local ? 'http://' : 'https://') + req.headers.host
+    const ip = ipOf(req)
     requireThat(
       req.headers.host === req.hostname + (local ? ':' + testPort : '') &&
-        db.get(req.hostname) &&
-        req.hostname.endsWith('.' + host),
+        (req.hostname === admin || req.hostname.endsWith('.' + host)),
       404
     )
+    const org = db.get(req.hostname)
+    requireThat(org && org.domain === req.hostname, 404)
+    enforce(org, ip, edge)
     if (req.method !== 'GET') {
       const desktop = req.headers.origin === desktopOrigin && req.hostname !== admin
       requireThat(req.headers.origin === origin || desktop)
@@ -125,11 +140,13 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
       .strictObject({ op: z.string().max(32), args: z.record(z.string(), z.unknown()) })
       .parse(req.body)
     const org = db.get(req.hostname)!
+    const ip = ipOf(req)
+    enforce(org, ip, edge)
     requireThat(org.plan.status === 'active')
     const origin = (local ? 'http://' : 'https://') + req.headers.host
     const desktop = req.headers.origin === desktopOrigin
     if (['begin', 'finish', 'redeem'].includes(op)) {
-      throttle('login:' + org.domain + ':' + req.ip, 40)
+      throttle('login:' + org.domain + ':' + ip, 40)
       throttle('domain:' + org.domain, 50)
       requireThat(
         Number(req.headers['content-length'] ?? 0) < 64000 && JSON.stringify(args).length < 64000
@@ -146,6 +163,14 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
+    if (op === 'networks' || op === 'setNetworks') {
+      requireThat(org.domain !== admin && user.owner && !desktop)
+      if (op === 'setNetworks') {
+        changeRules(org, ip, args)
+        db.save(org)
+      }
+      return { ip, revision: org.network?.revision ?? 0, rules: org.network?.rules ?? [] }
+    }
     if (op === 'upgrade') return access.upgrade(org, user, bearer, args)
     if (op === 'endAll') {
       access.expire(org.domain, user.uid)

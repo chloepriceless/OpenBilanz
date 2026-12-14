@@ -11,6 +11,9 @@ services:
     environment:
       OB_VAULT_DOMAIN: ${OB_VAULT_DOMAIN:-localhost}
       OB_VAULT_LOCAL_PORT: "13338"
+      OB_PORTAL_DOMAIN: "${OB_PORTAL_DOMAIN:-}"
+      OB_PORTAL_IP: "${OB_PORTAL_IP:-}"
+      OB_PROXY_IP: "${OB_PROXY_IP:-}"
     volumes:
       - ../data:/data
       - ../keys:/keys:ro
@@ -24,7 +27,7 @@ services:
     pids_limit: 100
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "const h=process.env.OB_VAULT_DOMAIN;require('node:http').get({host:'127.0.0.1',port:3338,path:'/',headers:{host:'verwaltung.'+h+(h==='localhost'?':13338':'')}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "require('node:net').connect(3338,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       start_period: 8s

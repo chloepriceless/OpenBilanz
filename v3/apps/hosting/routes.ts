@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { networks } from './network.ts'
 import type { Account, Org, Storage } from './storage.ts'
 import { issue, organization, hash } from './storage.ts'
 import { message, policyText } from '../../packages/vault/types.ts'
@@ -56,10 +57,11 @@ export function provider(
           return { domain, created: org.created, ...org.plan, bytes: db.bytes(domain) }
         })
     case 'create': {
-      const args = z.strictObject({ plan }).parse(input)
+      const args = z.strictObject({ plan, rules: networks }).parse(input)
       const name = 'k-' + crypto.randomUUID().slice(0, 13) + '.' + suffix
       requireThat(!db.get(name))
       const { org, code } = organization(name, args.plan)
+      org.network = { revision: 1, rules: args.rules }
       db.save(org)
       return { domain: name, code }
     }

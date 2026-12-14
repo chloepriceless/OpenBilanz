@@ -3,13 +3,22 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, generateKeyPairSync } from 'node:crypto'
 import { Storage, hash, organization, issue } from './storage.ts'
+import { edgeConfig } from './network.ts'
 import { hosting } from './server.ts'
 
 process.umask(0o077)
 const cmd = process.argv[2]
 if (
   cmd &&
-  !['verify', 'support-fingerprint', 'init', 'support-keys', 'recover-admin', 'backup'].includes(cmd)
+  ![
+    'domains',
+    'verify',
+    'support-fingerprint',
+    'init',
+    'support-keys',
+    'recover-admin',
+    'backup',
+  ].includes(cmd)
 )
   throw Error('Unbekannter Befehl.')
 const home = process.env.OB_VAULT_DIR ?? '.runtime'
@@ -22,7 +31,11 @@ if (
   domain.includes(':')
 )
   throw Error('OB_VAULT_DOMAIN setzen.')
-const admin = 'verwaltung.' + domain
+const edge =
+  domain === 'localhost'
+    ? undefined
+    : edgeConfig(process.env.OB_PORTAL_DOMAIN, process.env.OB_PORTAL_IP, process.env.OB_PROXY_IP)
+const admin = edge?.portal ?? 'verwaltung.' + domain
 const keyfile = process.env.OB_VAULT_KEY_FILE ?? file('storage.key')
 const database = file('vault.sqlite')
 const write = (name: string, data: Buffer | string) =>
@@ -57,7 +70,17 @@ if (cmd === 'init') {
   if (!existsSync(keyfile)) write(keyfile, randomBytes(32))
 } else if (!existsSync(database)) throw Error('Zuerst init ausführen.')
 const db = new Storage(database, readFileSync(keyfile))
-if (cmd === 'verify') {
+if (cmd === 'domains') {
+  if (!db.get(admin)) throw Error('Anbieter fehlt.')
+  for (const name of db.domains()) {
+    if (name === admin) continue
+    const label = name.split('.')[0]
+    if (!/^k-[a-f0-9]{8}-[a-f0-9]{4}$/.test(label) || name !== label + '.' + domain)
+      throw Error('Kundendomain ungültig.')
+    console.log(name)
+  }
+  db.close()
+} else if (cmd === 'verify') {
   db.verify()
   if (!db.get(admin)) throw Error('Anbieter fehlt.')
   db.close()
@@ -95,6 +118,7 @@ if (cmd === 'verify') {
   const app = await hosting({
     db,
     host: domain,
+    edge,
     testPort: loopbackPort,
     assets: fileURLToPath(new URL('../web/dist/', import.meta.url)),
     supportKey: existsSync(support) ? readFileSync(support, 'utf8').trim() : undefined,

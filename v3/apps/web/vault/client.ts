@@ -45,6 +45,10 @@ export function endpoint(origin: string, token?: string): Call {
     })
     if (result.status === 429 || result.status >= 500)
       throw new RetryLater('Dienst vorübergehend nicht erreichbar. Bitte kurz warten.')
+    if (result.status === 422 && op === 'setNetworks')
+      throw Error('Deine aktuelle IP muss in einem freigegebenen Netz liegen.')
+    if (result.status === 400 && (op === 'setNetworks' || op === 'create'))
+      throw Error('IPv4, IPv6 oder CIDR-Netzadresse prüfen. Ein bis 32 Einträge ohne /0 angeben.')
     if (!result.ok)
       throw Error(
         result.status === 409
@@ -251,6 +255,8 @@ export class Vault {
     if (!this.principal.owner) throw Error('Nur der Inhaber darf speichern.')
     if (prev) await this.pin(prev)
     const f = await snapshot(this.principal, s, prev, !!members)
+    if (!this.local && f.data.length > 24000000)
+      throw Error('Arbeitsstand zu groß für das Hosting. Die lokale Kopie bleibt erhalten.')
     const access = members ? await grants(this.principal, f, members) : undefined
     const next = await pointer(f, access ?? prev?.grants ?? [])
     if (!this.local) {

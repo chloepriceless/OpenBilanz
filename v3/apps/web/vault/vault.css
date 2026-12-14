@@ -221,3 +221,43 @@
     padding: 10px;
   }
 }
+.vk-net summary svg {
+  display: inline-block;
+  vertical-align: middle;
+  color: var(--green);
+  margin-right: 5px;
+}
+.vk-source {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--base);
+  border-radius: 12px;
+}
+.vk-source b {
+  display: block;
+  font:
+    600 14px/1.6 ui-monospace,
+    monospace;
+}
+.vk-source + label small,
+.vk label textarea + small {
+  display: block;
+  margin: 8px 0;
+  color: var(--muted);
+  font-weight: 400;
+  line-height: 1.55;
+}
+.vk-transfer {
+  padding: 16px;
+  border-radius: 12px;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  background: var(--base);
+}
+.vk-transfer b {
+  display: block;
+}

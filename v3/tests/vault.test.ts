@@ -163,13 +163,18 @@ it('requires a recognized origin, session and desktop origin for pairing', async
   const other = organization('other.kunden.example', plan).org
   db.save(org)
   db.save(other)
-  const app = await hosting({ db, host: 'kunden.example' })
+  const edge = { portal: 'portal.example', adminIP: '192.0.2.3', proxyIP: '127.0.0.1' }
+  for (const entry of [org, other]) {
+    entry.network = { rules: ['192.0.2.10'], revision: 1 }
+    db.save(entry)
+  }
+  const app = await hosting({ db, host: 'kunden.example', edge })
   try {
     const post = (host: string, origin: string, op: string) =>
       app.inject({
         method: 'POST',
         url: '/_vault',
-        headers: { host, origin },
+        headers: { host, origin, 'x-openbilanz-ip': '192.0.2.10' },
         payload: { op, args: {} },
       })
     expect((await post(org.domain, 'https://' + other.domain, 'begin')).statusCode).toBe(403)
@@ -179,9 +184,14 @@ it('requires a recognized origin, session and desktop origin for pairing', async
     )
     expect((await post(org.domain, 'https://' + org.domain, 'begin')).statusCode).toBe(200)
     expect((await post(org.domain, 'https://' + org.domain, 'redeem')).statusCode).toBe(403)
-    expect((await app.inject({ url: '/api/state', headers: { host: org.domain } })).statusCode).toBe(
-      404
-    )
+    expect(
+      (
+        await app.inject({
+          url: '/api/state',
+          headers: { host: org.domain, 'x-openbilanz-ip': '192.0.2.10' },
+        })
+      ).statusCode
+    ).toBe(404)
   } finally {
     await app.close()
   }

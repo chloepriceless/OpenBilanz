@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
 import type { Customer, Plan, Ticket } from '../../../packages/vault/types.ts'
 import type { Login } from './client.ts'
+import { Ranges, lines } from './networks.tsx'
 import { Reports } from './support.tsx'
 import { Devices, Secret, useTask } from './common.tsx'
 const euros = (c: number) =>
   new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(c / 100)
 export function Admin({ login, lock }: { login: Login; lock: () => void }) {
   const { call } = login
+  const [ranges, change] = useState('')
   const [customers, set] = useState<Customer[]>([])
   const [tickets, show] = useState<Ticket[]>([])
   const [invite, give] = useState<{ domain: string; code: string }>()
@@ -32,6 +34,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
   function edit(c?: Customer) {
     give(undefined)
     select(c)
+    change('')
     verify('')
     cost(c ? (c.cents / 100).toFixed(2) : '14.90')
     date(c?.paidThrough ?? '')
@@ -98,7 +101,10 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                 run(async () => {
                   if (selected)
                     await call('billing', { domain: selected.domain, plan: plan(selected.status) })
-                  else give(await call('create', { plan: plan('active') }))
+                  else {
+                    give(await call('create', { plan: plan('active'), rules: lines(ranges) }))
+                    change('')
+                  }
                   select(undefined)
                   verify('')
                   await reload()
@@ -121,7 +127,21 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                 Bezahlt bis
                 <input type="date" value={until} onChange={(e) => date(e.target.value)} />
               </label>
-              <Button disabled={busy} className="primary" type="submit">
+              {!selected && (
+                <>
+                  <h3>Erster Netzwerkzugang</h3>
+                  <p>
+                    Trage die vom Kunden bestätigte öffentliche IP oder sein Firmennetz ein. Der Inhaber
+                    verwaltet die Freigaben nach der Anmeldung selbst.
+                  </p>
+                  <Ranges text={ranges} update={change} />
+                </>
+              )}
+              <Button
+                disabled={busy || (!selected && !lines(ranges).length)}
+                className="primary"
+                type="submit"
+              >
                 {selected ? 'Vertrag speichern' : 'Kunde anlegen'}
               </Button>
             </form>
@@ -187,6 +207,12 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                   </details>
                 )}
               </>
+            )}
+            {invite && (
+              <p>
+                Der erste Aufruf ist nach Einrichtung des HTTPS-Zertifikats aus dem freigegebenen Netz
+                möglich.
+              </p>
             )}
             {invite && (
               <Secret

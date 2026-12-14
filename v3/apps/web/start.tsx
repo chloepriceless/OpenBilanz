@@ -147,6 +147,12 @@ export function Workspace({
       </a>
       <SupportReport />
       <h3>Datensicherung</h3>
+      <p>
+        Für den Wechsel ins Hosting je Firmenjahr eine verschlüsselte OB3-Datei herunterladen und auf
+        der eigenen Kundensubdomain unter „Vorhandene Sicherung importieren“ einlesen. Für den Rückweg
+        die Datei im gehosteten Tresor unter „Verwalten“ sichern und hier oder im lokalen Tresor
+        einlesen.
+      </p>
       {s && <Backup state={s} />}
       <h3>Sicherung einlesen</h3>
       <label>
@@ -168,9 +174,13 @@ export function Workspace({
             e.currentTarget.value = ''
             setChoices([])
             if (file)
-              run(async () =>
-                setChoices(await preview(new Uint8Array(await file.arrayBuffer()), password))
-              )
+              run(async () => {
+                try {
+                  setChoices(await preview(new Uint8Array(await file.arrayBuffer()), password))
+                } finally {
+                  setPassword('')
+                }
+              })
           }}
         />
       </label>
@@ -259,7 +269,7 @@ function ImportChoice({
         {c.company} · {c.year}
       </b>
       <p>
-        {c.entries.length} Buchungen.{' '}
+        {c.entries.length} Buchungen · {c.documents.length} Belege · {c.invoices.length} Rechnungen.{' '}
         {diff &&
           'Aktiva zuvor ' +
             money(diff.previous * 100) +

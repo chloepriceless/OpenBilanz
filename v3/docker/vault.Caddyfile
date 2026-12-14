@@ -1,6 +1,17 @@
-# Nur nach Einrichtung von DNS, Zertifikaten und unabhängiger Prüfung aktivieren.
-# Der Reverse Proxy muss den Host unverändert an den Dienst weitergeben.
+# Beispiel für Caddy auf demselben Host, ohne weiteren Proxy davor.
+# Nur konfigurierte Kundennamen eintragen oder ein Wildcard-Zertifikat bereitstellen.
+# OB_PORTAL_IP muss eine einzelne IP sein. Bei fehlender Einstellung alles sperren.
+(vault) {
+	header Strict-Transport-Security max-age=31536000
+	reverse_proxy 127.0.0.1:13338 {
+		header_up X-OpenBilanz-IP {http.request.remote.host}
+	}
+}
+portal.openbilanz.de {
+	@blocked not remote_ip {$OB_PORTAL_IP:127.0.0.1}
+	respond @blocked 403
+	import vault
+}
 *.kunden.openbilanz.de {
-    header Strict-Transport-Security "max-age=31536000"
-    reverse_proxy 127.0.0.1:13338
+	import vault
 }

@@ -1,4 +1,4 @@
-# OpenBilanz Tresor · Pilotbetrieb 3.1
+# OpenBilanz Tresor · Pilotbetrieb 3.3
 
 **Für Tests mit erfundenen Daten.** Die Sicherheitsprüfung durch unabhängige Dritte steht aus. Die öffentliche Browser-App bleibt ohne Anmeldung verfügbar. Der Tresor hat eigene Schlüssel und einen eigenen Speicher. Es gibt keine automatische Migration.
 
@@ -34,6 +34,23 @@
 
 **Zusammenarbeit.** Im Hostingmodus benötigt das Speichern eine Verbindung. Der Client prüft etwa alle 15 Sekunden, ob ein neuerer Stand vorhanden ist. Bei parallelen Änderungen stoppt der Server den veralteten Schreibversuch. Eingaben sichern und den aktuellen Stand laden. Es gibt keine automatische Zusammenführung. Offline kann man mit einem eigenen lokalen Tresor arbeiten. Ein späterer Import erzeugt eine Kopie.
 
+## Netzwerkzugriff
+
+Der Betreiberzugang liegt auf einer eigenen Domain, beispielsweise `portal.openbilanz.de`. Er ist auf die einzelne konfigurierte öffentliche IP und einen Passkey beschränkt. Der Einmalcode zur Registrierung ist 24 Stunden gültig. Plane bei wechselnden IP-Adressen einen gesicherten Wartungszugang zum Server ein.
+
+Pro Kunde erzeugt das Portal eine zufällige Adresse unter `kunden.openbilanz.de`. Der Kunde teilt für die Ersteinrichtung mindestens eine öffentliche IP oder ein CIDR-Netz mit. Nach der Anmeldung verwaltet der Inhaber im Browser unter **Meine Firmen → Netzwerkzugriff** bis zu 32 Einträge. Bei IPv4 und IPv6 sind Einzeladressen und Netzadressen mit Präfix möglich. Die Angabe /0 ist gesperrt. Für einen IPv6-Zugang muss auch das Hosting über IPv6 erreichbar sein. Beim lokalen Test die tatsächlich verwendete Loopback-Adresse eintragen.
+
+Die aktuelle IP muss in der neuen Liste enthalten sein. Vor einem Umzug ein zweites Netz freigeben, dort anmelden und erst danach den alten Eintrag entfernen. Die Regel gilt für alle Firmen auf dieser Subdomain und auch für Desktop-Zugriffe. Offline gespeicherte Kopien bleiben erhalten. Geteilte IP-Adressen ersetzen keine persönliche Authentifizierung.
+
+## Zwischen Gerät und Hosting wechseln
+
+1. **Quelle sichern.** In der lokalen App unter **Datensicherung** oder im Tresor unter **Meine Firmen → Verwalten → Verschlüsselte OB3-Datei sichern** ein eigenes Dateipasswort festlegen. Bei Bedarf zuvor den gewünschten Stand auswählen.
+2. **Kopie einlesen.** Auf der Kundensubdomain oder im lokalen Tresor als Inhaber **Vorhandene Sicherung importieren** öffnen, Dateipasswort eingeben und Datei wählen. Für die herkömmliche lokale App **Sicherung einlesen** wählen. Dort bleibt der importierte Arbeitsbereich unverschlüsselt im Browserprofil.
+3. **Prüfen.** Firmenjahr, Buchungen, Rechnungen und Belege abgleichen, die Kopie übernehmen und nochmals öffnen. Für jedes Firmenjahr wiederholen. Der Inhalt wird auf dem Gerät geprüft und für das Ziel neu verschlüsselt, sofern dieses ein Tresor ist.
+4. **Weiterarbeiten.** Wähle eine führende Kopie und richte gegebenenfalls Teamrechte neu ein. Bereits vorhandene Daten bleiben unverändert. Zwischen den Kopien findet kein automatischer Abgleich statt. Passkeys, Zugänge, Netzregeln, frühere Tresorversionen und ungespeicherte Eingaben werden nicht übertragen. Der Rückwechsel beendet kein Hosting-Abonnement.
+
+Im Hosting sind pro verschlüsseltem Stand maximal 24 Millionen Base64url-Zeichen vorgesehen. Das entspricht knapp 18 MB unverschlüsselten JSON-Daten einschließlich der darin kodierten Belege. Für größere Datenbestände den lokalen Tresor verwenden. Originale zur Verkleinerung keinesfalls aus einer bestehenden Buchhaltung entfernen.
+
 ## Hilfe ohne Zugriff auf die Buchhaltung
 
 Der [Fehlerbericht](HANDBUCH.md#fehlerbericht) ist auch ohne Hosting nutzbar. Im Hosting kann der Inhaber zusätzlich eine separate Nachricht für den Support erstellen. Die Vorschau zeigt den freigegebenen Text. Gib vor dem Senden den über einen unabhängigen Kanal übermittelten Fingerabdruck ein. Der Support ermittelt ihn im Verzeichnis der Originalschlüssel mit `node dist/hosting/index.mjs support-fingerprint`. Grundlage ist SHA-256 über den Text von `support.public` ohne Zeilenumbruch, kodiert als Base64url. Verwende erfundene Beispiele. Keine echten Belege, Zugangsschlüssel oder Sicherungen einfügen.
@@ -61,10 +78,15 @@ Der Dienst lauscht standardmäßig auf Loopback. Öffne [die lokale Verwaltung](
 | Einstellung | Zweck |
 | --- | --- |
 | `OB_VAULT_DOMAIN` | `localhost` für den isolierten Test oder eigene Basisdomain mit HTTPS |
+| `OB_PORTAL_DOMAIN` | Eigene HTTPS-Domain außerhalb der Kundenbasis für den Anbieterzugang |
+| `OB_PORTAL_IP` | Genau eine öffentliche Betreiber-IP, ohne CIDR-Präfix |
+| `OB_PROXY_IP` | Direkter Netzwerkpartner des Dienstes, wie im Container sichtbar. Dieser Proxy muss die Kopfzeile `X-OpenBilanz-IP` bei jedem Aufruf mit der tatsächlichen Quelladresse überschreiben. |
 | `OB_VAULT_LOCAL_PORT` | Port für die Prüfung des lokalen Browser-Ursprungs, standardmäßig 13338 |
 | `OB_VAULT_KEY_FILE` | Getrennt verwahrter zufälliger 32-Byte-Betriebsschlüssel. Bei lokaler Einrichtung standardmäßig `storage.key` im Laufzeitverzeichnis |
 | `OB_SUPPORT_PUBLIC` | Öffentlicher Supportschlüssel aus `node dist/hosting/index.mjs support-keys` |
 | `OB_VAULT_BACKUP` | Neuer Pfad für `node dist/hosting/index.mjs backup` |
+
+Für HTTPS müssen alle drei Einstellungen bereits vor dem Initialisieren feststehen. Eine bestehende localhost-Datenbank getrennt lassen. Nur der Proxy darf den Dienst erreichen. Die Quelladresse wird gemäß der [Caddy-Dokumentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) vom unmittelbar vorgeschalteten Proxy gesetzt. Die lokale Testkonfiguration akzeptiert keine weitergereichten IP-Angaben. Ein vorhandener gehosteter Kundenbestand ohne Netzregeln bleibt bei Aktivierung gesperrt. Vorher mit einem getrennten Testbestand prüfen.
 
 ### Docker
 

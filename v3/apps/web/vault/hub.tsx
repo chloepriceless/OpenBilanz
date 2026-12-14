@@ -6,6 +6,7 @@ import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
 import { memberKey, signer } from '../../../packages/vault/crypto.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
 import { RetryLater, type Vault, type Login, type Opened } from './client.ts'
+import { Networks } from './networks.tsx'
 import { Devices, Secret, useTask } from './common.tsx'
 import { Reports } from './support.tsx'
 import { SupportReport } from '../support.tsx'
@@ -260,6 +261,7 @@ export function Hub({
               ))}
             </details>
           )}
+          {owner && !local && login.device && <Networks call={call} />}
           {!local && <Devices login={login} lock={lock} />}
           {!local && owner && index ? (
             <Reports admin={false} org={org} call={call} tickets={index.tickets} reload={reload} />
@@ -340,6 +342,16 @@ export function Hub({
                 </Button>
                 <details>
                   <summary>Verschlüsselte OB3-Datei sichern</summary>
+                  <p>
+                    {local ? 'Ins Hosting wechseln' : 'Lokal weiterarbeiten'} · Diese Datei enthält das
+                    gewählte Firmenjahr mit allen gespeicherten Belegen. Passkeys, Zugriffsrechte und
+                    frühere Tresorstände bleiben am bisherigen Ort.
+                  </p>
+                  <p>
+                    {local
+                      ? 'Öffne anschließend deine Kundensubdomain und wähle „Vorhandene Sicherung importieren“.'
+                      : 'Öffne in der lokalen App den Tresor und wähle „Vorhandene Sicherung importieren“. Die gehostete Kopie bleibt bestehen.'}
+                  </p>
                   <label>
                     Eigenes Passwort (mindestens 14 Zeichen)
                     <input
@@ -364,7 +376,7 @@ export function Hub({
                       run(async () => {
                         download(
                           await encryptBackup(await vault.load(p, version), backup),
-                          'OpenBilanz.ob3',
+                          'OpenBilanz-Stand-' + version + '.ob3',
                           'application/octet-stream'
                         )
                         protect('')
@@ -425,6 +437,13 @@ export function Hub({
                 </section>
                 <details>
                   <summary>Vorhandene Sicherung importieren</summary>
+                  <h3>{local ? 'Vom Hosting auf dieses Gerät' : 'Vom Gerät ins Hosting'}</h3>
+                  <p>
+                    {local
+                      ? 'Lade im gehosteten Tresor unter „Verwalten“ eine verschlüsselte OB3-Datei herunter.'
+                      : 'Sichere das Firmenjahr lokal unter „Datensicherung“ oder im Tresor unter „Verwalten“ als verschlüsselte OB3-Datei.'}{' '}
+                    Du brauchst das Dateipasswort. Wiederhole den Vorgang für jedes Firmenjahr.
+                  </p>
                   <p>
                     Die Datei wird hier auf dem Gerät gelesen. Nur die ausgewählte Kopie wird
                     verschlüsselt gespeichert.
@@ -459,24 +478,66 @@ export function Hub({
                             )
                           )
                             return
-                          options(await preview(new Uint8Array(await file.arrayBuffer()), pass))
-                          pw('')
+                          try {
+                            options(await preview(new Uint8Array(await file.arrayBuffer()), pass))
+                          } catch {
+                            throw Error(
+                              'Sicherung konnte nicht geöffnet werden. Prüfe Dateipasswort und Dateiformat.'
+                            )
+                          } finally {
+                            pw('')
+                          }
                         })
                     }}
                   />
                   {copies.map((s, i) => (
-                    <Button
-                      disabled={busy || !!s.blocked || s.issues.length > 0}
-                      key={i}
-                      onClick={() => run(() => add(s.prepare()))}
-                    >
-                      {s.title}
-                      {s.blocked
-                        ? ''
-                        : s.issues.length
-                          ? ' · Datumsprüfung erforderlich'
-                          : ' als Kopie übernehmen'}
-                    </Button>
+                    <div className="vk-transfer" key={i}>
+                      {s.details && (
+                        <>
+                          <b>
+                            {s.details.year} · {s.details.entries} Buchungen · {s.details.documents}{' '}
+                            Belege
+                          </b>
+                          <p>{s.details.invoices} Rechnungen</p>
+                        </>
+                      )}
+                      {!s.blocked && (
+                        <p>
+                          Ziel · {local ? 'Lokaler Tresor auf diesem Gerät' : org}. Es entsteht eine
+                          neue Kopie ohne Teamfreigaben. Die bisherigen Daten bleiben erhalten und
+                          werden nicht synchronisiert.
+                        </p>
+                      )}
+                      {s.issues.length > 0 && (
+                        <p>
+                          Korrigiere fehlende Datumsangaben zuerst in der lokalen App und exportiere die
+                          geprüfte Kopie erneut.
+                        </p>
+                      )}
+                      <Button
+                        disabled={busy || !!s.blocked || s.issues.length > 0}
+                        onClick={() =>
+                          run(async () => {
+                            const state = s.prepare()
+                            if (
+                              rows.some((row) => row.name === state.company + ' · ' + state.year) &&
+                              !window.confirm(
+                                'Dieses Firmenjahr existiert bereits. Weitere unabhängige Kopie anlegen?'
+                              )
+                            )
+                              return
+                            await add(state)
+                          })
+                        }
+                      >
+                        {s.title}
+                        {s.blocked
+                          ? ''
+                          : s.issues.length
+                            ? ' · Datumsprüfung erforderlich'
+                            : ' als Kopie übernehmen'}
+                      </Button>
+                    </div>
                   ))}
                 </details>
               </>

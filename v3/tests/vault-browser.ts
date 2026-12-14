@@ -1,3 +1,7 @@
+import { empty } from '../packages/core/schema.ts'
+import { encryptBackup, decryptBackup } from '../packages/database/encrypted-backup.ts'
+import { receiptBytes } from './receipt.ts'
+import { readFile } from 'node:fs/promises'
 import { chromium, type Page } from 'playwright'
 import { randomBytes, createHash, generateKeyPairSync } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -73,6 +77,7 @@ async function enroll(p: Page, code: string, key?: string) {
 try {
   const provider = await page(admin.org.domain)
   await enroll(provider, admin.code)
+  await provider.getByLabel('Erlaubte IP-Adressen und Netze').fill('127.0.0.1')
   await click(provider, 'Kunde anlegen')
   const domain = await provider
     .locator('.vk-secret b')
@@ -81,6 +86,19 @@ try {
   const code = await provider.locator('.vk-secret code').innerText()
   const owner = await page(domain)
   const key = await enroll(owner, code)
+  await owner.getByText('Netzwerkzugriff', { exact: true }).click()
+  const ranges = owner.getByLabel('Erlaubte IP-Adressen und Netze')
+  await owner.locator('.vk-source b').waitFor()
+  await ranges.fill('192.0.2.0/24')
+  owner.once('dialog', (d) => d.accept())
+  await click(owner, 'Zugriff speichern')
+  await owner.getByText('Deine aktuelle IP muss', { exact: false }).waitFor()
+  await ranges.fill('127.0.0.1\n192.0.2.0/24')
+  owner.once('dialog', (d) => d.accept())
+  await click(owner, 'Zugriff speichern')
+  await owner.getByText('Netzwerkzugriff gespeichert.').waitFor()
+  assert.deepEqual(db.get(domain)?.network?.rules, ['127.0.0.1', '192.0.2.0/24'])
+  await owner.getByText('Netzwerkzugriff', { exact: true }).click()
   const company = 'Bergwiese Test GmbH'
   await owner.getByLabel('Firmenname').fill(company)
   await click(owner, 'Firma anlegen')
@@ -105,6 +123,7 @@ try {
   await owner.getByText('Stand 2 · Inhaber').waitFor()
   const staff = await page(domain)
   await enroll(staff, invite, second)
+  assert.equal(await staff.locator('.vk-net').count(), 0)
   await staff.getByText('Stand 2 · Lesen').click()
   await staff.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
   assert.equal(await staff.getByRole('button', { name: 'Neu', exact: true }).count(), 0)
@@ -182,6 +201,47 @@ try {
   db.save(repaired)
   await click(restored, 'Aktualisieren')
   await restored.locator('.vk-company').nth(2).waitFor()
+  const local = empty('Transfer Einzelunternehmen', 2025, 'solo')
+  local.documents.push({
+    id: 'doc',
+    name: 'Test.pdf',
+    mime: 'application/pdf',
+    text: 'Probe',
+    ...receiptBytes('Wechsel'),
+  })
+  const password = 'Lokaler Wechsel Test 2026'
+  const transfer = await encryptBackup(local, password)
+  await restored.getByText('Vorhandene Sicherung importieren').click()
+  await restored.getByLabel('Dateipasswort').fill(password)
+  await restored
+    .getByLabel('Sicherungsdatei')
+    .setInputFiles({
+      name: 'Test.ob3',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(transfer),
+    })
+  await restored.getByRole('button', { name: /Transfer Einzelunternehmen.*Kopie/ }).click()
+  const row = restored.locator('.vk-file').filter({ hasText: local.company })
+  await row.getByRole('button', { name: 'Verwalten' }).click()
+  assert.equal(await restored.locator('.vk-company').count(), 4)
+  await restored.getByText('Verschlüsselte OB3-Datei sichern').click()
+  const newPassword = 'Rueckkehr in lokalen Tresor'
+  await restored.getByLabel('Eigenes Passwort').fill(newPassword)
+  await restored.getByLabel('Wiederholen', { exact: true }).fill(newPassword)
+  const [download] = await Promise.all([
+    restored.waitForEvent('download'),
+    click(restored, 'Verschlüsselte Datei speichern'),
+  ])
+  const restoredBytes = await readFile(await download.path())
+  assert.deepEqual(await decryptBackup(restoredBytes, newPassword), local)
+  assert.ok(
+    !requests.some((r) =>
+      [local.company, local.documents[0].base64, password, newPassword].some((secret) =>
+        r.includes(secret)
+      )
+    )
+  )
+  console.log('Lokale OB3 mit Beleg → eigener gehosteter Tresor → identischer lokaler Stand OK')
   db.verify()
   console.log('Wiederherstellung mit neuem Passkey sowie separate Kopie aus Stand 1 OK')
   console.log(
