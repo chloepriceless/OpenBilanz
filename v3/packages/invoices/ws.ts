@@ -1,23 +1,10 @@
 import { check, sum } from '../core/schema.ts'
 import { pack } from './cart.ts'
 
-export type Cell = { str: string; x: number; y: number }
-function rows(page: Cell[]) {
-  const lines: Cell[][] = []
-  for (const item of page.filter((c) => c.str.trim()).sort((a, b) => b.y - a.y)) {
-    const last = lines.at(-1)
-    if (last && Math.abs(last[0].y - item.y) <= 2.4) last.push(item)
-    else lines.push([item])
-  }
-  return lines.map((row) => row.sort((a, b) => a.x - b.x))
-}
-function value(raw: string) {
-  const text = raw.replace(/\s*EUR$/, '').trim()
-  check(/^(?:\d{1,3}(?:\.\d{3})+|\d+),\d{2}$/.test(text), 'Eurobetrag im PDF prüfen.')
-  return Number(text.replace(/[.,]/g, ''))
-}
+import { rows, euroCents as value, type Cell } from './pdf-table.ts'
+
 const unsupported =
-  'Keine eingebettete XML-Rechnung oder unterstützte Weinmann & Schanz-Tabelle gefunden. Bitte CSV oder XML verwenden.'
+  'Keine eingebettete XML-Rechnung oder unterstützte PDF-Tabelle von Weinmann & Schanz oder GC Online Plus gefunden. Bitte CSV oder XML verwenden.'
 type Item = {
   pos: string
   sku: string

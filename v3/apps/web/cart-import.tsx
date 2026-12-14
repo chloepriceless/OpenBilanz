@@ -76,7 +76,7 @@ export function CartImport({
         const { invoiceData } = await import('../../packages/documents/pdf.ts')
         const result = await invoiceData(bytes)
         if (typeof result !== 'string') {
-          tax(String(result.vatRate))
+          tax(result.vatRate == null ? '' : String(result.vatRate))
           if (!defaults) adjust({ method: 'markup', percent: '0' })
           return set(result)
         }
@@ -135,7 +135,7 @@ export function CartImport({
     const active = groupFor(r)?.rule ?? calc
     if (
       !catalog &&
-      (sheet?.vatRate !== undefined || source.startsWith('invoice-')) &&
+      (sheet?.vatRate != null || source.startsWith('invoice-')) &&
       r.purchase &&
       active?.bps === 0
     )
@@ -173,10 +173,10 @@ export function CartImport({
         <Button onClick={close}>Abbrechen</Button>
       </div>
       <small>
-        E-Rechnung als XML (UBL, CII) oder PDF mit Rechnungs-XML, PDF-Tabellen von Weinmann &amp;
-        Schanz, Excel (.xlsx mit einem Blatt ohne Formeln), CSV, TSV, OCI-Formulardaten, UBL Order,
-        Peppol Punch Out oder cXML PunchOut. Bis 100 Positionen, 1 MB (PDF 5 MB). Dateien werden lokal
-        gelesen. Der Import prüft und ändert keinen Zahlungsstatus.
+        E-Rechnung als XML (UBL, CII) oder PDF mit Rechnungs-XML, PDF-Tabellen von Weinmann &amp; Schanz
+        und GC Online Plus, Excel (.xlsx mit einem Blatt ohne Formeln), CSV, TSV, OCI-Formulardaten, UBL
+        Order, Peppol Punch Out oder cXML PunchOut. Bis 100 Positionen, 1 MB (PDF 5 MB). Dateien werden
+        lokal gelesen. Der Import prüft und ändert keinen Zahlungsstatus.
       </small>
       {(!!paid.length || !!docs.length) && (
         <label>
@@ -276,7 +276,13 @@ export function CartImport({
                   </small>
                 </div>
               )}
-              {sheet.vatRate !== undefined && (
+              {sheet.vatRate === null && (
+                <p className="note">
+                  Die Einkaufspreise stammen aus der Spalte „Nettopreis“. Der Warenkorb enthält keinen
+                  Steuersatz. Bitte die USt für die Auswahl prüfen und bei Bedarf eintragen.
+                </p>
+              )}
+              {sheet.vatRate != null && (
                 <p className="note">
                   Rabatte sind in den Positionssummen enthalten. Für die genaue Summe können
                   Einzelpreise bis zu vier Nachkommastellen haben. Steuersatz und Aufschlag für den

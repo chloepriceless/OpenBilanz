@@ -194,8 +194,14 @@ try {
     await field('Einzelpreis netto (€)').nth(index).fill('100')
     await field('USt (%)').nth(index).fill('19')
   }
+  await click('Kontakte')
+  await title('Kontakte')
+  await click('Rechnung fortsetzen')
+  assert.equal(await field('Geschäftspartner').inputValue(), 'Kontor')
+  assert.equal(await field('Bezeichnung').nth(1).inputValue(), 'Entwicklung')
   await click('Zur Prüfung vorlegen')
   await title('Posteingang')
+  assert.equal(await page.getByRole('button', { name: 'Rechnung fortsetzen' }).count(), 0)
   await page.locator('.block').filter({ hasText: 'Kontor · 238,00' }).getByText('Freigeben').click()
   await click('Rechnungen')
   await field('Rechnungen suchen').fill('R-377')
@@ -259,12 +265,12 @@ try {
   await click('Posten erfassen')
   assert.equal(
     await page
-      .locator('.panel')
+      .locator('.document-page')
       .getByRole('combobox', { name: 'Offener Posten', exact: true })
       .inputValue(),
     'in'
   )
-  await click('Schließen')
+  await click('Zurück')
   await click('Finanzplanung')
   await click('Investition')
   await click('Szenario speichern')

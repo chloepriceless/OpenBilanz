@@ -138,12 +138,13 @@ export function Receivables({
   add,
 }: Props & { openJob: (id: string) => void; focus: string; add?: () => void }) {
   const [paper, setup] = useState(false)
-  const [view, viewAs] = useState(focus === '!follow' ? 'Angebote' : 'Posten'),
-    [target, focusOn] = useState(focus === '!follow' ? '' : focus)
+  const quotes = focus === '!follow' || focus === '!quotes'
+  const [view, viewAs] = useState(quotes ? 'Angebote' : 'Posten'),
+    [target, focusOn] = useState(quotes ? '' : focus)
   const dueSeries = s.invoicePlans
     .flatMap((p) => invoiceDates(s, p))
     .filter((x) => x.status === 'Fällig').length
-  const [filter, set] = useState(focus && focus !== '!follow' ? 'Alle' : 'Offen'),
+  const [filter, set] = useState(focus && !quotes ? 'Alle' : 'Offen'),
     [query, search] = useState('')
   const rows = s.invoices.map((i) => ({ i, due: remaining(s, i), late: !i.paidBy && i.due < today() }))
   const visible = rows

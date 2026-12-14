@@ -1,5 +1,4 @@
 import { suggestion } from '../../packages/documents/suggestions.ts'
-import { LineEditor, type Input, parseLines } from './invoice-lines.tsx'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { accounts } from '../../packages/accounting/index.ts'
@@ -16,7 +15,6 @@ export function Form({
   save,
   row,
   doc,
-  partner,
   initialMode,
 }: {
   kind: string
@@ -24,17 +22,11 @@ export function Form({
   save: Save
   row?: Row
   doc?: string
-  partner?: State['contacts'][number]
   initialMode: boolean
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [expert, setExpert] = useState(initialMode)
-  const [selected, setSelected] = useState(partner?.id ?? '')
-  const active = s.contacts.filter((c) => !c.archived)
-  const chosen = active.find((c) => c.id === selected)
-  const [importing, showImport] = useState(false)
-  const [lines, setLines] = useState<Input[]>([])
   const [income, setIncome] = useState(row?.incoming ?? false)
   const [files, setFiles] = useState<File[]>([]),
     [format, setFormat] = useState<'csv' | 'mt940' | 'camt' | 'ibkr'>('csv')
@@ -85,7 +77,6 @@ export function Form({
       ? '4000'
       : (hint?.account ?? '6815')
   async function send(f: Record<string, string>) {
-    if (importing) return
     setBusy(true)
     setError('')
     try {
@@ -104,27 +95,6 @@ export function Form({
             },
           })
           break
-        case 'Rechnung': {
-          const result = parseLines(lines, chosen?.discount, f.direction !== 'in', s.business?.small)
-          check(
-            !lines.length || result,
-            'Bitte Platzhalter ersetzen und alle Positionen und Mengen prüfen.'
-          )
-          await save({
-            type: 'invoice',
-            payload: {
-              direction: f.direction === 'in' ? 'in' : 'out',
-              customer: chosen?.name ?? f.customer,
-              contactId: chosen?.id,
-              description: f.text,
-              number: f.number?.trim() || undefined,
-              lines: result?.items,
-              cents: result?.gross ?? cents(f.price),
-              due: f.date,
-            },
-          })
-          break
-        }
         case 'Position':
           await save({
             type: 'item',
@@ -260,58 +230,6 @@ export function Form({
           )}
         </>
       )}
-      {kind === 'Rechnung' && (
-        <>
-          <div className="document-fields">
-            {!!active.length && (
-              <label>
-                Kontakt auswählen
-                <select
-                  value={selected}
-                  onChange={(e) => {
-                    setLines(lines.map((l) => ({ ...l, rebate: undefined })))
-                    setSelected(e.target.value)
-                    const c = active.find((c) => c.id === e.target.value)
-                    if (c && c.kind !== 'Beides')
-                      setValue('direction', c.kind === 'Lieferant' ? 'in' : 'out')
-                  }}
-                >
-                  <option value="">Manuell eingeben</option>
-                  {active.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} · {c.kind}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {select(
-              'direction',
-              'Offener Posten',
-              [
-                ['out', 'Forderung'],
-                ['in', 'Verbindlichkeit'],
-              ],
-              partner?.kind === 'Lieferant' ? 'in' : 'out'
-            )}
-            {!chosen && input('customer', 'Geschäftspartner')}
-            {input('number', 'Rechnungsnummer (optional)', '', 'text', false)}
-            {input('text', 'Leistung oder Referenz')}
-            {input('date', 'Fällig am', today(), 'date')}
-          </div>
-          <LineEditor
-            s={s}
-            customer={chosen}
-            cart={importing}
-            show={showImport}
-            outgoing={(watch('direction') ?? (partner?.kind === 'Lieferant' ? 'in' : 'out')) === 'out'}
-            lines={lines}
-            change={setLines}
-          />
-          {!lines.length && !importing && price()}
-          <p>Erfasst einen offenen Posten. Es wird keine Rechnung versandt oder verbucht.</p>
-        </>
-      )}
       {kind === 'Position' && (
         <>
           {select(
@@ -395,7 +313,7 @@ export function Form({
         </>
       )}
       {error && <p role="alert">{error}</p>}
-      <Button className="primary" type="submit" disabled={busy || importing}>
+      <Button className="primary" type="submit" disabled={busy}>
         {busy
           ? 'Verarbeitung …'
           : ['Beleg', 'Position'].includes(kind)

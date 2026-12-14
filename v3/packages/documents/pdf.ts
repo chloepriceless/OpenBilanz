@@ -1,4 +1,6 @@
-import { wsCart, type Cell } from '../invoices/ws.ts'
+import type { Cell } from '../invoices/pdf-table.ts'
+import { wsCart } from '../invoices/ws.ts'
+import { gcCart } from '../invoices/gc.ts'
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 
 export async function readPDF(data: Uint8Array, ocr: (file: HTMLCanvasElement) => Promise<string>) {
@@ -90,7 +92,7 @@ export async function invoiceData(data: Uint8Array) {
         )
         page.cleanup()
       }
-      return wsCart(pages)
+      return gcCart(pages) ?? wsCart(pages)
     }
     if (invoices.length !== 1)
       throw Error(

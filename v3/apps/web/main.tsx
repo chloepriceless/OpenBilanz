@@ -1,6 +1,8 @@
 import { Business } from './business.tsx'
 import { Portal } from './connections.tsx'
-import { Gauge } from 'lucide-react'
+import { DocumentEditor } from './document-editor.tsx'
+import { titles, QuoteEditor, useDocumentDrafts } from './document-drafts.ts'
+import { Gauge, FilePenLine, ArrowLeft, Trash2 } from 'lucide-react'
 import { Jobs } from './jobs.tsx'
 import { Routing } from './distance.tsx'
 import { months } from './months.ts'
@@ -124,7 +126,6 @@ function App() {
     [panel, setPanel] = useState(''),
     [entry, details] = useState<Entry>(),
     [bank, bankRow] = useState<Row>(),
-    [partner, setPartner] = useState<State['contacts'][number]>(),
     [doc, setDoc] = useState<string>()
   const [error, setError] = useState(''),
     [notice, tell] = useState(''),
@@ -165,15 +166,17 @@ function App() {
     setError('')
     window.scrollTo(0, 0)
   }, [])
+  const desk = useDocumentDrafts(s, JSON.stringify([scope, actor.role]), !remote, go)
+  const editing = page === 'Dokument' && actor.role !== 'read' ? desk.draft : undefined
   const pickMonth = useCallback((m: number) => go('Journal', m), [go])
   function show(kind: string, row?: Row, document?: string) {
     setError('')
     bankRow(row)
-    setPartner(undefined)
     setDoc(document)
     query('')
     menu(false)
-    setPanel(kind)
+    if (kind === 'Rechnung') desk.start({ kind: 'invoice' })
+    else setPanel(kind)
   }
   function inspect(e: Entry) {
     details(e)
@@ -336,6 +339,28 @@ function App() {
   const links = pages.map(([name, Icon, group]) => (
     <React.Fragment key={name}>
       {group && <div className="group">{group}</div>}
+      {name === 'Rechnungen' &&
+        actor.role !== 'read' &&
+        desk.drafts.map((d) => {
+          const label = d.kind === 'quote' ? 'Angebot fortsetzen' : 'Rechnung fortsetzen'
+          const detail = d.fields.customer || d.fields.number || d.fields.description
+          return (
+            <button
+              key={d.id}
+              className="draft-jump"
+              aria-label={label}
+              title={[label, detail].filter(Boolean).join(' · ')}
+              aria-current={editing?.id === d.id ? 'page' : undefined}
+              onClick={() => desk.resume(d)}
+            >
+              <FilePenLine />
+              <span>
+                {label}
+                {detail && <small>{detail}</small>}
+              </span>
+            </button>
+          )
+        })}
       <button title={name} onClick={() => go(name)} aria-current={page === name ? 'page' : undefined}>
         <Icon />
         <span>{name}</span>
@@ -366,7 +391,7 @@ function App() {
             <ShieldCheck />
             <span>
               {isDemo ? 'Beispielmodus' : remote ? 'Server · ' + actor.name : 'Lokal im Browser'}
-              <small>OpenBilanz 3.0 · Alpha 17</small>
+              <small>OpenBilanz 3.0 · Alpha 18</small>
             </span>
           </button>
           <small>
@@ -430,8 +455,40 @@ function App() {
                 {remote && actor.role === 'read' ? 'Lesezugriff · ' : ''}
                 {s.company} &nbsp; / &nbsp; {s.year}
               </small>
-              <h1>{page === 'Übersicht' ? 'Finanzübersicht' : page}</h1>
+              <h1>
+                {editing ? titles[editing.kind] : page === 'Übersicht' ? 'Finanzübersicht' : page}
+              </h1>
             </div>
+            {editing && (
+              <div className="tools document-actions">
+                {desk.drafts.some((d) => d.id === editing.id) && (
+                  <>
+                    <small>
+                      {remote
+                        ? 'Im Arbeitsspeicher'
+                        : desk.temporary
+                          ? 'Nur bis zum Neuladen gespeichert'
+                          : 'In diesem Tab gespeichert'}
+                    </small>
+                    <Button
+                      onClick={() => {
+                        if (window.confirm('Diesen Zwischenstand endgültig verwerfen?')) {
+                          desk.clear()
+                          desk.back()
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                      Entwurf verwerfen
+                    </Button>
+                  </>
+                )}
+                <Button onClick={desk.back}>
+                  <ArrowLeft />
+                  Zurück
+                </Button>
+              </div>
+            )}
             {page === 'Übersicht' && (
               <div className="tools">
                 <Button onClick={() => show('Darstellung')}>
@@ -465,7 +522,20 @@ function App() {
             </div>
           )}
           {error && <p role="alert">{error}</p>}
-          {page === 'Übersicht' ? (
+          {editing ? (
+            <DocumentEditor
+              key={editing.id}
+              s={s}
+              draft={editing}
+              approve={approve}
+              change={desk.update}
+              save={async (a) => {
+                await save(a)
+                desk.clear()
+                if (a.type === 'quote') desk.back()
+              }}
+            />
+          ) : page === 'Übersicht' ? (
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} layout={config.layout} />
           ) : page === 'Betrieb' ? (
             <Business
@@ -555,8 +625,7 @@ function App() {
               start={
                 actor.role !== 'read'
                   ? (c) => {
-                      show('Rechnung')
-                      setPartner(c)
+                      desk.start({ kind: 'invoice', partner: c })
                     }
                   : undefined
               }
@@ -624,11 +693,7 @@ function App() {
       </div>
       {notice && <div role="status">{notice}</div>}
       {panel && (
-        <Panel
-          page={panel === 'Rechnung'}
-          title={panel === 'Rechnung' ? 'Rechnung erstellen' : panel}
-          onClose={() => setPanel('')}
-        >
+        <Panel title={panel} onClose={() => setPanel('')}>
           {panel === 'Arbeitsbereich' && (
             <Workspace
               changeProfile={actor.role === 'owner' && !isDemo ? save : undefined}
@@ -647,15 +712,7 @@ function App() {
             ))}
           {panel === 'Regel' && <RuleForm s={s} save={save} />}
           {panel !== 'Regel' && kinds.includes(panel) && (
-            <Form
-              partner={partner}
-              s={s}
-              row={bank}
-              doc={doc}
-              kind={panel}
-              save={save}
-              initialMode={expert}
-            />
+            <Form s={s} row={bank} doc={doc} kind={panel} save={save} initialMode={expert} />
           )}
           {panel === 'Darstellung' && (
             <>
@@ -723,7 +780,15 @@ function App() {
       )}
     </div>
   )
-  return <Routing.Provider value={routing ? remote?.route : undefined}>{shell}</Routing.Provider>
+  return (
+    <Routing.Provider value={routing ? remote?.route : undefined}>
+      <QuoteEditor.Provider
+        value={({ source, convert }) => desk.start({ kind: convert ? 'convert' : 'quote', source })}
+      >
+        {shell}
+      </QuoteEditor.Provider>
+    </Routing.Provider>
+  )
 }
 createRoot(document.getElementById('root')!).render(share ? <Portal token={share} /> : <App />)
 if (import.meta.env.PROD && 'serviceWorker' in navigator && location.pathname.startsWith('/v3/'))

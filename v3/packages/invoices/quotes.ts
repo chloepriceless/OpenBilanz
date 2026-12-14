@@ -46,6 +46,7 @@ export function convertQuote(
     direction: 'out' as const,
     customer,
     contactId: q.contactId,
+    number: a.number,
     description: q.description,
     due: a.due,
     lines: a.lines,

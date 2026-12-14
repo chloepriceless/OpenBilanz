@@ -10,9 +10,7 @@ export function Panel({
   title,
   children,
   onClose,
-  page = false,
 }: {
-  page?: boolean
   title: string
   children: ReactNode
   onClose: () => void
@@ -26,15 +24,11 @@ export function Panel({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="veil" />
-        <Dialog.Content aria-describedby={undefined} className={page ? 'panel document-page' : 'panel'}>
+        <Dialog.Content aria-describedby={undefined} className="panel">
           <div className="row">
-            <Dialog.Title>
-              {page && <small>OpenBilanz / Rechnungen</small>}
-              {title}
-            </Dialog.Title>
+            <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close asChild>
               <Button aria-label="Schließen">
-                {page && 'Zurück'}
                 <X size={17} />
               </Button>
             </Dialog.Close>

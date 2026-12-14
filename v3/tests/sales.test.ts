@@ -214,6 +214,7 @@ it('keeps quotes out of receivables, supports revised quantities and blocks repe
   expect(() => change(s, { type: 'quote', payload }, actor)).toThrow()
   const a = {
     type: 'convertQuote',
+    number: 'RE-120',
     id: s.quotes[0].id,
     lines: [{ ...line, quantity: 5 }],
     due: '2024-12-31',
@@ -226,7 +227,7 @@ it('keeps quotes out of receivables, supports revised quantities and blocks repe
   s = convert()
   s = change(s, { type: 'approve', id: s.drafts[0].id }, actor)
   expect(convert).toThrow()
-  expect(schema.parse(s).invoices[0].cents).toBe(1428)
+  expect(schema.parse(s).invoices[0]).toMatchObject({ cents: 1428, number: 'RE-120' })
   expect(s.entries).toHaveLength(0)
   expect(nextYear(s, 'Lena').quotes).toHaveLength(0)
 })

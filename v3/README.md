@@ -1,12 +1,24 @@
-# OpenBilanz 3.0 · Alpha 17
+# OpenBilanz 3.0 · Alpha 18
 
 [Browser-Vorschau](https://openbilanz.de/v3/) · [Bestehende Anwendung](https://openbilanz.de/app/)
 
 Die Vorschau startet mit der fiktiven Hafenblick GmbH. **Neu → Buchung → Zur Prüfung vorlegen** legt einen Entwurf an. Der Posteingang zeigt auch Vorschläge von MCP-Clients. Nur berechtigte Benutzer können sie in der Oberfläche oder über die REST-API übernehmen.
 
+## Neu in Alpha 18 · Entwürfe, Angebotsauswahl und GC Online Plus
+
+**Neu → Rechnung** öffnet die Rechnung im Arbeitsbereich. Klicke in **Geschäftspartner**, um vorhandene Kontakte auszuwählen oder nach Name, Ort oder E-Mail zu suchen. Bei Forderungen können Berechtigte unter **Leistung oder Referenz** ein passendes Angebot nach Nummer oder Betreff suchen. Die Auswahl übernimmt den Kunden und die bearbeitbaren Positionen. Bereits abgerechnete, abgelehnte und in Aufträge überführte Angebote werden ausgeblendet. Freitext bleibt möglich. **Rechnungsentwurf anlegen** verknüpft die Rechnung mit dem Angebot im Posteingang.
+
+Wechsle während der Eingabe über das linke Menü zu Kontakten, Artikeln oder anderen Bereichen. Über **Rechnung fortsetzen** oder **Angebot fortsetzen** kommst du zurück. Kopfdaten und übernommene Positionen werden je Arbeitsbereich, Benutzer, Rolle und Jahr getrennt zwischengespeichert. Lokal bleibt der Zwischenstand beim Neuladen im selben Tab erhalten. Im Serverbetrieb liegt er nur bis zum Neuladen im Arbeitsspeicher. Originaldateien und die noch nicht übernommene Importvorschau werden nicht gespeichert. **Entwurf verwerfen** löscht den Zwischenstand nach Bestätigung. Erfolgreich gespeicherte Dokumente werden aus dem Zwischenspeicher entfernt.
+
+### Warenkörbe aus GC Online Plus
+
+Unter **Warenkorb oder Rechnung importieren** kannst du Warenkorb-PDFs von GC Online Plus mit Texttabelle öffnen. Der Import übernimmt Artikelnummer, mehrzeilige Beschreibung, Menge, Einheit und Nettopreis. Er prüft Menge × Nettopreis gegen den Nettowert jeder Position sowie die Summe gegen den Netto-Gesamtwert. Listenpreise, Lieferadressen und Lagerkennzeichen bleiben außen vor.
+
+Der Warenkorb enthält keinen Umsatzsteuersatz. Gib ihn bei Bedarf unter **USt für Auswahl (%)** ein. Ohne eigene Kalkulation sind 0 % Aufschlag vorbelegt. Die Vorschau zeigt die Einkaufssumme der ausgewählten Positionen vor der Verkaufskalkulation.
+
 ## Neu in Alpha 17 · Rechnungen, Angebote und Import von Weinmann & Schanz
 
-**Neu → Rechnung** und **Angebote → Angebot erstellen** öffnen den Editor auf der gesamten Bildschirmfläche. Die Materialzeilen zeigen Menge, Einzelpreis, Umsatzsteuer und Nettosumme. Unter **Details** kannst du Artikelnummer, Einheit, Rabatt und Kalkulation ändern. **Zurück** schließt den Editor.
+**Neu → Rechnung** und **Angebote → Angebot erstellen** öffnen den Editor im Arbeitsbereich neben dem Menü. Die Materialzeilen zeigen Menge, Einzelpreis, Umsatzsteuer und Nettosumme. Unter **Details** kannst du Artikelnummer, Einheit, Rabatt und Kalkulation ändern. **Zurück** schließt den Editor.
 
 Unter **Warenkorb oder Rechnung importieren** liest OpenBilanz auch die getesteten PDF-Tabellen von Weinmann & Schanz für Bestelleingangsbestätigungen und Rechnungen mit Textschicht (bis 16 Seiten). Der Import prüft die rabattierten Positionssummen gegen Netto, Umsatzsteuer und Endbetrag. Für die Übernahme ohne Aufschlag sind bis zu vier Nachkommastellen beim Einzelpreis möglich. Für denselben Auftrag nur eines der beiden Dokumente übernehmen. Der Import legt Positionen an und erfasst keine Zahlung.
 
@@ -169,7 +181,7 @@ Beim Jahreswechsel übernimmt der neue Arbeitsbereich die noch gültigen Angebot
 4. Übernimm die Auswahl und passe Menge, Text, Artikelnummer und Preis an. Lieferanten-Artikelnummern sind auf der Rechnung sichtbar, solange du sie stehen lässt. Die Kalkulation und der Zahlungsstatus des Lieferanten werden nicht mitkopiert. Du kannst Artikel, Vorlagen und freie Einzelpositionen mischen, duplizieren und sortieren. Änderungen an einer Position lassen den Artikelstamm unverändert.
 5. Alle Platzhalter ersetzen, Summen kontrollieren und **Zur Prüfung vorlegen**. Nach Freigabe kannst du die Rechnung mit dem eingerichteten Briefpapier ausstellen. Die Übernahme verbucht keine zweite Ausgabe. Mehrfach übernommene Positionen werden nicht automatisch erkannt.
 
-**Dateien** werden im Browser gelesen. Unterstützt sind CSV und TSV mit Kopfzeile und anpassbaren Spalten, SAP-OCI-Formulardaten, cXML PunchOut, Peppol Punch Out, UBL Order, UBL- und CII-Rechnungen (Typ 380, EUR) sowie PDFs mit genau einer passenden Rechnungs-XML, etwa ZUGFeRD, und die oben genannten PDF-Tabellen von Weinmann & Schanz. [Beispiele](examples/carts) enthalten die für den Import relevanten Felder und sind keine vollständigen Rechnungen. Es gibt keine automatische Anmeldung beim Lieferanten, keine Zahlungsprüfung anhand von Dateien und keine Positionserkennung aus Scans.
+**Dateien** werden im Browser gelesen. Unterstützt sind CSV und TSV mit Kopfzeile und anpassbaren Spalten, SAP-OCI-Formulardaten, cXML PunchOut, Peppol Punch Out, UBL Order, UBL- und CII-Rechnungen (Typ 380, EUR) sowie PDFs mit genau einer passenden Rechnungs-XML, etwa ZUGFeRD, und die oben genannten PDF-Tabellen von Weinmann & Schanz und GC Online Plus. [Beispiele](examples/carts) enthalten die für den Import relevanten Felder und sind keine vollständigen Rechnungen. Es gibt keine automatische Anmeldung beim Lieferanten, keine Zahlungsprüfung anhand von Dateien und keine Positionserkennung aus Scans.
 
 Maximal 100 Positionen, 1 MB pro Textdatei und 5 MB pro PDF. Mengen mit bis zu drei Nachkommastellen ohne Tausendertrennzeichen. Fehlende Einheiten gelten als Stück, fehlende Währungen in Warenkörben als EUR. Bei Zu- oder Abschlägen auf einer Rechnungsposition wird deren Nettosumme auf die Menge verteilt. Versand und Nachlässe auf Dokumentebene bei der Kalkulation separat berücksichtigen. Verkaufspreise werden auf Cent je Einheit gerundet.
 

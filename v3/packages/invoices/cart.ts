@@ -15,7 +15,14 @@ export const columns = {
 type Field = keyof typeof columns
 export type Mapping = Record<Field, number>
 type Raw = Partial<Record<Field, string>>
-type Sheet = { vatRate?: number; format: string; headers: string[]; mapping: Mapping; rows: string[][] }
+// PDF tables without an explicit tax rate return null.
+type Sheet = {
+  vatRate?: number | null
+  format: string
+  headers: string[]
+  mapping: Mapping
+  rows: string[][]
+}
 const fields = Object.keys(columns) as Field[]
 const unitAlias: Record<string, keyof typeof units> = {
   EA: 'C62',

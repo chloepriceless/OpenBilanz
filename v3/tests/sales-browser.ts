@@ -1,5 +1,6 @@
 import { jobsBrowser } from './jobs-browser.ts'
 import { conditions } from './conditions-browser.ts'
+import { basket } from './gc-example.ts'
 import { example } from './ws-example.ts'
 import { PDFDocument } from 'pdf-lib'
 import { readFile } from 'node:fs/promises'
@@ -7,7 +8,8 @@ import { strict as assert } from 'node:assert'
 import type { Page } from 'playwright'
 export async function sales(page: Page) {
   const click = (name: string) => page.getByRole('button', { name, exact: true }).first().click()
-  const field = (name: string) => page.locator('.panel').getByLabel(name, { exact: true })
+  const field = (name: string) =>
+    page.locator('.panel, .document-page').getByLabel(name, { exact: true })
   await click('Rechnungen')
   await click('Mahnwesen')
   const late = page.locator('.block').filter({ hasText: 'Nordwerk' })
@@ -68,7 +70,9 @@ export async function sales(page: Page) {
   }
   await click('Posten')
   await click('Posten erfassen')
-  assert.ok(await page.locator('.document-page').evaluate((el) => el.clientWidth === innerWidth))
+  assert.ok(await page.locator('aside').isVisible())
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert.ok(await page.locator('.document-page').evaluate((el) => el.clientWidth === el.scrollWidth))
   await field('Geschäftspartner').fill('Elbtal AG')
   await field('Leistung oder Referenz').fill('Mischauftrag')
   await field('Fällig am').fill('2024-12-30')
@@ -77,7 +81,7 @@ export async function sales(page: Page) {
     await page.locator('.article-chooser button').filter({ hasText: item }).click()
   }
   await click('Zur Prüfung vorlegen')
-  await page.locator('.panel [role=alert]').waitFor()
+  await page.locator('.document-page [role=alert]').waitFor()
   const sku = field('Artikelnummer (optional)').first()
   assert.ok(await sku.isHidden())
   await click('Position 1 Details')
@@ -98,16 +102,32 @@ export async function sales(page: Page) {
     .locator('.cart-import [role=alert]')
     .filter({ hasText: 'eingebettete XML-Rechnung' })
     .waitFor()
-  const table = await PDFDocument.create()
-  for (const cells of example('Rechnung')) {
-    const sheet = table.addPage()
-    for (const { str, x, y } of cells) sheet.drawText(str, { x, y, size: 9 })
+  async function loadTable(name: string, pages: ReturnType<typeof example>) {
+    const table = await PDFDocument.create()
+    for (const cells of pages) {
+      const sheet = table.addPage()
+      for (const { str, x, y } of cells) sheet.drawText(str, { x, y, size: 7 })
+    }
+    await input.setInputFiles({
+      name,
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await table.save()),
+    })
   }
-  await input.setInputFiles({
-    name: 'ws.pdf',
-    mimeType: 'application/pdf',
-    buffer: Buffer.from(await table.save()),
-  })
+  await loadTable('warenkorb.PDF', basket())
+  await page
+    .locator('.cart-import')
+    .getByText(/Auswahl · 18,30/)
+    .waitFor()
+  assert.equal(await field('USt für Auswahl (%)').inputValue(), '')
+  assert.equal(await field('Aufschlag in %').inputValue(), '0')
+  await field('USt für Auswahl (%)').fill('19')
+  await click('Auswahl übernehmen (2)')
+  assert.equal(await field('Einzelpreis netto (€)').last().inputValue(), '2,2')
+  await click('Position 4 entfernen')
+  await click('Position 3 entfernen')
+  await click('Warenkorb oder Rechnung importieren')
+  await loadTable('ws.pdf', example('Rechnung'))
   await page
     .locator('.cart-import')
     .getByText(/Auswahl · 2,50/)
@@ -145,7 +165,10 @@ export async function sales(page: Page) {
         ? { name: file, mimeType: 'application/pdf', buffer: Buffer.from(await pdf.save()) }
         : 'examples/carts/' + file
     )
-    assert.equal(await page.locator('.panel').getByText('Zur Prüfung vorlegen').isDisabled(), true)
+    assert.equal(
+      await page.locator('.document-page').getByText('Zur Prüfung vorlegen').isDisabled(),
+      true
+    )
     await page.locator('.cart-rows').getByText(/K-42/).waitFor()
     if (file.endsWith('csv')) {
       await click('Alle abwählen')
@@ -221,9 +244,14 @@ export async function sales(page: Page) {
   await click('Anfahrt hinzufügen')
   assert.equal(await field('Einfache Strecke (km)').inputValue(), '25')
   await page
-    .locator('.panel')
+    .locator('.document-page')
     .getByText(/448,63/)
     .waitFor()
+  await click('Kontakte')
+  await click('Angebot fortsetzen')
+  assert.equal(await field('Kundenname').inputValue(), 'Dorf')
+  assert.equal(await field('Stunden').inputValue(), '2,5')
+  assert.equal(await field('Einfache Strecke (km)').inputValue(), '25')
   await click('Angebot speichern')
   await page
     .locator('.block')
@@ -231,7 +259,11 @@ export async function sales(page: Page) {
     .getByText(/448,63/)
     .first()
     .waitFor()
-  await click('In Rechnung übernehmen')
+  await click('Neu')
+  await click('Rechnung')
+  await field('Leistung oder Referenz').click()
+  await page.getByRole('option', { name: /AN-1 · Heizkörper/ }).click()
+  assert.equal(await field('Stunden').inputValue(), '2,5')
   await click('Warenkorb oder Rechnung importieren')
   await input.setInputFiles('examples/carts/material.xlsx')
   assert.equal(await field('Marge in %').inputValue(), '20')
@@ -242,7 +274,7 @@ export async function sales(page: Page) {
   await field('Stunden').fill('3')
   await field('Arbeitstag (optional)').fill('2024-01-02')
   await page
-    .locator('.panel')
+    .locator('.document-page')
     .getByText(/628,32/)
     .waitFor()
   await click('Rechnungsentwurf anlegen')
