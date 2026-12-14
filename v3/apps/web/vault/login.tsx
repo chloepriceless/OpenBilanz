@@ -15,6 +15,8 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
   const [key, set] = useState('')
   const [seed] = useState(randomKey)
   const [deviceSecret] = useState(randomKey)
+  const [repeated, repeat] = useState('')
+  const [expired, expire] = useState(false)
   const [approved, accept] = useState(false)
   const [login, authorize] = useState<Login>()
   const [remember, save] = useState(false)
@@ -27,20 +29,28 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
         .then(known)
         .catch(() => known(undefined))
   }, [local])
+  const fresh = local ? exists === false : flow?.newOwner && !flow.provider
   function cancel() {
     if (login) void login.call('logout').catch(() => {})
     location.reload()
   }
   useEffect(() => {
+    if (expired || busy) return
+    const timeout = () => {
+      if (!fresh) return cancel()
+      accept(false)
+      repeat('')
+      expire(true)
+    }
     if (!login && !flow && !key && !code && !pair && !(local && exists === false)) return
     const limit = 120000
     let last = Date.now()
     const active = () => {
-      if (Date.now() - last >= limit) cancel()
+      if (Date.now() - last >= limit) timeout()
       else last = Date.now()
     }
     const check = () => {
-      if (Date.now() - last >= limit) cancel()
+      if (Date.now() - last >= limit) timeout()
     }
     const timer = setInterval(check, 1000)
     window.addEventListener('keydown', active)
@@ -52,10 +62,23 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
       window.removeEventListener('pointerdown', active)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [login, flow, !!key, !!code, !!pair, local, exists])
-  const fresh = local ? exists === false : flow?.newOwner && !flow.provider
+  }, [login, flow, !!key, !!code, !!pair, local, exists, fresh, expired, busy])
   const needKey = local || !!login || (!!flow && !flow.provider)
+  if (expired)
+    return (
+      <div className="vk-auth">
+        <section>
+          <h2>Einrichtung abgelaufen</h2>
+          <p>
+            Der zuvor angezeigte Schlüssel ist ungültig. Starte die Einrichtung neu und sichere den
+            neuen Schlüssel.
+          </p>
+          <Button onClick={cancel}>Einrichtung neu starten</Button>
+        </section>
+      </div>
+    )
   async function finish() {
+    if (fresh && (!approved || repeated !== seed)) throw Error('Gesicherten Schlüssel bestätigen.')
     if (local) {
       const current = await localLogin(fresh ? seed : key, !!fresh)
       enter({
@@ -174,6 +197,15 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
               freigeschaltetes Gerät sind die Daten verloren.
             </p>
             <code>{seed}</code>
+            <label>
+              Gesicherten Schlüssel erneut eingeben
+              <input
+                type="password"
+                autoComplete="off"
+                value={repeated}
+                onChange={(e) => repeat(e.target.value.trim())}
+              />
+            </label>
             <label className="check">
               <input type="checkbox" checked={approved} onChange={(e) => accept(e.target.checked)} />
               Ich habe den Schlüssel sicher aufbewahrt.
@@ -213,7 +245,7 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
           disabled={
             busy ||
             (local && exists === undefined) ||
-            (!!fresh && !approved) ||
+            (!!fresh && (!approved || repeated !== seed)) ||
             (!fresh && needKey && !login?.prf && key.length !== 43)
           }
           onClick={() => run(finish)}

@@ -169,8 +169,8 @@ function renderKunden(m) {
     var un = JSON.parse(JSON.stringify(u));
     un.rechnungsAngaben = neu;
     Store.speichereUnternehmen(un).then(function (g) {
-      if (g && !g.fehler) { S.unternehmen = g; hinweisToast('Rechnungs-Angaben gespeichert.'); }
-    });
+      if (g && !g.fehler) { S.unternehmen = g; u = Ausgangsrechnung.defaults(g); hinweisToast('Rechnungs-Angaben gespeichert.'); nachSpeichern(); }
+    }).catch(fehlerToast);
   };
 
   /* Nummernkreis speichern */
@@ -196,8 +196,8 @@ function renderKunden(m) {
     var key = /\{JAHR\}/.test(schema) ? String(new Date().getFullYear()) : '*';
     un.rechnungsnummern.zaehler[key] = n;
     Store.speichereUnternehmen(un).then(function (g) {
-      if (g && !g.fehler) { S.unternehmen = g; hinweisToast('Nummernkreis gespeichert.'); }
-    });
+      if (g && !g.fehler) { S.unternehmen = g; u = Ausgangsrechnung.defaults(g); hinweisToast('Nummernkreis gespeichert.'); nachSpeichern(); }
+    }).catch(fehlerToast);
   };
 
   /* Kunden-Aktionen */
@@ -430,6 +430,18 @@ function renderRechnungen(m) {
 }
 
 /* Inline-Editor für eine Rechnung. idx === -1 → neuer Entwurf. */
+function exportErlaubt(r, eigene, xml) {
+  if (r.fest && !r.ausstellerSnapshot) {
+    alert('Altbeleg ohne gespeicherte Ausstellerdaten. Bitte die archivierte Originaldatei verwenden.');
+    return false;
+  }
+  if (xml && (!XRechnungUBL.elektronischeAdresse(eigene.email) ||
+      !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email))) {
+    alert('Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.');
+    return false;
+  }
+  return true;
+}
 function arEditor(m, idx) {
   var a = S.aktiv;
   if (!S.unternehmen) { alert('Bitte zuerst Unternehmensdaten anlegen.'); return; }
@@ -475,7 +487,7 @@ function arEditor(m, idx) {
           esc(p.einzelpreis != null ? p.einzelpreis : '') + '"' + ro() + ' style="width:110px"></td>' +
         '<td><input type="number" step="0.01" min="0" data-pf="ustSatz" value="' +
           esc(p.ustSatz != null ? p.ustSatz : '') + '"' + ro() + ' style="width:70px"></td>' +
-        '<td class="rechts mono">' + geld(Berechnung.num(p.menge) * Berechnung.num(p.einzelpreis)) + '</td>' +
+        '<td class="rechts mono">' + geld(XRechnungUBL.positionsNetto(Berechnung.num(p.menge),Berechnung.num(p.einzelpreis))) + '</td>' +
         '<td>' + (fest ? '' :
           '<button class="btn-mini btn-warn" data-pos-del="' + i + '">×</button>') + '</td>' +
         '</tr>';
@@ -594,7 +606,7 @@ function arEditor(m, idx) {
           '</div>';
     vp += '<div><b>Pflichtcheck</b><br>';
     if (pr.ok && !pr.hinweise.length) {
-      vp += '<div style="color:#1a8a31">✓ Alle Pflichtfelder sind belegt.</div>';
+      vp += '<div style="color:#1a8a31">✓ Basisprüfung bestanden. Externe XML-Validierung steht aus.</div>';
     } else {
       if (pr.fehler.length) vp += '<ul style="margin:6px 0 0 18px;color:#a4262c">' +
         pr.fehler.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul>';
@@ -662,6 +674,9 @@ function arEditor(m, idx) {
       alert('Pflichtcheck fehlgeschlagen:\n\n' + pr.fehler.join('\n'));
       return;
     }
+    try { Ausgangsrechnung.pruefeRechnung(r,a); }
+    catch (e) { alert(e.message); return; }
+    if (pr.hinweise.length && !confirm(pr.hinweise.join('\n')+'\nNach Festschreibung sind Änderungen gesperrt. Trotzdem fortfahren?')) return;
     if (!confirm('Rechnung festschreiben und als versendet markieren?\n' +
                  'Es wird eine Rechnungsnummer vergeben, ' +
                  'der Buchungssatz wird der Buchhaltung hinzugefügt und beides gesperrt. Die Datei selbst versendest du separat.')) return;
@@ -711,6 +726,7 @@ function arEditor(m, idx) {
   function downloadXml(syntax) {
     lese();
     var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
+    if (!exportErlaubt(r,eigene,true)) return;
     /* Für Entwurfs-Download trotzdem rendern — die Nummer kann (Entwurf) sein.
      * Wir setzen für den Download eine Platzhalter-Nummer, falls keine da. */
     var rExport = JSON.parse(JSON.stringify(r));
@@ -737,6 +753,7 @@ function arEditor(m, idx) {
       pdfBtn.onclick = function () {
         lese();
         var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
+        if (!exportErlaubt(r,eigene,false)) return;
         var rExport = JSON.parse(JSON.stringify(r));
         if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
         var ciiXml = XRechnungCII.render(rExport, eigene);
@@ -763,7 +780,8 @@ function arEditor(m, idx) {
 
 /* Erzeugt einen neuen Entwurf mit sinnvollen Defaults. */
 function arNeuEntwurf(a, u) {
-  var heute = new Date().toISOString().slice(0, 10);
+  var jetzt = new Date();
+  var heute = new Date(jetzt.getTime() - jetzt.getTimezoneOffset()*60000).toISOString().slice(0,10);
   return {
     id: 'AR-' + Date.now(),
     nummer: '',
@@ -798,6 +816,7 @@ function arXmlDownload(idx) {
   var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
   var rExport = JSON.parse(JSON.stringify(r));
   if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
+  if (!exportErlaubt(r,eigene,true)) return;
   var xml = XRechnungUBL.render(rExport, eigene);
   var dateiname = 'xrechnung_' + (rExport.nummer || 'ENTWURF').replace(/[^A-Za-z0-9._-]/g, '_') + '.xml';
   ladeDatei(xml, dateiname, 'application/xml;charset=utf-8');

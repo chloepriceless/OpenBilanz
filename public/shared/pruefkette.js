@@ -159,7 +159,7 @@
     if(alt)(alt.ausgangsrechnungen||[]).forEach(function(r,i){
       if(!r.fest)return;
       var n=neu&&(neu.ausgangsrechnungen||[]).find(function(x){return x.nummer===r.nummer&&x.fest;});
-      var fields=['nummer','datum','leistungsdatum','positionen','kundeSnapshot','ausstellerSnapshot','besonderheit','buchungId','art','brutto','netto','ust'];
+      var fields=['nummer','datum','leistungsdatum','leistungszeitraumVon','leistungszeitraumBis','bestellnr','leitwegId','faelligkeit','zahlungsbedingungen','hinweis','positionen','kundeSnapshot','ausstellerSnapshot','besonderheit','buchungId','art','brutto','netto','ust'];
       if(!n||fields.some(function(k){return JSON.stringify(n[k])!==JSON.stringify(r[k]);}))
         throw Error('Festgeschriebene Rechnung muss erhalten bleiben.');
     });

@@ -26,10 +26,11 @@
   var Transform = (typeof module !== 'undefined' && module.exports)
     ? require('./mandanten-migration.js') : root.MandantenMigration;
   var api = factory(Transform, (typeof module !== 'undefined' && module.exports)
-    ? require('./pruefkette.js') : root.Pruefkette);
+    ? require('./pruefkette.js') : root.Pruefkette,
+      typeof module !== 'undefined' && module.exports ? require('./ausgangsrechnung.js') : root.Ausgangsrechnung);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StoreIDB = api;
-})(typeof self !== 'undefined' ? self : this, function (Transform, Kette) {
+})(typeof self !== 'undefined' ? self : this, function (Transform, Kette, Rechnung) {
   'use strict';
 
   var STD = (Transform && Transform.STANDARD_ID) || 'standard';
@@ -209,11 +210,12 @@
     var firma=pair.unternehmen, ab=pair.abschluss;
     return tx(['unternehmen','abschluesse','mandanten','meta'],'readwrite',function(t){
       var us=t.objectStore('unternehmen'), as=t.objectStore('abschluesse');
-      var old=us.get(m);
+      var old=us.get(m), alle=as.index('mandantId').getAll(IDBKeyRange.only(m));
       as.get(ab.id).onsuccess=function(e){
         try {
           var prior=e.target.result;
           if(!prior||(prior.mandantId||STD)!==m)throw Error('Abschluss prüfen.');
+          Rechnung.pruefeVergabe(prior,ab,alle.result);
           Kette.pruefeStand(prior,ab,m);
           Kette.firma(old.result,firma,m);
           ab.mandantId=m;firma.mandantId=m;
@@ -241,9 +243,12 @@
   }
   function loescheUnternehmen(mandantId) {
     var m = mid(mandantId);
-    return tx(['unternehmen', 'meta'], 'readwrite', function (t) {
-      t.objectStore('unternehmen').delete(m);
-      zaehleAenderung(t);
+    return tx(['unternehmen','abschluesse','meta'], 'readwrite', function (t) {
+      t.objectStore('abschluesse').index('mandantId').count(m).onsuccess = function(e) {
+        if (e.target.result) { t.obError=Error('Unternehmen hat noch Abschlüsse.'); t.abort(); return; }
+        t.objectStore('unternehmen').delete(m);
+        zaehleAenderung(t);
+      };
       return null;
     }).then(function () { return true; });
   }

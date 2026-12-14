@@ -183,6 +183,8 @@ async function pruefe(browser, website, url) {
   await sichtbar('[data-journal]');
   assert.match(await page.textContent('h1'), /Test & Prüfung/);
   assert.match(await page.textContent('[data-ziel=offen]'), /0 von 2/);
+  await klick('[data-journal]');
+  await sichtbar('#journal');
   // Neue Rechnung inklusive Nummernvergabe und kombinierter Speicherung.
   await page.evaluate(() => {
     S.unternehmen.kunden = [{id:'k1',name:'Testkunde',strasse:'Weg 1',plz:'12345',ort:'Testort'}];
@@ -196,6 +198,15 @@ async function pruefe(browser, website, url) {
   await page.selectOption('[data-pf=einheit]', 'HUR');
   await feld('[data-pf=menge]', '1.125');
   await feld('[data-pf=einzelpreis]', '80');
+  const vorher = await page.evaluate(() => JSON.stringify(S.unternehmen.rechnungsnummern));
+  await feld('[data-r=datum]','2027-01-01');
+  await klick('#arSenden');
+  await feld('[data-r=datum]','2026-12-01');
+  await feld('[data-pf=ustSatz]','');
+  await klick('#arSenden');
+  assert.equal(await page.evaluate(() => JSON.stringify(S.unternehmen.rechnungsnummern)), vorher);
+  assert.equal(await page.evaluate(() => S.aktiv.ausgangsrechnungen.length), 0);
+  await feld('[data-pf=ustSatz]','19');
   await klick('#arSenden');
   await sichtbar('[data-ar-edit]');
   const rechnung = await page.evaluate(() => S.aktiv.ausgangsrechnungen[0]);
@@ -205,6 +216,7 @@ async function pruefe(browser, website, url) {
   assert.equal(rechnung.ausstellerSnapshot.name, 'Testbetrieb');
   assert.equal(rechnung.kundeSnapshot.name, 'Testkunde');
   await page.reload();
+  await klick('[data-journal]');
   await page.waitForFunction(() => window.S?.aktiv?.ausgangsrechnungen?.[0]?.fest);
   assert.equal(await page.evaluate(() => S.aktiv.ausgangsrechnungen[0].nummer), rechnung.nummer);
   assert.deepEqual(fehler, []);

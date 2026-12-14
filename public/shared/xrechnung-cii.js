@@ -76,6 +76,8 @@
     if (p.ort) addr += tag('ram:CityName', esc(p.ort));
     addr += tag('ram:CountryID', esc(p.land || 'DE'));
     body += tag('ram:PostalTradeAddress', addr);
+    if (UBL.elektronischeAdresse(p.email))
+      body += tag('ram:URIUniversalCommunication',tag('ram:URIID',esc(p.email),{schemeID:'EM'}));
     /* Steuerregistrierungen: USt-IdNr. (BT-31, schemeID=VA) und/oder Steuernummer
      * (BT-32, schemeID=FC). Beide dürfen koexistieren (EN 16931 BT-31/BT-32 je
      * 0..1) — die Steuernummer wird daher unabhängig von der USt-IdNr ausgegeben,
@@ -97,7 +99,7 @@
     return rechnung.positionen.map(function (p, i) {
       var menge = num(p.menge);
       var preis = num(p.einzelpreis);
-      var nettoP = Math.round((menge * preis + Number.EPSILON) * 100) / 100;
+      var nettoP = UBL.positionsNetto(menge, preis);
       var satz = standard ? num(p.ustSatz) : 0;
       var einheit = String(p.einheit || 'C62');
       var body = '';

@@ -740,7 +740,7 @@ function renderStammdaten(m) {
     speichern.disabled = true;
     Store.speichereUnternehmen(neu).then(function (gespeichert) {
       if (!speichern.isConnected) return;
-      S.unternehmen = gespeichert;
+      S.unternehmen = u = gespeichert;
       S.mandanten = S.mandanten.length ? S.mandanten : [{id: S.aktiverMandant, name: gespeichert.name}];
       stammdatenGeaendert = false;
       renderNav();
@@ -3161,24 +3161,24 @@ function schreibeAktuellenStand(handle) {
   }).then(function (bytes) {
     return FileIO.exportieren(bytes, 'openbilanz-backup.obz', handle);
   }).then(function (neuHandle) {
-    if (neuHandle) BackupHandle = neuHandle;
-  }).then(function () {
-    return Store.markiereExport(stand);
+    if (!neuHandle) return false;
+    BackupHandle = neuHandle;
+    return Store.markiereExport(stand).then(function(){return true;});
   });
 }
 
 /* Explizites Sichern über den Knopf in der Seitenleiste. */
 function exportiereBackup() {
   if (BackupHandle) {
-    schreibeBackup(BackupHandle).then(function () {
-      aktualisiereBackup(); hinweisToast('Backup gespeichert.');
+    schreibeBackup(BackupHandle).then(function (ok) {
+      aktualisiereBackup(); hinweisToast(ok ? 'Backup gespeichert.' : 'Download gestartet. Bitte Datei prüfen.');
     }, fehlerToast);
     return;
   }
   dialogBackupPasswort(function (pw) {
     SitzungsPasswort = pw || null;
-    schreibeBackup(null).then(function () {
-      aktualisiereBackup(); hinweisToast('Backup gespeichert.');
+    schreibeBackup(null).then(function (ok) {
+      aktualisiereBackup(); hinweisToast(ok ? 'Backup gespeichert.' : 'Download gestartet. Bitte Datei prüfen.');
     }, fehlerToast);
   });
 }

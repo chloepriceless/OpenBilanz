@@ -1794,6 +1794,31 @@ function basisRechnung(over) {
   return r;
 }
 
+test('Rechnungsprüfung: identische Rundung, gültiger Zeitraum, Beträge und Steuersatz', function(){
+  var r=basisRechnung({positionen:[{menge:1,einzelpreis:42.50,ustSatz:19}],netto:42.5,ust:8.08,brutto:50.58});
+  var a={gjVon:'2026-01-01',gjBis:'2026-12-31'};
+  Ausgangsrechnung.pruefeRechnung(r,a);
+  eq(Ausgangsrechnung.buchungenAusRechnung(r,'T')[1].betrag,8.08);
+  var assert=require('node:assert/strict');
+  assert.throws(function(){Ausgangsrechnung.pruefeRechnung(r,{stichtag:'2025-12-31'});});
+  [null,'',0,12,-7].forEach(function(v){
+    r.positionen[0].ustSatz=v;
+    assert.throws(function(){Ausgangsrechnung.pruefeRechnung(r,a);});
+  });
+  r.positionen[0].ustSatz=19;
+  r.positionen[0].einzelpreis=0;
+  assert.throws(function(){Ausgangsrechnung.pruefeRechnung(r,a);});
+  r.fest=true;
+  assert.throws(function(){Ausgangsrechnung.pruefeVergabe(a,{ausgangsrechnungen:[r]},[{id:'anderer',ausgangsrechnungen:[r]}]);},/vergeben/);
+});
+test('XRechnung: elektronische Adressen von Verkäufer und Käufer',function(){
+  var r=basisRechnung(), e=Object.assign({},EIGENE_TEST,{email:'a@example.org'});
+  r.kundeSnapshot.email='b@example.org';
+  var cii=require('../public/shared/xrechnung-cii.js').render(r,e);
+  var ubl=XRechnungUBL.render(r,e);
+  eq((ubl.match(/<cbc:EndpointID schemeID="EM">/g)||[]).length,2);
+  eq((cii.match(/<ram:URIID schemeID="EM">/g)||[]).length,2);
+});
 test('XRechnung-UBL: Summen aus Positionen berechnen (19 %)', function () {
   var s = XRechnungUBL.summen(basisRechnung());
   eq(s.netto, 1969.99, 'Netto');
@@ -2787,12 +2812,16 @@ test('Fristen: Offenlegung 12 Monate, verstrichen = rot', function () {
   eq(off.frist, '2025-12-31', 'frist');
   eq(off.ampel, 'rot', 'Frist verstrichen');
 });
-test('Fristen: Aufbewahrung 10 Jahre nach Stichtag', function () {
+test('Fristen: Aufbewahrung ab Jahresende der Aufstellung und Feststellung', function () {
   var u = {}, abs = [{ id: 'A', art: 'JAHRESABSCHLUSS', stichtag: '2024-12-31' }];
   var r = Fristen.naechsteFristen(u, abs, '2026-05-20');
   var auf = r.find(function (x) { return x.art === 'aufbewahrung'; });
   ok(auf, 'Aufbewahrung gelistet');
-  eq(auf.frist, '2034-12-31', '');
+  eq(auf.frist, '2035-12-31', 'Folgejahr geschätzt');
+  ok(/Schätzung/.test(auf.titel));
+  abs[0].aufgestelltAm='2025-03-15';
+  abs[0].festgestelltAm='2026-01-19';
+  eq(Fristen.naechsteFristen(u,abs,'2026-05-20').find(function(x){return x.art==='aufbewahrung';}).frist,'2036-12-31');
   eq(auf.ampel, 'gruen', 'noch weit hin');
 });
 test('Fristen: Buchungsbelege 8 Jahre nach Stichtag (BEG IV)', function () {
@@ -2802,7 +2831,7 @@ test('Fristen: Buchungsbelege 8 Jahre nach Stichtag (BEG IV)', function () {
   ok(bel, 'Buchungsbeleg-Frist gelistet');
   eq(bel.frist, '2032-12-31', '8 Jahre nach Stichtag');
   var abschl = r.find(function (x) { return x.art === 'aufbewahrung'; });
-  eq(abschl.frist, '2034-12-31', 'Abschluss-Aufbewahrung bleibt 10 Jahre');
+  eq(abschl.frist, '2035-12-31', 'Abschluss-Aufbewahrung bleibt 10 Jahre');
 });
 test('Fristen: Eröffnungsbilanz hat nur Aufbewahrung', function () {
   var u = {}, abs = [{ id: 'A', art: 'EROEFFNUNGSBILANZ', stichtag: '2020-01-01' }];
@@ -3501,8 +3530,16 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
   });
 
   test('IDB: Nummernkreis und Abschluss wechseln gemeinsam, veraltete Bearbeitung wird abgewiesen', async function(){
-    await frischeIDB({unternehmen:{name:'Beispiel'},abschluesse:[{id:'alt',buchungen:[]}]});
+    await frischeIDB({unternehmen:{name:'Beispiel'},abschluesse:[{id:'alt',stichtag:'2026-12-31',buchungen:[]}]});
     var u=await StoreIDB.ladeUnternehmen('standard'),a=await StoreIDB.ladeAbschluss('alt','standard');
+    var r = basisRechnung({fest:true, buchungId:'B-AR-Test-0'});
+    var s = XRechnungUBL.summen(r);
+    Object.assign(r,{netto:s.netto,brutto:s.brutto,ust:s.ust});
+    a.ausgangsrechnungen = [r];
+    a.buchungen = Ausgangsrechnung.buchungenAusRechnung(r,'Test');
+    a.buchungen.forEach(function (b){b.fest=true;});
+    Pruefkette.fortschreiben(a.buchungen);
+    await assertNeu.rejects(StoreIDB.loescheUnternehmen('standard'));
     var pair=await StoreIDB.speichereRechnung(u,a,'standard');
     await assertNeu.rejects(StoreIDB.speichereRechnung(u,pair.abschluss,'standard'));
     await assertNeu.rejects(StoreIDB.speichereRechnung(pair.unternehmen,a,'standard'));

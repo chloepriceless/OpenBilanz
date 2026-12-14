@@ -21,6 +21,8 @@ try {
   page.on('pageerror', (e) => console.log(e.message))
   const key = await page.locator('.vk-secret code').innerText()
   await page.getByRole('checkbox').check()
+  assert.ok(await page.getByText('Tresor anlegen').isDisabled())
+  await page.getByLabel('Gesicherten Schlüssel erneut eingeben').fill(key)
   await page.getByText('Tresor anlegen').click()
   const name = 'Probetresor Nord'
   await page.getByLabel('Firmenname').fill(name)

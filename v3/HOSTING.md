@@ -12,7 +12,7 @@
 
 ## Lokal beginnen
 
-Öffne den lokalen Tresor im Browser oder wähle in der Desktop-App **Lokal**. Lege den angezeigten Schlüssel zuerst an einem sicheren Ort außerhalb des Geräts ab. Ein zweites Gerät braucht eine separate OB3-Sicherung und deren Passwort. Wer die Browserdaten löscht, löscht auch den dort gespeicherten Tresor. Der Schlüssel alleine ersetzt die Sicherung nicht.
+Öffne den lokalen Tresor im Browser oder wähle in der Desktop-App **Lokal**. Lege den angezeigten Schlüssel zuerst an einem sicheren Ort außerhalb des Geräts ab und gib ihn zur Kontrolle erneut ein. Läuft die Einrichtung vor dem Anlegen ab, sichere beim Neustart den neu angezeigten Schlüssel. Ein zweites Gerät braucht eine separate OB3-Sicherung und deren Passwort. Wer die Browserdaten löscht, löscht auch den dort gespeicherten Tresor. Der Schlüssel alleine ersetzt die Sicherung nicht.
 
 1. Wähle **Neue Firma** oder **Vorhandene Sicherung importieren**. Für die Übernahme aus der bisherigen App zuerst eine verschlüsselte OB3-Datei erstellen.
 2. Wähle Firma und Kalenderjahr. Bei einem Import siehst du vor der Übernahme die lesbaren Arbeitsbereiche. Der gewählte Stand wird als neue Kopie angelegt.

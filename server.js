@@ -201,6 +201,8 @@ function api(req, res, pfad, query) {
   }
   // Unternehmen löschen (Teil des „Alle Daten zurücksetzen")
   if (pfad === '/api/unternehmen' && req.method === 'DELETE') {
+    if (store.listeAbschluesse(mandant).length)
+      return sendJSON(res, 409, { fehler: 'Unternehmen hat noch Abschlüsse.' });
     return sendJSON(res, 200, { geloescht: store.loescheUnternehmen(mandant) });
   }
   // E-Bilanz erzeugen und herunterladen

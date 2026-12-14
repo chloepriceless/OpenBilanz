@@ -57,6 +57,7 @@ async function enroll(p: Page, code: string, key?: string) {
   if (p.url().includes('verwaltung.')) await p.getByText('Anbieter-Passkey einrichten').waitFor()
   else if (!key) {
     key = await p.locator('.vk-secret code').innerText()
+    await p.getByLabel('Gesicherten Schlüssel erneut eingeben').fill(key)
     await p.getByRole('checkbox').check()
   }
   await click(p, 'Passkey einrichten')

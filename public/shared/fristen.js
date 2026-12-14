@@ -102,11 +102,20 @@
       var stichtag = parse(a.stichtag);
       if (!stichtag) return;
       var bez = a.bezeichnung || a.stichtag || '';
+      // Ohne Aufstellungs- und Feststellungsdatum ist nur eine Planung möglich.
+      // § 257 Abs. 5 HGB und § 147 Abs. 4 AO können unterschiedliche Jahre ergeben.
+      var eroeffnung = a.art === 'EROEFFNUNGSBILANZ';
+      var erstellt = parse(a.aufgestelltAm), festgestellt = parse(a.festgestelltAm);
+      var basis = Math.max(stichtag.getFullYear(), erstellt ? erstellt.getFullYear() : 0,
+        festgestellt ? festgestellt.getFullYear() : 0);
+      var offen = !erstellt || (!eroeffnung && !festgestellt);
+      if (offen && !eroeffnung) basis = Math.max(basis, stichtag.getFullYear()+1);
+      var plan = offen ? ' (Schätzung, tatsächliche Daten prüfen)' : '';
       // Eroeffnungsbilanz: nur Aufbewahrungsfrist
       if (a.art === 'EROEFFNUNGSBILANZ') {
-        var aufEB = addJahre(stichtag, 10);
+        var aufEB = new Date(basis+10,11,31);
         liste.push({
-          titel: 'Aufbewahrung Eröffnungsbilanz · ' + bez,
+          titel: 'Aufbewahrung Eröffnungsbilanz · ' + bez + plan,
           frist: iso(aufEB),
           restTage: tagsZwischen(aufEB, h),
           ampel: ampel(tagsZwischen(aufEB, h)),
@@ -145,10 +154,10 @@
         art: 'offenlegung',
         sprung: { view: 'offenlegung', abschlussId: a.id }
       });
-      // Aufbewahrung: 10 Jahre nach Stichtag (Jahresabschluss, Bücher, Inventare)
-      var auf = addJahre(stichtag, 10);
+      // Planungsdatum, keine automatische Löschfreigabe.
+      var auf = new Date(basis+10,11,31);
       liste.push({
-        titel: 'Aufbewahrung · ' + bez,
+        titel: 'Aufbewahrung · ' + bez + plan,
         frist: iso(auf),
         restTage: tagsZwischen(auf, h),
         ampel: ampel(tagsZwischen(auf, h)),
@@ -159,9 +168,9 @@
       // Aufbewahrung Buchungsbelege: 8 Jahre (verkürzt durch BEG IV, Bundesrat
       // 18.10.2024, anzuwenden ab 01.01.2025). Nur Belege - Bücher/Abschlüsse
       // bleiben bei 10 Jahren (§ 257 Abs. 1 Nr. 4 i.V.m. Abs. 4 HGB / § 147 AO).
-      var aufBel = addJahre(stichtag, 8);
+      var aufBel = new Date(stichtag.getFullYear()+8,11,31);
       liste.push({
-        titel: 'Aufbewahrung Buchungsbelege · ' + bez,
+        titel: 'Aufbewahrung Buchungsbelege · ' + bez + ' (Entstehungsjahr je Beleg prüfen)',
         frist: iso(aufBel),
         restTage: tagsZwischen(aufBel, h),
         ampel: ampel(tagsZwischen(aufBel, h)),

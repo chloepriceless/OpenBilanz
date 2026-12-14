@@ -86,6 +86,13 @@
 
   /* Liefert das pro Steuer-Satz aufgeschlüsselte Mengengerüst. Bei den
    * Sondersteuerfällen (Reverse-Charge, §19) wird auf USt 0 % normiert. */
+  function positionsNetto(menge, preis) {
+    var produkt = Math.round(menge * 10000) * Math.round(preis * 100);
+    return Math.round(produkt / 10000) / 100;
+  }
+  function elektronischeAdresse(email) {
+    return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  }
   function aggregiereSteuer(rechnung) {
     var logik = STEUERLOGIK[rechnung.besonderheit] || STEUERLOGIK.NORMAL;
     var standard = logik.code === 'S';
@@ -93,7 +100,7 @@
     rechnung.positionen.forEach(function (p) {
       var menge = num(p.menge);
       var preis = num(p.einzelpreis);
-      var nettoP = Math.round((menge * preis + Number.EPSILON) * 100) / 100;
+      var nettoP = positionsNetto(menge, preis);
       var satz = standard ? num(p.ustSatz) : 0;
       if (!nachSatz[satz]) nachSatz[satz] = { satz: satz, netto: 0, ust: 0 };
       nachSatz[satz].netto += nettoP;
@@ -101,7 +108,7 @@
     Object.keys(nachSatz).forEach(function (k) {
       var s = nachSatz[k];
       s.netto = Math.round((s.netto + Number.EPSILON) * 100) / 100;
-      s.ust   = Math.round((s.netto * s.satz + Number.EPSILON)) / 100;
+      s.ust   = Math.round(Math.round(s.netto * 100) * s.satz / 100) / 100;
     });
     return { logik: logik, gruppen: nachSatz };
   }
@@ -148,6 +155,8 @@
       hinweise.push('Eigene USt-IdNr. „' + e.ustId + '" wirkt formal unstimmig.');
     }
 
+    if (!elektronischeAdresse(e.email) || !elektronischeAdresse(k.email))
+      hinweise.push('Für XRechnung beide E-Mail-Adressen ergänzen (BT-34 und BT-49).');
     /* Kunde (Buyer). */
     if (!k.name)       fehler.push('Kunde: Name fehlt (BT-44).');
     if (!k.strasse || !k.plz || !k.ort) fehler.push('Kunde: Anschrift unvollständig (BG-8).');
@@ -167,10 +176,10 @@
     (r.positionen || []).forEach(function (p, i) {
       var prefix = 'Position ' + (i + 1) + ': ';
       if (!p.bezeichnung) fehler.push(prefix + 'Bezeichnung fehlt (BT-153).');
-      if (!num(p.menge))  fehler.push(prefix + 'Menge fehlt oder 0 (BT-129).');
+      if (num(p.menge) <= 0)  fehler.push(prefix + 'Menge fehlt oder 0 (BT-129).');
       if (num(p.einzelpreis) < 0) fehler.push(prefix + 'Einzelpreis ist negativ (BT-146).');
-      if (bes === 'NORMAL' && p.ustSatz == null) {
-        fehler.push(prefix + 'Steuersatz fehlt (BT-152).');
+      if (bes === 'NORMAL' && ![7,19].includes(Number(p.ustSatz))) {
+        fehler.push(prefix + 'Steuersatz 7 oder 19 % wählen (BT-152).');
       }
     });
 
@@ -193,7 +202,7 @@
   }
 
   function renderSeller(e) {
-    var p = '';
+    var p = elektronischeAdresse(e.email) ? tag('cbc:EndpointID', esc(e.email), {schemeID:'EM'}) : '';
     /* PartyName ist optional, hilft aber bei der Lesbarkeit. */
     p += tag('cac:PartyName', tag('cbc:Name', esc(e.name || '')));
     p += renderAddress(e);
@@ -226,7 +235,7 @@
   }
 
   function renderBuyer(k) {
-    var p = '';
+    var p = elektronischeAdresse(k.email) ? tag('cbc:EndpointID', esc(k.email), {schemeID:'EM'}) : '';
     p += tag('cac:PartyName', tag('cbc:Name', esc(k.name || '')));
     p += renderAddress(k);
     if (k.ustId) {
@@ -294,7 +303,7 @@
        * das strengste CIUS PEPPOL-EN16931-R120 prüft qty*preis mit Toleranz
        * 0.02 — round(.,2) weicht höchstens 0.005 ab, ist also stets konform.
        * BaseQuantity bleibt Default 1, keine Zeilen-Zu/-Abschläge. */
-      var nettoP = Math.round((menge * preis + Number.EPSILON) * 100) / 100;
+      var nettoP = positionsNetto(menge, preis);
       var satz = standard ? num(p.ustSatz) : 0;
       var einheit = String(p.einheit || 'C62');
       var body = '';
@@ -376,6 +385,7 @@
   }
 
   return {
+    positionsNetto: positionsNetto, elektronischeAdresse: elektronischeAdresse,
     render: render, pruefe: pruefe, summen: summen,
     STEUERLOGIK: STEUERLOGIK, CUSTOMIZATION_ID: CUSTOMIZATION_ID,
     PROFILE_ID: PROFILE_ID

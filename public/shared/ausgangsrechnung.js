@@ -23,10 +23,10 @@
  * Steuerlogik konsistent zu xrechnung-ubl.js (STEUERLOGIK).
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./xrechnung-ubl.js') : root.XRechnungUBL);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Ausgangsrechnung = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (UBL) {
   'use strict';
 
   /* SKR04-Konten, die der Buchungsautomat verwendet. Wir bleiben strikt
@@ -55,7 +55,6 @@
     var n = parseFloat(t);
     return isFinite(n) ? n : 0;
   }
-  function cent(n) { return Math.round((num(n) + Number.EPSILON) * 100) / 100; }
 
   /* Schlüssel im Pro-Jahr-Zähler. Schemata MIT {JAHR} bekommen je Kalenderjahr
    * einen eigenen, lückenlosen Kreis; Schemata OHNE {JAHR} (durchlaufende
@@ -184,29 +183,24 @@
   function buchungenAusRechnung(r, idStamp) {
     var stamp = String(idStamp || Date.now());
     var out = [];
-    /* Pro Satz das Mengengerüst zusammenrechnen. */
-    var perSatz = {};
-    (r.positionen || []).forEach(function (p) {
-      var n = cent(num(p.menge) * num(p.einzelpreis));
-      var satz = num(p.ustSatz);
-      var k = String(satz);
-      if (!perSatz[k]) perSatz[k] = { satz: satz, netto: 0 };
-      perSatz[k].netto = cent(perSatz[k].netto + n);
-    });
     var bes = r.besonderheit || 'NORMAL';
-    var standard = (bes === 'NORMAL');
-    /* Für Sonderfälle alles auf einen 0-%-Block zusammenkippen — die
-     * Aufteilung nach Position ist dort steuerlich irrelevant. */
-    if (!standard) {
-      var summe = 0;
-      Object.keys(perSatz).forEach(function (k) { summe = cent(summe + perSatz[k].netto); });
-      perSatz = { '0': { satz: 0, netto: summe } };
-    }
+    var standard = bes === 'NORMAL';
+    if (!Object.prototype.hasOwnProperty.call(UBL.STEUERLOGIK, bes)) throw Error('Steuerlogik prüfen.');
+    if (!r.positionen || !r.positionen.length) throw Error('Positionen fehlen.');
+    r.positionen.forEach(function (p) {
+      var menge = Number(p.menge), preis = Number(p.einzelpreis);
+      if (!(menge > 0 && preis > 0) || Math.round(menge*10000)/10000 !== menge ||
+          Math.round(preis*100)/100 !== preis ||
+          !Number.isSafeInteger(Math.round(menge*10000)*Math.round(preis*100)) ||
+          UBL.positionsNetto(menge,preis) <= 0) throw Error('Menge und Preis prüfen. Mindestens ein Cent pro Position.');
+      if (standard && ![7,19].includes(Number(p.ustSatz))) throw Error('Steuersatz 7 oder 19 % wählen.');
+    });
+    var perSatz = UBL.summen(r).agg.gruppen;
     var i = 0;
     Object.keys(perSatz).forEach(function (k) {
       var g = perSatz[k];
       var kk = konten(bes, g.satz);
-      var ust = cent(g.netto * (standard ? g.satz / 100 : 0));
+      var ust = g.ust;
       var textBase = 'Ausgangsrechnung ' + (r.nummer || '') +
         ((r.kundeSnapshot && r.kundeSnapshot.name) ? ' ' + r.kundeSnapshot.name : '');
       /* Forderung an Erlös (netto). */
@@ -235,7 +229,39 @@
     return out;
   }
 
+  function pruefeRechnung(r, a) {
+    var bis = a.gjBis || a.stichtag;
+    var von = a.gjVon || String(bis).slice(0,4)+'-01-01';
+    if (!bis || !/^\d{4}-\d{2}-\d{2}$/.test(r.datum) || isNaN(Date.parse(r.datum)) ||
+        new Date(r.datum).toISOString().slice(0,10) !== r.datum || r.datum < von || r.datum > bis)
+      throw Error('Rechnungsdatum muss im Geschäftsjahr liegen.');
+    var rows = buchungenAusRechnung(r, 'probe');
+    var s = UBL.summen(r);
+    if (s.netto !== r.netto || s.ust !== r.ust || s.brutto !== r.brutto ||
+        rows.reduce(function (sum,b) { return sum + Math.round(100*b.betrag); }, 0) !== Math.round(100*r.brutto))
+      throw Error('Rechnungsbeträge passen nicht zu den Buchungen.');
+  }
+  function pruefeVergabe(alt, a, abschluesse) {
+    var vorher = (alt.ausgangsrechnungen || []).filter(function(r){return r.fest;});
+    var neu = (a.ausgangsrechnungen || []).filter(function(r){return r.fest;});
+    var hinzu = neu.filter(function(r){return !vorher.some(function(v){return v.nummer===r.nummer;});});
+    if (hinzu.length !== 1 || neu.length !== vorher.length+1) throw Error('Genau eine neue Rechnung erforderlich.');
+    var r = hinzu[0];
+    if (!r.nummer || abschluesse.some(function(j){
+      return (j.ausgangsrechnungen || []).some(function(b){return b.fest && b.nummer===r.nummer;});
+    })) throw Error('Rechnungsnummer bereits vergeben oder leer.');
+    pruefeRechnung(r, alt);
+    var stamp = /^B-AR-(.+)-0$/.exec(r.buchungId);
+    if (!stamp) throw Error('Buchungsverweis fehlt.');
+    buchungenAusRechnung(r, stamp[1]).forEach(function(b){
+      var found = (a.buchungen||[]).find(function(n){return n.id===b.id;});
+      if (!found || !found.fest || (alt.buchungen||[]).some(function(n){return n.id===b.id;}) ||
+          Object.keys(b).some(function(k){return found[k] !== b[k];})) throw Error('Rechnungsbuchung stimmt nicht überein.');
+    });
+  }
+
   return {
+    pruefeRechnung: pruefeRechnung, pruefeVergabe: pruefeVergabe,
     KONTEN: KTO,
     defaults: defaults,
     eigeneAusUnternehmen: eigeneAusUnternehmen,
