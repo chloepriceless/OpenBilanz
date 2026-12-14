@@ -1,3 +1,4 @@
+import { accountNumber } from '../invoices/giro.ts'
 import { businessChange, businessIntact } from '../reporting/business.ts'
 import { salesChange } from '../invoices/sales.ts'
 import { updateJob } from '../invoices/jobs.ts'
@@ -239,7 +240,9 @@ export function change(state: State, input: Action, actor: Actor) {
         description = a.archived ? 'Kontakt archiviert' : 'Kontakt aktiviert'
         break
       case 'stationery':
-        s.stationery = a.payload
+        check(accountNumber(a.payload.iban), 'IBAN prüfen.')
+        s.stationery = { ...a.payload, iban: accountNumber(a.payload.iban)! }
+        for (const quote of s.quotes) if (!quote.paper) quote.paper = structuredClone(s.stationery)
         description = 'Briefpapier aktualisiert'
         break
       case 'issue':
@@ -474,7 +477,19 @@ export function change(state: State, input: Action, actor: Actor) {
     }
   if (s.business && ['recordJob', 'removeJobItem', 'article', 'archiveArticle'].includes(a.type))
     check(businessIntact(s), 'Artikel oder Leistung im Lager verwendet. Bestand und Zuordnung prüfen.')
+  const assignments =
+    a.type === 'linkProofs'
+      ? a.rows
+      : a.type === 'link'
+        ? [{ entry: a.id, document: a.document }]
+        : a.type === 'approve'
+          ? s.entries
+              .slice(state.entries.length)
+              .flatMap((e) => (e.document ? [{ entry: e.id, document: e.document }] : []))
+          : []
+  const links = assignments.map((row) => ({ ...row, hash: get(s.documents, row.document).hash }))
   s.log.push({
+    ...(links.length ? { links } : {}),
     at,
     by: actor.name,
     action: description,

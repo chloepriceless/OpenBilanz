@@ -1,5 +1,5 @@
 import { chromium, type Page } from 'playwright'
-import { randomBytes, generateKeyPairSync } from 'node:crypto'
+import { randomBytes, createHash, generateKeyPairSync } from 'node:crypto'
 import { resolve } from 'node:path'
 import { strict as assert } from 'node:assert'
 import { Storage, organization } from '../apps/hosting/storage.ts'
@@ -84,6 +84,7 @@ try {
   await owner.getByLabel('Firmenname').fill(company)
   await click(owner, 'Firma anlegen')
   await owner.locator('.vk-company').waitFor()
+  const original = db.get(domain)!.files[0]
   if (process.env.OB_VAULT_SCREEN) await owner.screenshot({ path: process.env.OB_VAULT_SCREEN })
   if (process.env.OB_PAIR_TEST) {
     const { pairDesktop } = await import('./vault-pair.ts')
@@ -118,6 +119,12 @@ try {
   await click(owner, 'Versand vorbereiten')
   const note = 'Vertraulicher Beispieltext'
   await owner.getByLabel('Optionale Schritte', { exact: false }).fill(note)
+  assert.ok(
+    await owner.getByRole('button', { name: 'Vorschau verschlüsselt an Support senden' }).isDisabled()
+  )
+  await owner
+    .getByLabel('Support-Fingerabdruck')
+    .fill(createHash('sha256').update(supportKey).digest('base64url'))
   await click(owner, 'Vorschau verschlüsselt an Support senden')
   await owner.getByText('Bericht zurückziehen').waitFor()
   await provider.reload()
@@ -158,6 +165,23 @@ try {
   await click(restored, 'Als neue Kopie wiederherstellen')
   await restored.getByText('Stand 1 · Inhaber').waitFor()
   assert.equal(await restored.locator('.vk-company').count(), 2)
+  const simulated = db.get(domain)!
+  const high = simulated.files[0]
+  simulated.files[0] = original
+  db.save(simulated)
+  await click(restored, 'Aktualisieren')
+  await restored.getByText(/Stand gesperrt/).waitFor()
+  assert.equal(await restored.locator('.vk-company').count(), 1)
+  restored.once('dialog', (d) => d.accept())
+  await click(restored, 'Als separate Kopie wiederherstellen')
+  await restored.locator('.vk-company').nth(1).waitFor()
+  await restored.getByText(/Stand gesperrt/).waitFor()
+  const repaired = db.get(domain)!
+  repaired.files[0] = high
+  db.save(repaired)
+  await click(restored, 'Aktualisieren')
+  await restored.locator('.vk-company').nth(2).waitFor()
+  db.verify()
   console.log('Wiederherstellung mit neuem Passkey sowie separate Kopie aus Stand 1 OK')
   console.log(
     'Passkeys, Anbieter, Firmenzugriff, Widerruf, Anmeldung und verschlüsselte Übertragung OK'

@@ -93,6 +93,7 @@ it('liest Qonto seitenweise, berücksichtigt Ortszeit und erkennt offene Importe
   await expect(qontoRows(s, 2, 'foreign', 'test', request)).rejects.toThrow('Konto')
 })
 it('liest nur Dateianhänge mit unterstützter Signatur und bereinigt Pfade', async () => {
+  expect(await attachments(incomingEmail, ['nicht-freigegeben@example.org'])).toEqual([])
   const files = await attachments(incomingEmail)
   expect(files).toHaveLength(1)
   expect(files[0]).toMatchObject({ name: 'Test.pdf', mime: 'application/pdf', text: '' })
@@ -119,6 +120,7 @@ it('bindet IMAP, Bankabruf und Versand an die Firma, gespeicherte Vorlage und Re
       db,
       {
         OB_CONNECT_TENANT: 'werk',
+        OB_IMAP_SENDERS: 'lieferant@example.org',
         OB_IMAP_HOST: 'example.org',
         OB_IMAP_USER: 'u',
         OB_IMAP_PASS: 'p',
@@ -155,6 +157,20 @@ it('bindet IMAP, Bankabruf und Versand an die Firma, gespeicherte Vorlage und Re
     )
     await expect(api.owner(owner, input)).rejects.toThrow()
     expect(send).toHaveBeenCalledTimes(1)
+    const saved = db.save.bind(db)
+    const simulate = vi.spyOn(db, 'save').mockImplementation(async (...args) => {
+      if (args[2].log.at(-1)?.action.endsWith('an Mailserver übergeben')) throw Error('Konflikt')
+      return saved(...args)
+    })
+    await expect(
+      api.owner(owner, { ...input, revision: (await db.read('werk'))!.revision })
+    ).rejects.toThrow('Konflikt')
+    simulate.mockRestore()
+    expect(send).toHaveBeenCalledTimes(2)
+    await expect(
+      api.owner(owner, { ...input, revision: (await db.read('werk'))!.revision })
+    ).rejects.toThrow('Versandstatus')
+    expect(send).toHaveBeenCalledTimes(2)
     await api.inbox()
     const result = (await db.read('werk'))!
     expect(result.documents[0].name).toBe('Test.pdf')

@@ -67,7 +67,12 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
         </p>
       </details>
       {a.income && <p>EÜR-Arbeitsübersicht enthalten · {a.income.open} ungeklärte Zuordnungen</p>}
-      {!!a.unlocked && <small>{a.unlocked} Buchungen sind noch nicht festgeschrieben.</small>}
+      {!!a.unlocked && (
+        <small>
+          {a.unlocked} Buchungen ohne V3-Monatsnachweis, davon {a.lockedOnly} mit Bearbeitungssperre.
+          Alte Nachweise gesondert prüfen.
+        </small>
+      )}
       {!!a.missing.length && (
         <details>
           <summary>{a.missing.length} Buchungen ohne eigene Belegdatei</summary>

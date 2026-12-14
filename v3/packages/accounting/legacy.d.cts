@@ -60,7 +60,10 @@ declare const legacy: {
       today: string
     ): { frist: string; titel: string; restTage: number }[]
   }
-  audit: { sha256(s: string): string; pruefe(b: unknown[]): { ok: boolean } }
+  audit: {
+    sha256(s: string): string
+    pruefe(b: unknown[]): { ok: boolean; bruchId: string | null; ohneHash: number }
+  }
   mt940: { parse(s: string): BankResult }
   files: { parseCamt(s: string): BankResult; parseIbkrFlex(s: string): BankResult }
   backup: {

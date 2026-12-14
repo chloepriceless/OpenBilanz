@@ -2,26 +2,36 @@ import { Backup } from './backup.tsx'
 import { SupportReport } from './support.tsx'
 import { useState } from 'react'
 import { Button, download, money } from '../../packages/ui/index.tsx'
-import {
-  preview,
-  type Candidate,
-  comparison,
-  originalBackup,
-} from '../../packages/database/migration.ts'
+import { preview, type Candidate, comparison } from '../../packages/database/migration.ts'
 import { empty, id, type State } from '../../packages/core/schema.ts'
 export function Workspace({
   s,
   accounts,
+  server,
+  rescue,
   changeProfile,
-  open,
+  open: enter,
   connect,
 }: {
   s?: State
+  server: boolean
+  rescue: (key: string) => Promise<unknown>
   accounts: string[]
   changeProfile?: import('./forms.tsx').Save
   open: (key: string, s?: State) => Promise<void>
   connect: (token: string) => Promise<void>
 }) {
+  const open = async (key: string, initial?: State) => {
+    if (
+      server &&
+      !window.confirm(
+        (initial ? initial.company + ' · ' + initial.year : key) +
+          ' · Serveransicht verlassen und lokal in diesem Browser ohne Tresor fortfahren?'
+      )
+    )
+      return
+    await enter(key, initial)
+  }
   const [profile, selectProfile] = useState<State['profile']>('capital')
   const options = (
     <>
@@ -67,6 +77,33 @@ export function Workspace({
           {a.split(' · ').slice(1).join(' · ')}
         </Button>
       ))}
+      {accounts.length > 0 && (
+        <details>
+          <summary>Lokale Daten retten</summary>
+          <p>
+            Nur für beschädigte Arbeitsbereiche. Enthält alle Daten im Klartext ohne Prüfung. Geschützt
+            aufbewahren.
+          </p>
+          {accounts.map((a) => (
+            <Button
+              key={a}
+              onClick={() =>
+                run(async () => {
+                  if (
+                    !window.confirm('Ungeprüfte Rohdaten dieser Firma unverschlüsselt herunterladen?')
+                  )
+                    return
+                  const raw = await rescue(a)
+                  if (!raw) throw Error('Keine Daten gefunden')
+                  download(JSON.stringify(raw), 'OpenBilanz-Rettung.json')
+                })
+              }
+            >
+              Rohdaten · {a.split(' · ').slice(1).join(' · ') || a}
+            </Button>
+          ))}
+        </details>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -121,15 +158,6 @@ export function Workspace({
           onChange={(e) => setPassword(e.target.value)}
         />
       </label>
-      {s?.original && (
-        <Button
-          onClick={() =>
-            run(async () => download((await originalBackup(s, password)).slice(), 'Ursprung.obz'))
-          }
-        >
-          Ursprünglichen Abschluss als OBZ sichern
-        </Button>
-      )}
       <label>
         OB3, OBZ oder JSON prüfen
         <input
@@ -248,6 +276,10 @@ function ImportChoice({
           <Button onClick={() => setReady(undefined)}>Zurück</Button>
         </>
       )}
+      <p>
+        Ziel ist eine neue, unverschlüsselte Kopie in diesem Browserprofil. Ein verbundener Server
+        bleibt unverändert.
+      </p>
       <Button onClick={() => run(() => open(id() + ' · ' + c.company + ' · ' + c.year, c))}>
         Als separate Kopie importieren
       </Button>

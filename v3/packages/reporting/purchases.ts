@@ -113,6 +113,22 @@ export function purchaseChange(s: State, b: Settings, a: Command, ref: string) {
     seen.add(i.article)
   }
   if (a.type === 'countStock') {
+    check(a.date <= today(), 'Inventurzählungen dürfen nicht in der Zukunft liegen.')
+    const corrected = a.correction
+      ? b.moves.findLast((m) => m.article === a.items[0].article)
+      : undefined
+    if (a.correction) {
+      check(
+        a.items.length === 1 &&
+          corrected?.id === a.correction &&
+          corrected.counted !== undefined &&
+          !corrected.order &&
+          !corrected.jobItem,
+        'Nur die letzte Inventur ohne Folgebewegungen korrigieren.'
+      )
+      check(corrected.counted === a.items[0].expected, 'Bestand geändert. Inventur erneut prüfen.')
+      b.moves.splice(b.moves.indexOf(corrected), 1)
+    }
     const latest = new Map<string, string>(),
       balances = new Map<string, number>()
     for (const m of b.moves) {
@@ -121,17 +137,32 @@ export function purchaseChange(s: State, b: Settings, a: Command, ref: string) {
     }
     for (const i of a.items) {
       check((latest.get(i.article) ?? '') <= a.date, 'Zähltag liegt vor der letzten Lagerbewegung.')
-      check((balances.get(i.article) ?? 0) === i.expected, 'Bestand geändert. Inventur erneut prüfen.')
+      const before = i.expected - (corrected?.units ?? 0)
+      check((balances.get(i.article) ?? 0) === before, 'Bestand geändert. Inventur erneut prüfen.')
       b.moves.push({
         article: i.article,
         id: id(),
         date: a.date,
-        units: i.units - i.expected,
+        units: i.units - before,
+        previousCounts: corrected
+          ? [
+              ...(corrected.previousCounts ?? []),
+              {
+                id: corrected.id,
+                date: corrected.date,
+                reason: corrected.reason,
+                units: corrected.units,
+                counted: corrected.counted!,
+              },
+            ]
+          : undefined,
         counted: i.units,
         reason: a.reason,
       })
     }
-    return 'Inventur · ' + a.items.length + ' Positionen · ' + a.reason
+    return corrected
+      ? 'Inventurkorrektur · ' + corrected.id + ' · ' + a.reason
+      : 'Inventur · ' + a.items.length + ' Positionen · ' + a.reason
   }
   const order = b.orders?.find((o) => o.id === a.id),
     report = purchases(s).find((o) => o.id === a.id)

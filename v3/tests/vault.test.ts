@@ -1,4 +1,8 @@
-import { it, expect, afterEach } from 'vitest'
+import { message, policyText, registration } from '../packages/vault/types.ts'
+import { hash } from '../apps/hosting/storage.ts'
+import { signed } from '../apps/hosting/access.ts'
+import { signer } from '../packages/vault/crypto.ts'
+import { vi, it, expect, afterEach } from 'vitest'
 import { randomBytes, generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -73,6 +77,12 @@ it('rejects stale commits, unauthorized cross-company operations, and grants onl
     credentials: [],
     proof: randomKey(),
   }
+  const sk = await signer(owner.key, owner.org, first.users[0].uid)
+  first.users[0].verifier = sk.verifier
+  async function sign(s: Awaited<ReturnType<typeof snapshot>>, g: Parameters<typeof pointer>[1] = []) {
+    const h = await pointer(s, g)
+    return sk.sign(message(owner.org, { ...h, policy: hash(policyText(g)) }))
+  }
   first.users.push(person)
   db.save(first)
   db.save(other)
@@ -80,13 +90,14 @@ it('rejects stale commits, unauthorized cross-company operations, and grants onl
     return db.atomic(() => tenant(db, access, db.get(org.domain)!, u, op, args))
   }
   const s = await snapshot(owner, state)
-  send(first, first.users[0], 'write', { snapshot: s })
-  expect(() => send(first, first.users[0], 'write', { snapshot: s })).toThrow()
+  const sig = await sign(s)
+  send(first, first.users[0], 'write', { snapshot: s, sig })
+  expect(() => send(first, first.users[0], 'write', { snapshot: s, sig })).toThrow()
   expect(() => send(other, other.users[0], 'read', { box: s.box })).toThrow()
   expect(() => send(first, person, 'read', { box: s.box })).toThrow()
   const next = await snapshot(owner, state, await pointer(s, []), true)
   const share = await grants(owner, next, [{ uid: person.uid, access: 'read' }])
-  send(first, first.users[0], 'write', { snapshot: next, grants: share })
+  send(first, first.users[0], 'write', { snapshot: next, grants: share, sig: await sign(next, share) })
   expect(send(first, person, 'read', { box: s.box })).toEqual(next)
   expect(() => send(first, person, 'read', { box: s.box, version: 1 })).toThrow()
   const update = await snapshot(owner, state, await pointer(next, share))
@@ -96,7 +107,7 @@ it('rejects stale commits, unauthorized cross-company operations, and grants onl
   ).toThrow()
   expect(() => send(first, first.users[0], 'revoke', { uid: person.uid })).toThrow()
   const rotated = await snapshot(owner, state, await pointer(next, share), true)
-  send(first, first.users[0], 'write', { snapshot: rotated, grants: [] })
+  send(first, first.users[0], 'write', { snapshot: rotated, grants: [], sig: await sign(rotated) })
   expect(() => send(first, person, 'read', { box: s.box })).toThrow()
   send(first, first.users[0], 'revoke', { uid: person.uid })
   expect(() => send(first, first.users[0], 'customers', {})).toThrow()
@@ -131,7 +142,7 @@ it('limits history and keeps encrypted snapshots and login metadata protected on
     rmSync(root, { recursive: true, force: true })
   }
 })
-it('requires a recognized origin, a session bound to the exact tenant and a fresh pairing', async () => {
+it('requires a recognized origin, session and desktop origin for pairing', async () => {
   const db = storage()
   const org = organization(owner.org, plan).org
   const other = organization('other.kunden.example', plan).org
@@ -206,5 +217,44 @@ it('restores independent organizations and encrypted workspaces from a live SQLi
   } finally {
     source.close()
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('binds registration signatures to the exact replacement and tenant', async () => {
+  const sk = await signer(owner.key, owner.org, owner.uid)
+  const msg = registration(owner.org, owner.uid, randomKey(), 'credential', sk.verifier)
+  const sig = await sk.sign(msg)
+  expect(signed(sk.verifier, msg, sig)).toBe(true)
+  expect(signed(sk.verifier, msg.replace('credential', 'other'), sig)).toBe(false)
+  expect(signed(sk.verifier, msg.replace(owner.org, 'elsewhere'), sig)).toBe(false)
+})
+it('pairs once for the same tenant, inherits expiry and supports revocation', () => {
+  const db = storage(),
+    access = new Access(db, admin),
+    org = organization(owner.org, plan).org
+  const user = org.users[0]
+  user.credentials.push({ id: 'device', key: 'synthetic', created: Date.now(), counter: 0 })
+  const source = access['session'](org, user, 'device')
+  const { s } = access.current(org, source.token)
+  const secret = randomKey()
+  access.pair(org, s, hash(secret))
+  expect(() => access.redeem(organization('other.kunden.example', plan).org, secret)).toThrow()
+  const paired = access.redeem(org, secret)
+  expect(() => access.redeem(org, secret)).toThrow()
+  const other = access.current(org, paired.token).s
+  expect(other.created).toBe(s.created)
+  expect(access.devices(s)).toHaveLength(2)
+  access.end(s, other.sid)
+  expect(() => access.current(org, paired.token)).toThrow()
+  vi.useFakeTimers()
+  try {
+    access.pair(org, s, hash(secret))
+    vi.advanceTimersByTime(90001)
+    expect(() => access.redeem(org, secret)).toThrow()
+    access.pair(org, s, hash(secret))
+    access.logout(source.token)
+    expect(() => access.redeem(org, secret)).toThrow()
+  } finally {
+    vi.useRealTimers()
   }
 })

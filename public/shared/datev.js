@@ -65,13 +65,11 @@
     if (zeilen.length < 3) {
       return { fehler: 'Die Datei enthält keine Buchungszeilen.' };
     }
-    /* Jahr aus dem Kopfsatz: erstes 8-stellige Datum 20YYMMDD. */
-    var jahr = '';
-    splitCsv(zeilen[0]).forEach(function (f) {
-      var d = String(f).replace(/\D/g, '');
-      if (!jahr && d.length === 8 && d.slice(0, 2) === '20') jahr = d.slice(0, 4);
-    });
-
+    var start = String(splitCsv(zeilen[0])[12] || '').trim();
+    function gueltig(d) { return isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10) === d; }
+    var jahr = start.slice(0,4);
+    if (!/^\d{8}$/.test(start) || !gueltig(jahr+'-'+start.slice(4,6)+'-'+start.slice(6)))
+      return {fehler:'Ungültiger Geschäftsjahresbeginn im Kopfsatz.'};
     var spalten = splitCsv(zeilen[1]).map(function (s) { return s.toLowerCase().trim(); });
     function idx(teil) {
       for (var i = 0; i < spalten.length; i++) {
@@ -90,19 +88,22 @@
     var buchungen = [];
     for (var r = 2; r < zeilen.length; r++) {
       var z = splitCsv(zeilen[r]);
-      if (z.length < 3) continue;
+      var problem = {fehler:'Ungültige Buchungsdaten in Zeile ' + (r+1)};
+      if (z.length < 3) return problem;
       var betrag = betragNum(z[iUms]);
-      if (!betrag) continue;
+      if (!(betrag > 0) || !isFinite(betrag)) return problem;
       var sh = String(iSH >= 0 ? z[iSH] : 'S').toUpperCase().replace(/[^SH]/g, '') || 'S';
       var konto = String(z[iKto] || '').replace(/\D/g, '');
       var gegen = String(z[iGeg] || '').replace(/\D/g, '');
-      if (!konto || !gegen) continue;
+      if (!konto || !gegen) return problem;
       /* Soll/Haben-Kennzeichen bezieht sich auf "Konto". */
       var soll = sh === 'H' ? gegen : konto;
       var haben = sh === 'H' ? konto : gegen;
-      var bd = String(iDat >= 0 ? z[iDat] : '').replace(/\D/g, '');
-      var datum = (bd.length >= 4 && jahr)
-        ? jahr + '-' + bd.slice(2, 4) + '-' + bd.slice(0, 2) : '';
+      var bd = String(z[iDat] || '').trim().padStart(4,'0');
+      if (!/^\d{4}$/.test(bd)) return problem;
+      var mmdd = bd.slice(2)+bd.slice(0,2);
+      var datum = (Number(jahr) + (mmdd < start.slice(4) ? 1 : 0)) + '-' + bd.slice(2) + '-' + bd.slice(0,2);
+      if (!gueltig(datum)) return problem;
       buchungen.push({
         datum: datum, betrag: Math.round(betrag * 100) / 100,
         soll: soll, haben: haben,

@@ -21,6 +21,7 @@ const credential = principal
     workspaces: z.array(principal.pick({ tenant: true, role: true })).optional(),
   })
   .refine((u) => {
+    if (u.mcpOnly && !['read', 'draft'].includes(u.role)) return false
     if (!u.workspaces) return true
     return (
       !u.mcpOnly &&
@@ -36,7 +37,8 @@ function identify(token: string, credentials: Users) {
 }
 export function grants(token: string, credentials: Users, mcp = false): Actor[] {
   const u = identify(token, credentials)
-  if (!u || u.role === 'advisor' || (u.mcpOnly && !mcp)) return []
+  if (!u || u.role === 'advisor' || !!u.mcpOnly !== mcp || (mcp && !['read', 'draft'].includes(u.role)))
+    return []
   const primary = { name: u.name, tenant: u.tenant, role: u.role }
   return mcp ? [primary] : [primary, ...(u.workspaces ?? []).map((w) => ({ ...w, name: u.name }))]
 }

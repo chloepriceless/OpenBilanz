@@ -1,3 +1,4 @@
+import { securityEvent } from '../security-log.ts'
 import Fastify from 'fastify'
 import { readFile, readdir } from 'node:fs/promises'
 import { join, extname } from 'node:path'
@@ -35,6 +36,33 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
   api.addHook('onClose', async () => {
     clearInterval(timer)
   })
+  const audited = new Set([
+    'finish',
+    'redeem',
+    'pair',
+    'upgrade',
+    'end',
+    'endAll',
+    'logout',
+    'extra',
+    'forget',
+    'create',
+    'billing',
+    'remove',
+    'resetOwner',
+    'closeTicket',
+    'invite',
+    'resetMember',
+    'revoke',
+    'write',
+    'report',
+    'withdraw',
+  ])
+  api.addHook('onResponse', async (req, reply) => {
+    const op = (req.body as { op?: string } | undefined)?.op
+    if (reply.statusCode >= 400 || (op && audited.has(op)))
+      securityEvent('vault', op && audited.has(op) ? op : 'rejected', reply.statusCode, req.hostname)
+  })
   api.addHook('onRequest', async (req, reply) => {
     reply.headers({
       'Cache-Control': 'no-store',
@@ -64,7 +92,7 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
           'Access-Control-Allow-Methods': 'POST',
           Vary: 'Origin',
         })
-      throttle('requests:' + req.ip, 1200)
+      if (req.method === 'OPTIONS') throttle('preflight:' + req.hostname, 1800)
     }
   })
   api.setErrorHandler((e, _, reply) => {
@@ -82,7 +110,7 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
     const origin = (local ? 'http://' : 'https://') + req.headers.host
     const desktop = req.headers.origin === desktopOrigin
     if (['begin', 'finish', 'redeem'].includes(op)) {
-      throttle('login:' + req.ip, 100)
+      throttle('login:' + org.domain + ':' + req.ip, 40)
       throttle('domain:' + org.domain, 50)
       requireThat(
         Number(req.headers['content-length'] ?? 0) < 64000 && JSON.stringify(args).length < 64000
@@ -94,14 +122,25 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
       requireThat(!desktop)
       return op === 'begin' ? access.begin(org, origin, args) : access.finish(org, origin, args)
     }
+    if (op !== 'heartbeat') throttle('requests:' + org.domain, 1200)
     const bearer = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] ?? ''
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
+    if (op === 'upgrade') return access.upgrade(org, user, bearer, args)
+    if (op === 'endAll') {
+      access.expire(org.domain, user.uid)
+      return {}
+    }
+    if (op === 'end') {
+      access.end(s, opaque.parse(args.sid))
+      return {}
+    }
     if (op === 'logout') {
       access.logout(bearer)
       return {}
     }
     if (op === 'heartbeat') {
+      throttle('heartbeat:' + s.sid, 12)
       const head = org.files.find((f) => f.box === args.box)
       if (args.box) requireThat(head && (user.owner || head.grants.some((g) => g.uid === user.uid)))
       return { remaining: s.expires - Date.now(), seq: head?.seq }
@@ -128,6 +167,7 @@ export async function hosting({ db, host, assets, supportKey, testPort }: Option
     }
     if (op === 'devices')
       return {
+        sessions: access.devices(s),
         devices: user.credentials.map((c) => ({
           id: c.id,
           created: c.created,

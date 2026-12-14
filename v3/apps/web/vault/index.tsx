@@ -3,7 +3,7 @@ import { Button } from '../../../packages/ui/index.tsx'
 import { LoginForm, type Ready } from './login.tsx'
 import { Admin } from './admin.tsx'
 import { Hub } from './hub.tsx'
-import type { Opened } from './client.ts'
+import { RetryLater, type Opened } from './client.ts'
 import './vault.css'
 export default function Encrypted({
   App,
@@ -23,7 +23,8 @@ export default function Encrypted({
   useEffect(() => {
     if (!ready) return
     let last = Date.now(),
-      alive = true
+      alive = true,
+      failed = false
     function active() {
       if (Date.now() - last >= 600000) lock()
       else last = Date.now()
@@ -40,10 +41,18 @@ export default function Encrypted({
           const beat = await ready.login.call<{ seq?: number }>('heartbeat', {
             box: opened?.actor.tenant,
           })
+          failed = false
           if (alive && opened && beat.seq !== undefined && beat.seq > opened.sequence())
             window.dispatchEvent(new Event('ob-vault-changed'))
-        } catch {
-          if (alive) lock()
+        } catch (e) {
+          if (
+            !failed &&
+            (e instanceof RetryLater ||
+              e instanceof TypeError ||
+              (e instanceof DOMException && e.name === 'TimeoutError'))
+          )
+            failed = true
+          else if (alive) lock()
         }
     }, 15000)
     const hide = () => {

@@ -143,6 +143,8 @@ Der neue Mandant benötigt einen eigenen Zugriff in der Serverkonfiguration. Der
 3. Trage den unter **Integrationen** angezeigten Endpunkt im Client ein. Nutze den Schlüssel als Bearer-Token.
 4. Frage beispielsweise „Was fehlt für den Monatsabschluss im Februar?“ und vergleiche die Antwort mit **Abschluss → Monate**.
 
+Seit 3.3 werden Web-Schlüssel am MCP-Endpunkt abgewiesen. Für statische Schlüssel in `OB_USERS` ist `"mcpOnly":true` mit `read` oder `draft` erforderlich. In der Benutzerverwaltung einen eigenen Schlüssel anlegen und den Client vor dem Wechsel umstellen.
+
 Jeder MCP-Zugang gehört zu einem Mandanten. Beim Wechsel der Firma im Browser bleibt die Verbindung des Clients unverändert.
 
 ### stdio
@@ -252,7 +254,7 @@ Im Servermodus unter **Betrieb → Verbindungen** als Inhaber einrichten. Für e
 | Dienst | Konfiguration und Grenzen |
 | --- | --- |
 | [Qonto Business API](https://docs.qonto.com/api-reference/business-api/transactions-statements/transactions/list-transactions) | `OB_QONTO_ACCOUNT` ist die Kontokennung und `OB_QONTO_TOKEN` ein gültiger, extern zu erneuernder OAuth-Zugriffstoken. Abruf eines Monats in der Zeitzone Europe/Berlin, abgeschlossene Euro-Umsätze, maximal 2.000 neue Zeilen pro Entwurf. Die Transaktions-ID schützt vor wiederholtem Abruf. Bei parallelen Dateiimporten auf abweichende Referenzen achten. Keine Überweisungen. |
-| Belegpostfach | `OB_IMAP_HOST`, `OB_IMAP_USER`, `OB_IMAP_PASS`, optional `OB_IMAP_FOLDER` mit Standard INBOX. TLS auf Port 993. `OB_MAIL_INTERVAL` von 5 bis 1440 aktiviert den Abruf im Minutentakt, sonst nur manuell. Eigener Ordner empfohlen. Pro Lauf werden die jüngsten 25 Nachrichten bis 7 MB gelesen, maximal 10 neue PDF-, JPEG- oder PNG-Dateianhänge bis 5 MB je Datei und insgesamt 7 MB Base64 übernommen. Bei hohem Eingang ältere Nachrichten separat prüfen. Die Nachrichten bleiben unverändert. Die Dateisignatur ersetzt keine Schadsoftwareprüfung. |
+| Belegpostfach | `OB_IMAP_HOST`, `OB_IMAP_USER`, `OB_IMAP_PASS`, `OB_IMAP_SENDERS` (zugelassene Absenderadressen, durch Komma getrennt) und optional `OB_IMAP_LIMIT_MB` (Standard 100 MB für alle gespeicherten Base64-Anhänge der Firma), optional `OB_IMAP_FOLDER` mit Standard INBOX. TLS auf Port 993. `OB_MAIL_INTERVAL` von 5 bis 1440 aktiviert den Abruf im Minutentakt, sonst nur manuell. Nur einen getrennten, vorab geprüften Posteingang anbinden. Der Absenderfilter prüft allein die From-Adresse. Die Identität muss der eigene Maildienst prüfen. Unpassende Anhänge verbleiben im Postfach. Das Erreichen der Grenze stoppt die Übernahme des Stapels. Fehler automatischer Abrufe erscheinen als `imap-failed` im Dienstprotokoll. Pro Lauf werden die jüngsten 25 Nachrichten bis 7 MB gelesen, maximal 10 neue PDF-, JPEG- oder PNG-Dateianhänge bis 5 MB je Datei und insgesamt 7 MB Base64 übernommen. Bei hohem Eingang ältere Nachrichten separat prüfen. Die Nachrichten bleiben unverändert. Die Dateisignatur ersetzt keine Schadsoftwareprüfung. |
 | E-Mail-Versand | `OB_SMTP_HOST`, `OB_SMTP_USER`, `OB_SMTP_PASS`, `OB_SMTP_FROM`, optional `OB_SMTP_PORT` für TLS auf 465 oder STARTTLS auf 587. Getrennte Vorlagen für Angebote und Rechnungen. Gespeicherten Text und Empfänger prüfen und den Versand ausdrücklich bestätigen. Empfänger ist die Adresse des zugehörigen aktiven Kundenkontakts. Das Protokoll dokumentiert den Auftrag und die Rückmeldung des Mailservers. Bei unklarem Status vor einem erneuten Versand den Postausgang prüfen. |
 
 ### Kunden- und Kanzleilinks
@@ -300,3 +302,10 @@ Die Postgres-Prüfung benötigt eine isolierte Testdatenbank über `DATABASE_URL
 Der OB3-Export verschlüsselt den vollständigen V3-Arbeitsbereich auf dem Gerät. Das Format `OB3-ENC1` verwendet PBKDF2-HMAC-SHA-256 mit 600.000 Durchläufen und zufälligem 16-Byte-Salt, AES-256-GCM mit zufälligem 12-Byte-IV und 16-Byte-Tag. Die Kopfzeile wird authentifiziert. Verwende eine lange, einzigartige Passphrase und prüfe eine Sicherung durch erneutes Einlesen. Der separate JSON-Export und die Sicherung über die CLI enthalten Klartext.
 
 Der [Tresor mit verschlüsselter Synchronisierung](HOSTING.md) ist ein getrennter Pilotdienst. Der bisherige private Server benötigt weiterhin lesbare Daten.
+
+### Prüfung vor dem Umstieg auf Version 3.3
+
+- Sicherungen der bisherigen Version getrennt aufbewahren. Belegdateien werden beim Laden gegen Dateityp und SHA-256 geprüft. Bei Abweichungen die lokale Rohkopie unter **Lokale Daten retten** geschützt ablegen. Die Kopie enthält lesbare Firmendaten. Die Originaldatei mit einer bekannten Sicherung vergleichen und nur einen geprüften Stand als neue Firma importieren.
+- Den alten Abschluss unter **Sicherung** mit einem eigenen bestätigten Passwort als OBZ sichern. Im Jahrespaket Bearbeitungssperre, Herkunft und Festschreibung separat prüfen. Der Belegverlauf erfasst neue Zuordnungen ab 3.3. Für frühere Zuordnungen werden keine Zeitpunkte nachgetragen.
+- Bleibt der Versandstatus unklar, den Postausgang und die Zustellung prüfen. Erst danach die erneute Übergabe bestätigen. Ein erfolgreicher SMTP-Aufruf ist kein Zustellnachweis.
+- Die letzte Inventur ohne Folgebewegungen kann mit neuer Zählung und Begründung korrigiert werden. Frühere Werte bleiben im Verlauf erhalten.

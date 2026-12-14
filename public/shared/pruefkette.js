@@ -123,7 +123,7 @@
       vor = verkettet[i].hash;
     }
     return {
-      ok: !bruchId,
+      ok: !bruchId && fest.length === verkettet.length,
       anzahl: verkettet.length,
       ohneHash: fest.length - verkettet.length,
       kopf: vor,
@@ -131,6 +131,26 @@
     };
   }
 
-  return { sha256: sha256, kanonisch: kanonisch,
+  function pruefeStand(alt, neu, mandant) {
+    var vorher = alt && alt.buchungen || [], nachher = neu && neu.buchungen || [];
+    if ((alt && alt.mandantId && alt.mandantId !== mandant) ||
+        (neu && neu.mandantId && neu.mandantId !== mandant)) throw Error('Mandant stimmt nicht überein.');
+    if (alt && neu && (alt.id !== neu.id || alt.geaendertAm !== neu.geaendertAm))
+      throw Error('Stand wurde geändert. Bitte neu laden.');
+    if (pruefe(nachher).bruchId) throw Error('Prüfkette ist beschädigt.');
+    var fest = nachher.filter(function (b) { return b.fest; }), pos = 0;
+    function werte(b) {
+      return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon]);
+    }
+    vorher.forEach(function (b) {
+      if (!b.fest) return;
+      var n = fest[pos++];
+      if (!n || werte(b) !== werte(n) || (b.hash && n.hash !== b.hash) ||
+          (alt && neu && (alt.stichtag !== neu.stichtag || alt.gjVon !== neu.gjVon || alt.gjBis !== neu.gjBis)))
+        throw Error('Festgeschriebene Buchung muss erhalten bleiben. Bitte stornieren.');
+    });
+    if (neu) neu.geaendertAm = new Date(Math.max(Date.now(), (Date.parse(alt && alt.geaendertAm) || 0) + 1)).toISOString();
+  }
+  return { pruefeStand: pruefeStand, sha256: sha256, kanonisch: kanonisch,
            fortschreiben: fortschreiben, pruefe: pruefe };
 });

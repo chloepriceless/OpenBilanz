@@ -106,6 +106,16 @@ it('prüft Inventurdifferenzen, rückdatierte Buchungen und Nullzählungen', () 
   expect(() => run(counted, count)).toThrow('Bestand geändert')
   expect(() => delivery(counted, 1, 'S-2')).toThrow('Inventur')
   expect(() => run(s, { ...count, date: '2026-01-01' })).toThrow('Zähltag')
+  expect(() => run(s, { ...count, date: '2099-01-01' })).toThrow('Zukunft')
+  const fixed = run(counted, {
+    ...count,
+    correction: counted.business!.moves.at(-1)!.id,
+    items: [{ article, units: 2100, expected: 2000 }],
+    reason: 'Zahlendreher',
+  })
+  expect(inventory(fixed)[0].units).toBe(2100)
+  expect(fixed.business?.moves.at(-1)?.previousCounts?.[0].counted).toBe(2000)
+  expect(fixed.log.at(-1)?.action).toContain('Zahlendreher')
   const same = run(counted, { ...count, items: [{ article, units: 2000, expected: 2000 }] })
   expect(same.business?.moves.at(-1)?.units).toBe(0)
   expect(

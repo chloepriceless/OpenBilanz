@@ -59,7 +59,8 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
     const year = Number(z.iso.date().parse(a.stichtag).slice(0, 4))
     const company = String(firm.name || a.bezeichnung || m)
     const entries = z.array(raw).parse(a.buchungen ?? [])
-    check(legacy.audit.pruefe(entries).ok, 'Prüfkette ist unterbrochen')
+    const chain = legacy.audit.pruefe(entries)
+    check(!chain.bruchId, 'Prüfkette ist unterbrochen')
     const issues = entries.flatMap((e, row) =>
       z.iso.date().safeParse(e.datum).success
         ? []
@@ -73,7 +74,11 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
           ]
     )
     return {
-      title: company + ' · ' + String(a.bezeichnung || year),
+      title:
+        company +
+        ' · ' +
+        String(a.bezeichnung || year) +
+        (chain.ohneHash ? ' · ' + chain.ohneHash + ' gesperrt ohne Prüfwert' : ''),
       issues,
       prepare(dates = {}) {
         const state = empty(company, year)
@@ -110,6 +115,7 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
             text: b.text?.trim() || 'Übernahme',
             cents: Math.round(b.betrag * 100),
             locked: !!b.fest,
+            legacy: true,
             legacyId: b.id,
             proof: b.beleg?.name,
           }
@@ -139,6 +145,7 @@ export function comparison(s: State) {
   }
 }
 export async function originalBackup(s: State, password: string) {
+  check(password.trim().length >= 14, 'Mindestens 14 Zeichen verwenden.')
   check(s.original, 'Kein Original importiert')
   return legacy.backup.packen(
     { unternehmen: [s.original.firm], abschluesse: [s.original.closing] },

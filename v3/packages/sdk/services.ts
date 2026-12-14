@@ -24,7 +24,13 @@ export const serviceInput = z.strictObject({
     z.strictObject({ type: z.literal('revoke'), id: key }),
     z.strictObject({ type: z.literal('bank'), month }),
     z.strictObject({ type: z.literal('mailbox') }),
-    z.strictObject({ type: z.literal('send'), paper, email: z.email(), confirm: z.literal(true) }),
+    z.strictObject({
+      type: z.literal('send'),
+      paper,
+      email: z.email(),
+      acknowledge: z.int().positive().optional(),
+      confirm: z.literal(true),
+    }),
   ]),
 })
 export type Request = z.infer<typeof serviceInput>['request']

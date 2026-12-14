@@ -1,3 +1,4 @@
+import { receiptBytes } from './receipt.ts'
 import { it, expect } from 'vitest'
 import 'fake-indexeddb/auto'
 import { nextYear, openingPlan } from '../packages/accounting/rollover.ts'
@@ -78,8 +79,7 @@ it('Erkennt nur eindeutige Gesamtbeträge, Daten und passende Regeln', () => {
   s.entries.push({ ...basic, id: 'a', locked: false })
   const d = {
     id: 'd',
-    hash: 'a'.repeat(64),
-    base64: 'YQ==',
+    ...receiptBytes('a'),
     mime: 'application/pdf',
     name: 'Beleg',
     text: 'Werft\n31.01.2024\nBrutto 100,00',
@@ -125,7 +125,9 @@ it('Trennt Salden von echten Bankbewegungen und führt Teilzahlungen und Anlagen
     booking: { cents: 12000, date: '2025-12-31' },
   })
   expect(open(n)[0].outstanding).toBe(30000)
-  const later = nextYear(n, 'Owner')
+  expect(() => nextYear(n, 'Owner')).toThrow('Abschreibungen')
+  const last = apply(n, { type: 'depreciate', id: n.assets[0].id })
+  const later = nextYear(apply(last, { type: 'approve', id: last.drafts[0].id }), 'Owner')
   expect(open(later)[0].outstanding).toBe(30000)
   expect(later.assets).toHaveLength(0)
 })

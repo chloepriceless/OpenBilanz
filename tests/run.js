@@ -3924,6 +3924,25 @@ test('Sortieren mit Filter behält die ursprünglichen Indizes und die Buchungsf
 /* Sequenziell laufen lassen, async-Tests (Promise-Rückgabewert) werden
  * abgewartet, ohne dass synchrone Tests darauf umgeschrieben werden müssen. */
 console.log('OpenBilanz - Test-Suite\n');
+test('Speichergrenze schützt gesperrte Daten und meldet veraltete Stände', function () {
+  var a={id:'a',mandantId:'m',geaendertAm:'2026-03-01T10:00:00Z',buchungen:[{id:'b',betrag:5,fest:true}]};
+  ok(!Pruefkette.pruefe(a.buchungen).ok);
+  Pruefkette.fortschreiben(a.buchungen);
+  var kopie=JSON.parse(JSON.stringify(a));
+  Pruefkette.pruefeStand(a,kopie,'m');
+  var fails=0;
+  [function(){Pruefkette.pruefeStand(kopie,a,'m');},
+   function(){Pruefkette.pruefeStand(a,null,'m');},
+   function(){Pruefkette.pruefeStand(a,a,'fremd');},
+   function(){Pruefkette.pruefeStand(a,Object.assign({},a,{buchungen:[]}),'m');}
+  ].forEach(function(f){try{f();}catch(e){fails++;}});
+  ok(fails===4);
+});
+test('DATEV prüft Kalenderdatum und abweichenden Geschäftsjahresbeginn',function(){
+  var csv=['EXTF;700;21;Buchungsstapel;13;20260101;;;;;;;20250701;4','Umsatz;Konto;Gegenkonto;Belegdatum','1;1800;4000;0101'].join('\n');
+  ok(Datev.parse(csv).buchungen[0].datum==='2026-01-01');
+  ok(Datev.parse(csv+'\n2;1800;4000;3102').fehler);
+});
 (function run() {
   var idx = 0;
   function step() {

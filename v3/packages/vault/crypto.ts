@@ -21,6 +21,28 @@ export const randomKey = () => encode(crypto.getRandomValues(new Uint8Array(32))
 export async function digest(text: string) {
   return encode(new Uint8Array(await crypto.subtle.digest('SHA-256', utf.encode(text))))
 }
+// RFC 8410 PKCS#8 private key prefix for a 32-byte Ed25519 seed.
+export async function signer(key: string, org: string, uid: string) {
+  const seed = await derive(key, ['sign-v1', org, uid])
+  const der = new Uint8Array([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 112, 4, 34, 4, 32, ...seed])
+  const sk = await crypto.subtle.importKey('pkcs8', der, 'Ed25519', true, ['sign'])
+  const verifier = (await crypto.subtle.exportKey('jwk', sk)).x!
+  return {
+    verifier,
+    sign: async (message: string) =>
+      encode(new Uint8Array(await crypto.subtle.sign('Ed25519', sk, utf.encode(message)))),
+  }
+}
+export async function migrationMac(secret: string, message: string) {
+  const k = await crypto.subtle.importKey(
+    'raw',
+    utf.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+  return encode(new Uint8Array(await crypto.subtle.sign('HMAC', k, utf.encode(message))))
+}
 async function derive(secret: string, fields: string[]) {
   const bytes = decode(secret)
   if (bytes.length !== 32) throw Error('Schlüssellänge prüfen.')
@@ -74,7 +96,7 @@ export async function unseal(secret: string, context: string[], box: string) {
     clear.fill(0)
   }
 }
-export type Principal = { key: string; org: string; uid: string; owner: boolean }
+export type Principal = { key: string; org: string; uid: string; owner: boolean; author?: string }
 const header = (org: string, h: Header) => ['state', org, h.box, h.generation, String(h.seq), h.prior]
 async function ownerKey(p: Principal, h: Header) {
   if (!p.owner) throw Error('Nur für Inhaber.')
@@ -133,6 +155,7 @@ export function checkHistory(previous: { seq: number; digest: string } | undefin
   if (
     previous &&
     (previous.seq > next.seq ||
+      previous.seq + 1 < next.seq ||
       (previous.seq === next.seq && next.digest !== previous.digest) ||
       (previous.seq + 1 === next.seq && next.prior !== previous.digest))
   )

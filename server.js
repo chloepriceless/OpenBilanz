@@ -194,6 +194,9 @@ function api(req, res, pfad, query) {
     try {
       var instanz = query.form === 'instanz';
       var erg = instanz ? xbrl.erzeugeXBRL(un || {}, ab) : xbrl.erzeugeEBilanz(un || {}, ab);
+      if (query.meta === '1') return sendJSON(res, 200, {xml:erg.xml, warnungen:erg.warnungen || []});
+      if (erg.warnungen && erg.warnungen.length && query.bestaetigt !== '1')
+        return sendJSON(res, 409, {fehler:'Bitte Warnungen vor dem Export prüfen.',warnungen:erg.warnungen});
       var name = (instanz ? 'xbrl-instanz_' : 'ebilanz_') + (ab.id || 'abschluss') + '.xml';
       return sendText(res, 200, 'application/xml; charset=utf-8', erg.xml, name);
     } catch (ex) {

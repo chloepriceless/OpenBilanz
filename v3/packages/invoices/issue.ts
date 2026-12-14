@@ -1,3 +1,4 @@
+import { accountNumber } from './giro.ts'
 import { giroText } from './giro.ts'
 import { check, type Action, type State } from '../core/schema.ts'
 import { reference, totals, type Invoice, type Line } from './ledger.ts'
@@ -43,6 +44,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
       rows.every((l) => !l.rate),
       '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
     )
+  check(accountNumber(s.stationery.iban), 'IBAN im Briefpapier prüfen.')
   if (a.giro)
     check(
       giroText(s.company, s.stationery.iban, a.number, i.cents),

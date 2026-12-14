@@ -98,6 +98,15 @@ it('only sends confirmed German routes for a configured team, returning distance
     footer: '',
     accent: '#108779',
   }
+  s.contacts.push({
+    id: 'c',
+    kind: 'Kunde',
+    name: 'Test',
+    address: to,
+    email: 'kunde@example.org',
+    phone: '',
+    notes: '',
+  })
   await db.save('betrieb', null, s)
   const admin = 'a'.repeat(48),
     guest = 'b'.repeat(48)
@@ -137,6 +146,7 @@ it('only sends confirmed German routes for a configured team, returning distance
     ).toBe(403)
     expect((await app.inject({ ...req, payload: { ...body, tenant: 'andere' } })).statusCode).toBe(403)
     expect((await app.inject({ ...req, payload: { ...body, from: to } })).statusCode).toBe(409)
+    expect((await app.inject({ ...req, payload: { ...body, to: from } })).statusCode).toBe(409)
     expect(mock).not.toHaveBeenCalled()
     const result = await app.inject(req)
     expect(result.json()).toMatchObject({ meters: 105123, minutes: 80 })

@@ -2,12 +2,12 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, generateKeyPairSync } from 'node:crypto'
-import { Storage, organization, issue } from './storage.ts'
+import { Storage, hash, organization, issue } from './storage.ts'
 import { hosting } from './server.ts'
 
 process.umask(0o077)
 const cmd = process.argv[2]
-if (cmd && !['init', 'support-keys', 'recover-admin', 'backup'].includes(cmd))
+if (cmd && !['support-fingerprint', 'init', 'support-keys', 'recover-admin', 'backup'].includes(cmd))
   throw Error('Unbekannter Befehl.')
 const home = process.env.OB_VAULT_DIR ?? '.runtime'
 const file = (name: string) => resolve(home, name)
@@ -34,6 +34,9 @@ if (cmd === 'support-keys') {
     file('support.public'),
     pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
   )
+}
+if (cmd === 'support-keys' || cmd === 'support-fingerprint') {
+  console.log(hash(readFileSync(file('support.public'), 'utf8').trim()))
   process.exit(0)
 }
 if (cmd === 'init') {
@@ -46,6 +49,7 @@ if (cmd === 'backup') {
   if (!path || existsSync(path)) throw Error('Neuen Sicherungspfad wählen.')
   await db.backup(path)
   const copy = new Storage(path, readFileSync(keyfile))
+  copy.verify()
   if (!copy.get(admin)) throw Error('Ungültige Kopie')
   for (const domain of copy.domains())
     for (const head of copy.get(domain)!.files) {

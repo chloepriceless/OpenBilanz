@@ -1,3 +1,4 @@
+import { receiptBytes } from './receipt.ts'
 import { it, expect } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -82,8 +83,7 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
     id: 'doc',
     name: 'Rechnung.pdf',
     mime: 'application/pdf',
-    base64: 'YQ==',
-    hash: 'a'.repeat(64),
+    ...receiptBytes('a'),
     text: 'VERTRAULICHE NOTIZ\nRechnungsnummer HK-4435\nGesamtbetrag 33,33 EUR\nDatum 28.01.2026',
   })
   state.bank.push({
@@ -97,6 +97,7 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
   const app = await createServer(
     db,
     [
+      { token: 'c'.repeat(48), name: 'MCP', role: 'draft', tenant: 'a', mcpOnly: true },
       { token, name: 'Admin', role: 'owner', tenant: 'a' },
       { token: reader, name: 'Leser', role: 'read', tenant: 'a' },
     ],
@@ -116,7 +117,9 @@ it('HTTP MCP → Freigabe nur durch berechtigte Person über REST', async () => 
     ).toBe(403)
     expect((await app.inject('/openapi.json')).statusCode).toBe(200)
     await client.connect(
-      new StreamableHTTPClientTransport(new URL(url + '/mcp'), { requestInit: { headers } })
+      new StreamableHTTPClientTransport(new URL(url + '/mcp'), {
+        requestInit: { headers: { authorization: 'Bearer ' + 'c'.repeat(48) } },
+      })
     )
     const names = (await client.listTools()).tools.map((t) => t.name)
     expect(names).toHaveLength(30)

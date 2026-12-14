@@ -48,6 +48,7 @@ export function validateBank(s: State, rows: Omit<Row, 'id'>[]) {
   }
 }
 export function reversalBlock(s: State, e: Entry) {
+  if (e.debit === '9000' || e.credit === '9000') return 'Eröffnungsbuchungen im Vorjahr prüfen.'
   if (corrections(s).has(e.id)) return 'Diese Buchung gehört bereits zu einem Storno.'
   if (s.assets.some((a) => a.entry === e.id))
     return 'Diese Anschaffung ist mit dem Anlagenverzeichnis verknüpft.'

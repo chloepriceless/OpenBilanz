@@ -31,7 +31,7 @@ export async function team(
           {
             name: a.name,
             role,
-            channel: a.mcpOnly ? 'MCP' : a.tenant === tenant && !external ? 'Web + MCP' : 'Web',
+            channel: a.mcpOnly ? 'MCP' : 'Web',
           },
         ]
       : []

@@ -1,3 +1,4 @@
+import { intact, monthOf } from '../accounting/seal.ts'
 import type { State } from '../core/schema.ts'
 import { incomeReport, trips } from './business.ts'
 
@@ -28,10 +29,19 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
   const legacy = legacyHashes(s)
   const byHash = new Map(s.documents.map((d) => [d.hash, d.id]))
   const ids = new Set(s.documents.map((d) => d.id))
+  const sealed = new Set(intact(s) ? s.seals.map((x) => x.month) : [])
+  const old = s.original?.closing.buchungen
+  const sourceIds = new Set(Array.isArray(old) ? old.map((b) => b?.id) : [])
   const rows = entries.map((e) => {
     const hash = e.legacyId ? legacy.get(e.legacyId) : undefined
     const document = e.document ?? (hash ? byHash.get(hash) : undefined)
-    return { e, document, hash }
+    const origin =
+      e.legacy || (e.legacyId && sourceIds.has(e.legacyId))
+        ? 'V2'
+        : e.debit === '9000' || e.credit === '9000'
+          ? 'Eröffnung'
+          : 'Journal'
+    return { e, document, hash, origin, sealed: sealed.has(monthOf(e.date)) }
   })
   const linked = new Set<string>()
   for (const row of [...rows, ...drives]) if (row.document) linked.add(row.document)
@@ -50,7 +60,8 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
     missing,
     income,
     pdfs: documents.filter((d) => d.mime === 'application/pdf').length,
-    unlocked: entries.filter((e) => !e.locked).length,
+    unlocked: rows.filter((r) => !r.sealed).length,
+    lockedOnly: rows.filter((r) => r.e.locked && !r.sealed).length,
   }
 }
 export type AuditSelection = ReturnType<typeof auditSelection>

@@ -80,8 +80,15 @@ export async function qontoRows(
   }
   throw Error('Zu viele Umsätze')
 }
-export async function attachments(data: Buffer) {
+export function permittedSenders(env: NodeJS.ProcessEnv) {
+  return (env.OB_IMAP_SENDERS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => z.email().safeParse(s).success)
+}
+export async function attachments(data: Buffer, senders?: string[]) {
   const mail = await PostalMime.parse(data)
+  if (senders && !senders.includes(mail.from?.address?.trim().toLowerCase() ?? '')) return []
   return mail.attachments.flatMap((a) => {
     if (a.disposition !== 'attachment' || typeof a.content === 'string') return []
     const bytes = Buffer.from(new Uint8Array(a.content))
@@ -140,7 +147,7 @@ export async function incoming(env: NodeJS.ProcessEnv, s: State) {
         { uid: true }
       )
       if (!msg || !msg.source || msg.source.length !== m.size) continue
-      for (const file of await attachments(msg.source)) {
+      for (const file of await attachments(msg.source, permittedSenders(env))) {
         if (seen.has(file.hash)) continue
         if (result.length >= 10 || size + file.base64.length > 7_000_000) return result
         size += file.base64.length

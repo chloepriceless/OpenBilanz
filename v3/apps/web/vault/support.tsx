@@ -29,6 +29,7 @@ export function Reports({
   admin: boolean
   reload: () => Promise<void>
 }) {
+  const [reference, check] = useState('')
   const [to, setTo] = useState<{ key: string; fingerprint: string }>()
   const [preview, setPreview] = useState('')
   const [note, setNote] = useState('')
@@ -52,6 +53,7 @@ export function Reports({
             prepare={(report) =>
               run(async () => {
                 const { key } = await call<{ key: string }>('supportKey')
+                check('')
                 setTo({ key, fingerprint: await digest(key) })
                 setPreview(report)
               })
@@ -70,10 +72,18 @@ export function Reports({
                 Kundendaten weiter. Der Bericht ist höchstens sieben Tage abrufbar. Bereits gelesene
                 Inhalte kann der Empfänger behalten.
               </p>
-              <code>{to.fingerprint}</code>
+              <label>
+                Support-Fingerabdruck aus zweiter Quelle
+                <input value={reference} onChange={(e) => check(e.target.value.trim())} />
+              </label>
+              {reference && reference !== to.fingerprint && (
+                <p role="alert">Fingerabdruck stimmt nicht überein.</p>
+              )}
               <Button
+                disabled={reference !== to.fingerprint}
                 onClick={() =>
                   run(async () => {
+                    if (reference !== to.fingerprint) throw Error('Fingerabdruck fehlt.')
                     const id = crypto.randomUUID()
                     await call('report', { id, cipher: await packReport(to.key, org, id, full) })
                     setTo(undefined)

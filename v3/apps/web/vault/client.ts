@@ -6,6 +6,9 @@ import {
 } from '@simplewebauthn/browser'
 import {
   checkHistory,
+  signer,
+  migrationMac,
+  decode,
   digest,
   encode,
   grants,
@@ -17,11 +20,13 @@ import {
   unseal,
   type Principal,
 } from '../../../packages/vault/crypto.ts'
+import { registration, message, policyText, type Link } from '../../../packages/vault/types.ts'
 import type { Call, Grant, Identity, Index, Pointer, Snapshot } from '../../../packages/vault/types.ts'
 import type { State, Action } from '../../../packages/core/schema.ts'
 import { change } from '../../../packages/core/index.ts'
 import type { Actor } from '../../../packages/permissions/index.ts'
 
+export class RetryLater extends Error {}
 export function endpoint(origin: string, token?: string): Call {
   return async (op, args = {}) => {
     const result = await fetch(origin + '/_vault', {
@@ -38,6 +43,8 @@ export function endpoint(origin: string, token?: string): Call {
       body: JSON.stringify({ op, args }),
       signal: AbortSignal.timeout(30000),
     })
+    if (result.status === 429 || result.status >= 500)
+      throw new RetryLater('Dienst vorübergehend nicht erreichbar. Bitte kurz warten.')
     if (!result.ok)
       throw Error(
         result.status === 409
@@ -54,6 +61,8 @@ export function endpoint(origin: string, token?: string): Call {
 type Flow = {
   flow: string
   options: PublicKeyCredentialCreationOptionsJSON
+  uid: string
+  legacy: boolean
   newOwner: boolean
   provider: boolean
 }
@@ -95,10 +104,14 @@ export type Login = { org: string; session: Identity; call: Call; prf?: string; 
 export async function signIn(reg?: Flow, key?: string): Promise<Login> {
   const { flow, response, prf } = await authenticate(reg)
   const org = location.hostname
+  const sk = reg && key && !reg.provider ? await signer(key, org, reg.uid) : undefined
+  const msg = sk ? registration(org, reg!.uid, flow, response.id, sk.verifier) : ''
   const session = await endpoint(location.origin)<Identity>('finish', {
     flow,
     response,
-    proof: key ? await proof(key, org) : undefined,
+    verifier: sk?.verifier,
+    sig: await sk?.sign(msg),
+    auth: reg?.legacy && key ? await migrationMac(await proof(key, org), msg) : undefined,
   })
   return { org, session, call: endpoint(location.origin, session.token), device: response.id, prf }
 }
@@ -113,10 +126,26 @@ export async function unlock(login: Login, manual: string, remember: boolean): P
   const slot = 'ob-vault-key-' + (await digest(JSON.stringify(context)))
   const wrapped = localStorage.getItem(slot)
   const key = manual || (wrapped && prf ? await unseal(prf, context, wrapped) : '')
-  if (!key || (await proof(key, org)) !== expected)
+  const { token, verifier } = login.session
+  const sk = token && key ? await signer(key, org, uid) : undefined
+  const old = key && !verifier ? await proof(key, org) : ''
+  if (
+    !key ||
+    (verifier
+      ? sk?.verifier !== verifier
+      : (token ? await migrationMac(old, 'session:' + token) : old) !== expected)
+  )
     throw Error('Wiederherstellungsschlüssel erforderlich. Bitte die 43 Zeichen prüfen.')
+  if (sk && !verifier) {
+    const value = registration(org, uid, token, 'migration', sk.verifier)
+    await login.call('upgrade', {
+      verifier: sk.verifier,
+      auth: await migrationMac(old, value),
+      sig: await sk.sign(value),
+    })
+  }
   if (prf && remember) localStorage.setItem(slot, await seal(prf, context, key))
-  return { org, uid, owner, key }
+  return { org, uid, owner, key, author: owner ? sk?.verifier : login.session.author }
 }
 export type Opened = {
   sequence: () => number
@@ -139,40 +168,90 @@ export class Vault {
   list() {
     return this.call<Index>('index')
   }
-  private pin(p: Pointer, update = false) {
+  private async pin(p: Pointer, update = false) {
     const k = 'ob-head-' + this.principal.org + ':' + p.box
     const last = localStorage.getItem(k)
-    checkHistory(last ? JSON.parse(last) : undefined, p)
-    if (update) localStorage.setItem(k, JSON.stringify({ seq: p.seq, digest: p.digest }))
+    let prev = last ? (JSON.parse(last) as { seq: number; digest: string }) : undefined
+    const author = this.principal.author
+    async function verifyLink(org: string, h: Link) {
+      if (
+        !author ||
+        !h.signature ||
+        !(await crypto.subtle.verify(
+          'Ed25519',
+          await crypto.subtle.importKey('raw', decode(author), 'Ed25519', false, ['verify']),
+          decode(h.signature),
+          new TextEncoder().encode(message(org, h))
+        ))
+      )
+        throw Error('Signatur fehlt oder ist ungültig.')
+    }
+    const { org, owner } = this.principal
+    if (!this.local && (p.signature || p.policy || (last && JSON.parse(last).signed))) {
+      await verifyLink(org, p)
+      if (owner && (await digest(policyText(p.grants))) !== p.policy)
+        throw Error('Freigaben weichen ab.')
+    }
+    if (prev && p.seq - prev.seq > 129) throw Error('Versionsnachweis fehlt.')
+    while (prev && prev.seq + 1 < p.seq) {
+      const version: number = prev.seq + 1
+      if (this.local) {
+        const file = await this.call<Snapshot>('read', { box: p.box, version })
+        if (file.seq !== version || file.box !== p.box) throw Error('Versionsnachweis fehlt.')
+        await readSnapshot(this.principal, file, [])
+        const link = await pointer(file, [])
+        checkHistory(prev, link)
+        prev = link
+      } else {
+        const link = p.history?.find((h) => h.seq === version)
+        if (!link || link.box !== p.box) throw Error('Versionsnachweis fehlt.')
+        await verifyLink(org, link)
+        checkHistory(prev, { ...link, grants: [] })
+        prev = link
+      }
+    }
+    checkHistory(prev, p)
+    if (localStorage.getItem(k) !== last) throw Error('Stand geändert. Erneut öffnen.')
+    if (update)
+      localStorage.setItem(k, JSON.stringify({ seq: p.seq, digest: p.digest, signed: !!p.signature }))
   }
   async load(p: Pointer, version?: number) {
     const f = await this.call<Snapshot>('read', { box: p.box, version })
     if (f.box !== p.box || f.seq !== (version ?? p.seq))
       throw Error('Stand geändert. Bitte neu öffnen.')
     const actual = await pointer(f, p.grants)
-    if (version === undefined) {
+    if (version === undefined || version === p.seq) {
       if (actual.digest !== p.digest || actual.generation !== p.generation || actual.prior !== p.prior)
         throw Error('Abweichender Datenstand.')
-      this.pin(actual)
+      if (version === undefined) await this.pin(p)
     }
     const state = await readSnapshot(this.principal, f, p.grants)
-    if (version === undefined) this.pin(actual, true)
+    if (version === undefined) await this.pin(p, true)
     return state
   }
   async commit(s: State, prev?: Pointer, members?: Omit<Grant, 'wrap'>[]) {
-    if (prev) this.pin(prev)
+    if (!this.principal.owner) throw Error('Nur der Inhaber darf speichern.')
+    if (prev) await this.pin(prev)
     const f = await snapshot(this.principal, s, prev, !!members)
     const access = members ? await grants(this.principal, f, members) : undefined
     const next = await pointer(f, access ?? prev?.grants ?? [])
-    const result = await this.call<{ digest: string }>('write', { snapshot: f, grants: access })
+    if (!this.local) {
+      const { org, key, uid } = this.principal
+      next.policy = await digest(policyText(next.grants))
+      next.signature = await (await signer(key, org, uid)).sign(message(org, next))
+    }
+    const result = await this.call<{ digest: string }>('write', {
+      snapshot: f,
+      grants: access,
+      sig: next.signature,
+    })
     if (result.digest !== next.digest) throw Error('Speicherung nicht bestätigt.')
-    this.pin(next, true)
+    await this.pin(next, true)
     return next
   }
   async open(p: Pointer, exit: () => void, lock: () => void): Promise<Opened> {
     const { uid, owner } = this.principal
-    const role = (row: Pointer) =>
-      owner ? 'owner' : row.grants.find((g) => g.uid === uid)?.access === 'write' ? 'approve' : 'read'
+    const role = (_row: Pointer) => (owner ? 'owner' : 'read')
     const actor: Actor = { tenant: p.box, name: 'Konto ' + uid.slice(0, 8), role: role(p) }
     let head = p
     const initial = await this.load(head)

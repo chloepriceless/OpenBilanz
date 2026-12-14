@@ -1092,6 +1092,8 @@ function renderBuchhaltung(m) {
         (r.kopf ? ' Ketten-Hash: <code>' + esc(r.kopf.slice(0, 24)) + '…</code>' : '') +
         (r.ohneHash ? ' (' + r.ohneHash + ' ältere Buchung(en) noch ohne Hash — ' +
           'werden bei der nächsten Festschreibung verkettet.)' : '') + '</div>';
+    } else if (!r.bruchId) {
+      box.innerHTML = '<div class="box box-warn"><b>Prüfkette unvollständig</b> ' + r.ohneHash + ' Buchung(en) ohne ursprünglichen Prüfwert.</div>';
     } else {
       box.innerHTML = '<div class="box box-warn"><b>Prüfkette unterbrochen</b>' +
         'Die festgeschriebene Buchung <code>' + esc(r.bruchId) + '</code> stimmt ' +

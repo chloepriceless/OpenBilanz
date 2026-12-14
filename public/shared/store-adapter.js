@@ -98,13 +98,13 @@
           .then(function (r) { return !!r.geloescht; });
       },
       erzeugeXBRL: function (un, ab, form) {
-        var q = '/api/xbrl?id=' + encodeURIComponent(ab.id) +
+        var q = '/api/xbrl?meta=1&id=' + encodeURIComponent(ab.id) +
                 (form === 'instanz' ? '&form=instanz' : '') + '&' + mq();
         return fetch(q).then(function (r) {
           if (!r.ok) throw new Error('E-Bilanz konnte nicht erzeugt werden (HTTP ' + r.status + ')');
-          return r.text();
-        }).then(function (xml) {
-          return { xml: xml, warnungen: [],
+          return r.json();
+        }).then(function (erg) {
+          return { xml: erg.xml, warnungen: erg.warnungen || [],
             dateiname: (form === 'instanz' ? 'xbrl-instanz_' : 'ebilanz_') + ab.id + '.xml' };
         });
       },

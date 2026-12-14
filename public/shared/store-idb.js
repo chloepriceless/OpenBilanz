@@ -25,10 +25,11 @@
 (function (root, factory) {
   var Transform = (typeof module !== 'undefined' && module.exports)
     ? require('./mandanten-migration.js') : root.MandantenMigration;
-  var api = factory(Transform);
+  var api = factory(Transform, (typeof module !== 'undefined' && module.exports)
+    ? require('./pruefkette.js') : root.Pruefkette);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.StoreIDB = api;
-})(typeof self !== 'undefined' ? self : this, function (Transform) {
+})(typeof self !== 'undefined' ? self : this, function (Transform, Kette) {
   'use strict';
 
   var STD = (Transform && Transform.STANDARD_ID) || 'standard';
@@ -121,7 +122,7 @@
         var t = db.transaction(stores, modus), ergebnis;
         t.oncomplete = function () { resolve(ergebnis); };
         t.onerror    = function () { reject(t.error); };
-        t.onabort    = function () { reject(t.error || new Error('Transaktion abgebrochen')); };
+        t.onabort    = function () { reject(t.obError || t.error || new Error('Transaktion abgebrochen')); };
         // Auch synchrone Fehler (z.B. DataError nach clear) müssen alle
         // bereits eingereihten Schreiboperationen rückgängig machen.
         try { ergebnis = fn(t); }
@@ -247,10 +248,18 @@
     var m = mid(mandantId);
     var rec = JSON.parse(JSON.stringify(obj || {}));
     if (!rec.id) rec.id = 'A-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-    rec.mandantId = m;
-    rec.geaendertAm = new Date().toISOString();
+
     return tx(['abschluesse', 'mandanten', 'meta'], 'readwrite', function (t) {
-      t.objectStore('abschluesse').put(rec);
+      var store = t.objectStore('abschluesse');
+      store.get(rec.id).onsuccess = function(e) {
+        try {
+          var alt = e.target.result;
+          if (alt && (alt.mandantId || STD) !== m) throw Error('Fremder Mandant.');
+          Kette.pruefeStand(alt,rec,m);
+          rec.mandantId = m;
+          store.put(rec);
+        } catch (error) { t.obError = error; t.abort(); }
+      };
       ensureMandant(t, m);
       zaehleAenderung(t);
       return null;
@@ -263,7 +272,10 @@
       var s = t.objectStore('abschluesse');
       s.get(String(id)).onsuccess = function (e) {
         var a = e.target.result;
-        if (a && (a.mandantId || STD) === m) { s.delete(String(id)); geloescht = true; }
+        if (a && (a.mandantId || STD) === m) {
+          try { Kette.pruefeStand(a,null,m); s.delete(String(id)); geloescht = true; }
+          catch (error) { t.obError = error; t.abort(); }
+        }
       };
       zaehleAenderung(t);
       return null;

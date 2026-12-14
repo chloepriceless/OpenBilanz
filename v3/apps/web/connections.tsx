@@ -119,6 +119,7 @@ export function Connections({ s, actor, client, save, refresh }: Props) {
   const owner = actor.role === 'owner'
   const list = papers(s),
     paper = list.find((p) => p.scope.kind + p.scope.id === key) ?? list[0],
+    lastMail = s.log.findLast((x) => x.ref === paper?.scope.id && x.action.startsWith('E-Mail · ')),
     source = s.business?.templates?.[kind] ?? standard
   const load = () =>
     service?.(actor.tenant, s.revision, { type: 'status' })
@@ -299,6 +300,11 @@ export function Connections({ s, actor, client, save, refresh }: Props) {
                     if (paper.email)
                       void perform({
                         type: 'send',
+                        acknowledge: e.currentTarget.querySelector<HTMLInputElement>(
+                          '[name=acknowledge]'
+                        )?.checked
+                          ? lastMail?.revision
+                          : undefined,
                         paper: paper.scope,
                         email: paper.email,
                         confirm: true,
@@ -313,6 +319,13 @@ export function Connections({ s, actor, client, save, refresh }: Props) {
                     <b>{paper.subject}</b>
                     {'\n\n' + paper.body}
                   </div>
+                  {lastMail && !lastMail.action.endsWith('an Mailserver übergeben') && (
+                    <label className="check">
+                      <input type="checkbox" required name="acknowledge" />
+                      Letzter Versand unbestätigt. Ich habe den Postausgang geprüft und möchte erneut
+                      senden.
+                    </label>
+                  )}
                   {paper.email ? (
                     <label className="check">
                       <input type="checkbox" required />

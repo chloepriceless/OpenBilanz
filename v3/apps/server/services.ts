@@ -84,6 +84,7 @@ function document(s: State, p: Scope) {
     file: async () => makePDF(i, l, await fonts()),
   }
 }
+import { permittedSenders } from './connectors.ts'
 const transports = { incoming, outgoing, qontoRows }
 export function services(
   db: Store & { links?: Links },
@@ -91,7 +92,13 @@ export function services(
   io = transports
 ) {
   const tenant = env.OB_CONNECT_TENANT
-  const imap = !!(tenant && env.OB_IMAP_HOST && env.OB_IMAP_USER && env.OB_IMAP_PASS)
+  const imap = !!(
+    tenant &&
+    permittedSenders(env).length &&
+    env.OB_IMAP_HOST &&
+    env.OB_IMAP_USER &&
+    env.OB_IMAP_PASS
+  )
   const smtp = !!(
     tenant &&
     env.OB_SMTP_HOST &&
@@ -111,6 +118,12 @@ export function services(
       const s = await db.read(tenant)
       check(s && (revision === undefined || revision === s.revision), 'Stand prüfen')
       const payload = await io.incoming(env, s)
+      const cap = Number(env.OB_IMAP_LIMIT_MB ?? 100)
+      check(Number.isSafeInteger(cap) && cap >= 1 && cap <= 1024, 'Postfachlimit prüfen')
+      check(
+        [...s.documents, ...payload].reduce((n, d) => n + d.base64.length, 0) <= cap * 1_000_000,
+        'Belegkontingent ausgeschöpft'
+      )
       if (payload.length)
         await execute(db, { name: 'IMAP', tenant, role: 'approve' }, s.revision, {
           type: 'documents',
@@ -175,6 +188,13 @@ export function services(
     }
     const preview = papers(s).find((p) => p.scope.kind === r.paper.kind && p.scope.id === r.paper.id)
     check(smtp && preview?.email === r.email, 'Empfänger prüfen')
+    const previous = s.log.findLast((x) => x.ref === r.paper.id && x.action.startsWith('E-Mail · '))
+    check(
+      !previous ||
+        previous.action.endsWith('an Mailserver übergeben') ||
+        r.acknowledge === previous.revision,
+      'Versandstatus prüfen'
+    )
     const bytes = await document(s, r.paper).file()
     // Reserve this revision before SMTP so a double click cannot send twice.
     const record = async (state: State, result: string) => {
@@ -194,8 +214,16 @@ export function services(
       await io.outgoing(env, r.email, preview.subject, preview.body, bytes)
       outcome = 'an Mailserver übergeben'
     } finally {
-      const latest = await db.read(actor.tenant)
-      if (latest) await record(latest, outcome).catch(() => undefined)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const latest = await db.read(actor.tenant)
+        check(latest, 'Versandstand prüfen')
+        try {
+          await record(latest, outcome)
+          break
+        } catch (error) {
+          if (attempt === 2) throw error
+        }
+      }
     }
     return { message: 'PDF an den Mailserver übergeben.' }
   }

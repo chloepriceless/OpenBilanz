@@ -42,7 +42,9 @@
     }
     var betrag = +b.betrag;
     if (!isFinite(betrag) || betrag <= 0) f.push('Betrag fehlt oder ist nicht positiv');
-    if (!b.datum) w.push('Buchungsdatum fehlt');
+    if (!b.datum) f.push('Buchungsdatum fehlt');
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(b.datum) || !isFinite(Date.parse(b.datum)) ||
+      new Date(b.datum).toISOString().slice(0,10) !== b.datum) f.push('Buchungsdatum ungültig');
 
     // Konto-Konsistenz: Aufwand/Aufwand und Ertrag/Ertrag sind meist Fehlbuchungen
     var SKR04 = ladeSkr04();

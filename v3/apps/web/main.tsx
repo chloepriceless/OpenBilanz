@@ -106,7 +106,14 @@ const share = new URLSearchParams(location.hash.slice(1)).get('share')
 if (fragment || share) history.replaceState(null, '', location.pathname + location.search)
 const prefs = (k: string) => localStorage.getItem('ob3.' + k)
 const remember = (k: string, v: string) => localStorage.setItem('ob3.' + k, v)
-const readKeys = () => JSON.parse(prefs('accounts') || '[]') as string[]
+const readKeys = () => {
+  try {
+    const keys: unknown = JSON.parse(prefs('accounts') || '[]')
+    return Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string') : []
+  } catch {
+    return []
+  }
+}
 const db = browserStore()
 function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
   const [s, set] = useState<State>(vault?.initial ?? demo),
@@ -148,12 +155,22 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
   ])
   const config = useLayout(scope)
   const epoch = useRef(0)
+  const [accounts, listAccounts] = useState<string[]>([])
+  useEffect(() => {
+    if (vault || panel !== 'Arbeitsbereich') return
+    db.keys()
+      .then((keys) => {
+        listAccounts(keys)
+        remember('accounts', JSON.stringify(keys))
+      })
+      .catch(() => listAccounts(readKeys()))
+  }, [vault, panel])
   const loadCompanies = useCallback(async () => {
     if (remote) return remote.list()
     const result = [workspaceSummary(s, actor)]
-    for (const tenant of readKeys()) {
+    for (const tenant of await db.keys()) {
       if (tenant === actor.tenant) continue
-      const state = await db.read(tenant)
+      const state = await db.read(tenant).catch(() => null)
       if (state) result.push(workspaceSummary(state, { tenant, role: 'owner' }))
     }
     return result
@@ -288,8 +305,15 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
   useEffect(() => {
     const key = prefs('active')
     if (!vault) {
-      if (fragment) connect(fragment).catch(() => show('Arbeitsbereich'))
-      else if (location.search.includes('server')) show('Arbeitsbereich')
+      if (fragment) {
+        if (
+          window.confirm(
+            'Mit dem privaten Server dieser Adresse verbinden und dessen Arbeitsbereich öffnen?'
+          )
+        )
+          connect(fragment).catch(() => show('Arbeitsbereich'))
+        else show('Arbeitsbereich')
+      } else if (location.search.includes('server')) show('Arbeitsbereich')
       else if (key && key !== 'demo')
         open(key).catch(() => setError('Lokaler Arbeitsbereich nicht verfügbar. Beispiel geöffnet.'))
     }
@@ -757,7 +781,9 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             <Workspace
               changeProfile={actor.role === 'owner' && !isDemo ? save : undefined}
               s={isDemo ? undefined : s}
-              accounts={readKeys()}
+              accounts={accounts}
+              rescue={db.rescue}
+              server={!!remote}
               open={open}
               connect={connect}
             />

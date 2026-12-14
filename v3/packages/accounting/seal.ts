@@ -19,6 +19,7 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
       e.text,
       e.reversalOf ?? null,
       e.legacyId ?? null,
+      ...(e.legacy ? ['legacy'] : []),
       ...(e.depreciation ? [e.depreciation] : []),
       ...(e.series ? ['series', e.series] : []),
     ])

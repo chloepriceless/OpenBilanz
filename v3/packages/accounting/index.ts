@@ -10,6 +10,10 @@ export const oldBooking = (b: Booking) => ({
   haben: b.credit,
 })
 export function valid(s: State, b: Booking) {
+  check(
+    b.debit !== '9000' && b.credit !== '9000',
+    'Konto 9000 ist für den automatischen Jahresvortrag reserviert.'
+  )
   const result = legacy.validate.pruefe(oldBooking(b))
   check(!result.fehler.length, result.fehler.join(' · '))
   check(lookup(b.debit) && lookup(b.credit), 'Konto unbekannt')

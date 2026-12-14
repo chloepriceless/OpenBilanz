@@ -1,3 +1,4 @@
+import { receiptBytes } from './receipt.ts'
 import { business } from './business-browser.ts'
 import { sales } from './sales-browser.ts'
 import { unzipSync, strFromU8 } from 'fflate'
@@ -23,15 +24,14 @@ const receipt = {
   name: 'Wolke.png',
   text: 'Rechnungsnummer H-1928\nRechnungsdatum 30.11.2024\nGesamtbetrag 49,90 EUR',
   mime: 'image/png' as const,
-  hash: 'a'.repeat(64),
-  base64: (await readFile('../public/assets/favicon.png')).toString('base64'),
+  ...receiptBytes(await readFile('../public/assets/favicon.png')),
 }
 first.bank.find((r) => r.text.includes('Hetzner'))!.text += ' H-1928'
 first.documents.push(receipt, {
   ...receipt,
   id: 'proof',
   name: 'Werft.png',
-  hash: 'b'.repeat(64),
+  ...receiptBytes(await readFile('../public/assets/icon-192.png')),
   text: '14.12.2024\nGesamtbetrag 28,58 EUR',
 })
 first.entries.push({
@@ -217,7 +217,7 @@ try {
     Ansprechpartner: 'Test',
     Telefon: '0000',
     'E-Mail': 'test@example.org',
-    IBAN: 'Test',
+    IBAN: 'DE89370400440532013000',
     Steuernummer: '123',
     Kundenanschrift: 'Testweg 2',
     'PLZ Kunde': '23456',
@@ -569,6 +569,7 @@ try {
     await title('Finanzübersicht')
     await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()
   } else {
+    page.once('dialog', (d) => d.accept())
     await page.goto(base + '/?server#token=' + token)
     await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
     await business(page, true)

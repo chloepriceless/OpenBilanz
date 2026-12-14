@@ -10,7 +10,7 @@ import { api } from '../packages/sdk/index.ts'
 import { createServer } from '../apps/server/server.ts'
 import { grants, users } from '../apps/server/auth.ts'
 
-const receipt = Buffer.from('Nur diese Datei')
+const receipt = Buffer.from('%PDF-1.6 Nur diese Datei')
 const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 const entry = {
   id: 'a',
@@ -123,7 +123,7 @@ it('trennt REST-Rollen je Firma, MCP und die Monatsfreigabe der Kanzlei', async 
   await db.save('b', null, empty('Süd GmbH', 2025))
   await db.save('c', null, empty('West GmbH', 2025))
   const config = users.parse([{ ...owner, workspaces: [{ tenant: 'b', role: 'read' }] }, advisor])
-  expect(grants(owner.token, config, true).map((x) => x.tenant)).toEqual(['a'])
+  expect(grants(owner.token, config, true)).toEqual([])
   const app = await createServer(db, config, false)
   try {
     const url = await app.listen({ host: '127.0.0.1', port: 0 })
@@ -158,7 +158,7 @@ it('trennt REST-Rollen je Firma, MCP und die Monatsfreigabe der Kanzlei', async 
           headers: { ...ownerHeaders, 'x-openbilanz-tenant': 'b' },
         })
       ).statusCode
-    ).toBe(403)
+    ).toBe(401)
     await client.submit(0, action)
     expect((await db.read('a'))?.drafts).toHaveLength(1)
     expect((await db.read('b'))?.drafts).toHaveLength(0)

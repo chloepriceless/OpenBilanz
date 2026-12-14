@@ -47,8 +47,12 @@ export function openingPlan(s: State) {
     warnings.push('Offene Entwürfe und Bankumsätze bleiben im Vorjahr.')
   const assets = assetRegister(s)
   if (assets.some((a) => !a.posted && a.booking.cents))
-    warnings.push(
-      'Geplante Abschreibungen sind noch offen. Es werden nur gebuchte Beträge vorgetragen.'
+    issues.push(
+      'Vor dem Jahreswechsel offene Abschreibungen buchen und freigeben · ' +
+        assets
+          .filter((a) => !a.posted && a.booking.cents)
+          .map((a) => a.name)
+          .join(', ')
     )
   const invoices = s.invoices.filter((i) => !i.paidBy)
   return {

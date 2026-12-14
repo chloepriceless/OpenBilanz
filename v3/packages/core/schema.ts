@@ -270,17 +270,40 @@ export const other = z
     end: date.optional(),
   })
   .refine((p) => !p.end || p.end >= p.date, 'Ende liegt vor Beginn')
-export const attachment = z.strictObject({
-  name: label,
-  hash: z.string().regex(/^[0-9a-f]{64}$/),
-  mime: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
-  base64: z
-    .string()
-    .max(7000000)
-    .regex(/^[A-Za-z0-9+/]+=*$/),
-  text: z.string().max(20000),
-  cents: amount.optional(),
-})
+import { sha256 } from '@noble/hashes/sha2'
+import { bytesToHex } from '@noble/hashes/utils'
+
+export function validOriginal(doc: { base64: string; mime: string; hash: string }) {
+  try {
+    const binary = atob(doc.base64)
+    if (binary.length > 5_000_000 || btoa(binary) !== doc.base64) return false
+    const prefix =
+      doc.mime === 'application/pdf'
+        ? '%PDF-'
+        : doc.mime === 'image/png'
+          ? '\x89PNG\r\n\x1a\n'
+          : '\xff\xd8\xff'
+    if (!binary.startsWith(prefix)) return false
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i)
+    return bytesToHex(sha256(bytes)) === doc.hash
+  } catch {
+    return false
+  }
+}
+export const attachment = z
+  .strictObject({
+    name: label,
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    mime: z.enum(['application/pdf', 'image/jpeg', 'image/png']),
+    base64: z
+      .string()
+      .max(7000000)
+      .regex(/^[A-Za-z0-9+/]+=*$/),
+    text: z.string().max(20000),
+    cents: amount.optional(),
+  })
+  .refine(validOriginal, 'Originalbeleg prüfen · Dateityp oder SHA-256 stimmt nicht')
 export const proposal = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('booking'), payload: booking }),
   z.strictObject({ type: z.literal('invoice'), payload: invoice }),
@@ -374,6 +397,11 @@ const business = z.strictObject({
       id: key,
       order: key.optional(),
       counted: minimum.shape.units.optional(),
+      previousCounts: z
+        .array(
+          z.strictObject({ id: key, date, units: z.int(), counted: minimum.shape.units, reason: short })
+        )
+        .optional(),
       units: z.int().min(-100000000).max(100000000),
     })
   ),
@@ -395,6 +423,7 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('cancelPurchase'), id: key, reason: short }),
   z.strictObject({
     type: z.literal('countStock'),
+    correction: key.optional(),
     date,
     reason: short,
     items: z
@@ -602,12 +631,13 @@ const snapshot = z.strictObject({
       series: key.optional(),
       depreciation: key.optional(),
       reversalOf: key.optional(),
+      legacy: z.boolean().optional(),
       legacyId: z.string().optional(),
       proof: z.string().optional(),
     })
   ),
   bank: z.array(bankRow.extend({ ...record, entry: key.optional() })),
-  documents: z.array(attachment.extend(record)),
+  documents: z.array(attachment.safeExtend(record)),
   items: z.array(other.extend(record)),
   invoices: z.array(
     invoice.extend({
@@ -637,6 +667,10 @@ const snapshot = z.strictObject({
       at: z.iso.datetime(),
       by: label,
       action: label,
+      links: z
+        .array(z.strictObject({ entry: key, document: key, hash }))
+        .max(100)
+        .optional(),
       ref: z.string(),
       revision: z.int(),
     })

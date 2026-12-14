@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import type { Account, Org, Storage } from './storage.ts'
 import { issue, organization, hash } from './storage.ts'
-import { type Access, requireThat, Failure, opaque } from './access.ts'
+import { message, policyText } from '../../packages/vault/types.ts'
+import { signature, signed, type Access, requireThat, Failure, opaque } from './access.ts'
 import type { Pointer } from '../../packages/vault/types.ts'
 
 const plan = z.strictObject({
@@ -23,7 +24,7 @@ const file = z.strictObject({
   prior: z.union([z.literal(''), opaque]),
   data: cipher,
 })
-const grant = z.strictObject({ uid: id, access: z.enum(['read', 'write']), wrap: cipher.max(160) })
+const grant = z.strictObject({ uid: id, access: z.literal('read'), wrap: cipher.max(160) })
 const domain = z.string().max(253)
 const activeTickets = (org: Org) => org.tickets.filter((t) => t.expires > Date.now())
 
@@ -124,9 +125,9 @@ export function tenant(
       }
     case 'invite': {
       own()
-      const { uid, proof } = z.strictObject({ uid: id, proof: opaque }).parse(args)
+      const { uid, verifier } = z.strictObject({ uid: id, verifier: opaque }).parse(args)
       requireThat(!org.users.some((u) => u.uid === uid) && org.users.length < 100)
-      const member: Account = { uid, proof, credentials: [], owner: false }
+      const member: Account = { uid, verifier, proof: '', credentials: [], owner: false }
       const code = issue(member)
       org.users.push(member)
       persist()
@@ -158,11 +159,16 @@ export function tenant(
       return result
     }
     case 'write': {
-      const { snapshot: s, grants } = z
-        .strictObject({ snapshot: file, grants: z.array(grant).max(99).optional() })
+      own()
+      const {
+        snapshot: s,
+        grants,
+        sig,
+      } = z
+        .strictObject({ snapshot: file, sig: signature, grants: z.array(grant).max(99).optional() })
         .parse(args)
       const p = org.files.find((f) => f.box === s.box)
-      requireThat(user.owner || p?.grants.some((g) => g.uid === user.uid && g.access === 'write'))
+      requireThat(user.verifier)
       requireThat(s.seq === (p?.seq ?? 0) + 1 && s.prior === (p?.digest ?? ''), 409)
       if (grants) {
         own()
@@ -179,6 +185,13 @@ export function tenant(
         prior: s.prior,
         digest: hash(s.data),
         grants: grants ?? p?.grants ?? [],
+      }
+      next.signature = sig
+      next.policy = hash(policyText(next.grants))
+      requireThat(signed(user.verifier, message(name, next), sig))
+      if (p?.signature) {
+        const { grants: _, history = [], ...link } = p
+        next.history = [...history.slice(-127), link]
       }
       org.files = org.files.filter((f) => f !== p).concat(next)
       db.put(name, s)

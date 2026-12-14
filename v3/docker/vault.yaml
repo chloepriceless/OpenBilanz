@@ -1,5 +1,10 @@
 services:
   vault:
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "5"
     build:
       context: ..
       dockerfile: docker/Vault.Dockerfile

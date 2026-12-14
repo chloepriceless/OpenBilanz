@@ -17,6 +17,7 @@ export function Stock({ s, edit, save, run, go }: View) {
   )
   const current = rows.find((r) => r.article.id === selected) ?? rows[0]
   const stock = consumption(s)
+  const [correction, correct] = useState<string>()
   const [counting, count] = useState(false),
     [values, change] = useState<Record<string, string>>({})
   const counts = all.flatMap((r) => {
@@ -37,6 +38,7 @@ export function Stock({ s, edit, save, run, go }: View) {
               <Button
                 aria-pressed={counting}
                 onClick={() => {
+                  correct(undefined)
                   count(!counting)
                   change({})
                 }}
@@ -97,43 +99,61 @@ export function Stock({ s, edit, save, run, go }: View) {
           <Form
             submit={async (f) => {
               check(counts.length && counts.length <= 100, 'Zwischen 1 und 100 Zählwerte eingeben.')
-              await save({ type: 'countStock', date: f.date, reason: f.reason, items: counts })
+              await save({
+                type: 'countStock',
+                correction,
+                date: f.date,
+                reason: f.reason,
+                items: counts,
+              })
+              correct(undefined)
               count(false)
               change({})
             }}
           >
             <p className="note">
+              {correction && (
+                <strong>
+                  Inventurkorrektur · Nur den gewählten Artikel zählen und den Grund angeben.{' '}
+                </strong>
+              )}
               Leere Felder bleiben unverändert. Die Zahl 0 setzt den Bestand auf null. Auch ausgefüllte,
               durch den Filter ausgeblendete Artikel zählen mit.
             </p>
-            {rows.map((r) => (
-              <div className="row block" key={r.article.id}>
-                <div>
-                  <b>
-                    {r.article.sku} · {r.article.name}
-                  </b>
-                  <small>
-                    Soll {qty(r.units)} {unit(r)}
-                  </small>
+            {rows
+              .filter(
+                (r) =>
+                  !correction ||
+                  s.business?.moves.some((m) => m.id === correction && m.article === r.article.id)
+              )
+              .map((r) => (
+                <div className="row block" key={r.article.id}>
+                  <div>
+                    <b>
+                      {r.article.sku} · {r.article.name}
+                    </b>
+                    <small>
+                      Soll {qty(r.units)} {unit(r)}
+                    </small>
+                  </div>
+                  <label>
+                    Gezählt · {r.article.name}
+                    <input
+                      type="number"
+                      step=".001"
+                      min="0"
+                      max="100000"
+                      value={values[r.article.id] ?? ''}
+                      onChange={(e) => change({ ...values, [r.article.id]: e.target.value })}
+                    />
+                  </label>
+                  <span>
+                    {values[r.article.id]
+                      ? 'Differenz ' + qty(Math.round(Number(values[r.article.id]) * 1000) - r.units)
+                      : 'Ungezählt'}
+                  </span>
                 </div>
-                <label>
-                  Gezählt · {r.article.name}
-                  <input
-                    type="number"
-                    step=".001"
-                    min="0"
-                    max="100000"
-                    value={values[r.article.id] ?? ''}
-                    onChange={(e) => change({ ...values, [r.article.id]: e.target.value })}
-                  />
-                </label>
-                <span>
-                  {values[r.article.id]
-                    ? 'Differenz ' + qty(Math.round(Number(values[r.article.id]) * 1000) - r.units)
-                    : 'Ungezählt'}
-                </span>
-              </div>
-            ))}
+              ))}
             <div className="pair">
               <label>
                 Zähltag
@@ -259,6 +279,25 @@ export function Stock({ s, edit, save, run, go }: View) {
                     : ''}
                   {m.counted !== undefined ? 'Inventur · gezählt ' + qty(m.counted) + ' · ' : ''}
                   {m.reason}
+                  {m.previousCounts?.map((old) => (
+                    <small key={old.id}>
+                      {' '}
+                      · Korrigiert von {day(old.date)} · {qty(old.counted)} · {old.reason}
+                    </small>
+                  ))}
+                  {edit &&
+                    m.counted !== undefined &&
+                    s.business?.moves.findLast((x) => x.article === m.article)?.id === m.id && (
+                      <Button
+                        onClick={() => {
+                          correct(m.id)
+                          change({ [m.article]: String(m.counted! / 1000) })
+                          count(true)
+                        }}
+                      >
+                        Zählung korrigieren
+                      </Button>
+                    )}
                 </span>
                 <b>
                   {m.units > 0 ? '+' : ''}

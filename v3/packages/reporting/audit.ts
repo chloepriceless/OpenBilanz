@@ -83,15 +83,17 @@ export async function auditZip(
   table(
     'Journal',
     'Buchungen einschließlich Stornos. BelegID verweist auf Belege, StornoVon auf BuchungID.',
-    'BuchungID Datum:Datum Text Soll Haben Betrag:EUR Festgeschrieben BelegID Datei Hinweis StornoVon AltID AltSHA256 AnlageID',
-    a.rows.map(({ e, document, hash }) => [
+    'BuchungID Datum:Datum Text Soll Haben Betrag:EUR Festgeschrieben Gesperrt Herkunft BelegID Datei Hinweis StornoVon AltID AltSHA256 AnlageID',
+    a.rows.map(({ e, document, hash, origin, sealed }) => [
       e.id,
       e.date,
       e.text,
       e.debit,
       e.credit,
       e.cents,
+      yes(sealed),
       yes(e.locked),
+      origin,
       document,
       document && paths.get(document),
       e.proof,
@@ -263,10 +265,20 @@ export async function auditZip(
     'Revision:0 ZeitpunktUTC Benutzer Aktion Referenz',
     s.log.filter((x) => refs.has(x.ref)).map((x) => [x.revision, x.at, x.by, x.action, x.ref])
   )
+  table(
+    'Belegverlauf',
+    'Dokumentierte Zuordnungen ab Version 3.3, auch nach Monatsabschluss.',
+    'Revision:0 ZeitpunktUTC Benutzer BuchungID BelegID SHA256',
+    s.log.flatMap((x) =>
+      (x.links ?? []).map((l) => [x.revision, x.at, x.by, l.entry, l.document, l.hash])
+    )
+  )
   const counts = finish()
   files['Belegverzeichnis.html'] = register(s, a, paths, copies)
   files['Hinweise.txt'] =
     strToU8(`OpenBilanz ${version} · ${s.company} · Geschäftsjahr ${s.year} · Revision ${s.revision}
+Festgeschrieben bedeutet nachgeprüfter V3-Monatsnachweis. Gesperrt bezeichnet die Bearbeitungssperre des Satzes.
+Ein Vortrag oder eine importierte Sperre allein belegt keine V3-Festschreibung. Alte Nachweise separat prüfen.
 ZIP vollständig entpacken. Belegverzeichnis.html öffnet die lokalen Beleglinks.
 ${a.rows.length} Buchungen, ${a.unlocked} ohne Festschreibung, ${a.missing.length} ohne eigene Datei (ohne Stornos).
 ${paths.size} Originaldateien, davon ${paths.size - a.linked.size} ausdrücklich hinzugefügt. ${copies.size} neu erzeugte Rechnungskopien.

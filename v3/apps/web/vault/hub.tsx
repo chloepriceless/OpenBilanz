@@ -3,7 +3,7 @@ import { Button, download } from '../../../packages/ui/index.tsx'
 import { empty, type State } from '../../../packages/core/schema.ts'
 import { inspect } from '../../../packages/database/migration.ts'
 import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
-import { memberKey, proof } from '../../../packages/vault/crypto.ts'
+import { memberKey, signer } from '../../../packages/vault/crypto.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
 import type { Vault, Login, Opened } from './client.ts'
 import { Devices, Secret, useTask } from './common.tsx'
@@ -40,18 +40,25 @@ export function Hub({
   const { call, local } = vault
   function edit(row?: FileInfo) {
     choose(row)
-    set(Object.fromEntries((row?.p.grants ?? []).map((g) => [g.uid, g.access])))
+    set(Object.fromEntries((row?.p.grants ?? []).map((g) => [g.uid, 'read' as const])))
     select(row?.p.seq ?? 0)
     protect('')
     confirm('')
   }
+  const [blocked, block] = useState<Pointer[]>([])
   async function reload() {
     const state = await vault.list()
     const files: FileInfo[] = []
+    const failures: Pointer[] = []
     for (const p of state.files) {
-      const s = await vault.load(p)
-      files.push({ p, name: s.company + ' · ' + s.year })
+      try {
+        const s = await vault.load(p)
+        files.push({ p, name: s.company + ' · ' + s.year })
+      } catch {
+        failures.push(p)
+      }
     }
+    block(failures)
     display(files)
     show(state)
     edit()
@@ -71,7 +78,7 @@ export function Hub({
     const secret = await memberKey(key, org, who)
     const { code } = await call<{ code: string }>(person ? 'resetMember' : 'invite', {
       uid: who,
-      proof: person ? undefined : await proof(secret, org),
+      verifier: person ? undefined : (await signer(secret, org, who)).verifier,
     })
     give({ code, key: secret, uid: who })
     await reload()
@@ -106,6 +113,43 @@ export function Hub({
                   : 'Für dein Konto ist noch keine Firma freigegeben.'}
               </p>
             )}
+            {blocked.map((p) => (
+              <section key={p.box} role="alert">
+                <strong>
+                  Stand gesperrt · {p.box} · Version {p.seq}
+                </strong>
+                <p>
+                  Der Stand konnte nicht bestätigt werden. Erst aktualisieren und Sicherungsnachweis
+                  vergleichen. Die Sperre des Originals bleibt bestehen.
+                </p>
+                <code>{p.digest}</code>
+                {owner && (
+                  <Button
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const s = await vault.load(p, p.seq)
+                        if (
+                          window.confirm(
+                            s.company +
+                              ' · ' +
+                              s.year +
+                              ' · Stand ' +
+                              p.seq +
+                              ' · ' +
+                              p.digest +
+                              ' als getrennte Kopie ohne Freigaben wiederherstellen?'
+                          )
+                        )
+                          await add(s)
+                      })
+                    }
+                  >
+                    Als separate Kopie wiederherstellen
+                  </Button>
+                )}
+              </section>
+            ))}
             {rows.map((row) => (
               <div className="vk-file" key={row.p.box}>
                 <button
@@ -115,8 +159,7 @@ export function Hub({
                 >
                   <b>{row.name}</b>
                   <small>
-                    Stand {row.p.seq} ·{' '}
-                    {owner ? 'Inhaber' : row.p.grants[0]?.access === 'write' ? 'Bearbeiten' : 'Lesen'}
+                    Stand {row.p.seq} · {owner ? 'Inhaber' : 'Lesen'}
                   </small>
                 </button>
                 {owner && (
@@ -215,7 +258,6 @@ export function Hub({
                         >
                           <option value="">Kein Zugriff</option>
                           <option value="read">Lesen</option>
-                          <option value="write">Bearbeiten</option>
                         </select>
                       </label>
                     ))}

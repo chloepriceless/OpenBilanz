@@ -2,11 +2,26 @@ export type Access = 'read' | 'write'
 export type Grant = { uid: string; access: Access; wrap: string }
 export type Header = { box: string; generation: string; seq: number; prior: string }
 export type Snapshot = Header & { data: string }
-export type Pointer = Header & { digest: string; grants: Grant[] }
+export type Link = Header & { digest: string; signature?: string; policy?: string }
+export type Pointer = Link & { grants: Grant[]; history?: Link[] }
+export const message = (org: string, h: Link) =>
+  JSON.stringify(['ob-write-1', org, h.box, h.generation, h.seq, h.prior, h.digest, h.policy])
+export const policyText = (grants: Grant[]) =>
+  JSON.stringify(grants.map((g) => [g.uid, g.access, g.wrap]))
+export const registration = (org: string, uid: string, flow: string, id: string, x: string) =>
+  JSON.stringify(['ob-register-1', org, uid, flow, id, x])
 export type Plan = { cents: number; paidThrough: string; status: 'active' | 'paused' }
 export type Customer = Plan & { domain: string; bytes: number; created: number }
 export type User = { uid: string; owner: boolean; enrolled: boolean }
-export type Identity = { uid: string; owner: boolean; provider: boolean; proof: string; token: string }
+export type Identity = {
+  uid: string
+  owner: boolean
+  provider: boolean
+  proof: string
+  token: string
+  verifier?: string
+  author?: string
+}
 export type Index = {
   files: Pointer[]
   users: User[]

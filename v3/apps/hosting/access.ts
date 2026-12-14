@@ -8,6 +8,24 @@ import {
 } from '@simplewebauthn/server'
 import { z } from 'zod'
 import { type Account, type Org, type Storage, hash, token } from './storage.ts'
+import { createPublicKey, verify, createHmac, timingSafeEqual } from 'node:crypto'
+import { registration } from '../../packages/vault/types.ts'
+export const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/)
+export function signed(x: string, message: string, sig: string) {
+  return verify(
+    null,
+    Buffer.from(message),
+    createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' }),
+    Buffer.from(sig, 'base64url')
+  )
+}
+const mac = (secret: string, value: string) =>
+  createHmac('sha256', secret).update(value).digest('base64url')
+function legacy(user: Account, value: string, auth?: string) {
+  requireThat(
+    auth && user.proof && timingSafeEqual(Buffer.from(mac(user.proof, value)), Buffer.from(auth))
+  )
+}
 export class Failure extends Error {
   constructor(readonly status = 403) {
     super('Anfrage abgelehnt.')
@@ -18,6 +36,7 @@ export function requireThat(value: unknown, status = 403): asserts value {
 }
 export const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 type Session = {
+  sid: string
   domain: string
   uid: string
   device: string
@@ -49,28 +68,35 @@ export class Access {
       for (const [id, s] of records)
         if (s.domain === domain && (!uid || s.uid === uid)) records.delete(id)
   }
-  private session(org: Org, user: Account, device: string, desktop = false) {
+  private session(org: Org, user: Account, device: string, desktop = false, created = Date.now()) {
     const key = token()
     this.sessions.set(hash(key), {
+      sid: token(),
       uid: user.uid,
       domain: org.domain,
       device,
       desktop,
-      created: Date.now(),
-      expires: Date.now() + duration,
+      created,
+      expires: Math.min(created + 8 * 3600000, Date.now() + duration),
     })
     return {
       uid: user.uid,
       owner: user.owner,
       provider: org.domain === this.provider,
-      proof: user.proof,
+      proof: user.proof ? mac(user.proof, 'session:' + key) : '',
+      verifier: user.verifier,
+      author: org.users.find((u) => u.owner)?.verifier,
       token: key,
     }
   }
   current(org: Org, bearer: string) {
     const s = this.sessions.get(hash(bearer))
     requireThat(
-      s && s.domain === org.domain && s.expires > Date.now() && org.plan.status === 'active',
+      s &&
+        s.domain === org.domain &&
+        s.created + 8 * 3600000 > Date.now() &&
+        s.expires > Date.now() &&
+        org.plan.status === 'active',
       401
     )
     const user = org.users.find((u) => u.uid === s.uid)
@@ -79,11 +105,44 @@ export class Access {
     return { s, user }
   }
   logout(bearer: string) {
-    this.sessions.delete(hash(bearer))
+    const session = this.sessions.get(hash(bearer))
+    if (session) this.end(session, session.sid)
+  }
+  devices(s: Session) {
+    return [...this.sessions.values()]
+      .filter((x) => x.domain === s.domain && x.uid === s.uid && x.expires > Date.now())
+      .map((x) => ({
+        sid: x.sid,
+        current: s.sid === x.sid,
+        desktop: x.desktop,
+        created: x.created,
+        expires: x.expires,
+      }))
+  }
+  end(s: Session, sid: string) {
+    for (const map of [this.sessions, this.pairs])
+      for (const [k, x] of map)
+        if (x.sid === sid && x.uid === s.uid && x.domain === s.domain) map.delete(k)
+  }
+  upgrade(org: Org, user: Account, bearer: string, input: unknown) {
+    const { verifier, auth, sig } = z
+      .strictObject({ verifier: opaque, auth: opaque, sig: signature })
+      .parse(input)
+    requireThat(!user.verifier && user.proof)
+    const value = registration(org.domain, user.uid, bearer, 'migration', verifier)
+    legacy(user, value, auth)
+    requireThat(signed(verifier, value, sig))
+    user.verifier = verifier
+    user.proof = ''
+    this.db.save(org)
+    return {}
   }
   pair(org: Org, s: Session, challenge: string) {
     requireThat(!s.desktop && org.domain !== this.provider)
-    this.pairs.set(org.domain + ':' + challenge, { ...s, expires: Date.now() + 90000 })
+    this.pairs.set(org.domain + ':' + challenge, {
+      ...s,
+      expires: Math.min(s.expires, Date.now() + 90000),
+    })
   }
   redeem(org: Org, secret: string) {
     const id = org.domain + ':' + hash(secret)
@@ -97,7 +156,7 @@ export class Access {
         user.credentials.some((c) => c.id === s.device) &&
         org.plan.status === 'active'
     )
-    return this.session(org, user, s.device, true)
+    return this.session(org, user, s.device, true, s.created)
   }
   async begin(org: Org, origin: string, input: unknown) {
     const { code } = z.object({ code: opaque.optional() }).strict().parse(input)
@@ -125,12 +184,14 @@ export class Access {
     return {
       flow,
       options,
-      newOwner: !!user?.owner && !user.proof,
+      uid: user?.uid,
+      legacy: !!user?.proof,
+      newOwner: !!user?.owner && !user.proof && !user.verifier,
       provider: org.domain === this.provider,
     }
   }
   async finish(org: Org, origin: string, input: unknown) {
-    const { flow, response, proof } = z
+    const { flow, response, verifier, sig, auth } = z
       .object({
         flow: opaque,
         response: z
@@ -143,7 +204,9 @@ export class Access {
             authenticatorAttachment: z.string().optional(),
           })
           .strict(),
-        proof: opaque.optional(),
+        verifier: opaque.optional(),
+        sig: signature.optional(),
+        auth: opaque.optional(),
       })
       .strict()
       .parse(input)
@@ -173,8 +236,13 @@ export class Access {
         user = lookup(now, pending.invite)
       requireThat(!now.users.some((u) => u.credentials.some((k) => k.id === c.id)))
       if (now.domain !== this.provider) {
-        requireThat(proof && (!user.proof || user.proof === proof))
-        user.proof = proof
+        requireThat(verifier && sig && (!user.verifier || user.verifier === verifier))
+        const msg = registration(now.domain, user.uid, flow, c.id, verifier)
+        requireThat(signed(verifier, msg, sig))
+        if (user.proof) legacy(user, msg, auth)
+        else requireThat(user.verifier || (user.owner && !user.credentials.length))
+        user.verifier = verifier
+        user.proof = ''
       }
       if (!user.invite?.extra) user.credentials = []
       requireThat(user.credentials.length < 8)

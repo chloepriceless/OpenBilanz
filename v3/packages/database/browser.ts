@@ -1,6 +1,8 @@
 import type { Store } from '../core/index.ts'
 import { schema, type State } from '../core/schema.ts'
-export function browserStore(name = 'openbilanz-preview-v3'): Store {
+export function browserStore(
+  name = 'openbilanz-preview-v3'
+): Store & { keys(): Promise<string[]>; rescue(key: string): Promise<unknown> } {
   const ready = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(name, 1)
     req.onupgradeneeded = () => req.result.createObjectStore('workspaces')
@@ -8,6 +10,22 @@ export function browserStore(name = 'openbilanz-preview-v3'): Store {
     req.onerror = () => reject(req.error)
   })
   return {
+    async keys() {
+      const db = await ready
+      return new Promise<string[]>((resolve, reject) => {
+        const req = db.transaction('workspaces').objectStore('workspaces').getAllKeys()
+        req.onerror = () => reject(req.error)
+        req.onsuccess = () => resolve(req.result.filter((k): k is string => typeof k === 'string'))
+      })
+    },
+    async rescue(key) {
+      const db = await ready
+      return new Promise((resolve, reject) => {
+        const req = db.transaction('workspaces').objectStore('workspaces').get(key)
+        req.onerror = () => reject(req.error)
+        req.onsuccess = () => resolve(req.result)
+      })
+    },
     async read(tenant) {
       const db = await ready
       return new Promise<State | null>((resolve, reject) => {

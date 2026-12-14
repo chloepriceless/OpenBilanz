@@ -1,3 +1,4 @@
+import { securityEvent } from '../security-log.ts'
 import { services } from './services.ts'
 import type { Links } from '../../packages/database/links.ts'
 import { serviceInput } from '../../packages/sdk/services.ts'
@@ -35,6 +36,31 @@ export async function createServer(
   const auth = users.parse(accounts)
   check(new Set(auth.map((a) => a.token)).size === auth.length, 'Doppelte Zugangsschlüssel')
   const app = Fastify({ bodyLimit: 9_000_000 })
+  const allowance = new Map<string, number>()
+  const reset = setInterval(() => allowance.clear(), 60_000)
+  reset.unref()
+  app.addHook('onClose', async () => {
+    clearInterval(reset)
+  })
+  app.addHook('onResponse', async (req, reply) => {
+    if (reply.statusCode >= 400 || (req.method === 'POST' && req.routeOptions.url === '/api/:route')) {
+      const route = (req.params as { route?: string })?.route
+      const event =
+        route && ['team', 'services', 'route', 'assistant', 'actions'].includes(route)
+          ? route
+          : reply.statusCode >= 400
+            ? 'rejected'
+            : 'api'
+      const action = (req.body as { type?: string } | undefined)?.type
+      securityEvent(
+        'private',
+        event === 'team' && action && ['create', 'role', 'revoke'].includes(action)
+          ? 'team-' + action
+          : event,
+        reply.statusCode
+      )
+    }
+  })
   const external = oauth()
   const model = modelConfig()
   const routeToken = process.env.OB_GRAPHHOPPER_KEY?.trim(),
@@ -75,7 +101,7 @@ export async function createServer(
     let timer: ReturnType<typeof setInterval>
     app.addHook('onReady', async () => {
       timer = setInterval(() => {
-        void integration.inbox().catch(() => app.log.warn('IMAP-Abruf fehlgeschlagen'))
+        void integration.inbox().catch(() => securityEvent('private', 'imap-failed', 500))
       }, integration.minutes * 60000)
       timer.unref()
     })
@@ -284,6 +310,20 @@ export async function createServer(
         if (!s?.stationery || JSON.stringify(s.stationery.address) !== JSON.stringify(r.from))
           return reply.code(409).send({ error: 'Startadresse im Briefpapier prüfen.' })
         try {
+          const known = [
+            ...s.contacts.filter((c) => !c.archived).map((c) => c.address),
+            ...s.quotes.map((q) => q.address),
+          ]
+          if (
+            !known.some(
+              (d) => d && d.street === r.to.street && d.zip === r.to.zip && d.city === r.to.city
+            )
+          )
+            return reply.code(409).send({ error: 'Ziel zuerst als Kontakt oder Angebot speichern.' })
+          const calls = allowance.get(actor.tenant) ?? 0
+          if (calls >= 20)
+            return reply.code(429).send({ error: 'Routenlimit erreicht. Bitte kurz warten.' })
+          allowance.set(actor.tenant, calls + 1)
           return await drivingRoute(routeToken, r.from, r.to)
         } catch {
           return reply.code(502).send({
@@ -361,7 +401,11 @@ export async function createServer(
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
     })
-    const server = tools(db, { ...actor, name: 'MCP · ' + actor.name })
+    const server = tools(db, {
+      ...actor,
+      role: actor.role === 'read' ? 'read' : 'draft',
+      name: 'MCP · ' + actor.name,
+    })
     await server.connect(transport)
     reply.hijack()
     reply.raw.on('close', () => {

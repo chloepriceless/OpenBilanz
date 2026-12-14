@@ -109,12 +109,12 @@ export function Quotes({
           <QuoteProgress q={q} s={s} approve={approve} save={save} />
           <LineSummary lines={q.lines} />
           <div className="tools">
-            {q.paper || s.stationery ? (
+            {q.paper ? (
               <Button onClick={() => pdf(q)}>Angebots-PDF laden</Button>
             ) : (
               <small>Für den PDF-Download Briefpapier einrichten.</small>
             )}
-            {approve && (q.paper || s.stationery) && (
+            {approve && q.paper && (
               <MailDraft
                 title={'Angebot ' + q.number}
                 company={s.company}

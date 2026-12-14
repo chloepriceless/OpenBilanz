@@ -36,7 +36,7 @@ export function quotePDF(
   s: import('../core/schema.ts').State,
   fonts?: Uint8Array[]
 ) {
-  const stationery = q.paper ?? s.stationery
+  const stationery = q.paper
   check(stationery, 'Bitte zuerst das Briefpapier einrichten.')
   const i: Invoice = {
     id: q.id,

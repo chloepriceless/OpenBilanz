@@ -1,3 +1,4 @@
+import { accountNumber } from '../../packages/invoices/giro.ts'
 import { unitEUR, lineLabel } from '../../packages/invoices/ledger.ts'
 import { useState } from 'react'
 import { Button, download } from '../../packages/ui/index.tsx'
@@ -10,7 +11,7 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
   const contact = s.contacts.find((c) => c.id === i.contactId)
   const address = letter?.address ?? contact?.address
   const defaults: Record<string, string | number | undefined> = {
-    number: i.number,
+    number: letter?.number ?? i.number,
     date: letter?.date ?? i.slot?.date ?? today(),
     service: letter?.service ?? i.slot?.date,
     street: paper?.address.street,
@@ -43,8 +44,14 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
           e.preventDefault()
           try {
             const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>
+            if (letter)
+              for (const [k, v] of Object.entries(defaults))
+                if (v !== undefined && k !== 'clientEmail') f[k] = String(v)
+            const small = letter ? !!letter.small : !!s.business?.small
+            const iban = accountNumber(f.iban)
+            check(iban, 'IBAN prüfen.')
             const own = {
-              name: s.company,
+              name: letter?.company ?? s.company,
               strasse: f.street,
               plz: f.zip,
               ort: f.city,
@@ -53,7 +60,7 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
               email: f.email,
               telefon: f.phone,
               ansprechpartner: f.name,
-              bank: { iban: f.iban },
+              bank: { iban },
             }
             const inv = {
               nummer: f.number,
@@ -63,7 +70,7 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
               faelligkeit: i.due,
               leitwegId: f.ref,
               kundeSnapshot: {
-                name: i.customer,
+                name: letter?.recipient ?? i.customer,
                 strasse: f.clientStreet,
                 plz: f.clientZip,
                 ort: f.clientCity,
@@ -85,8 +92,12 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
                   ustSatz: Number(f.rate),
                 },
               ],
-              besonderheit: 'NORMAL',
+              besonderheit: small ? 'KLEINUNTERNEHMER_19' : 'NORMAL',
             }
+            check(
+              !small || inv.positionen.every((l) => l.ustSatz === 0),
+              'Kleinunternehmer · Steuersatz prüfen.'
+            )
             const validation = legacy.ubl.pruefe(inv, own)
             check(validation.ok, validation.fehler.join(' · '))
             check(
@@ -139,7 +150,10 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
                   }
                   min={key === 'rate' ? 0 : undefined}
                   max={key === 'rate' ? 100 : undefined}
-                  readOnly={key === 'number' && !!i.number}
+                  readOnly={
+                    (key === 'number' && !!i.number) ||
+                    (!!letter && defaults[key] !== undefined && key !== 'clientEmail')
+                  }
                   defaultValue={defaults[key] ?? ''}
                 />
               </label>

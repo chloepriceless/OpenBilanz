@@ -8,6 +8,7 @@ export type Account = {
   uid: string
   owner: boolean
   credentials: Credential[]
+  verifier?: string
   proof: string
   invite?: { digest: string; expires: number; extra?: boolean }
 }
@@ -79,6 +80,38 @@ export class Storage {
     cipher.setAAD(Buffer.from(context))
     cipher.setAuthTag(body.slice(-16))
     return JSON.parse(Buffer.concat([cipher.update(body.slice(12, -16)), cipher.final()]).toString())
+  }
+  verify() {
+    if (
+      this.db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' ||
+      this.db.prepare('PRAGMA foreign_key_check').get()
+    )
+      throw Error('Datenbankprüfung fehlgeschlagen.')
+    for (const domain of this.domains()) {
+      const org = this.get(domain)!
+      let count = 0
+      for (const h of org.files) {
+        let expected = h.digest
+        for (let i = h.seq; i > Math.max(0, h.seq - 20); i--) {
+          const f = this.read(domain, h.box, i)
+          if (
+            !f ||
+            f.box !== h.box ||
+            f.seq !== i ||
+            hash(f.data) !== expected ||
+            (i === h.seq && (f.prior !== h.prior || f.generation !== h.generation)) ||
+            (i === 1 && f.prior !== '')
+          )
+            throw Error('Versionskette unvollständig.')
+          expected = f.prior
+          count++
+        }
+      }
+      if (
+        this.db.prepare('SELECT count(*) AS n FROM snapshots WHERE domain=?').get(domain)?.n !== count
+      )
+        throw Error('Versionsanzahl weicht ab.')
+    }
   }
   domains() {
     return this.db

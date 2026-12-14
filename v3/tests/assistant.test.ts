@@ -1,3 +1,4 @@
+import { receiptBytes } from './receipt.ts'
 import { it, expect, vi } from 'vitest'
 import Fastify from 'fastify'
 import { answer, classify, questions } from '../packages/reporting/assistant.ts'
@@ -151,11 +152,16 @@ it('speichert mehrere Belege gemeinsam und trennt Entwurf, Zuordnung und offene 
   const a = {
     name: 'Rechnung.pdf',
     mime: 'application/pdf' as const,
-    hash: 'a'.repeat(64),
-    base64: 'YQ==',
+    ...receiptBytes('a'),
     text: 'Hafenwerk Rechnung 03.02.2024\nGesamt 23,00 EUR',
   }
-  const b = { ...a, name: 'Bild.png', mime: 'image/png' as const, text: 'Garten', hash: 'b'.repeat(64) }
+  const b = {
+    ...a,
+    name: 'Bild.png',
+    mime: 'image/png' as const,
+    text: 'Garten',
+    ...receiptBytes(Buffer.from('89504e470d0a1a0a000102', 'hex')),
+  }
   expect(() => apply(s, { type: 'documents', payload: [a, a] })).toThrow('existiert')
   expect(s.documents).toHaveLength(0)
   expect(() => change(s, { type: 'documents', payload: [a, b] }, draft)).toThrow('Berechtigung')

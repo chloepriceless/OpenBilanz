@@ -1,3 +1,5 @@
+import { auditSelection } from '../packages/reporting/audit-selection.ts'
+import { receiptBytes } from './receipt.ts'
 import { it, expect } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type Action, type State } from '../packages/core/schema.ts'
@@ -11,8 +13,7 @@ const author = { ...owner, role: 'draft' } as const
 const apply = (s: State, action: Action) => schema.parse(change(s, action, owner))
 const doc = {
   id: 'd',
-  hash: 'a'.repeat(64),
-  base64: 'YQ==',
+  ...receiptBytes('a'),
   name: 'Hosting.pdf',
   mime: 'application/pdf' as const,
   text: 'Rechnungs-Nr. DE-2026/42\nRechnungsdatum 28.02.2026\nGesamtbetrag 49,90 EUR',
@@ -73,10 +74,11 @@ it('verknüpft Bank und Beleg erst nach Freigabe und gibt sie bei Ablehnung wied
     debit: '6805',
     credit: '1800',
   })
+  expect(done.log.at(-1)?.links).toEqual([{ entry: id, document: doc.id, hash: doc.hash }])
   expect(done.bank[0].entry).toBe(id)
   expect(review(done).bank).toEqual([])
   expect(monthReview(done, 3).tasks).toEqual([])
-  done.documents.push({ ...doc, id: 'copy', hash: 'c'.repeat(64) })
+  done.documents.push({ ...doc, id: 'copy', ...receiptBytes('c') })
   done.bank.push({ ...row, id: 'another', date: '2026-03-04' })
   expect(review(done).bank[0].receipt).toBeUndefined()
   expect(monthReview(done, 3).tasks[0]).toMatchObject({ page: 'Bank', count: 1 })
@@ -112,7 +114,7 @@ function entryWithoutId() {
 it('blockiert schwache, mehrdeutige und veraltete Treffer auch über Monatsgrenzen', () => {
   for (const mutate of [
     (s: State) => s.bank.push({ ...row, id: 'second', date: '2026-02-28' }),
-    (s: State) => s.documents.push({ ...doc, id: 'three', hash: 'b'.repeat(64) }),
+    (s: State) => s.documents.push({ ...doc, id: 'three', ...receiptBytes('b') }),
     (s: State) => s.closed.push(3),
     (s: State) => s.entries.push({ ...entry }),
     (s: State) => s.entries.push({ ...entry, date: row.date }),
@@ -148,7 +150,7 @@ it('ergänzt ausschließlich eindeutige Nachweise mit Freigabe und lässt Buchun
   expect(next.seals).toEqual(sealed.seals)
   expect(next.entries).toEqual([{ ...sealed.entries[0], document: 'd' }])
   expect(() => apply(next, link)).toThrow()
-  s.documents.push({ ...doc, id: 'copy', hash: 'b'.repeat(64) })
+  s.documents.push({ ...doc, id: 'copy', ...receiptBytes('b') })
   expect(review(s).proofs).toEqual([])
   expect(() => apply(s, link)).toThrow()
 })
@@ -167,4 +169,19 @@ it('Monatsanalyse priorisiert Blockaden, erkennt Dubletten und stimmt mit Assist
   expect(JSON.stringify(report.facts)).not.toContain('Speicher')
   expect(closingReport(s, 3).review).toEqual(report)
   expect(monthReview(apply(s, prepare), 3).tasks[0].page).toBe('Posteingang')
+})
+
+it('prüft Dateityp und Prüfsumme getrennt und stellt eine Sperre nicht als Siegel dar', () => {
+  const s = start()
+  s.documents[0].hash = '0'.repeat(64)
+  expect(schema.safeParse(s).success).toBe(false)
+  Object.assign(s.documents[0], receiptBytes(Buffer.from('falscher Inhalt')))
+  expect(schema.safeParse(s).success).toBe(false)
+  s.documents = []
+  s.entries = [{ ...entry, locked: true, legacy: true }]
+  expect(auditSelection(s)).toMatchObject({
+    lockedOnly: 1,
+    unlocked: 1,
+    rows: [{ origin: 'V2', sealed: false }],
+  })
 })
