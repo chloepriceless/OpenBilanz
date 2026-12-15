@@ -24,7 +24,13 @@
 
 **Anbieter.** Melde dich auf der Verwaltungssubdomain mit dem einmaligen Einrichtungscode an und registriere einen Passkey. Hinterlege einen zweiten unabhängigen Passkey unter **Passkeys und Geräte**. In der Anbieteransicht kannst du Organisationen anlegen, Monatspreise und Zahlungsstände manuell pflegen, pausieren und reaktivieren. Löschen erfordert eine Pause und die Bestätigung der Subdomain. Die Ansicht zeigt Vertragsdaten, Speicherverbrauch und technische Kennungen. Es gibt keine Funktionen zur automatischen Abbuchung oder zum Anmelden als Kunde.
 
-**Kunden.** Im Pilotbetrieb [registrieren sich Interessenten selbst](https://anmelden.kunden.openbilanz.de/). Bei der [Selbstregistrierung](#selbstregistrierung-im-pilotbetrieb) erhalten sie sofort ihre Subdomain und ihren Einmalcode. Nur bei manueller Anlage übermittelst du die Adresse und den 24 Stunden gültigen Einmalcode selbst. Erst bei der Kundeneinrichtung erzeugt deren Gerät den zufälligen Wiederherstellungsschlüssel. Der Kunde bestätigt, dass er diesen unabhängig aufbewahrt hat, und registriert einen Passkey. Auf Geräten mit WebAuthn PRF lässt sich der Schlüssel optional lokal verschlüsselt merken. Andernfalls muss er nach der Anmeldung eingegeben werden.
+**Kunden.** Im Pilotbetrieb [registrieren sich Interessenten selbst](https://anmelden.kunden.openbilanz.de/). Bei der [Selbstregistrierung](#selbstregistrierung-im-pilotbetrieb) erhalten sie sofort ihre Subdomain und ihren Einmalcode. Nur bei manueller Anlage übermittelst du die Adresse und den 24 Stunden gültigen Einmalcode selbst. Erst bei der Kundeneinrichtung erzeugt deren Gerät den zufälligen Wiederherstellungsschlüssel. Der Kunde bestätigt, dass er diesen unabhängig aufbewahrt hat, und registriert einen Passkey. Über **Einmalcode verwenden** beginnt ausschließlich die Einrichtung.
+
+**Vom Mac aufs Handy.** Öffne auf dem bereits entsperrten Gerät **Firmen und Konto → Meine Firmen → Passkeys und Geräte → Für weitere Geräte freigeben**. Öffne anschließend auf dem Handy dieselbe Kundenadresse und wähle unter **Mit Passkey anmelden** denselben persönlichen Passkey. Der Netzwerkzugang muss auch dort erlaubt sein. Auf beiden Geräten muss der Passwortmanager für diesen Passkey die WebAuthn-Erweiterung PRF bereitstellen. Falls die Funktion fehlt, verwende den 43 Zeichen langen Wiederherstellungsschlüssel. Auch automatisches Ausfüllen aus einem Passwortmanager ist möglich.
+
+**Schlüsselkopien.** Bei der Einrichtung kannst du die lokale Kopie und die Freigabe für weitere Geräte einzeln auswählen. Für die Freigabe verschlüsselt der Browser den Schlüssel mit einem vom Passkey abgeleiteten Schlüssel. Der Dienst speichert die verschlüsselte Kopie beim jeweiligen Passkey. Abrufen kann sie die zugehörige Websitzung. Entferne sie bei Bedarf unter **Passkeys und Geräte**. Lokale Kopien, bestehende Sitzungen und ältere Sicherungen bleiben davon unberührt. Beende bei Geräteverlust die Sitzungen und entferne den betroffenen Passkey von einem anderen registrierten Passkey aus. Bewahre deinen Wiederherstellungsschlüssel unabhängig auf.
+
+**Direkt starten.** Nach der Anmeldung öffnet sich das einzige oder zuletzt verwendete freigegebene Firmenjahr. Im Browser wird dafür pro Konto eine technische Kennung gespeichert. Wenn die Auswahl fehlt oder der Zugriff entzogen wurde, erscheint die Firmenübersicht. Über den Firmennamen kommst du zurück. Unter **Meine Firmen** lässt sich der Direktstart für diesen Browser abstellen.
 
 **Team einrichten.** Das erste Konto ist das Inhaberkonto. Nur dieses Konto kann unter **Meine Firmen → Team** Personen einladen, sperren, entfernen oder ihren Zugang erneuern. Übermittle den Einmalcode und den persönlichen Schlüssel über getrennte, geprüfte Kanäle. Für Teamkonten benötigt der Anbieter weder Namen noch E-Mail-Adressen. Die Zuordnung der Kontokürzel verwaltet der Kunde.
 
@@ -153,7 +159,7 @@ Für Teammitglieder signiert das Inhaberkonto eine Schreibfreigabe für Kundendo
 
 Bei OpenBilanz ist der Zugang zum kostenlosen Pilotbetrieb direkt möglich. Die Registrierung legt eine neue, getrennte Organisation mit einem Monatspreis von 0 Euro an. Es erfolgt keine Identitätsprüfung und keine automatische Abbuchung.
 
-1. Auf der [Website](https://openbilanz.de/) **Registrieren** wählen. Optional einen Namen oder Firmennamen mit maximal 100 Zeichen angeben. **Jetzt registrieren** zeigt die zufällige Kundenadresse und den 24 Stunden gültigen Einmalcode an. Beides getrennt sichern. Es kommt keine E-Mail.
+1. Auf der [Website](https://openbilanz.de/) **Registrieren** wählen. Optional einen Namen oder Firmennamen mit maximal 100 Zeichen angeben. **Jetzt registrieren** zeigt die zufällige Kundenadresse und den 24 Stunden gültigen Einmalcode an. Beides getrennt sichern. Bei aktiviertem E-Mail-Versand kannst du dir die persönliche Anmeldeseite zusenden lassen. Der Einmalcode bleibt im Browser.
 2. Die Kundenadresse über denselben Internetanschluss öffnen, den Code eingeben, den Wiederherstellungsschlüssel sichern und den Passkey einrichten. Die bei der Registrierung verwendete IP wird als erste Zugangsregel gespeichert. Die Einrichtung der neuen Adresse kann einige Minuten dauern.
 3. Im Anbieterportal **Kunden aktualisieren** wählen. Sieben Tage lang erscheint der freiwillig angegebene Name bei der Kundenadresse. Er dient zur Suche und ist kein Identitätsnachweis. Die Registrierungsdaten werden verschlüsselt gespeichert und nach sieben Tagen entfernt. Sicherungen können alte Stände enthalten. Der Zugang und die eingestellten Netzwerkregeln bleiben bestehen.
 4. Wer bereits einen Abholcode hat, kann unter **Du hast schon einen Abholcode?** den Zugang am ursprünglichen Anschluss direkt abholen. Die ursprüngliche Frist von sieben Tagen gilt weiter. Der Code funktioniert einmal. Die Namen früherer Anfragen werden bei Abholung entfernt.
@@ -198,6 +204,18 @@ Der Anbieter sieht Tarif, gewünschte Benutzerzahl und bei Professional die Firm
 
 Der Befehl `monthly` erzeugt pro aktivem, registriertem Kunden mit offenem Zeitraum und positivem Monatspreis höchstens einen Entwurf je UTC-Kalendermonat. Der Timer prüft täglich. **Monatsabrechnung → Abrechnung als CSV** liefert die Entwürfe in Cent. Preise, Teilmonate, Änderungen und Zahlungen vor der Rechnung prüfen. Die Monatsentwürfe lösen keine Zahlung aus. Vor dem endgültigen Löschen eines Kunden seine Abrechnung sichern.
 
+
+## Anmeldelink und Rechnungen per E-Mail
+
+Der optionale Versand über SMTP2GO ist ohne Konfigurationsdatei ausgeschaltet. Die Anmeldung funktioniert unabhängig davon.
+
+1. [Absenderdomain bei SMTP2GO bestätigen](https://support.smtp2go.com/hc/en-gb/articles/9150216032537-Verified-Senders-Sender-Domain-vs-Single-Sender-Emails) und einen eigenen SMTP-Benutzer für OpenBilanz anlegen.
+2. Außerhalb des Repositorys im geschützten Schlüsselverzeichnis eine Datei `smtp2go.json` mit den Zeichenketten `from` (Absenderadresse), `user` und `password` einrichten. Nur der Dienstbenutzer darf sie lesen, auf hosting2 UID 1000 und Modus 0400. Das Verzeichnis im Portalcontainer schreibgeschützt als `/keys` einbinden. Der Dateipfad lässt sich über `OB_SMTP2GO_FILE` ändern.
+3. Den Portaldienst neu starten. Die Verbindung zu `mail.smtp2go.com` verwendet Port 465 mit direktem TLS. Vor Freigabe den Versand an eine eigene Testadresse prüfen. Eine fehlerhafte Datei deaktiviert das Modul. Bei Zustellfehlern versucht der Dienst den Versand bis zu viermal.
+
+Bei der Direktregistrierung ist die Adresse freiwillig. Bestehende Inhaber finden die Einstellung unter **Abrechnung → E-Mail und Benachrichtigungen** oder **Meine Firmen → E-Mail und Anmeldelink**. Die erste Nachricht enthält die Anmeldeseite und einen achtstelligen Bestätigungscode für die E-Mail-Adresse. Er gilt 20 Minuten bei höchstens fünf Versuchen. Unbestätigte Adressen werden nach rund einem Tag entfernt. Der Dienst kann die betrieblich verschlüsselte E-Mail-Adresse für den Versand lesen. SMTP2GO verarbeitet die Empfängeradresse, den Anmeldelink und den Nachrichtentext.
+
+Nach Bestätigung und Einwilligung führt ein Link bei einer neu als bezahlt erkannten eigenen Stripe-Testrechnung zu `/#abrechnung` auf der Kundenadresse. Die Nachricht enthält keine PDF, Zahlungsbeträge, Passkey-Einmalcodes oder Tresorschlüssel. Unter **Abrechnung** lassen sich die Hinweise abbestellen und die Adresse löschen. Ältere Sicherungen können frühere Einstellungen enthalten.
 
 ## Stripe-Testbetrieb
 
@@ -248,6 +266,12 @@ Der Test verwendet [Stripe Checkout mit Managed Payments](https://docs.stripe.co
    ```
 
 5. Nur ausdrücklich freigegebene Hosts unter `tenants` eintragen. Wildcards sind unzulässig. Vor dem Neustart Datei und Rechte prüfen. Ungültige Konfigurationen verhindern den Start. Ohne Datei bleibt die Anbindung aus. Vor der Abschaltung laufende Testabos und Webhook im Stripe-Dashboard deaktivieren.
+
+### Rechnungen im Inhaberkonto
+
+Im Browser zeigt **Abrechnung** den Hostingvertrag und getrennt davon bis zu 100 Rechnungen des aktuellen Testabos. Die PDF öffnet sich bei Stripe. Wer noch keine Firma angelegt hat, findet die Belege unter **Meine Firmen → Hosting und Tarif**.
+
+Eine einzelne bereits bezahlte Testrechnung aus dem Portal lässt sich nach Freigabe durch den Rechnungsempfänger in der geschützten Konfiguration unter `sharedInvoices` zuordnen. Jeder Eintrag enthält `domain` (freigeschaltete Kundenadresse), `invoice` (Rechnungs-ID) und `subscription` (zugehörige Abo-ID). Vorher Rechnungsdaten, Abo und Empfänger prüfen. Die Freigabe überträgt keinen Vertrag. Zum Widerruf Eintrag entfernen und Dienst neu starten. Bereits geöffnete Stripe-Links und heruntergeladene PDFs bleiben außerhalb von OpenBilanz.
 
 ### Zahlungsnachweis und Grenzen
 

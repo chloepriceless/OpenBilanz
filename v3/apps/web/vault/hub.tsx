@@ -8,6 +8,8 @@ import { occupiedSeats } from '../../../packages/vault/tariff.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
 import { pendingShares, teamGrants, RetryLater, type Vault, type Login, type Opened } from './client.ts'
 import { Proposals } from './proposals.tsx'
+import Billing from './billing.tsx'
+import { OwnerMail } from './owner-mail.tsx'
 import { Subscription } from './subscription.tsx'
 import { OwnDomain } from './own-domain.tsx'
 import { Networks } from './networks.tsx'
@@ -18,11 +20,13 @@ import { SupportReport } from '../support.tsx'
 type FileInfo = { p: Pointer; name: string }
 export function Hub({
   vault,
+  direct,
   login,
   open,
   lock,
 }: {
   vault: Vault
+  direct: boolean
   login: Login
   open: (x?: Opened) => void
   lock: () => void
@@ -51,8 +55,40 @@ export function Hub({
     confirm('')
   }
   const [blocked, block] = useState<Pointer[]>([])
-  async function reload() {
+  const startKey = 'ob-vault-start:' + org + ':' + uid
+  const [entering, waiting] = useState(direct)
+  const [receipt, showReceipt] = useState(
+    () => !!(direct && owner && !local && login.device && location.hash === '#abrechnung')
+  )
+  useEffect(() => {
+    if (receipt && !entering && location.hash === '#abrechnung')
+      history.replaceState(null, '', location.pathname + location.search)
+  }, [receipt, entering])
+  const [automatic, prefer] = useState(() => localStorage.getItem(startKey) !== 'choose')
+  async function enter(file: Pointer) {
+    const workspace = await vault.open(file, () => open(), lock)
+    if (automatic) localStorage.setItem(startKey, file.box)
+    open(workspace)
+  }
+  async function reload(onLogin = false) {
     const state = await vault.list()
+    let failed = false
+    if (onLogin && automatic) {
+      const last = localStorage.getItem(startKey)
+      const target = last
+        ? state.files.find((p) => p.box === last)
+        : state.files.length === 1
+          ? state.files[0]
+          : undefined
+      if (target) {
+        try {
+          await enter(target)
+          return
+        } catch {
+          failed = true
+        }
+      }
+    }
     const files: FileInfo[] = []
     const failures: Pointer[] = []
     for (const p of state.files) {
@@ -73,9 +109,11 @@ export function Hub({
     display(files)
     show(state)
     edit()
+    if (failed)
+      throw Error('Das Firmenjahr konnte nicht automatisch geöffnet werden. Bitte prüfe den Stand.')
   }
   useEffect(() => {
-    run(reload)
+    run(() => reload(direct)).finally(() => waiting(false))
   }, [])
   async function add(s: State) {
     await vault.commit(s)
@@ -134,6 +172,17 @@ export function Hub({
   const seats = index?.soloSeats
   const full = seats !== undefined && occupied >= seats
   const p = focus?.p
+  if (entering) return <p role="status">Arbeitsbereich wird geöffnet …</p>
+  if (receipt)
+    return (
+      <>
+        <div className="vk-title">
+          <h1>Abrechnung</h1>
+          <Button onClick={() => showReceipt(false)}>Meine Firmen</Button>
+        </div>
+        <Billing call={call} />
+      </>
+    )
   return (
     <>
       <div className="vk-title">
@@ -154,6 +203,21 @@ export function Hub({
         <div>
           <section>
             <h2>Arbeitsbereiche</h2>
+            {!!index?.files.length && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={automatic}
+                  onChange={(event) => {
+                    const enabled = event.target.checked
+                    if (enabled) localStorage.removeItem(startKey)
+                    else localStorage.setItem(startKey, 'choose')
+                    prefer(enabled)
+                  }}
+                />
+                Zuletzt geöffnetes Firmenjahr auf diesem Gerät direkt starten
+              </label>
+            )}
             {busy && <p role="status">Arbeitsstände werden geprüft …</p>}
             {index && rows.length === 0 && (
               <p>
@@ -203,11 +267,7 @@ export function Hub({
             ))}
             {rows.map((row) => (
               <div className="vk-file" key={row.p.box}>
-                <button
-                  disabled={busy}
-                  className="vk-company"
-                  onClick={() => run(async () => open(await vault.open(row.p, () => open(), lock)))}
-                >
+                <button disabled={busy} className="vk-company" onClick={() => run(() => enter(row.p))}>
                   <b>{row.name}</b>
                   <small>
                     Stand {row.p.seq} ·{' '}
@@ -346,12 +406,16 @@ export function Hub({
             <>
               <Networks call={call} />
               <Subscription call={call} />
+              <details>
+                <summary>E-Mail und Anmeldelink</summary>
+                <OwnerMail call={call} />
+              </details>
             </>
           )}
           {owner && !local && login.device && location.protocol === 'https:' && (
             <OwnDomain org={org} call={call} />
           )}
-          {!local && <Devices login={login} lock={lock} />}
+          {!local && <Devices login={login} lock={lock} secret={key} />}
           {!local && owner && index ? (
             <Reports admin={false} org={org} call={call} tickets={index.tickets} reload={reload} />
           ) : (

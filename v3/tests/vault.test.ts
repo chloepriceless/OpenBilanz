@@ -1,5 +1,5 @@
 import { securityEvent } from '../apps/security-log.ts'
-import { message, policyText, registration } from '../packages/vault/types.ts'
+import { message, policyText, registration, passkeyWrapText } from '../packages/vault/types.ts'
 import { hash } from '../apps/hosting/storage.ts'
 import { signed } from '../apps/hosting/access.ts'
 import { signer } from '../packages/vault/crypto.ts'
@@ -297,4 +297,45 @@ it('schreibt keine Klartextkennungen, Schlüssel oder Belegnamen ins Sicherheits
   } finally {
     log.mockRestore()
   }
+})
+it('limits encrypted passkey copies to the signed browser session and credential', async () => {
+  const db = storage()
+  const org = organization(owner.org, plan).org
+  const user = org.users[0]
+  const access = new Access(db, admin)
+  const sk = await signer(owner.key, owner.org, user.uid)
+  user.verifier = sk.verifier
+  user.credentials = ['phone', 'other'].map((id) => ({
+    id,
+    key: randomKey(),
+    counter: 0,
+    created: Date.now(),
+  }))
+  db.save(org)
+  const session = (device: string, desktop = false) => access['session'](org, user, device, desktop)
+  const { token } = session('phone')
+  const context = ['passkey-sync-v1', org.domain, user.uid, 'phone']
+  const prf = randomKey()
+  const wrap = await seal(prf, context, owner.key)
+  const sig = await sk.sign(passkeyWrapText(org.domain, user.uid, 'phone', token, wrap))
+  expect(() => access.passkeyWrap(org, token, { wrap: null, sig })).toThrow()
+  expect(() => access.passkeyWrap(org, session('phone').token, { wrap, sig })).toThrow()
+  expect(() => access.passkeyWrap(org, session('other').token, { wrap, sig })).toThrow()
+  access.passkeyWrap(org, token, { wrap, sig })
+  expect(session('other').passkeyWrap).toBeUndefined()
+  expect(session('phone', true).passkeyWrap).toBeUndefined()
+  expect(session('phone').passkeyWrap).toBe(wrap)
+  expect(JSON.stringify(db.get(org.domain))).not.toContain(owner.key)
+  expect(JSON.stringify(db.get(org.domain))).not.toContain(prf)
+  await expect(unseal(prf, [...context.slice(0, -1), 'other'], wrap)).rejects.toThrow()
+  await expect(unseal(randomKey(), context, wrap)).rejects.toThrow()
+  const desktop = session('phone', true)
+  const remove = async (id: string) => ({
+    wrap: null,
+    sig: await sk.sign(passkeyWrapText(org.domain, user.uid, 'phone', id, null)),
+  })
+  const request = await remove(desktop.token)
+  expect(() => access.passkeyWrap(org, desktop.token, request)).toThrow()
+  access.passkeyWrap(org, token, await remove(token))
+  expect(session('phone').passkeyWrap).toBeUndefined()
 })

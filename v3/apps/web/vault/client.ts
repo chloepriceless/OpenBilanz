@@ -24,6 +24,7 @@ import {
   type Principal,
 } from '../../../packages/vault/crypto.ts'
 import {
+  passkeyWrapText,
   authorizationText,
   registration,
   message,
@@ -54,6 +55,12 @@ export function endpoint(origin: string, token?: string): Call {
       body: JSON.stringify({ op, args }),
       signal: AbortSignal.timeout(30000),
     })
+    if (result.status === 429 && op === 'ownerMail')
+      throw Error('Bitte warte mindestens eine Minute vor dem nächsten Versand.')
+    if (result.status === 409 && op === 'ownerMail')
+      throw Error('Bitte fordere einen neuen Bestätigungscode an.')
+    if (result.status === 502 && op === 'stripeInvoices')
+      throw Error('Rechnungen konnten nicht abgerufen werden. Bitte später erneut versuchen.')
     if (result.status === 502 && op.startsWith('stripe'))
       throw Error('Stripe-Test fehlgeschlagen. Testpreise, Schlüssel und Managed Payments prüfen.')
     if (result.status === 409 && op.startsWith('stripe'))
@@ -123,7 +130,8 @@ async function authenticate(reg?: Flow) {
   // Never serialize the PRF output, including on browsers with credential.toJSON().
   const out = (result.clientExtensionResults as { prf?: { results?: { first?: ArrayBuffer } } }).prf
     ?.results?.first
-  const prf = out && encode(new Uint8Array(out))
+  const prf =
+    out instanceof ArrayBuffer && out.byteLength === 32 ? encode(new Uint8Array(out)) : undefined
   const response = {
     type: result.type,
     id: result.id,
@@ -148,6 +156,63 @@ export async function signIn(reg?: Flow, key?: string): Promise<Login> {
   })
   return { org, session, call: endpoint(location.origin, session.token), device: response.id, prf }
 }
+// Normalize copy/paste artifacts only at the human input boundary. Never relax wire decoding.
+export function pastedKey(input: string) {
+  return input.replace(/[\s\u200b-\u200f\u00ad\u2060]/g, '').replace(/[\u2010-\u2015\u2212]/g, '-')
+}
+export function recoveryKey(input: string) {
+  const key = pastedKey(input)
+  if (key.length !== 43)
+    throw Error('Der Wiederherstellungsschlüssel hat 43 Zeichen. Bitte vollständig einfügen.')
+  try {
+    decode(key)
+  } catch {
+    throw Error(
+      'Schlüssel prüfen. Kopiere alle 43 Zeichen aus deiner Sicherung, ohne Anführungszeichen.'
+    )
+  }
+  return key
+}
+const syncContext = (login: Login) => ['passkey-sync-v1', login.org, login.session.uid, login.device!]
+export async function localSlot(login: Login) {
+  return (
+    'ob-vault-key-' +
+    (await digest(JSON.stringify(['unlock', login.org, login.session.uid, login.device ?? ''])))
+  )
+}
+export async function syncPasskey(login: Login, key: string, enabled: boolean) {
+  const { org, session, device, prf } = login
+  if (!device || session.provider || (enabled && !prf))
+    throw Error('Passkey unterstützt dieses Gerät nicht.')
+  const sk = await signer(key, org, session.uid)
+  const wrap = enabled ? await seal(prf!, syncContext(login), key) : null
+  const sig = await sk.sign(passkeyWrapText(org, session.uid, device, session.token, wrap))
+  await login.call('passkeyWrap', { wrap, sig })
+  session.passkeyWrap = wrap ?? undefined
+}
+async function rememberedKey(login: Login) {
+  const { prf, org, session, device } = login
+  if (!prf || !device) return ''
+  const local = localStorage.getItem(await localSlot(login))
+  if (local) {
+    try {
+      return recoveryKey(await unseal(prf, ['unlock', org, session.uid, device], local))
+    } catch {
+      /* A damaged local copy must not prevent use of a synchronized passkey. */
+    }
+  }
+  if (session.passkeyWrap) {
+    try {
+      return recoveryKey(await unseal(prf, syncContext(login), session.passkeyWrap))
+    } catch {
+      throw Error(
+        'Dieser Passkey konnte den Tresor nicht öffnen. Bitte den Wiederherstellungsschlüssel verwenden.'
+      )
+    }
+  }
+  if (local) throw Error('Lokale Kopie unlesbar. Bitte den Wiederherstellungsschlüssel eingeben.')
+  return ''
+}
 export async function unlock(login: Login, manual: string, remember: boolean): Promise<Principal> {
   const {
     org,
@@ -156,9 +221,7 @@ export async function unlock(login: Login, manual: string, remember: boolean): P
     device,
   } = login
   const context = ['unlock', org, uid, device ?? '']
-  const slot = 'ob-vault-key-' + (await digest(JSON.stringify(context)))
-  const wrapped = localStorage.getItem(slot)
-  const key = manual || (wrapped && prf ? await unseal(prf, context, wrapped) : '')
+  const key = manual ? recoveryKey(manual) : await rememberedKey(login)
   const { token, verifier } = login.session
   const sk = token && key ? await signer(key, org, uid) : undefined
   const old = key && !verifier ? await proof(key, org) : ''
@@ -177,11 +240,11 @@ export async function unlock(login: Login, manual: string, remember: boolean): P
       sig: await sk.sign(value),
     })
   }
-  if (prf && remember) localStorage.setItem(slot, await seal(prf, context, key))
-  else if (prf && !remember) localStorage.removeItem(slot)
+  if (prf && remember) localStorage.setItem(await localSlot(login), await seal(prf, context, key))
   return { org, uid, owner, key, author: owner ? sk?.verifier : login.session.author }
 }
 export type Opened = {
+  billing?: Call
   intake?: Intake
   sequence: () => number
   initial: State
@@ -497,6 +560,10 @@ export class Vault {
       lock,
       local: this.local,
       canRollover: owner,
+      billing:
+        owner && !this.local && typeof location !== 'undefined' && location.protocol !== 'obdesktop:'
+          ? this.call
+          : undefined,
       intake: !this.local && owner ? intake(this.principal, p.box, this.call) : undefined,
       sequence: () => head.seq,
       load: async () => {

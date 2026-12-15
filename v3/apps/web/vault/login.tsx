@@ -2,7 +2,18 @@ import { useEffect, useState } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
 import { digest, randomKey } from '../../../packages/vault/crypto.ts'
 import type { Identity } from '../../../packages/vault/types.ts'
-import { begin, endpoint, signIn, unlock, Vault, type Login } from './client.ts'
+import {
+  localSlot,
+  pastedKey,
+  recoveryKey,
+  syncPasskey,
+  begin,
+  endpoint,
+  signIn,
+  unlock,
+  Vault,
+  type Login,
+} from './client.ts'
 import { localLogin, localExists } from './local.ts'
 import { useTask } from './common.tsx'
 export type Ready = { login: Login; vault?: Vault }
@@ -10,6 +21,8 @@ export const desktop = location.protocol === 'obdesktop:'
 export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; localOnly: boolean }) {
   const [local, choose] = useState(localOnly || desktop)
   const [exists, known] = useState<boolean>()
+  const [enrolling, enroll] = useState(false)
+  const [sync, share] = useState(false)
   const [code, input] = useState('')
   const [flow, start] = useState<Awaited<ReturnType<typeof begin>>>()
   const [key, set] = useState('')
@@ -80,7 +93,7 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
   async function finish() {
     if (fresh && (!approved || repeated !== seed)) throw Error('Gesicherten Schlüssel bestätigen.')
     if (local) {
-      const current = await localLogin(fresh ? seed : key, !!fresh)
+      const current = await localLogin(fresh ? seed : recoveryKey(key), !!fresh)
       enter({
         login: current,
         vault: new Vault(await unlock(current, fresh ? seed : key, false), current.call, true),
@@ -89,6 +102,7 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
     }
     if (login) {
       const p = await unlock(login, key, remember)
+      if (sync) await syncPasskey(login, p.key, true)
       enter({ login, vault: new Vault(p, login.call) })
       return
     }
@@ -104,13 +118,30 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
       authorize({ org: new URL(origin).hostname, session, call: endpoint(origin, session.token) })
       return
     }
-    if (code && !flow) {
+    if (enrolling && !flow) {
       start(await begin(code))
       return
     }
-    const auth = await signIn(flow, flow && !flow.provider ? (fresh ? seed : key) : undefined)
+    const auth = await signIn(
+      flow,
+      flow && !flow.provider ? (fresh ? seed : recoveryKey(key)) : undefined
+    )
     if (auth.session.provider) enter({ login: auth })
     else {
+      if (
+        !flow &&
+        auth.prf &&
+        (auth.session.passkeyWrap || localStorage.getItem(await localSlot(auth)))
+      ) {
+        try {
+          const principal = await unlock(auth, '', false)
+          enter({ login: auth, vault: new Vault(principal, auth.call) })
+          return
+        } catch (error) {
+          authorize(auth)
+          throw error
+        }
+      }
       authorize(auth)
       start(undefined)
       input('')
@@ -128,7 +159,9 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
               ? 'Tresor entsperren'
               : desktop
                 ? 'Desktop verbinden'
-                : 'Mit Passkey anmelden'}
+                : enrolling
+                  ? 'Zugang einrichten'
+                  : 'Mit Passkey anmelden'}
         </h1>
         <p>
           {local
@@ -173,20 +206,31 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
         )}
         {!local && !desktop && !login && !flow && (
           <>
-            <h2>Willkommen</h2>
-            <p>
-              Nutze einen eingerichteten Passkey oder trage bei der ersten Anmeldung deinen Einmalcode
-              ein.
-            </p>
-            <label>
-              Einmalcode (optional)
-              <input
-                autoComplete="off"
-                type="password"
-                value={code}
-                onChange={(e) => input(e.target.value.trim())}
-              />
-            </label>
+            {enrolling ? (
+              <label>
+                Einmalcode
+                <input
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                  type="password"
+                  value={code}
+                  onChange={(e) => input(pastedKey(e.target.value))}
+                />
+                <small>
+                  Nur den Einmalcode für die Einrichtung einfügen. Der Wiederherstellungsschlüssel
+                  bleibt auf deinem Gerät.
+                </small>
+              </label>
+            ) : (
+              <p>
+                Wähle deinen Passkey, zum Beispiel aus 1Password. Ein bereits freigeschalteter Passkey
+                öffnet auch den Tresor.
+              </p>
+            )}
           </>
         )}
         {local && exists === undefined && (
@@ -207,7 +251,10 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
                 type="password"
                 autoComplete="off"
                 value={repeated}
-                onChange={(e) => repeat(e.target.value.trim())}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                onChange={(e) => repeat(pastedKey(e.target.value))}
               />
             </label>
             <label className="check">
@@ -218,26 +265,64 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
         ) : (
           needKey && (
             <>
-              <label>
-                Wiederherstellungsschlüssel
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={key}
-                  onChange={(e) => set(e.target.value.trim())}
-                />
-              </label>
+              {login && enrolling ? (
+                <p>Der Passkey ist eingerichtet. Du kannst jetzt den Tresor öffnen.</p>
+              ) : (
+                <>
+                  {login && !desktop && !fresh && (
+                    <p>
+                      {login.prf
+                        ? 'Der Passkey hat dich angemeldet. Für diesen Browser fehlt noch die Freigabe. Du kannst sie auf einem entsperrten Gerät unter „Meine Firmen → Passkeys und Geräte“ aktivieren und dich hier erneut anmelden.'
+                        : 'Du bist angemeldet. Dieser Passkey hat keinen Schlüssel zum Entsperren bereitgestellt.'}
+                    </p>
+                  )}
+                  <label>
+                    Wiederherstellungsschlüssel
+                    <input
+                      type="password"
+                      name="password"
+                      autoComplete={fresh ? 'off' : 'current-password'}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      value={key}
+                      onChange={(e) => set(pastedKey(e.target.value))}
+                    />
+                  </label>
+                  {!fresh && (
+                    <p>
+                      43 Zeichen aus deiner Sicherung. Wenn du sie als Passwort für diese Kundenadresse
+                      gespeichert hast, kannst du sie mit 1Password ausfüllen.
+                    </p>
+                  )}
+                </>
+              )}
               {login?.prf && (
                 <>
-                  <p>Bei einem bereits freigeschalteten Passkey kannst du das Feld leer lassen.</p>
                   <label className="check">
                     <input
                       type="checkbox"
                       checked={remember}
                       onChange={(e) => save(e.target.checked)}
                     />
-                    Schlüssel auf diesem Gerät mit Passkey-PRF verschlüsselt merken
+                    Auf diesem Gerät mit Passkey entsperren
                   </label>
+                  {!login.session.passkeyWrap && (
+                    <>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={sync}
+                          onChange={(e) => share(e.target.checked)}
+                        />
+                        Auch auf anderen Geräten mit demselben Passkey entsperren
+                      </label>
+                      <p>
+                        OpenBilanz speichert dazu eine mit deinem Passkey verschlüsselte Kopie auf dem
+                        Server. Verwende nur einen persönlichen Passkey.
+                      </p>
+                    </>
+                  )}
                 </>
               )}
             </>
@@ -250,7 +335,8 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
             busy ||
             (local && exists === undefined) ||
             (!!fresh && (!approved || repeated !== seed)) ||
-            (!fresh && needKey && !login?.prf && key.length !== 43)
+            (enrolling && !flow && !login && !code) ||
+            (!fresh && needKey && !key)
           }
           onClick={() => run(finish)}
         >
@@ -266,10 +352,21 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
                   ? 'Gerät verbinden'
                   : flow
                     ? 'Passkey einrichten'
-                    : code
+                    : enrolling
                       ? 'Einmalcode prüfen'
                       : 'Mit Passkey anmelden'}
         </Button>
+        {!local && !desktop && !login && !flow && (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              input('')
+              enroll(!enrolling)
+            }}
+          >
+            {enrolling ? 'Zurück zur Anmeldung' : 'Einmalcode verwenden'}
+          </Button>
+        )}
         {(flow || login) && <Button onClick={cancel}>Abbrechen</Button>}
         {localOnly && !desktop && <a href={location.pathname}>Zur Browser-App</a>}
       </section>

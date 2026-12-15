@@ -41,6 +41,13 @@ export const authorizationText = (
 // Certificates sign this hash and must not be part of their own input.
 export const policyText = (grants: Grant[]) =>
   JSON.stringify(grants.map((g) => [g.uid, g.access, g.wrap, ...(g.author ? [g.author] : [])]))
+export const passkeyWrapText = (
+  org: string,
+  uid: string,
+  credential: string,
+  session: string,
+  wrap: string | null
+) => JSON.stringify(['ob-passkey-wrap-1', org, uid, credential, session, wrap])
 export const registration = (org: string, uid: string, flow: string, id: string, x: string) =>
   JSON.stringify(['ob-register-1', org, uid, flow, id, x])
 export type Plan = { cents: number; paidThrough: string; status: 'active' | 'paused'; tariff?: Tariff }
@@ -63,6 +70,7 @@ export type Customer = Plan & {
 }
 export type User = { uid: string; owner: boolean; enrolled: boolean; blocked?: boolean }
 export type Identity = {
+  passkeyWrap?: string
   uid: string
   owner: boolean
   provider: boolean
@@ -82,3 +90,16 @@ export type Index = {
 }
 export type Ticket = { id: string; org: string; expires: number; cipher: string }
 export type Call = <T>(op: string, args?: Record<string, unknown>) => Promise<T>
+
+export type TestInvoice = {
+  number: string
+  issued: number
+  paidAt?: number
+  subtotal: number
+  total: number
+  paid: number
+  status: 'open' | 'paid' | 'void' | 'uncollectible'
+  shared: boolean
+  pdf?: string
+  tier?: string
+}

@@ -96,9 +96,11 @@ export function StripeCheckout({
   call,
   initial,
   choice,
+  onReceipt,
 }: {
   call: Call
   initial?: StripeTestStatus
+  onReceipt?: () => void
   choice?: Tariff
 }) {
   const { busy, run, error } = useTask()
@@ -114,6 +116,7 @@ export function StripeCheckout({
       if (next.url && !next.url.startsWith('https://checkout.stripe.com/'))
         throw Error('Ungültiger Checkout-Link.')
       display(next)
+      if (!next.url) onReceipt?.()
     })
   }
   return (

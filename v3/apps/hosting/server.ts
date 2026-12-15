@@ -1,3 +1,4 @@
+import { MailQueue, mailAction, requestAddress, address, type SendMail } from './owner-mail.ts'
 import { deliver } from './intake.ts'
 import { signup, reviewSignups } from './signup.ts'
 import { inspectDNS } from './customer-dns.ts'
@@ -24,6 +25,7 @@ type Options = {
   edge?: Edge
   dns?: DynamicDNS
   registration?: boolean | 'direct'
+  sendMail?: SendMail
   sandbox?: Sandbox
   checkAlias?: typeof confirmed
 }
@@ -38,6 +40,7 @@ export async function hosting({
   registration = false,
   checkAlias = confirmed,
   sandbox,
+  sendMail,
 }: Options) {
   const local = host === 'localhost' && !!testPort
   requireThat(local || (!testPort && /^(?:[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.)+[a-z]{2,24}$/.test(host)))
@@ -56,6 +59,10 @@ export async function hosting({
         (local ? 'http://' : 'https://') + signupAuthority + '/_stripe/return'
       )
     : undefined
+  const queue = sendMail ? new MailQueue(db, sendMail) : undefined
+  const sendPending = (domain: string) => {
+    void queue?.deliver(domain).catch(() => console.warn('E-Mail-Warteschlange prüfen.'))
+  }
   const checked = new WeakMap<import('fastify').FastifyRequest, number>()
   const aliases = new Map<string, string>()
   for (const domain of db.domains()) {
@@ -75,6 +82,11 @@ export async function hosting({
     access.prune()
     for (const name of db.domains()) {
       const org = db.get(name)!
+      if (org.mail?.challenge && org.mail.challenge.expires + 86400000 < Date.now()) {
+        delete org.mail
+        db.save(org)
+      }
+      if (org.mail?.pending) sendPending(name)
       if (org.tickets.some((t) => t.expires <= Date.now())) {
         org.tickets = org.tickets.filter((t) => t.expires > Date.now())
         db.save(org)
@@ -266,9 +278,26 @@ export async function hosting({
       })
     })
   }
-  api.post('/_signup', { bodyLimit: 512 }, async (req) => {
+  api.post('/_signup', { bodyLimit: 1024 }, async (req) => {
     requireThat(registration && req.hostname === signupHost, 404)
-    return db.atomic(() => signup(db, host, ipOf(req), req.body, Date.now(), registration === 'direct'))
+    const body = z.record(z.string(), z.unknown()).parse(req.body)
+    const { email, ...args } = body
+    const to = email === undefined ? undefined : address.parse(email)
+    if (to) {
+      requireThat(queue && registration === 'direct' && args.action === 'register', 400)
+      throttle('signup-email:' + to.toLowerCase(), 1)
+    }
+    const result = db.atomic(() => {
+      const created = signup(db, host, ipOf(req), args, Date.now(), registration === 'direct')
+      if (to && 'domain' in created) {
+        const org = db.get(created.domain)!
+        requestAddress(org, to)
+        db.save(org)
+      }
+      return created
+    })
+    if (to && 'domain' in result) sendPending(result.domain)
+    return result
   })
   api.options('/_vault', async (_, r) => r.code(204).send())
   api.post('/_vault', async (req, reply) => {
@@ -306,6 +335,17 @@ export async function hosting({
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
+    if (op === 'passkeyWrap') return access.passkeyWrap(org, bearer, args)
+    if (op === 'ownerMail') {
+      requireThat(user.owner && !desktop && org.domain !== admin)
+      if (['request', 'login'].includes(String(args.action))) {
+        throttle('mail:' + org.domain, 2)
+        throttle('mailglobal', 30)
+      }
+      const result = db.atomic(() => mailAction(db, org, args, !!queue))
+      if (result.pending) sendPending(org.domain)
+      return result
+    }
     if (op === 'stripeCatalog') {
       requireThat(sandbox && org.domain === admin && user.owner && !desktop)
       throttle('stripe-catalog', 4)
@@ -319,6 +359,19 @@ export async function hosting({
     if (op === 'stripeSetup') {
       requireThat(org.domain === admin && user.owner && !desktop)
       return { enabled: !!stripe, portal: stripe?.enabled(admin), summary: org.stripeTest?.summary }
+    }
+    if (op === 'stripeInvoices') {
+      requireThat(stripe && stripe.enabled(org.domain) && user.owner && !desktop)
+      throttle('receipts:' + org.domain, 24)
+      const invoices = await stripe.invoices(org.domain)
+      const current = db.get(org.domain)
+      requireThat(
+        current &&
+          access.current(current, bearer).user.owner &&
+          (current.network?.revision ?? 0) === checked.get(req),
+        403
+      )
+      return invoices
     }
     if (op === 'stripeCheckout' || op === 'stripeRefresh' || op === 'stripeExpire') {
       requireThat(stripe && stripe.enabled(org.domain) && !desktop && user.owner)
@@ -504,7 +557,7 @@ export async function hosting({
                   ? html.replace(
                       'name="ob-vault" content="hosted"',
                       registration === 'direct'
-                        ? 'name="ob-vault" content="signup" data-direct'
+                        ? 'name="ob-vault" content="signup" data-direct' + (queue ? ' data-email' : '')
                         : 'name="ob-vault" content="signup"'
                     )
                   : html

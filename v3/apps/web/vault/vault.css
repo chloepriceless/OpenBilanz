@@ -330,3 +330,70 @@
   font-weight: 650;
   color: var(--green);
 }
+
+.vk.vk-billing {
+  max-width: 1080px;
+  margin: 0;
+  padding: 0 0 60px;
+}
+.dark .vk.vk-billing {
+  --green: #7fe0cd;
+}
+.vk-contract {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 18px;
+}
+.vk-contract small,
+.vk-receipts small,
+.vk-receipts dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.vk-contract h2 {
+  margin-bottom: 0;
+}
+.vk-receipts article {
+  border-top: 1px solid var(--line);
+  padding: 20px 0 4px;
+}
+.vk-receipts .row,
+.vk-receipt-top,
+.vk-receipt-bottom,
+.vk-receipts dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.vk-receipts h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+}
+.vk-receipt-top .pill {
+  margin: 0;
+}
+.vk-receipt-bottom {
+  margin-top: 16px;
+}
+.vk-receipts dl {
+  gap: clamp(16px, 3vw, 40px);
+}
+.vk-receipts dd {
+  font-size: 16px;
+  font-weight: 550;
+  margin: 4px 0 0;
+}
+.vk-receipts dl div:last-child dd {
+  font-weight: 720;
+}
+.vk-receipts a.btn {
+  color: var(--green);
+  background: var(--pale);
+  text-decoration: none;
+}
+.dark .vk .vk-stripe {
+  background: var(--soft);
+  border-color: var(--line);
+}

@@ -38,6 +38,7 @@ export function mockStripe() {
     cancel_at_period_end: false,
     items: { has_more: false, data: [] as { price: { id: string }; quantity: number }[] },
     latest_invoice: {
+      id: 'in_Test',
       status: 'paid',
       currency: 'eur',
       livemode: false,
@@ -59,6 +60,19 @@ export function mockStripe() {
       const headers = new Headers(init.headers)
       if (headers.get('Authorization') !== 'Bearer ' + config.key) throw Error('Kein Testschlüssel')
       calls.push({ url: url.href, key: headers.get('Idempotency-Key'), body: String(init.body ?? '') })
+      if (url.pathname.startsWith('/v1/invoices')) {
+        const invoice = {
+          ...sub.latest_invoice,
+          number: 'TEST-1001',
+          created: 1797334110,
+          total: sub.latest_invoice.subtotal,
+          status_transitions: { paid_at: 1797334110 },
+          parent: { type: 'subscription_details', subscription_details: { subscription: sub.id } },
+          invoice_pdf: 'https://pay.stripe.com/example',
+          lines: { data: [{ pricing: { price_details: { price: prices.Business } } }] },
+        }
+        return Response.json(url.pathname === '/v1/invoices' ? { data: [invoice] } : invoice)
+      }
       if (url.pathname.startsWith('/v1/prices/')) {
         const id = url.pathname.split('/').at(-1)!
         return Response.json({

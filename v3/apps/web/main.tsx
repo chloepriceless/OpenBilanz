@@ -25,6 +25,7 @@ import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   LayoutDashboard,
+  CreditCard,
   Sparkles,
   FileArchive,
   ListChecks,
@@ -78,6 +79,7 @@ import { Plugins } from './plugins.tsx'
 import { Form, kinds } from './forms.tsx'
 import './style.css'
 
+const Billing = React.lazy(() => import('./vault/billing.tsx'))
 const pages = [
   ['Übersicht', LayoutDashboard, ''],
   ['Betrieb', Gauge, ''],
@@ -153,7 +155,9 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     chooseMonth(m)
   }
   const [month, chooseMonth] = useState(new Date().getMonth() + 1)
-  const [page, setPage] = useState('Übersicht'),
+  const [page, setPage] = useState(
+      vault?.billing && location.hash === '#abrechnung' ? 'Abrechnung' : 'Übersicht'
+    ),
     [panel, setPanel] = useState(''),
     [entry, details] = useState<Entry>(),
     [bank, bankRow] = useState<Row>(),
@@ -212,6 +216,10 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     setError('')
     window.scrollTo(0, 0)
   }, [])
+  useEffect(() => {
+    if (vault?.billing && location.hash === '#abrechnung')
+      history.replaceState(null, '', location.pathname + location.search)
+  }, [vault])
   const desk = useDocumentDrafts(s, JSON.stringify([scope, actor.role]), !remote && !vault, go)
   const editing = page === 'Dokument' && actor.role !== 'read' ? desk.draft : undefined
   const pickMonth = useCallback((m: number) => go('Journal', m), [go])
@@ -454,7 +462,11 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
         <button className="brand" onClick={() => go('Übersicht')}>
           <img alt="OpenBilanz" src={collapsed && !mobile ? './favicon.png' : './marke.png'} />
         </button>
-        <button className="firm" title="Arbeitsbereich" onClick={() => show('Arbeitsbereich')}>
+        <button
+          className="firm"
+          title={vault ? 'Firmen und Konto' : 'Arbeitsbereich'}
+          onClick={() => show('Arbeitsbereich')}
+        >
           <i>{s.company[0]}</i>
           <span>
             {s.company}
@@ -462,7 +474,19 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
           </span>
           <ChevronDown />
         </button>
-        <nav>{links}</nav>
+        <nav>
+          {links}
+          {vault?.billing && (
+            <button
+              title="Abrechnung"
+              onClick={() => go('Abrechnung')}
+              aria-current={page === 'Abrechnung' ? 'page' : undefined}
+            >
+              <CreditCard />
+              <span>Abrechnung</span>
+            </button>
+          )}
+        </nav>
         <div className="foot">
           <button onClick={() => show('Arbeitsbereich')}>
             <ShieldCheck />
@@ -470,7 +494,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
               {vault
                 ? vault.local
                   ? 'Lokaler Tresor'
-                  : 'Verschlüsselt'
+                  : 'Firmen und Konto'
                 : isDemo
                   ? 'Beispielmodus'
                   : remote
@@ -560,7 +584,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
                 {editing ? titles[editing.kind] : page === 'Übersicht' ? 'Finanzübersicht' : page}
               </h1>
             </div>
-            {approve && !editing && page !== 'Aufträge' && (
+            {approve && !editing && page !== 'Aufträge' && page !== 'Abrechnung' && (
               <ClockLink s={s} open={(id) => go('Aufträge', 0, id)} />
             )}
             {editing && (
@@ -645,6 +669,10 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
                 if (a.type === 'quote') desk.back()
               }}
             />
+          ) : page === 'Abrechnung' && vault?.billing ? (
+            <React.Suspense fallback={<p role="status">Abrechnung wird geladen …</p>}>
+              <Billing call={vault.billing} />
+            </React.Suspense>
           ) : page === 'Übersicht' ? (
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} layout={config.layout} />
           ) : page === 'Betrieb' ? (

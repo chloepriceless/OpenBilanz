@@ -7,6 +7,8 @@ const date = (v: number) =>
   new Date(v).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 export function Registration() {
   const direct = !!document.querySelector('meta[name="ob-vault"][data-direct]')
+  const mail = !!document.querySelector('meta[name="ob-vault"][data-email]')
+  const [requested, mark] = useState(false)
   const [receipt, show] = useState<{ id: string; expires: number }>()
   const [secret, enter] = useState('')
   const [status, update] = useState<{ approved: boolean; expires: number }>()
@@ -14,7 +16,7 @@ export function Registration() {
   const { run, busy, error } = useTask()
   async function send(
     body:
-      | { action: 'request' | 'register'; name?: string }
+      | { action: 'request' | 'register'; name?: string; email?: string }
       | { action: 'status' | 'collect'; secret: string }
   ) {
     const r = await fetch('/_signup', {
@@ -26,7 +28,7 @@ export function Registration() {
       redirect: 'error',
     })
     if (r.status === 400 && 'name' in body)
-      throw Error('Bitte prüfe den Namen oder lass das Feld leer.')
+      throw Error('Bitte prüfe Name und E-Mail-Adresse oder lass die optionalen Felder leer.')
     if (!r.ok)
       throw Error(
         r.status === 429
@@ -64,6 +66,12 @@ export function Registration() {
           >
             {result.domain}
           </a>
+          {requested && (
+            <p>
+              Der Anmeldelink wurde zum Versand vorgemerkt. Bestätige deine E-Mail-Adresse nach der
+              Anmeldung unter „Abrechnung“. Sichere den Einmalcode jetzt separat.
+            </p>
+          )}
           <p>Einmalcode · 24 Stunden gültig</p>
           <code>{result.code}</code>
           <p>
@@ -79,10 +87,19 @@ export function Registration() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
-                  const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
+                  const form = new FormData(e.currentTarget)
+                  const name = String(form.get('name') ?? '').trim()
+                  const email = String(form.get('email') ?? '').trim()
                   run(async () => {
                     if (direct) {
-                      display(await send({ action: 'register', name: name || undefined }))
+                      mark(!!email)
+                      display(
+                        await send({
+                          action: 'register',
+                          name: name || undefined,
+                          email: email || undefined,
+                        })
+                      )
                       return
                     }
                     const info = await send({ action: 'request', name: name || undefined })
@@ -113,6 +130,19 @@ export function Registration() {
                     ? 'Der Name ist im Anbieterportal sieben Tage bei deiner Kundenadresse sichtbar.'
                     : 'Der Name hilft uns, deine Anfrage im Anbieterportal zuzuordnen.'}
                 </small>
+                {mail && direct && (
+                  <>
+                    <label>
+                      E-Mail für Anmeldelink (optional)
+                      <input name="email" type="email" autoComplete="email" maxLength={254} />
+                    </label>
+                    <small>
+                      SMTP2GO versendet deine Kundenadresse und einen Bestätigungscode. Der Einmalcode
+                      für den Passkey bleibt hier. Unbestätigte E-Mail-Adressen löschen wir nach rund
+                      einem Tag.
+                    </small>
+                  </>
+                )}
                 {direct ? (
                   <p>
                     Wir schalten deine aktuelle öffentliche IP-Adresse für den Zugang frei. Zum Schutz
@@ -148,7 +178,7 @@ export function Registration() {
             <section>
               <h2>So startest du</h2>
               <ol>
-                <li>Speichere die Kundenadresse und den Einmalcode. Du erhältst keine E-Mail.</li>
+                <li>Speichere die Kundenadresse und den Einmalcode getrennt.</li>
                 <li>Öffne die Adresse am selben Internetanschluss innerhalb von 24 Stunden.</li>
                 <li>
                   Richte deinen Passkey ein und sichere den Wiederherstellungsschlüssel getrennt vom

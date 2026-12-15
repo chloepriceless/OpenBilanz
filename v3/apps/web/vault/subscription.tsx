@@ -16,6 +16,7 @@ import {
   type Tariff,
   type Tier,
 } from '../../../packages/vault/tariff.ts'
+import { StripeInvoices } from './invoices.tsx'
 import { StripeCheckout } from './stripe.tsx'
 import { useState } from 'react'
 import { Button, download } from '../../../packages/ui/index.tsx'
@@ -202,7 +203,8 @@ type Info = {
   sandbox?: boolean
   stripeTest?: Customer['stripeTest']
 }
-export function Subscription({ call }: { call: Call }) {
+export function Subscription({ call, onReceipt }: { call: Call; onReceipt?: () => void }) {
+  const [revision, reload] = useState(0)
   const { run, busy, error } = useTask()
   const [info, update] = useState<Info>()
   const [choice, set] = useState<Tariff | undefined>(defaultTariff)
@@ -270,10 +272,12 @@ export function Subscription({ call }: { call: Call }) {
           >
             {info.request ? 'Anfrage zurückziehen' : 'Tarifwechsel anfragen'}
           </Button>
+          {info.sandbox && !onReceipt && <StripeInvoices call={call} key={revision} />}
           {info.sandbox && (
             <StripeCheckout
               call={call}
               initial={info.stripeTest}
+              onReceipt={onReceipt ?? (() => reload((v) => v + 1))}
               choice={info.request ? requestedTariff(info.request) : choice}
             />
           )}

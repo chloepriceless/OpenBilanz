@@ -45,6 +45,7 @@ try {
     return JSON.stringify([rows, localStorage, sessionStorage])
   })
   assert.ok(!disk.includes(name) && !disk.includes(key))
+  await page.locator('.firm').click()
   if (process.env.OB_LARGE_TEST === '1') {
     page.setDefaultTimeout(90000)
     const s = empty('Großprobe', 2026)

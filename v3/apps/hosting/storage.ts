@@ -5,7 +5,13 @@ import { DatabaseSync, backup } from 'node:sqlite'
 import type { Pointer, Plan, Snapshot, Ticket } from '../../packages/vault/types.ts'
 export const hash = (s: string) => createHash('sha256').update(s).digest('base64url')
 export const token = () => randomBytes(32).toString('base64url')
-export type Credential = { id: string; key: string; counter: number; created: number }
+export type Credential = {
+  passkeyWrap?: string
+  id: string
+  key: string
+  counter: number
+  created: number
+}
 export type Account = {
   uid: string
   owner: boolean
@@ -16,6 +22,7 @@ export type Account = {
   invite?: { digest: string; expires: number; extra?: boolean }
 }
 export type Org = {
+  mail?: import('./owner-mail.ts').MailSettings
   stripeTest?: import('./stripe.ts').Attempt
   domain: string
   created: number

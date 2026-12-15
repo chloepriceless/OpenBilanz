@@ -15,6 +15,7 @@ export default function Encrypted({
 }) {
   const [ready, set] = useState<Ready>()
   const [opened, open] = useState<Opened>()
+  const [starting, start] = useState(true)
   function lock() {
     set(undefined)
     open(undefined)
@@ -88,7 +89,16 @@ export default function Encrypted({
       {!ready ? (
         <LoginForm enter={set} localOnly={localOnly} />
       ) : ready.vault ? (
-        <Hub vault={ready.vault} login={ready.login} open={open} lock={lock} />
+        <Hub
+          vault={ready.vault}
+          login={ready.login}
+          direct={starting}
+          open={(workspace) => {
+            start(false)
+            open(workspace)
+          }}
+          lock={lock}
+        />
       ) : (
         <Admin login={ready.login} lock={lock} />
       )}

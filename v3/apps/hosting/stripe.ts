@@ -1,3 +1,4 @@
+import { queueInvoice } from './owner-mail.ts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFileSync, existsSync } from 'node:fs'
 import { z } from 'zod'
@@ -5,11 +6,21 @@ import { checkoutUrl, createSession, stripeHeaders, testKey } from './stripe-api
 import { type Storage } from './storage.ts'
 import { Failure, requireThat } from './access.ts'
 import { monthly, priceLines, validTariff, type Tariff } from '../../packages/vault/tariff.ts'
-import type { StripeTestStatus } from '../../packages/vault/types.ts'
+import type { StripeTestStatus, TestInvoice } from '../../packages/vault/types.ts'
 
 const price = z.string().regex(/^price_[a-zA-Z0-9]+$/)
 const settings = z.strictObject({
   key: testKey,
+  sharedInvoices: z
+    .array(
+      z.strictObject({
+        domain: z.hostname(),
+        invoice: z.string().regex(/^in_[A-Za-z0-9]+$/),
+        subscription: z.string().regex(/^sub_[A-Za-z0-9]+$/),
+      })
+    )
+    .max(25)
+    .optional(),
   webhook: z.string().regex(/^whsec_[A-Za-z0-9]{16,}$/),
   tenants: z.array(z.hostname()).min(1).max(100),
   prices: z
@@ -38,6 +49,7 @@ export type Attempt = {
   reference: string
   started: number
   session?: string
+  lastInvoice?: string
   subscription?: string
   summary: StripeTestStatus
   events: string[]
@@ -69,6 +81,7 @@ const completeSubscription = z.object({
   }),
   latest_invoice: z
     .object({
+      id: z.string().regex(/^in_[a-zA-Z0-9]+$/),
       livemode: z.literal(false),
       currency: z.literal('eur'),
       status: z.string().nullable(),
@@ -176,6 +189,31 @@ const supported = new Set([
   'invoice.payment_failed',
   'invoice.payment_action_required',
 ])
+const receipt = z.object({
+  id: z.string().regex(/^in_[A-Za-z0-9]+$/),
+  livemode: z.literal(false),
+  currency: z.literal('eur'),
+  number: z.string().max(128).nullable(),
+  created: z.int().positive(),
+  subtotal: z.int(),
+  total: z.int(),
+  amount_paid: z.int(),
+  status: z.enum(['draft', 'open', 'paid', 'void', 'uncollectible']),
+  status_transitions: z.object({ paid_at: z.int().nullable() }),
+  parent: z.object({
+    type: z.literal('subscription_details'),
+    subscription_details: z.object({ subscription: subscriptionId }),
+  }),
+  lines: z.object({
+    data: z.array(
+      z.object({
+        pricing: z.object({ price_details: z.object({ price: z.string() }).nullish() }).nullish(),
+      })
+    ),
+  }),
+  invoice_pdf: z.string().nullable(),
+})
+
 export class StripeSandbox {
   private busy = new Set<string>()
   constructor(
@@ -185,6 +223,62 @@ export class StripeSandbox {
   ) {}
   enabled(domain: string) {
     return this.config.tenants.includes(domain)
+  }
+  async invoices(domain: string): Promise<TestInvoice[]> {
+    requireThat(this.enabled(domain))
+    const { key, request = fetch, prices } = this.config
+    const subscription = this.db.get(domain)?.stripeTest?.subscription
+    const rows: TestInvoice[] = []
+    const seen = new Set<string>()
+    async function get(path: string) {
+      const res = await request('https://api.stripe.com/v1/invoices' + path, {
+        headers: stripeHeaders(key),
+        redirect: 'error',
+        signal: AbortSignal.timeout(7000),
+      })
+      requireThat(res.ok, 502)
+      return res.json()
+    }
+    function collect(value: unknown, expected: string, allowedInvoice?: string) {
+      const item = receipt.parse(value)
+      requireThat(item.parent.subscription_details.subscription === expected, 502)
+      // A shared receipt never grants access to the rest of the portal subscription.
+      if (allowedInvoice) requireThat(item.id === allowedInvoice && item.status === 'paid', 502)
+      if (item.status === 'draft' || !item.number || seen.has(item.id)) return
+      seen.add(item.id)
+      const tier = (['Solo', 'Business', 'Professional'] as const).find((t) =>
+        item.lines.data.some((l) => l.pricing?.price_details?.price === prices[t])
+      )
+      const pdf = item.invoice_pdf
+      if (pdf) requireThat(/^https:\/\/(pay|invoice)\.stripe\.com\//.test(pdf), 502)
+      rows.push({
+        number: item.number,
+        issued: item.created,
+        paidAt: item.status_transitions.paid_at ?? undefined,
+        subtotal: item.subtotal,
+        total: item.total,
+        paid: item.amount_paid,
+        status: item.status,
+        shared: !!allowedInvoice,
+        pdf: pdf ?? undefined,
+        tier,
+      })
+    }
+    try {
+      if (subscription) {
+        const list = await get('?subscription=' + subscriptionId.parse(subscription) + '&limit=100')
+        for (const row of z.array(z.unknown()).parse(list.data)) collect(row, subscription)
+      }
+      const shared = this.config.sharedInvoices?.filter((s) => s.domain === domain) ?? []
+      await Promise.all(
+        shared.map(async (grant) =>
+          collect(await get('/' + grant.invoice), grant.subscription, grant.invoice)
+        )
+      )
+      return rows.sort((a, b) => b.issued - a.issued)
+    } catch {
+      throw new Failure(502)
+    }
   }
   async webhook(raw: Buffer, signature: unknown) {
     const event = stripeEvent(raw, signature, this.config.webhook)
@@ -280,6 +374,11 @@ export class StripeSandbox {
           requireThat(sub, 502)
           attempt.summary.status = subscriptionStatus(attempt, sub, prices)
           attempt.subscription = sub.id
+          if (
+            (attempt.summary.status === 'paid' || attempt.summary.status === 'canceling') &&
+            sub.latest_invoice
+          )
+            attempt.lastInvoice = sub.latest_invoice.id
         } else {
           requireThat(!attempt.subscription && !session.subscription, 502)
           attempt.summary.status = session.status
@@ -294,6 +393,8 @@ export class StripeSandbox {
       // Only merge the sandbox record. Never restore a stale contract, key or vault head after I/O.
       const current = this.db.get(domain)
       requireThat(current?.stripeTest?.reference === attempt.reference, 409)
+      if (attempt.lastInvoice && attempt.lastInvoice !== current.stripeTest.lastInvoice)
+        queueInvoice(current)
       current.stripeTest = attempt
       this.db.save(current)
       return { summary: attempt.summary, url }

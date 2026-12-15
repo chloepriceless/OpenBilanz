@@ -7,6 +7,7 @@ import {
   companyLabel,
   type Tariff,
 } from '../../../packages/vault/tariff.ts'
+import { StripeInvoices } from './invoices.tsx'
 import { StripeSetup, StripeSummary, StripeCheckout } from './stripe.tsx'
 import { Requests } from './signup.tsx'
 import { CustomerSetup } from './customer-setup.tsx'
@@ -21,12 +22,19 @@ import { Devices, Secret, useTask } from './common.tsx'
 const euros = (c: number) =>
   new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(c / 100)
 function PortalCheckout({ call, initial }: { call: Login['call']; initial?: Customer['stripeTest'] }) {
+  const [revision, reload] = useState(0)
   const [choice, choose] = useState<Tariff | undefined>(initial?.tariff ?? defaultTariff)
   return (
     <section>
       <h3>Eigenen Tarif testen</h3>
       <TariffPicker initial={initial?.tariff ?? defaultTariff} onChange={choose} />
-      <StripeCheckout call={call} choice={choice} initial={initial} />
+      <StripeCheckout
+        call={call}
+        choice={choice}
+        initial={initial}
+        onReceipt={() => reload((v) => v + 1)}
+      />
+      <StripeInvoices call={call} key={revision} />
     </section>
   )
 }

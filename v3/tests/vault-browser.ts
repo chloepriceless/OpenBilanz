@@ -22,8 +22,12 @@ const pair = generateKeyPairSync('rsa', { modulusLength: 3072 })
 const supportKey = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
 const port = process.env.OB_PAIR_TEST ? 13338 : 35000 + Math.floor(Math.random() * 8000)
 const stripe = mockStripe()
+const messages: { to: string; text: string }[] = []
 const app = await hosting({
   sandbox: stripe.config,
+  sendMail: async (message) => {
+    messages.push(message)
+  },
   db,
   host: 'localhost',
   testPort: port,
@@ -64,10 +68,11 @@ async function page(host: string) {
   return p
 }
 const click = (p: Page, name: string) => p.getByRole('button', { name, exact: true }).click()
-async function enroll(p: Page, code: string, key?: string) {
-  await p.getByLabel('Einmalcode (optional)').fill(code)
+async function enroll(p: Page, code: string, key?: string, direct = false) {
+  await click(p, 'Einmalcode verwenden')
+  await p.getByLabel(/^Einmalcode/).fill(code)
   await click(p, 'Einmalcode prüfen')
-  if (key) await p.getByLabel('Wiederherstellungsschlüssel').fill(key)
+  if (key) await p.getByLabel('Wiederherstellungsschlüssel', { exact: true }).fill(key)
   if (p.url().includes('verwaltung.')) await p.getByText('Anbieter-Passkey einrichten').waitFor()
   else if (!key) {
     key = await p.locator('.vk-secret code').innerText()
@@ -77,10 +82,11 @@ async function enroll(p: Page, code: string, key?: string) {
   await click(p, 'Passkey einrichten')
   if (key) {
     await p.getByText('Tresor entsperren').waitFor()
-    const check = p.getByRole('checkbox')
+    const check = p.getByLabel('Auf diesem Gerät mit Passkey entsperren')
     if (await check.count()) await check.check()
     await click(p, 'Entsperren')
-    await p.getByText('Meine Firmen', { exact: true }).waitFor()
+    if (direct) await p.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
+    else await p.getByText('Meine Firmen', { exact: true }).waitFor()
   }
   return key
 }
@@ -94,10 +100,15 @@ try {
   const nameInput = applicant.getByLabel('Name (optional)')
   assert.equal(await nameInput.evaluate((el: HTMLInputElement) => el.required), false)
   await nameInput.fill('  Müller & Söhne  ')
+  await applicant.getByLabel('E-Mail für Anmeldelink (optional)').fill('test@example.org')
   assert.ok(await applicant.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   const registration = applicant.waitForRequest((req) => new URL(req.url()).pathname === '/_signup')
   await click(applicant, 'Jetzt registrieren')
-  assert.deepEqual((await registration).postDataJSON(), { action: 'register', name: 'Müller & Söhne' })
+  assert.deepEqual((await registration).postDataJSON(), {
+    action: 'register',
+    name: 'Müller & Söhne',
+    email: 'test@example.org',
+  })
   await applicant.getByText('Dein Zugang ist bereit').waitFor()
   assert.ok(await applicant.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   assert.equal(db.domains().length, 2)
@@ -106,6 +117,16 @@ try {
   assert.equal(await provider.getByRole('button', { name: 'Zugang freischalten' }).count(), 0)
   const self = await page(await applicant.locator('.vk-secret a').innerText())
   await enroll(self, await applicant.locator('.vk-secret code').innerText())
+  assert.equal(messages.length, 1)
+  assert.ok(messages[0].text.includes('https://' + new URL(self.url()).hostname + '/'))
+  assert.ok(!messages[0].text.includes(await applicant.locator('.vk-secret code').innerText()))
+  await self.getByText('E-Mail und Anmeldelink', { exact: true }).click()
+  await self
+    .getByLabel('Bestätigungscode', { exact: true })
+    .fill(messages[0].text.match(/\n(\d{8})\n/)![1])
+  await self.getByLabel(/Bei neuen Hostingrechnungen/).check()
+  await click(self, 'E-Mail bestätigen')
+  await self.getByText(/Bestätigt ·/).waitFor()
   await self.close()
   await applicant.close()
   console.log('Sofortzugang, Name im Portal und erster Passkey OK')
@@ -291,7 +312,9 @@ try {
   await click(owner, 'Verwalten')
   assert.equal(await owner.getByText('Firmenrechte').count(), 0)
   const staff = await page(domain)
-  await enroll(staff, invite, second)
+  await enroll(staff, invite, second, true)
+  assert.equal(await staff.getByRole('button', { name: 'Abrechnung', exact: true }).count(), 0)
+  await staff.locator('.firm').click()
   assert.equal(await staff.locator('.vk-net').count(), 0)
   await staff.getByText('Stand 2 · Bearbeiten').waitFor()
   assert.equal(await staff.getByText('Teammitglied einladen').count(), 0)
@@ -344,9 +367,15 @@ try {
   await owner.getByText('Bericht zurückziehen').waitFor({ state: 'hidden' })
   await click(owner, 'Sperren')
   await click(owner, 'Mit Passkey anmelden')
-  await owner.getByText('Tresor entsperren').waitFor()
-  assert.equal(await owner.getByRole('checkbox').count(), 1)
-  await click(owner, 'Entsperren')
+  await owner.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
+  await click(owner, 'Abrechnung')
+  await owner.getByRole('heading', { name: 'Abrechnung', exact: true }).waitFor()
+  await owner.getByRole('link', { name: 'PDF öffnen · TEST-1001' }).waitFor()
+  assert.equal(await owner.locator('.vk-receipts article').count(), 1)
+  await owner.setViewportSize({ width: 375, height: 812 })
+  assert.ok(await owner.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await owner.setViewportSize(viewport)
+  await owner.locator('.firm').click()
   await owner.getByText('Stand 4 · Inhaber').waitFor()
   assert.ok(
     !requests.some((r) =>
@@ -357,12 +386,41 @@ try {
     !(await owner.evaluate((c) => JSON.stringify([localStorage, sessionStorage]).includes(c), company))
   )
   console.log('Passkey PRF ohne erneute Schlüsseleingabe OK')
+  await owner.getByText('Passkeys und Geräte', { exact: true }).click()
+  await click(owner, 'Für weitere Geräte freigeben')
+  await owner.getByText(/Für diesen Passkey aktiviert/).waitFor()
+  assert.equal(db.get(domain)!.users[0].credentials[0].passkeyWrap?.length, 95)
+  // Simulate a new browser with the same passkey and no local copy.
+  await owner.evaluate(() => localStorage.clear())
+  await click(owner, 'Sperren')
+  await owner.setViewportSize({ width: 375, height: 812 })
+  await click(owner, 'Mit Passkey anmelden')
+  await owner.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
+  assert.ok(!requests.some((r) => r.includes(key!) || r.includes('"prf":')))
+  await owner.setViewportSize(viewport)
+  await owner.locator('.firm').click()
+  await owner.getByText('Passkeys und Geräte', { exact: true }).click()
+  owner.once('dialog', (d) => d.accept())
+  await click(owner, 'Freigabe für weitere Geräte entfernen')
+  await owner.getByText('Für weitere Geräte freigeben', { exact: true }).waitFor()
+  assert.equal(db.get(domain)!.users[0].credentials[0].passkeyWrap, undefined)
+  await click(owner, 'Sperren')
+  await click(owner, 'Mit Passkey anmelden')
+  const field = owner.getByLabel('Wiederherstellungsschlüssel', { exact: true })
+  await field.fill('!'.repeat(43))
+  await click(owner, 'Entsperren')
+  await owner.getByText(/Kopiere alle 43 Zeichen/).waitFor()
+  await field.fill(key!.slice(0, 20) + '\u200b ' + key!.slice(20))
+  await click(owner, 'Entsperren')
+  await owner.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
+  console.log('Passkey ohne lokale Kopie, Widerruf und manuelle Eingabe OK')
   await provider.locator('.vk-company').filter({ hasText: domain }).click()
   provider.once('dialog', (d) => d.accept())
   await click(provider, 'Neuen Einmalcode ausstellen')
   const reissue = await provider.locator('.vk-secret code').innerText()
   const restored = await page(domain)
-  await enroll(restored, reissue, key!)
+  await enroll(restored, reissue, key!, true)
+  await restored.locator('.firm').click()
   await restored.getByText('Stand 4 · Inhaber').waitFor()
   await click(restored, 'Verwalten')
   await restored.getByLabel('Arbeitsstand').selectOption({ label: 'Stand 1' })
@@ -492,6 +550,23 @@ try {
     )
   )
   console.log('Verschlüsselte E-Rechnung mit Restbetrag als Entwurf übernommen')
+  await click(restored, 'Sperren')
+  await click(restored, 'Mit Passkey anmelden')
+  await restored.locator('.firm').filter({ hasText: local.company }).waitFor()
+  await restored.locator('.firm').click()
+  await restored.getByLabel(/Zuletzt geöffnetes Firmenjahr/).uncheck()
+  await click(restored, 'Sperren')
+  await restored.goto('http://' + domain + ':' + port + '/#abrechnung')
+  await click(restored, 'Mit Passkey anmelden')
+  await restored.getByRole('heading', { name: 'Abrechnung', exact: true }).waitFor()
+  await click(restored, 'Meine Firmen')
+  await restored.getByLabel(/Zuletzt geöffnetes Firmenjahr/).check()
+  await restored.locator('.vk-company').filter({ hasText: local.company }).click()
+  await click(restored, 'Sperren')
+  await restored.goto('http://' + domain + ':' + port + '/#abrechnung')
+  await click(restored, 'Mit Passkey anmelden')
+  await restored.getByRole('heading', { name: 'Abrechnung', exact: true }).waitFor()
+  console.log('Direkteinstieg, Firmenwechsel, Abrechnung und optionale Firmenauswahl OK')
   db.verify()
   console.log('Wiederherstellung mit neuem Passkey sowie separate Kopie aus Stand 1 OK')
   console.log(

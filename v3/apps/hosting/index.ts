@@ -7,6 +7,7 @@ import { aliasName, confirmed } from './aliases.ts'
 import { edgeConfig } from './network.ts'
 import { monthly } from './billing.ts'
 import { hosting } from './server.ts'
+import { smtp2go } from './owner-mail.ts'
 import { readSandbox } from './stripe.ts'
 
 process.umask(0o077)
@@ -134,6 +135,7 @@ if (cmd === 'monthly') {
   const app = await hosting({
     db,
     host: domain,
+    sendMail: smtp2go(process.env.OB_SMTP2GO_FILE ?? '/keys/smtp2go.json'),
     sandbox: readSandbox(process.env.OB_STRIPE_TEST_FILE ?? '/keys/stripe-test.json'),
     registration: process.env.OB_SIGNUP === 'direct' ? 'direct' : process.env.OB_SIGNUP === '1',
     edge,

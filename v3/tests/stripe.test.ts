@@ -287,3 +287,112 @@ it('keeps webhook and return routes off when the sandbox is not configured', asy
     await app.close()
   }
 })
+
+it('shares only a specifically authorized paid invoice without opening its subscription', async () => {
+  const { config, service, sub, calls } = setup()
+  const grant = { domain, invoice: sub.latest_invoice.id, subscription: sub.id }
+  config.sharedInvoices = [{ ...grant, domain: 'other.example' }]
+  expect(await service.invoices(domain)).toEqual([])
+  expect(calls).toHaveLength(0)
+  config.sharedInvoices = [grant]
+  const shared = await service.invoices(domain)
+  expect(shared).toHaveLength(1)
+  expect(shared[0]).toMatchObject({
+    number: 'TEST-1001',
+    tier: 'Business',
+    shared: true,
+    pdf: 'https://pay.stripe.com/example',
+  })
+  expect(calls[0].url).toBe('https://api.stripe.com/v1/invoices/in_Test')
+  await expect(service.invoices('other.example')).rejects.toMatchObject({ status: 403 })
+  config.sharedInvoices = [{ ...grant, invoice: 'in_Other' }]
+  await expect(service.invoices(domain)).rejects.toMatchObject({ status: 502 })
+  config.sharedInvoices = [{ ...grant, subscription: 'sub_Other' }]
+  await expect(service.invoices(domain)).rejects.toMatchObject({ status: 502 })
+  config.sharedInvoices = [grant]
+  sub.latest_invoice.status = 'open'
+  await expect(service.invoices(domain)).rejects.toMatchObject({ status: 502 })
+})
+it('queues one login-protected link per paid test invoice, only after confirmation', async () => {
+  const { MailQueue, mailAction, requestAddress } = await import('../apps/hosting/owner-mail.ts')
+  const { db, org, service, session, sub } = setup()
+  requestAddress(org, 'owner@example.org')
+  db.save(org)
+  const messages: string[] = []
+  const queue = new MailQueue(db, async (m) => {
+    messages.push(m.text)
+  })
+  await queue.deliver(domain)
+  const code = messages[0].match(/\n(\d{8})\n/)![1]
+  const confirm = { action: 'confirm', invoices: true, code }
+  expect(messages[0]).not.toContain(org.users[0].invite!.digest)
+  expect(mailAction(db, db.get(domain)!, { ...confirm, code: '00000000' }, true).invalid).toBe(true)
+  expect(mailAction(db, db.get(domain)!, confirm, true).confirmed).toBe(true)
+  expect(() => mailAction(db, db.get(domain)!, confirm, true)).toThrow()
+  await service.run(domain, tariff)
+  session.status = 'complete'
+  await service.run(domain)
+  await Promise.all([queue.deliver(domain), queue.deliver(domain)])
+  expect(messages).toHaveLength(2)
+  expect(messages[1]).toContain('https://' + domain + '/#abrechnung')
+  expect(messages[1]).not.toMatch(/stripe.com|4996|@|\.pdf/)
+  await service.run(domain)
+  await queue.deliver(domain)
+  expect(messages).toHaveLength(2)
+  sub.latest_invoice.id = 'in_renewal'
+  await service.run(domain)
+  await queue.deliver(domain)
+  expect(messages).toHaveLength(3)
+  mailAction(db, db.get(domain)!, { action: 'invoices', enabled: false }, true)
+  sub.latest_invoice.id = 'in_after'
+  await service.run(domain)
+  await queue.deliver(domain)
+  expect(messages).toHaveLength(3)
+  mailAction(db, db.get(domain)!, { action: 'remove' }, false)
+  expect(db.get(domain)?.mail).toBeUndefined()
+})
+
+it('limits verification attempts and keeps SMTP errors from affecting registration', async () => {
+  const { MailQueue, mailAction, requestAddress } = await import('../apps/hosting/owner-mail.ts')
+  const { db, org } = setup()
+  requestAddress(org, 'test@example.org')
+  db.save(org)
+  const queue = new MailQueue(db, async () => {
+    throw Error('offline')
+  })
+  await queue.deliver(domain)
+  expect(db.get(domain)?.mail?.pending?.attempts).toBe(1)
+  for (let i = 0; i < 5; i++)
+    mailAction(db, db.get(domain)!, { action: 'confirm', code: '00000000', invoices: true }, true)
+  expect(() =>
+    mailAction(
+      db,
+      db.get(domain)!,
+      { action: 'confirm', code: org.mail!.pending!.code, invoices: true },
+      true
+    )
+  ).toThrow()
+  expect(() =>
+    mailAction(db, db.get(domain)!, { action: 'request', address: 'test@example.org' }, false)
+  ).toThrow()
+})
+
+it('allows a new login link after delivery retries have been exhausted', async () => {
+  const { MailQueue, mailAction } = await import('../apps/hosting/owner-mail.ts')
+  const { db, org } = setup()
+  org.mail = { address: 'test@example.org', confirmed: true, invoices: true, lastRequest: 0 }
+  const login = { action: 'login' }
+  mailAction(db, org, login, true)
+  const queue = new MailQueue(db, async () => {
+    throw Error('offline')
+  })
+  for (let i = 0; i < 4; i++) {
+    const current = db.get(domain)!
+    current.mail!.pending!.next = 0
+    current.mail!.lastRequest = 0
+    db.save(current)
+    expect(() => mailAction(db, current, login, true)).toThrow()
+    await queue.deliver(domain)
+  }
+  expect(mailAction(db, db.get(domain)!, login, true)).toMatchObject({ pending: true, failed: false })
+})

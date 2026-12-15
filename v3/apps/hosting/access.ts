@@ -9,7 +9,7 @@ import {
 import { z } from 'zod'
 import { type Account, type Org, type Storage, hash, token } from './storage.ts'
 import { createPublicKey, verify, createHmac, timingSafeEqual } from 'node:crypto'
-import { registration } from '../../packages/vault/types.ts'
+import { registration, passkeyWrapText } from '../../packages/vault/types.ts'
 export const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/)
 export function signed(x: string, message: string, sig: string) {
   return verify(
@@ -86,6 +86,10 @@ export class Access {
       proof: user.proof ? mac(user.proof, 'session:' + key) : '',
       verifier: user.verifier,
       author: org.users.find((u) => u.owner)?.verifier,
+      passkeyWrap:
+        desktop || org.domain === this.provider
+          ? undefined
+          : user.credentials.find((c) => c.id === device)?.passkeyWrap,
       token: key,
     }
   }
@@ -103,6 +107,28 @@ export class Access {
     requireThat(user && user.credentials.some((c) => c.id === s.device), 401)
     s.expires = Math.min(s.created + 8 * 3600000, Date.now() + duration)
     return { s, user }
+  }
+  passkeyWrap(org: Org, bearer: string, input: unknown) {
+    const { user, s } = this.current(org, bearer)
+    const credential = user.credentials.find((c) => c.id === s.device)
+    requireThat(!s.desktop && org.domain !== this.provider && credential && user.verifier)
+    // 12-byte IV and an authenticated 43-byte key with a 16-byte tag, base64url without padding.
+    const { wrap, sig } = z
+      .strictObject({
+        wrap: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{95}$/)
+          .nullable(),
+        sig: signature,
+      })
+      .parse(input)
+    requireThat(
+      signed(user.verifier, passkeyWrapText(org.domain, user.uid, s.device, bearer, wrap), sig)
+    )
+    if (wrap === null) delete credential.passkeyWrap
+    else credential.passkeyWrap = wrap
+    this.db.save(org)
+    return {}
   }
   logout(bearer: string) {
     const session = this.sessions.get(hash(bearer))
