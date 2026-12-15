@@ -23,7 +23,13 @@ import {
   unseal,
   type Principal,
 } from '../../../packages/vault/crypto.ts'
-import { registration, message, policyText, type Link } from '../../../packages/vault/types.ts'
+import {
+  authorizationText,
+  registration,
+  message,
+  policyText,
+  type Link,
+} from '../../../packages/vault/types.ts'
 import type { Call, Grant, Identity, Index, Pointer, Snapshot } from '../../../packages/vault/types.ts'
 import { action as parseAction } from '../../../packages/core/schema.ts'
 import type { Suggestion } from '../../../packages/vault/types.ts'
@@ -50,6 +56,12 @@ export function endpoint(origin: string, token?: string): Call {
     })
     if (result.status === 429 || result.status >= 500)
       throw new RetryLater('Dienst vorübergehend nicht erreichbar. Bitte kurz warten.')
+    if (result.status === 422 && op === 'invite')
+      throw Error('Alle Solo-Plätze sind belegt. Team aktualisieren oder Tarif wechseln.')
+    if (result.status === 422 && (op === 'billing' || op === 'requestTier'))
+      throw Error(
+        'Zu viele Teamkonten für Solo. Auch offene Einladungen zählen. Bitte Belegung prüfen.'
+      )
     if (result.status === 422 && op === 'verifyAlias')
       throw Error(
         'CNAME und TXT sind noch nicht bestätigt. Bitte beide Einträge prüfen und später erneut versuchen.'
@@ -174,6 +186,7 @@ export type Opened = {
   save: (state: State, action: Action) => Promise<State>
   exit: () => void
   lock: () => void
+  canRollover?: boolean
   rollover: (s: State) => Promise<void>
   local: boolean
 }
@@ -187,6 +200,23 @@ const proposalFields = (org: string, r: Omit<Suggestion, 'data'>) => [
   String(r.seq),
   r.id,
 ]
+export function teamGrants(index: Index) {
+  return index.users
+    .filter((u) => !u.owner && !u.blocked)
+    .map((u) => ({ uid: u.uid, access: 'write' as const }))
+}
+export function pendingShares(index: Index) {
+  if (!index.sharedTeam) return []
+  const team = teamGrants(index)
+  return index.files.filter(
+    (p) =>
+      p.grants.length !== team.length ||
+      team.some(
+        ({ uid }) => !p.grants.some((g) => g.uid === uid && g.access === 'write' && g.certificate)
+      )
+  )
+}
+
 export class Vault {
   private objectCache = new Map<string, string>()
   constructor(
@@ -197,26 +227,53 @@ export class Vault {
   list() {
     return this.call<Index>('index')
   }
+  async disableMember(uid: string, remove: boolean) {
+    if (!this.principal.owner || this.local) throw Error('Nur Inhaber.')
+    // Invalidate sessions first. On interruption the same operation can safely resume.
+    await this.call('block', { uid })
+    const index = await this.list()
+    const blocked = new Set(index.users.filter((u) => u.blocked).map((u) => u.uid))
+    for (const p of index.files) {
+      if (!p.grants.some((g) => g.uid === uid)) continue
+      const keep = p.grants
+        .filter((g) => !blocked.has(g.uid))
+        .map(({ uid, access }) => ({ uid, access }))
+      await this.commit(await this.load(p), p, keep)
+    }
+    if (remove) await this.call('revoke', { uid })
+  }
   private async pin(p: Pointer, update = false, recovery = false, historical = false) {
     const k = 'ob-head-' + this.principal.org + ':' + p.box
     const last = localStorage.getItem(k)
     let prev = !recovery && last ? (JSON.parse(last) as { seq: number; digest: string }) : undefined
     const author = this.principal.author
-    async function verifyLink(org: string, h: Link) {
-      if (
-        !author ||
-        !h.signature ||
-        !(await crypto.subtle.verify(
-          'Ed25519',
-          await crypto.subtle.importKey('raw', decode(author), 'Ed25519', false, ['verify']),
-          decode(h.signature),
-          new TextEncoder().encode(message(org, h))
-        ))
+    async function verify(key: string, sig: string, value: string) {
+      return crypto.subtle.verify(
+        'Ed25519',
+        await crypto.subtle.importKey('raw', decode(key), 'Ed25519', false, ['verify']),
+        decode(sig),
+        new TextEncoder().encode(value)
       )
+    }
+    async function verifyLink(org: string, h: Link) {
+      const w = h.writer
+      if (!author || !h.signature) throw Error('Signatur fehlt oder ist ungültig.')
+      if (
+        w &&
+        (!h.policy ||
+          !w.certificate ||
+          !(await verify(
+            author,
+            w.certificate,
+            authorizationText(org, h, h.policy, w.uid, w.verifier)
+          )))
+      )
+        throw Error('Schreibfreigabe ungültig.')
+      if (!(await verify(w ? w.verifier : author, h.signature, message(org, h))))
         throw Error('Signatur fehlt oder ist ungültig.')
     }
     const { org, owner } = this.principal
-    if (!this.local && (p.signature || p.policy || (last && JSON.parse(last).signed))) {
+    if (!this.local && (p.signature || p.policy || p.writer || (last && JSON.parse(last).signed))) {
       await verifyLink(org, p)
       if (owner && !historical && (await digest(policyText(p.grants))) !== p.policy)
         throw Error('Freigaben weichen ab.')
@@ -243,7 +300,16 @@ export class Vault {
     checkHistory(prev, p)
     if (localStorage.getItem(k) !== last) throw Error('Stand geändert. Erneut öffnen.')
     if (update)
-      localStorage.setItem(k, JSON.stringify({ seq: p.seq, digest: p.digest, signed: !!p.signature }))
+      localStorage.setItem(
+        k,
+        JSON.stringify({
+          seq: p.seq,
+          digest: p.digest,
+          generation: p.generation,
+          policy: p.policy,
+          signed: !!p.signature,
+        })
+      )
   }
   async describe(p: Pointer) {
     const f = await this.fetchSnapshot(p)
@@ -339,7 +405,16 @@ export class Vault {
     source?: Pointer,
     consume?: string
   ) {
-    if (!this.principal.owner) throw Error('Nur der Inhaber darf speichern.')
+    const { org, key, uid, owner } = this.principal
+    const grant = prev?.grants.find((g) => g.uid === uid && g.access === 'write')
+    if (!owner && (!prev?.policy || !grant?.certificate || members || source || consume || this.local))
+      throw Error('Keine Schreibfreigabe.')
+    if (!prev && !this.local && owner && !members) {
+      const index = await this.list()
+      if (pendingShares(index).length)
+        throw Error('Bitte zuerst unter „Meine Firmen“ den Teamzugriff prüfen.')
+      if (index.sharedTeam) members = teamGrants(index)
+    }
     if (prev) await this.pin(prev)
     const cache = new Map(this.objectCache)
     let size = 0
@@ -347,7 +422,10 @@ export class Vault {
       expected: string[] = []
     const flush = async () => {
       if (!pending.length) return
-      const { ids } = await this.call<{ ids: string[] }>('uploadObjects', { items: pending })
+      const { ids } = await this.call<{ ids: string[] }>('uploadObjects', {
+        items: pending,
+        box: owner ? undefined : prev?.box,
+      })
       if (ids.length !== expected.length || ids.some((ref, i) => ref !== expected[i]))
         throw Error('Belegspeicherung nicht bestätigt.')
       size = pending.length = expected.length = 0
@@ -379,9 +457,11 @@ export class Vault {
     const access = members ? await grants(this.principal, f, members) : undefined
     const next = await pointer(f, access ?? prev?.grants ?? [])
     if (!this.local) {
-      const { org, key, uid } = this.principal
-      next.policy = await digest(policyText(next.grants))
-      next.signature = await (await signer(key, org, uid)).sign(message(org, next))
+      const sk = await signer(key, org, uid)
+      // A member sees only their own wrapped key. Preserve the signed policy for the whole team.
+      next.policy = owner ? await digest(policyText(next.grants)) : prev!.policy
+      if (!owner) next.writer = { uid, verifier: sk.verifier, certificate: grant!.certificate! }
+      next.signature = await sk.sign(message(org, next))
     }
     const result = await this.call<{ digest: string }>('write', {
       snapshot: f,
@@ -397,8 +477,11 @@ export class Vault {
   }
   async open(p: Pointer, exit: () => void, lock: () => void): Promise<Opened> {
     const { uid, owner } = this.principal
-    const role = (row: Pointer) =>
-      owner ? 'owner' : row.grants.some((g) => g.uid === uid && g.access === 'draft') ? 'draft' : 'read'
+    const role = (row: Pointer) => {
+      const access = row.grants.find((g) => g.uid === uid)?.access
+      // The financial role covers all business actions. Vault administration uses principal.owner.
+      return owner || access === 'write' ? 'owner' : access === 'draft' ? 'draft' : 'read'
+    }
     const actor: Actor = { tenant: p.box, name: 'Konto ' + uid.slice(0, 8), role: role(p) }
     let head = p
     const initial = await this.load(head)
@@ -409,6 +492,7 @@ export class Vault {
       exit,
       lock,
       local: this.local,
+      canRollover: owner,
       intake: !this.local && owner ? intake(this.principal, p.box, this.call) : undefined,
       sequence: () => head.seq,
       load: async () => {

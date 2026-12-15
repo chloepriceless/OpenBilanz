@@ -7,12 +7,14 @@ import type { Account, Org, Storage } from './storage.ts'
 import { issue, organization, hash } from './storage.ts'
 import {
   includedUsers,
+  soloSeats,
+  occupiedSeats,
   maxCompanies,
   maxUsers,
   validTariff,
   monthly,
 } from '../../packages/vault/tariff.ts'
-import { message, policyText } from '../../packages/vault/types.ts'
+import { authorizationText, message, policyText } from '../../packages/vault/types.ts'
 import { signature, signed, type Access, requireThat, Failure, opaque } from './access.ts'
 import type { Pointer } from '../../packages/vault/types.ts'
 
@@ -34,7 +36,7 @@ const planFields = z.strictObject({
   cents: z.number().int().min(0).max(10000000),
   status: z.enum(['active', 'paused']),
   paidThrough: z.union([z.literal(''), z.iso.date()]),
-  tariff: tariff.refine(validTariff).optional(),
+  tariff: tariff.optional(),
 })
 const plan = planFields.refine(
   (p) => !p.tariff || (validTariff(p.tariff) && p.cents === monthly(p.tariff))
@@ -60,7 +62,8 @@ const file = z.strictObject({
 })
 const grant = z.strictObject({
   uid: id,
-  access: z.enum(['read', 'draft']),
+  access: z.enum(['read', 'draft', 'write']),
+  certificate: signature.optional(),
   wrap: cipher.max(160),
   author: opaque.optional(),
 })
@@ -134,7 +137,10 @@ export function provider(
         before?.tier === after?.tier &&
         before?.users === after?.users &&
         before?.companies === after?.companies
-      org.plan = unchanged ? params.plan : plan.parse(params.plan)
+      const next = unchanged ? params.plan : plan.parse(params.plan)
+      const seats = soloSeats(next.tariff)
+      if (!unchanged && seats !== undefined) requireThat(occupiedSeats(org.users) <= seats, 422)
+      org.plan = next
       if (org.plan.status === 'paused') access.expire(org.domain)
       db.save(org)
       return {}
@@ -182,6 +188,8 @@ export function tenant(
   args: unknown
 ) {
   const name = org.domain
+  requireThat(!user.blocked)
+  const sharedTeam = org.plan.tariff?.tier !== 'Professional'
   const own = () => requireThat(user.owner)
   const persist = () => db.save(org)
   switch (op) {
@@ -200,6 +208,8 @@ export function tenant(
       const data = request.parse(args)
       if (data.tier === 'cancel') delete org.request
       else {
+        const seats = soloSeats(data)
+        if (seats !== undefined) requireThat(occupiedSeats(org.users) <= seats, 422)
         const { tier, ...counts } = data
         org.request = { name: tier, ...counts, requested: new Date().toISOString() }
       }
@@ -208,6 +218,8 @@ export function tenant(
     }
     case 'index':
       return {
+        sharedTeam: user.owner ? sharedTeam : undefined,
+        soloSeats: user.owner ? soloSeats(org.plan.tariff) : undefined,
         suggestions: user.owner
           ? (org.suggestions ?? [])
           : (org.suggestions ?? []).filter((r) => r.uid === user.uid),
@@ -228,7 +240,9 @@ export function tenant(
     case 'invite': {
       own()
       const { uid, verifier } = z.strictObject({ uid: id, verifier: opaque }).parse(args)
-      requireThat(!org.users.some((u) => u.uid === uid) && org.users.length < 100)
+      const seats = soloSeats(org.plan.tariff)
+      if (seats !== undefined) requireThat(occupiedSeats(org.users) < seats, 422)
+      requireThat(!org.users.some((u) => u.uid === uid) && org.users.length < maxUsers)
       const member: Account = { uid, verifier, proof: '', credentials: [], owner: false }
       const code = issue(member)
       org.users.push(member)
@@ -288,10 +302,17 @@ export function tenant(
       return {}
     }
     case 'uploadObjects': {
-      own()
-      const { items } = z
-        .strictObject({ items: z.array(cipher.max(9000000)).min(1).max(64) })
+      const { items, box } = z
+        .strictObject({ box: id.optional(), items: z.array(cipher.max(9000000)).min(1).max(64) })
         .parse(args)
+      if (!user.owner)
+        requireThat(
+          org.files.some(
+            (f) =>
+              f.box === box &&
+              f.grants.some((g) => g.uid === user.uid && g.access === 'write' && g.certificate)
+          )
+        )
       const ids = items.map((data) => db.upload(name, data))
       requireThat(db.bytes(name) <= 1024 ** 3, 413)
       return { ids }
@@ -339,7 +360,6 @@ export function tenant(
       return result
     }
     case 'write': {
-      own()
       const {
         snapshot: s,
         source,
@@ -356,6 +376,7 @@ export function tenant(
         })
         .parse(args)
       const p = org.files.find((f) => f.box === s.box)
+      if (!user.owner) requireThat(p && !source && !consume && !grants)
       if (consume) {
         requireThat(
           p &&
@@ -378,17 +399,43 @@ export function tenant(
         )
       requireThat(user.verifier)
       requireThat(s.seq === (p?.seq ?? 0) + 1 && s.prior === (p?.digest ?? ''), 409)
+      const activeTeam = org.users.filter((u) => !u.owner && !u.blocked)
+      if (sharedTeam && (!p || grants)) {
+        const fullAccess =
+          (grants?.length ?? 0) === activeTeam.length && !grants?.some((g) => g.access !== 'write')
+        // Revocation must also work during a tariff change, without expanding legacy permissions.
+        const retained = p?.grants.filter((g) => activeTeam.some((u) => u.uid === g.uid))
+        const revokeOnly =
+          p &&
+          retained &&
+          retained.length < p.grants.length &&
+          grants?.length === retained.length &&
+          retained.every((old) => grants.some((g) => g.uid === old.uid && g.access === old.access))
+        requireThat(fullAccess || revokeOnly, 409)
+      }
       if (grants) {
-        org.suggestions = org.suggestions?.filter((r) => r.box !== s.box)
         own()
         requireThat(
-          p && s.generation !== p.generation && new Set(grants.map((g) => g.uid)).size === grants.length
+          (p ? s.generation !== p.generation : sharedTeam) &&
+            new Set(grants.map((g) => g.uid)).size === grants.length
         )
-        for (const g of grants)
-          requireThat(
-            g.author === user.verifier &&
-              org.users.some((u) => !u.owner && !u.blocked && u.uid === g.uid)
-          )
+        const policy = hash(policyText(grants))
+        for (const g of grants) {
+          const member = activeTeam.find((u) => u.uid === g.uid)
+          requireThat(g.author === user.verifier && member)
+          if (g.access === 'write') {
+            requireThat(
+              member.verifier &&
+                g.certificate &&
+                signed(
+                  user.verifier,
+                  authorizationText(name, s, policy, g.uid, member.verifier),
+                  g.certificate
+                )
+            )
+          } else requireThat(!g.certificate)
+        }
+        org.suggestions = org.suggestions?.filter((r) => r.box !== s.box)
       } else requireThat(!p || s.generation === p.generation)
       requireThat(
         !(grants ?? p?.grants ?? []).some((g) => org.users.some((u) => u.uid === g.uid && u.blocked)),
@@ -406,6 +453,22 @@ export function tenant(
       }
       next.signature = sig
       next.policy = hash(policyText(next.grants))
+      if (!user.owner) {
+        const author = org.users.find((u) => u.owner)?.verifier
+        const grant = p?.grants.find((g) => g.uid === user.uid && g.access === 'write')
+        requireThat(
+          author &&
+            grant?.certificate &&
+            grant.author === author &&
+            p?.policy === next.policy &&
+            signed(
+              author,
+              authorizationText(name, next, next.policy, user.uid, user.verifier),
+              grant.certificate
+            )
+        )
+        next.writer = { uid: user.uid, verifier: user.verifier, certificate: grant.certificate }
+      }
       requireThat(signed(user.verifier, message(name, next), sig))
       if (p?.signature) {
         const { grants: _, history = [], ...link } = p

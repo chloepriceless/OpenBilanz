@@ -9,13 +9,36 @@ export type Suggestion = {
   uid: string
   data: string
 }
-export type Grant = { uid: string; access: Access; wrap: string; author?: string }
+export type Grant = { uid: string; access: Access; wrap: string; author?: string; certificate?: string }
 export type Header = { box: string; generation: string; seq: number; prior: string }
 export type Snapshot = Header & { data: string; refs?: string[] }
-export type Link = Header & { digest: string; signature?: string; policy?: string }
+export type Link = Header & {
+  digest: string
+  signature?: string
+  policy?: string
+  writer?: { uid: string; verifier: string; certificate: string }
+}
 export type Pointer = Link & { grants: Grant[]; history?: Link[]; fromBox?: string }
 export const message = (org: string, h: Link) =>
-  JSON.stringify(['ob-write-1', org, h.box, h.generation, h.seq, h.prior, h.digest, h.policy])
+  JSON.stringify([
+    'ob-write-1',
+    org,
+    h.box,
+    h.generation,
+    h.seq,
+    h.prior,
+    h.digest,
+    h.policy,
+    ...(h.writer ? [h.writer.uid, h.writer.verifier] : []),
+  ])
+export const authorizationText = (
+  org: string,
+  h: Pick<Header, 'box' | 'generation'>,
+  policy: string,
+  uid: string,
+  verifier: string
+) => JSON.stringify(['ob-team-write-1', org, h.box, h.generation, policy, uid, verifier])
+// Certificates sign this hash and must not be part of their own input.
 export const policyText = (grants: Grant[]) =>
   JSON.stringify(grants.map((g) => [g.uid, g.access, g.wrap, ...(g.author ? [g.author] : [])]))
 export const registration = (org: string, uid: string, flow: string, id: string, x: string) =>
@@ -43,6 +66,8 @@ export type Identity = {
   author?: string
 }
 export type Index = {
+  sharedTeam?: boolean
+  soloSeats?: number
   files: Pointer[]
   suggestions?: Suggestion[]
   users: User[]

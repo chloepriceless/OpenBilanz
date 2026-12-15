@@ -70,7 +70,7 @@ it('authenticates every component and keeps grants scoped to a company and gener
 it('rejects stale commits, unauthorized cross-company operations, and grants only the current head', async () => {
   const db = storage(),
     access = new Access(db, admin)
-  const first = organization(owner.org, plan).org
+  const first = organization(owner.org, { ...plan, tariff: { tier: 'Professional', users: 3 } }).org
   const other = organization('other.kunden.example', plan).org
   const person: Account = {
     uid: crypto.randomUUID(),

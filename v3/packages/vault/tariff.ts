@@ -9,6 +9,14 @@ export const includedUsers = { Solo: 1, Business: 3, Professional: 3 } satisfies
 export const companyRate = 999
 export const maxCompanies = 200
 export const maxUsers = 100
+export const soloMaxUsers = 2
+export function soloSeats(t?: Tariff) {
+  return t?.tier === 'Solo' ? Math.min(soloMaxUsers, Math.max(includedUsers.Solo, t.users)) : undefined
+}
+export function occupiedSeats(users: readonly { blocked?: boolean }[]) {
+  // Invitations reserve a seat until the account is removed or permanently blocked.
+  return users.filter((u) => !u.blocked).length
+}
 export type Tariff = { tier: Tier; users: number; companies?: number }
 export const defaultTariff: Tariff = { tier: 'Business', users: includedUsers.Business }
 export type TierRequest = { name: Tier; requested: string; users?: number; companies?: number }
@@ -25,7 +33,7 @@ export function validTariff({ tier, users, companies }: Tariff) {
     Object.hasOwn(rates, tier) &&
     Number.isInteger(users) &&
     users >= 1 &&
-    users <= maxUsers &&
+    users <= (tier === 'Solo' ? soloMaxUsers : maxUsers) &&
     (companies === undefined ||
       (Number.isInteger(companies) &&
         companies >= 1 &&

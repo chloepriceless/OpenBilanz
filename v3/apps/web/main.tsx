@@ -759,7 +759,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
               model={model}
               step={guide}
               move={move}
-              transfer={actor.role === 'owner' ? transfer : undefined}
+              transfer={actor.role === 'owner' && vault?.canRollover !== false ? transfer : undefined}
               annual={annual}
               toggle={(value) => {
                 if (value) move(-1)

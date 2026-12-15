@@ -10,6 +10,7 @@ import {
   defaultTariff,
   maxCompanies,
   maxUsers,
+  soloMaxUsers,
   companyLabel,
   requestedTariff,
   type Tariff,
@@ -95,7 +96,13 @@ export function TariffPicker({
   initial: Tariff
 }) {
   const [tier, choose] = useState(initial.tier)
-  const [count, fill] = useState(String(initial.users))
+  const [teamCount, fill] = useState(
+    String(initial.tier === 'Solo' ? includedUsers.Business : initial.users)
+  )
+  const [soloCount, fillSolo] = useState(
+    String(initial.tier === 'Solo' ? initial.users : includedUsers.Solo)
+  )
+  const count = tier === 'Solo' ? soloCount : teamCount
   const [companies, changeCompanies] = useState(
     String(
       initial.tier === 'Professional' && initial.companies !== undefined
@@ -104,9 +111,11 @@ export function TariffPicker({
     )
   )
   const choice = selection(tier, count, companies)
+  const limit = tier === 'Solo' ? soloMaxUsers : maxUsers
   function change(t: Tier, n: string, c: string) {
     choose(t)
-    fill(n)
+    if (t === 'Solo') fillSolo(n)
+    else fill(n)
     changeCompanies(c)
     onChange(selection(t, n, c))
   }
@@ -114,7 +123,12 @@ export function TariffPicker({
     <>
       <label>
         Gewünschter Tarif
-        <select value={tier} onChange={(e) => change(e.target.value as Tier, count, companies)}>
+        <select
+          value={tier}
+          onChange={(e) =>
+            change(e.target.value as Tier, e.target.value === 'Solo' ? soloCount : teamCount, companies)
+          }
+        >
           {Object.entries(rates).map(([t, cents]) => (
             <option key={t} value={t}>
               {t} · {euros(cents)}
@@ -128,7 +142,7 @@ export function TariffPicker({
           <input
             type="number"
             min="1"
-            max={maxUsers}
+            max={limit}
             step="1"
             required
             value={count}
@@ -150,19 +164,31 @@ export function TariffPicker({
           </label>
         )}
       </div>
-      <small>
-        Inklusive {includedCompanies[tier]} {tier === 'Solo' ? 'Firma' : 'Firmen'} und{' '}
-        {includedUsers[tier]} Benutzer. Jeder weitere Benutzer kostet {euros(extraRates[tier])} netto
-        pro Monat für alle Firmen zusammen.
-        {tier === 'Professional' && (
-          <> Jede weitere Firma kostet {euros(companyRate)} netto pro Monat.</>
-        )}
-      </small>
+      {tier === 'Solo' ? (
+        <small>
+          Eine Firma, maximal zwei Personen einschließlich Inhaber. Der zweite Zugang für die Verwaltung
+          kostet {euros(extraRates.Solo)} netto pro Monat zusätzlich. Ab drei Personen passt Business.
+        </small>
+      ) : (
+        <small>
+          Inklusive {includedCompanies[tier]} Firmen und {includedUsers[tier]} Benutzer. Jeder weitere
+          Benutzer kostet {euros(extraRates[tier])} netto pro Monat für alle Firmen zusammen.
+          {tier === 'Professional' && (
+            <> Jede weitere Firma kostet {euros(companyRate)} netto pro Monat.</>
+          )}
+        </small>
+      )}
+      <p>
+        {tier === 'Professional'
+          ? 'Lege je Firmenjahr fest, wer lesen, Entwürfe vorschlagen oder uneingeschränkt arbeiten darf.'
+          : 'Alle im Team können in allen Firmen und Jahren arbeiten und freigeben. Individuelle Rechte gibt es bei Professional.'}{' '}
+        Nur das erste Konto verwaltet die Teamzugänge.
+      </p>
       {choice ? (
         <Breakdown choice={choice} />
       ) : (
         <p role="alert">
-          1 bis {maxUsers} Benutzer{tier === 'Professional' && ' und 1 bis ' + maxCompanies + ' Firmen'}{' '}
+          1 bis {limit} Benutzer{tier === 'Professional' && ' und 1 bis ' + maxCompanies + ' Firmen'}{' '}
           angeben.
         </p>
       )}
@@ -208,7 +234,14 @@ export function Subscription({ call }: { call: Call }) {
                   <p>
                     {info.request.users} Benutzer{companyLabel(requestedTariff(info.request))}
                   </p>
-                  <Breakdown choice={requestedTariff(info.request)} />
+                  {validTariff(requestedTariff(info.request)) ? (
+                    <Breakdown choice={requestedTariff(info.request)} />
+                  ) : (
+                    <p>
+                      Solo umfasst maximal zwei Personen. Ziehe die frühere Anfrage zurück und wähle für
+                      ein größeres Team Business.
+                    </p>
+                  )}
                 </>
               )}
             </>
@@ -220,7 +253,7 @@ export function Subscription({ call }: { call: Call }) {
             />
           )}
           <Button
-            disabled={busy || (!info.request && !choice)}
+            disabled={busy || (!info.request && (!choice || !validTariff(choice)))}
             onClick={() =>
               run(async () => {
                 const next = await call<Info>('requestTier', info.request ? { tier: 'cancel' } : choice)

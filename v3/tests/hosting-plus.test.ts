@@ -56,7 +56,7 @@ it('restores encrypted receipt objects, isolates tenants and keeps proposals sep
   const db = new Storage(':memory:', randomBytes(32))
   try {
     const access = new Access(db, 'admin.example.org')
-    const { org } = organization(name, plan)
+    const { org } = organization(name, { ...plan, tariff: { tier: 'Professional', users: 3 } })
     const root = randomKey(),
       owner = org.users[0]
     owner.verifier = (await signer(root, name, owner.uid)).verifier
@@ -206,6 +206,11 @@ it('prices additional users per tier and keeps requests separate from contractua
     ['Professional', 2999, 499, 3],
   ] as const) {
     expect(monthly({ tier, users: 1 })).toBe(base)
+    if (tier === 'Solo') {
+      expect(() => monthly({ tier, users: 3 })).toThrow()
+      expect(() => monthly({ tier, users: 100 })).toThrow()
+      continue
+    }
     expect(monthly({ tier, users: 3 })).toBe(base + (3 - included) * extra)
     expect(monthly({ tier, users: 100 })).toBe(base + (100 - included) * extra)
   }
@@ -274,6 +279,57 @@ it('preserves existing contracts for status updates and only reprices explicitly
     save({ ...previous, cents: 1999 })
     expect(db.get(name)?.plan.cents).toBe(1999)
     expect(() => save(previous)).toThrow()
+  } finally {
+    db.close()
+  }
+})
+
+it('reserves Solo places for the owner and invited member, with no silent downgrade or loss of access', () => {
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const admin = organization('admin.example.org', plan).org
+    const access = new Access(db, admin.domain)
+    const { org } = organization(name, plan)
+    const owner = org.users[0]
+    owner.credentials.push(...['a', 'b'].map((id) => ({ id, key: 'key', created: 1, counter: 0 })))
+    db.save(org)
+    const asOwner = (op: string, args: unknown = {}) => {
+      const current = db.get(name)!
+      return tenant(db, access, current, current.users[0], op, args)
+    }
+    const invite = () => {
+      const uid = crypto.randomUUID()
+      asOwner('invite', { uid, verifier: randomKey() })
+      return uid
+    }
+    const assign = (users: number, cents: number) =>
+      provider(db, access, admin, 'kunden.example.org', 'billing', {
+        domain: name,
+        plan: { ...plan, cents, tariff: { tier: 'Solo', users } },
+      })
+    expect(() => asOwner('requestTier', { tier: 'Solo', users: 3 })).toThrow()
+    expect(() => assign(3, 1597)).toThrow()
+    assign(1, 999)
+    expect(() => invite()).toThrow()
+    assign(2, 1298)
+    expect(asOwner('index')).toMatchObject({ soloSeats: 2 })
+    const uid = invite()
+    expect(() => invite()).toThrow()
+    expect(() => assign(1, 999)).toThrow()
+    expect(asOwner('resetMember', { uid })).toHaveProperty('code')
+    expect(db.get(name)?.users).toHaveLength(2)
+    asOwner('block', { uid })
+    const next = invite()
+    expect(() => invite()).toThrow()
+    asOwner('revoke', { uid: next })
+    assign(1, 999)
+    expect(() => invite()).toThrow()
+    provider(db, access, admin, 'kunden.example.org', 'billing', { domain: name, plan })
+    invite()
+    invite()
+    expect(() => asOwner('requestTier', { tier: 'Solo', users: 2 })).toThrow()
+    expect(() => assign(2, 1298)).toThrow()
+    expect(db.get(name)?.plan).toEqual(plan)
   } finally {
     db.close()
   }

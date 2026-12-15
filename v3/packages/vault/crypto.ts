@@ -1,4 +1,5 @@
 import { schema, type State } from '../core/schema.ts'
+import { authorizationText, policyText } from './types.ts'
 import type { Grant, Header, Pointer, Snapshot } from './types.ts'
 
 const utf = new TextEncoder()
@@ -113,13 +114,24 @@ const wrapInfo = (org: string, h: Header, g: Omit<Grant, 'wrap'>) => [
 ]
 export async function grants(p: Principal, h: Header, team: Omit<Grant, 'wrap'>[]) {
   const secret = await ownerKey(p, h)
-  return Promise.all(
+  const result: Grant[] = await Promise.all(
     team.map(async ({ uid, access }) => {
       const member = await memberKey(p.key, p.org, uid)
       const fields = { uid, access, author: p.author }
       return { ...fields, wrap: await seal(member, wrapInfo(p.org, h, fields), secret) }
     })
   )
+  if (result.some((g) => g.access === 'write')) {
+    const root = await signer(p.key, p.org, p.uid)
+    if (p.author !== root.verifier) throw Error('Inhaberschlüssel weicht ab.')
+    const policy = await digest(policyText(result))
+    for (const grant of result) {
+      if (grant.access !== 'write') continue
+      const { verifier } = await signer(await memberKey(p.key, p.org, grant.uid), p.org, grant.uid)
+      grant.certificate = await root.sign(authorizationText(p.org, h, policy, grant.uid, verifier))
+    }
+  }
+  return result
 }
 async function fileKey(p: Principal, h: Header, access: Grant[]) {
   if (p.owner) return ownerKey(p, h)
@@ -214,13 +226,19 @@ export async function pointer(s: Snapshot, grants: Grant[]): Promise<Pointer> {
   const { data, refs: _, ...h } = s
   return { ...h, digest: await digest(data), grants }
 }
-export function checkHistory(previous: { seq: number; digest: string } | undefined, next: Pointer) {
+export function checkHistory(
+  previous: { seq: number; digest: string; generation?: string; policy?: string } | undefined,
+  next: Pointer
+) {
   if (
     previous &&
     (previous.seq > next.seq ||
       previous.seq + 1 < next.seq ||
       (previous.seq === next.seq && next.digest !== previous.digest) ||
-      (previous.seq + 1 === next.seq && next.prior !== previous.digest))
+      (previous.seq + 1 === next.seq && next.prior !== previous.digest) ||
+      (next.writer &&
+        previous.generation &&
+        (next.generation !== previous.generation || next.policy !== previous.policy)))
   )
     throw Error('Abweichender oder älterer Stand. Synchronisierung angehalten.')
 }

@@ -2,6 +2,7 @@ import {
   rates,
   defaultTariff,
   monthly,
+  validTariff,
   requestedTariff,
   companyLabel,
   type Tariff,
@@ -175,9 +176,9 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                 <summary>Tarif berechnen</summary>
                 <TariffPicker initial={choice ?? defaultTariff} onChange={pick} />
                 <Button
-                  disabled={!choice}
+                  disabled={!choice || !validTariff(choice)}
                   onClick={() => {
-                    if (!choice) return
+                    if (!choice || !validTariff(choice)) return
                     cost((monthly(choice) / 100).toFixed(2))
                     apply(choice)
                   }}
@@ -188,13 +189,15 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
               {tariff && (
                 <p>
                   {tariff.tier} · {tariff.users} Benutzer{companyLabel(tariff)}
-                  {selected && selected.cents !== monthly(tariff) && tariff === selected.tariff && (
-                    <small>
-                      {' '}
-                      · Vereinbarter Preis bleibt erhalten. Für die neue Staffel „Tarif übernehmen“
-                      wählen.
-                    </small>
-                  )}
+                  {selected &&
+                    tariff === selected.tariff &&
+                    (!validTariff(tariff) || selected.cents !== monthly(tariff)) && (
+                      <small>
+                        {' '}
+                        · Vereinbarter Preis bleibt erhalten. Für die neue Staffel „Tarif übernehmen“
+                        wählen.
+                      </small>
+                    )}
                 </p>
               )}
               <form

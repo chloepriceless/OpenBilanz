@@ -4,8 +4,9 @@ import { empty, type State } from '../../../packages/core/schema.ts'
 import { preview, type Candidate } from '../../../packages/database/migration.ts'
 import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
 import { memberKey, signer } from '../../../packages/vault/crypto.ts'
+import { occupiedSeats } from '../../../packages/vault/tariff.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
-import { RetryLater, type Vault, type Login, type Opened } from './client.ts'
+import { pendingShares, teamGrants, RetryLater, type Vault, type Login, type Opened } from './client.ts'
 import { Proposals } from './proposals.tsx'
 import { Subscription } from './subscription.tsx'
 import { OwnDomain } from './own-domain.tsx'
@@ -44,14 +45,7 @@ export function Hub({
   const { call, local } = vault
   function edit(row?: FileInfo) {
     choose(row)
-    set(
-      Object.fromEntries(
-        (row?.p.grants ?? []).map((g) => [
-          g.uid,
-          g.access === 'draft' ? ('draft' as const) : ('read' as const),
-        ])
-      )
-    )
+    set(Object.fromEntries((row?.p.grants ?? []).map((g) => [g.uid, g.access])))
     select(row?.p.seq ?? 0)
     protect('')
     confirm('')
@@ -90,7 +84,22 @@ export function Hub({
     options([])
     await reload()
   }
+  const shared = index?.sharedTeam
+  const pending = index ? pendingShares(index) : []
+  const warning =
+    'Alle aktiven und eingeladenen Teamkonten können in allen Firmen und Jahren lesen, bearbeiten und freigeben. Offene Vorschläge in den betroffenen Firmen verfallen.'
+  async function syncTeam(current: Index) {
+    try {
+      const members = teamGrants(current)
+      for (const file of pendingShares(current)) {
+        await vault.commit(await vault.load(file), file, members)
+      }
+    } finally {
+      await reload()
+    }
+  }
   async function member(person?: string) {
+    if (!person && shared && !window.confirm(warning + ' Teammitglied einladen?')) return
     const who = person ?? crypto.randomUUID()
     const secret = await memberKey(key, org, who)
     const { code } = await call<{ code: string }>(person ? 'resetMember' : 'invite', {
@@ -98,9 +107,32 @@ export function Hub({
       verifier: person ? undefined : (await signer(secret, org, who)).verifier,
     })
     give({ code, key: secret, uid: who })
-    await reload()
+    if (!person && shared) await syncTeam(await vault.list())
+    else await reload()
+  }
+  async function disableMember(person: string, remove: boolean) {
+    const action = remove ? 'entfernen' : 'sperren'
+    if (
+      !window.confirm(
+        'Konto ' +
+          person.slice(0, 8) +
+          ' sofort dauerhaft ' +
+          action +
+          '? Betroffene Firmenschlüssel werden erneuert. Offene Vorschläge in diesen Firmen verfallen. Bereits gelesene Daten bleiben beim Empfänger.'
+      )
+    )
+      return
+    give(undefined)
+    try {
+      await vault.disableMember(person, remove)
+    } finally {
+      await reload()
+    }
   }
   const team = index?.users.filter((u) => !u.owner) ?? []
+  const occupied = occupiedSeats(index?.users ?? [])
+  const seats = index?.soloSeats
+  const full = seats !== undefined && occupied >= seats
   const p = focus?.p
   return (
     <>
@@ -155,7 +187,9 @@ export function Hub({
                               p.seq +
                               ' · ' +
                               p.digest +
-                              ' als getrennte Kopie ohne Freigaben wiederherstellen?'
+                              (shared
+                                ? ' als getrennte Kopie für das gesamte Team wiederherstellen?'
+                                : ' als getrennte Kopie ohne Freigaben wiederherstellen?')
                           )
                         )
                           await add(s)
@@ -179,9 +213,11 @@ export function Hub({
                     Stand {row.p.seq} ·{' '}
                     {owner
                       ? 'Inhaber'
-                      : row.p.grants.some((g) => g.uid === uid && g.access === 'draft')
-                        ? 'Entwürfe'
-                        : 'Lesen'}
+                      : row.p.grants.some((g) => g.uid === uid && g.access === 'write')
+                        ? 'Bearbeiten'
+                        : row.p.grants.some((g) => g.uid === uid && g.access === 'draft')
+                          ? 'Entwürfe'
+                          : 'Lesen'}
                   </small>
                 </button>
                 {owner && (
@@ -195,11 +231,61 @@ export function Hub({
           {!local && (
             <Proposals rows={index?.suggestions ?? []} files={rows} vault={vault} reload={reload} />
           )}
+          {owner && index && pending.length > 0 && (
+            <section role="alert">
+              <h2>Teamzugriff prüfen</h2>
+              <p>
+                {pending.length === 1
+                  ? 'Bei einem Firmenstand weichen die Freigaben ab.'
+                  : 'Bei ' + pending.length + ' Firmenständen weichen die Freigaben ab.'}{' '}
+                {warning}
+              </p>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    if (window.confirm(warning + ' Teamzugriff jetzt aktualisieren?'))
+                      await syncTeam(index)
+                  })
+                }
+              >
+                Teamzugriff aktualisieren
+              </Button>
+            </section>
+          )}
           {owner && !local && (
             <details>
-              <summary>Team · {team.length} Zugänge</summary>
-              <p>Neue Konten haben zunächst keinen Zugriff. Vergib Rechte bei der jeweiligen Firma.</p>
-              <Button disabled={busy} onClick={() => run(() => member())}>
+              <summary>
+                Team ·{' '}
+                {seats === undefined
+                  ? team.length + ' Teamkonten'
+                  : occupied + ' von ' + seats + ' Solo-Plätzen belegt'}
+              </summary>
+              {seats !== undefined && (
+                <p>
+                  Der Inhaber zählt mit. Einladungen reservieren einen Platz bis zur Sperrung oder
+                  Entfernung des Kontos. Weitere Passkeys sind kostenlos.
+                  {full &&
+                    (seats === 1
+                      ? ' Für die Verwaltung unter „Hosting und Tarif“ den zweiten Platz anfragen.'
+                      : ' Für weitere Personen unter „Hosting und Tarif“ zu Business wechseln.')}
+                </p>
+              )}
+              <p>Nur das erste Konto kann Teammitglieder einladen, sperren oder entfernen.</p>
+              {shared ? (
+                <p>
+                  Alle im Team haben vollen Arbeitszugriff auf alle Firmen und Jahre. Individuelle
+                  Rechte gibt es bei Professional.
+                </p>
+              ) : (
+                <p>
+                  Neue Konten haben zunächst keinen Zugriff. Vergib Rechte bei der jeweiligen Firma.
+                </p>
+              )}
+              <Button
+                disabled={busy || !index || full || pending.length > 0}
+                onClick={() => run(() => member())}
+              >
                 Teammitglied einladen
               </Button>
               {invite && (
@@ -245,34 +331,11 @@ export function Hub({
                   </Button>
                   <Button
                     disabled={busy || u.blocked}
-                    onClick={() =>
-                      run(async () => {
-                        if (
-                          window.confirm(
-                            'Konto sofort dauerhaft sperren? Anschließend Firmenrechte neu speichern, um die Schlüssel zu erneuern.'
-                          )
-                        ) {
-                          await call('block', { uid: u.uid })
-                          give(undefined)
-                          await reload()
-                        }
-                      })
-                    }
+                    onClick={() => run(() => disableMember(u.uid, false))}
                   >
                     Sofort sperren
                   </Button>
-                  <Button
-                    disabled={busy || index?.files.some((p) => p.grants.some((g) => g.uid === u.uid))}
-                    onClick={() =>
-                      run(async () => {
-                        if (window.confirm('Konto entfernen?')) {
-                          await call('revoke', { uid: u.uid })
-                          give(undefined)
-                          await reload()
-                        }
-                      })
-                    }
-                  >
+                  <Button disabled={busy} onClick={() => run(() => disableMember(u.uid, true))}>
                     Konto entfernen
                   </Button>
                 </section>
@@ -300,7 +363,7 @@ export function Hub({
             {p ? (
               <section>
                 <h2>{focus.name}</h2>
-                {!local && team.length > 0 && (
+                {!local && !shared && team.length > 0 && (
                   <>
                     <h3>Firmenrechte</h3>
                     {team.map((u) => (
@@ -312,6 +375,7 @@ export function Hub({
                           onChange={(e) => set({ ...policy, [u.uid]: e.target.value as Access | '' })}
                         >
                           <option value="">Kein Zugriff</option>
+                          <option value="write">Voller Arbeitszugriff</option>
                           <option value="read">Lesen</option>
                           <option value="draft">Lesen und Entwürfe vorschlagen</option>
                         </select>
@@ -339,6 +403,7 @@ export function Hub({
                   </>
                 )}
                 <h3>Automatische Sicherungen</h3>
+                {shared && <p>Wiederhergestellte Kopien stehen dem gesamten Team zur Verfügung.</p>}
                 <p>
                   Die letzten 20 gespeicherten Stände sind als Kopie wiederherstellbar. Sichere wichtige
                   Stände zusätzlich außerhalb des Geräts.
@@ -349,7 +414,7 @@ export function Hub({
                     !(version === p.seq
                       ? p.signature
                       : p.history?.find((h) => h.seq === version)?.signature) && (
-                      <p>Altstand ohne Inhabersignatur. Herkunft anhand der Sicherung prüfen.</p>
+                      <p>Altstand ohne Signatur. Herkunft anhand der Sicherung prüfen.</p>
                     )}
                   Arbeitsstand
                   <select value={version} onChange={(e) => select(Number(e.target.value))}>
@@ -420,6 +485,7 @@ export function Hub({
               <>
                 <section>
                   <h2>Neue Firma</h2>
+                  {shared && <p>Alle im Team können diese Firma bearbeiten.</p>}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault()
@@ -531,8 +597,8 @@ export function Hub({
                       {!s.blocked && (
                         <p>
                           Ziel · {local ? 'Lokaler Tresor auf diesem Gerät' : org}. Es entsteht eine
-                          neue Kopie ohne Teamfreigaben. Die bisherigen Daten bleiben erhalten und
-                          werden nicht synchronisiert.
+                          neue Kopie {shared ? 'für das gesamte Team' : 'ohne Teamfreigaben'}. Die
+                          bisherigen Daten bleiben erhalten und werden nicht synchronisiert.
                         </p>
                       )}
                       {s.issues.length > 0 && (
