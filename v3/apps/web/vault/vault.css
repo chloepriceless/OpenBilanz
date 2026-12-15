@@ -314,3 +314,19 @@
   margin-top: 10px;
   text-align: right;
 }
+
+.vk .vk-stripe {
+  margin-top: 20px;
+  padding: 18px;
+  background: #edf7f4;
+  border: 1px solid #bddcd4;
+  border-radius: 12px;
+}
+.vk .vk-stripe h3 {
+  color: var(--green);
+  margin: 0;
+}
+.vk .vk-stripe a {
+  font-weight: 650;
+  color: var(--green);
+}

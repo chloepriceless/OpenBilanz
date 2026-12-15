@@ -7,6 +7,7 @@ import {
   companyLabel,
   type Tariff,
 } from '../../../packages/vault/tariff.ts'
+import { StripeSetup, StripeSummary, StripeCheckout } from './stripe.tsx'
 import { Requests } from './signup.tsx'
 import { CustomerSetup } from './customer-setup.tsx'
 import { BillingDrafts, TariffPicker } from './subscription.tsx'
@@ -19,6 +20,16 @@ import { Reports } from './support.tsx'
 import { Devices, Secret, useTask } from './common.tsx'
 const euros = (c: number) =>
   new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(c / 100)
+function PortalCheckout({ call, initial }: { call: Login['call']; initial?: Customer['stripeTest'] }) {
+  const [choice, choose] = useState<Tariff | undefined>(initial?.tariff ?? defaultTariff)
+  return (
+    <section>
+      <h3>Eigenen Tarif testen</h3>
+      <TariffPicker initial={initial?.tariff ?? defaultTariff} onChange={choose} />
+      <StripeCheckout call={call} choice={choice} initial={initial} />
+    </section>
+  )
+}
 export function Admin({ login, lock }: { login: Login; lock: () => void }) {
   const { call } = login
   const [ranges, change] = useState('')
@@ -94,6 +105,10 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
       <div className="vk-grid">
         <section>
           <BillingDrafts customers={customers} />
+          <StripeSetup
+            call={call}
+            portal={(initial) => <PortalCheckout call={call} initial={initial} />}
+          />
           <div className="row">
             <h2>Organisationen</h2>
             <Button disabled={busy} onClick={() => run(reload)}>
@@ -126,6 +141,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                   </b>
                 )}
                 <b>{c.domain}</b>
+                {c.stripeTest && <StripeSummary value={c.stripeTest} />}
                 {c.request && <span>Tarifanfrage · {c.request.name}</span>}
                 <small>
                   {euros(c.cents)} / Monat · {(c.bytes / 1048576).toFixed(2)} MB

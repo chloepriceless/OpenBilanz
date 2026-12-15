@@ -54,6 +54,10 @@ export function endpoint(origin: string, token?: string): Call {
       body: JSON.stringify({ op, args }),
       signal: AbortSignal.timeout(30000),
     })
+    if (result.status === 502 && op.startsWith('stripe'))
+      throw Error('Stripe-Test fehlgeschlagen. Testpreise, Schlüssel und Managed Payments prüfen.')
+    if (result.status === 409 && op.startsWith('stripe'))
+      throw Error('Testvorgang offen. Status aktualisieren oder bestehende Sitzung fortsetzen.')
     if (result.status === 429 || result.status >= 500)
       throw new RetryLater('Dienst vorübergehend nicht erreichbar. Bitte kurz warten.')
     if (result.status === 422 && op === 'invite')

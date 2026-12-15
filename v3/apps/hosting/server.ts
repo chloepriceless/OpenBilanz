@@ -11,7 +11,9 @@ import { join, extname } from 'node:path'
 import { z } from 'zod'
 import { Access, Failure, opaque, requireThat } from './access.ts'
 import { type Storage, issue } from './storage.ts'
-import { provider, tenant } from './routes.ts'
+import { checkCatalog } from './stripe-api.ts'
+import { StripeSandbox, type Sandbox } from './stripe.ts'
+import { provider, tenant, tariff } from './routes.ts'
 export const desktopOrigin = 'obdesktop://local'
 type Options = {
   db: Storage
@@ -22,6 +24,7 @@ type Options = {
   edge?: Edge
   dns?: DynamicDNS
   registration?: boolean | 'direct'
+  sandbox?: Sandbox
   checkAlias?: typeof confirmed
 }
 export async function hosting({
@@ -34,6 +37,7 @@ export async function hosting({
   dns = new DynamicDNS(),
   registration = false,
   checkAlias = confirmed,
+  sandbox,
 }: Options) {
   const local = host === 'localhost' && !!testPort
   requireThat(local || (!testPort && /^(?:[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.)+[a-z]{2,24}$/.test(host)))
@@ -44,6 +48,14 @@ export async function hosting({
     clientIP(edge, req.ip, req.headers['x-openbilanz-ip'])
   const api = Fastify({ logger: false, bodyLimit: 25000000, requestTimeout: 30000 })
   const access = new Access(db, admin)
+  const signupAuthority = signupHost + (local ? ':' + testPort : '')
+  const stripe = sandbox
+    ? new StripeSandbox(
+        db,
+        sandbox,
+        (local ? 'http://' : 'https://') + signupAuthority + '/_stripe/return'
+      )
+    : undefined
   const checked = new WeakMap<import('fastify').FastifyRequest, number>()
   const aliases = new Map<string, string>()
   for (const domain of db.domains()) {
@@ -91,6 +103,9 @@ export async function hosting({
     'create',
     'reviewSignups',
     'billing',
+    'stripeCheckout',
+    'stripeRefresh',
+    'stripeExpire',
     'remove',
     'resetOwner',
     'closeTicket',
@@ -130,6 +145,20 @@ export async function hosting({
     })
     const origin = (local ? 'http://' : 'https://') + req.headers.host
     const ip = ipOf(req)
+    if (req.url.startsWith('/_stripe/')) {
+      requireThat(stripe && req.headers.host === signupAuthority, 404)
+      if (req.method === 'GET' && req.url === '/_stripe/return') return
+      requireThat(
+        req.method === 'POST' &&
+          req.url === '/_stripe/webhook' &&
+          !req.headers.authorization &&
+          !req.headers.origin,
+        403
+      )
+      throttle('stripe-hook:' + ip, 120)
+      throttle('stripe-hook-global', 600)
+      return
+    }
     if (registration && req.hostname === signupHost) {
       requireThat(req.headers.host === signupHost + (local ? ':' + testPort : ''), 404)
       if (req.method === 'GET') return
@@ -216,6 +245,27 @@ export async function hosting({
             : 500
     reply.code(status).send({ status })
   })
+  if (stripe) {
+    api.get('/_stripe/return', async (_, reply) =>
+      reply
+        .type('text/plain; charset=utf-8')
+        .send(
+          'OpenBilanz · Stripe-Testumgebung\nDu kannst diesen Tab schließen. Prüfe den Teststatus in OpenBilanz unter „Hosting und Tarif“. Der Hostingvertrag bleibt unverändert.'
+        )
+    )
+    // Use a scoped raw parser so normal API requests retain their standard JSON handling.
+    api.register(async (hooks) => {
+      hooks.removeContentTypeParser('application/json')
+      hooks.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_, body, done) =>
+        done(null, body)
+      )
+      hooks.post('/_stripe/webhook', { bodyLimit: 262144 }, async (req, reply) => {
+        requireThat(Buffer.isBuffer(req.body), 400)
+        await stripe.webhook(req.body, req.headers['stripe-signature'])
+        return reply.code(204).send()
+      })
+    })
+  }
   api.post('/_signup', { bodyLimit: 512 }, async (req) => {
     requireThat(registration && req.hostname === signupHost, 404)
     return db.atomic(() => signup(db, host, ipOf(req), req.body, Date.now(), registration === 'direct'))
@@ -256,6 +306,48 @@ export async function hosting({
     const { s, user } = access.current(org, bearer)
     requireThat(s.desktop === desktop)
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
+    if (op === 'stripeCatalog') {
+      requireThat(sandbox && org.domain === admin && user.owner && !desktop)
+      throttle('stripe-catalog', 4)
+      try {
+        await checkCatalog(sandbox.prices, sandbox.key, sandbox.request)
+      } catch {
+        throw new Failure(502)
+      }
+      return { ok: true }
+    }
+    if (op === 'stripeSetup') {
+      requireThat(org.domain === admin && user.owner && !desktop)
+      return { enabled: !!stripe, portal: stripe?.enabled(admin), summary: org.stripeTest?.summary }
+    }
+    if (op === 'stripeCheckout' || op === 'stripeRefresh' || op === 'stripeExpire') {
+      requireThat(stripe && stripe.enabled(org.domain) && !desktop && user.owner)
+      throttle('stripe:' + org.domain, 12)
+      const selected = op === 'stripeCheckout' ? tariff.parse(args) : undefined
+      if (op === 'stripeRefresh') z.strictObject({}).parse(args)
+      const expire =
+        op === 'stripeExpire'
+          ? z.strictObject({ checked: z.int().positive() }).parse(args).checked
+          : undefined
+      const result = await stripe.run(org.domain, selected, undefined, expire)
+      const current = db.get(org.domain)
+      requireThat(
+        current &&
+          access.current(current, bearer).user.owner &&
+          (current.network?.revision ?? 0) === checked.get(req),
+        403
+      )
+      return result
+    }
+    if (op === 'subscription' && stripe?.enabled(org.domain) && org.domain !== admin && !desktop) {
+      requireThat(user.owner)
+      return {
+        plan: org.plan,
+        request: org.request,
+        sandbox: true,
+        stripeTest: org.stripeTest?.summary,
+      }
+    }
     if (op === 'reviewSignups') {
       requireThat(org.domain === admin && user.owner && !desktop)
       if (registration !== true) return null

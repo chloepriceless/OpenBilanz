@@ -10,3 +10,5 @@ dist-desktop/
 ziel.json
 quellen.json
 *.eml
+
+stripe-test.json

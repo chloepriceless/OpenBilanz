@@ -16,6 +16,7 @@ export type Account = {
   invite?: { digest: string; expires: number; extra?: boolean }
 }
 export type Org = {
+  stripeTest?: import('./stripe.ts').Attempt
   domain: string
   created: number
   plan: Plan

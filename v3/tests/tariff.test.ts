@@ -81,6 +81,8 @@ it('prepares one managed monthly checkout with only an opaque reference and sand
       mode: 'subscription',
       currency: 'eur',
       amount_subtotal: 4996,
+      id: 'cs_test_abc',
+      managed_payments: { enabled: true },
       url: 'https://checkout.stripe.com/example',
     })
   }

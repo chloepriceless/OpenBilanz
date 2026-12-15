@@ -4,88 +4,105 @@ import { resolve } from 'node:path'
 import { z } from 'zod'
 import { priceLines, monthly, type Tariff } from '../../packages/vault/tariff.ts'
 
-// Standalone sandbox check. No access to vaults, customer domains or production keys.
+import { createSession, catalogTariffs, checkCatalog, stripeHeaders } from './stripe-api.ts'
+
 export async function testCheckout(
   tariff: Tariff,
   ids: Record<string, string>,
   key: string,
   request = fetch
 ) {
-  if (!/^(?:sk|rk)_test_[a-zA-Z0-9]+$/.test(key)) throw Error('Stripe-Testschlüssel erforderlich.')
-  const reference = randomUUID()
-  const params = new URLSearchParams({
-    mode: 'subscription',
-    'managed_payments[enabled]': 'true',
-    client_reference_id: reference,
-    success_url: 'https://localhost:4242/success',
-    cancel_url: 'https://localhost:4242/cancel',
-  })
-  const headers = { Authorization: 'Bearer ' + key }
-  const lines = priceLines(tariff)
-  const prices = lines.map((line) => ids[line.code])
-  if (
-    prices.some((id) => !id || !/^price_[A-Za-z0-9]+$/.test(id)) ||
-    new Set(prices).size !== prices.length
+  const session = await createSession(
+    tariff,
+    ids,
+    key,
+    randomUUID(),
+    'https://localhost:4242/success',
+    'https://localhost:4242/cancel',
+    request
   )
-    throw Error('Fehlende oder doppelte Stripe-Testpreis-ID.')
-  for (const [i, line] of lines.entries()) {
-    const price = prices[i]
-    const result = await request('https://api.stripe.com/v1/prices/' + price, {
+  return session.url
+}
+
+function catalog() {
+  return catalogTariffs.flatMap((t) =>
+    priceLines(t).map((line) => ({
+      code: line.code,
+      unit: line.unit,
+      name: 'OpenBilanz ' + t.tier + (line.code === t.tier ? '' : ' · ' + line.label),
+    }))
+  )
+}
+// Separate provisioning credentials from the server. No product mutations on retries.
+export async function provisionCatalog(taxCode: string, key: string, request = fetch) {
+  const headers = stripeHeaders(key)
+  z.string()
+    .regex(/^txcd_[0-9]{8}$/)
+    .parse(taxCode)
+  const prices: Record<string, string> = {}
+  for (const { name, code, unit } of catalog()) {
+    const id = 'obtest_' + code + '_' + unit + '_' + taxCode
+    const endpoint = 'https://api.stripe.com/v1/products'
+    let response = await request(endpoint + '/' + id, {
       headers,
       redirect: 'error',
       signal: AbortSignal.timeout(10000),
     })
-    if (!result.ok) throw Error('Stripe-Testpreis konnte nicht geladen werden.')
-    z.object({
-      id: z.literal(price),
-      active: z.literal(true),
-      livemode: z.literal(false),
-      currency: z.literal('eur'),
-      tax_behavior: z.literal('exclusive'),
-      unit_amount: z.literal(line.unit),
-      billing_scheme: z.literal('per_unit'),
-      transform_quantity: z.null(),
-      recurring: z.object({
-        interval: z.literal('month'),
-        interval_count: z.literal(1),
-        usage_type: z.literal('licensed'),
-      }),
-    }).parse(await result.json())
-    params.set('line_items[' + i + '][price]', price)
-    params.set('line_items[' + i + '][quantity]', String(line.quantity))
+    if (response.status === 404) {
+      const body = new URLSearchParams({
+        id,
+        name,
+        tax_code: taxCode,
+        'default_price_data[currency]': 'eur',
+        'default_price_data[unit_amount]': String(unit),
+        'default_price_data[recurring][interval]': 'month',
+        'default_price_data[tax_behavior]': 'exclusive',
+      })
+      response = await request(endpoint, {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': id },
+        body,
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+      })
+    }
+    if (!response.ok) throw Error('Stripe-Testprodukt prüfen.')
+    const product = z
+      .object({
+        id: z.literal(id),
+        active: z.literal(true),
+        livemode: z.literal(false),
+        tax_code: z.literal(taxCode),
+        default_price: z.string().regex(/^price_[a-zA-Z0-9]+$/),
+      })
+      .parse(await response.json())
+    prices[code] = product.default_price
   }
-  const result = await request('https://api.stripe.com/v1/checkout/sessions', {
-    method: 'POST',
-    headers: { ...headers, 'Idempotency-Key': reference },
-    body: params,
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-  })
-  if (!result.ok) throw Error('Test-Checkout mit Managed Payments abgelehnt.')
-  const session = z
-    .object({
-      livemode: z.literal(false),
-      mode: z.literal('subscription'),
-      currency: z.literal('eur'),
-      client_reference_id: z.literal(reference),
-      amount_subtotal: z.literal(monthly(tariff)),
-      url: z.string().startsWith('https://checkout.stripe.com/'),
-    })
-    .parse(await result.json())
-  return session.url
+  await checkCatalog(prices, key, request)
+  return prices
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   try {
-    const example: Tariff = { tier: 'Professional', users: 5, companies: 4 }
-    const lines = priceLines(example)
-    console.table(lines)
-    console.log('Monatsbetrag netto in Cent', monthly(example))
-    if (process.argv[2] === '--sandbox') {
-      const ids = z
-        .record(z.string(), z.string())
-        .parse(JSON.parse(process.env.OB_STRIPE_TEST_PRICES ?? '{}'))
-      console.log(await testCheckout(example, ids, process.env.OB_STRIPE_TEST_KEY ?? ''))
+    if (process.argv[2] === '--catalog') {
+      console.table(catalog())
+    } else if (process.argv[2] === '--create-test-catalog') {
+      const prices = await provisionCatalog(
+        process.env.OB_STRIPE_TAX_CODE ?? '',
+        process.env.OB_STRIPE_TEST_KEY ?? ''
+      )
+      console.log(JSON.stringify(prices, null, 2))
+    } else {
+      const example: Tariff = { tier: 'Professional', users: 5, companies: 4 }
+      const lines = priceLines(example)
+      console.table(lines)
+      console.log('Monatsbetrag netto in Cent', monthly(example))
+      if (process.argv[2] === '--sandbox') {
+        const ids = z
+          .record(z.string(), z.string())
+          .parse(JSON.parse(process.env.OB_STRIPE_TEST_PRICES ?? '{}'))
+        console.log(await testCheckout(example, ids, process.env.OB_STRIPE_TEST_KEY ?? ''))
+      }
     }
   } catch {
     console.error(

@@ -45,7 +45,13 @@ export const registration = (org: string, uid: string, flow: string, id: string,
   JSON.stringify(['ob-register-1', org, uid, flow, id, x])
 export type Plan = { cents: number; paidThrough: string; status: 'active' | 'paused'; tariff?: Tariff }
 export type Charge = { month: string; cents: number }
+export type StripeTestStatus = {
+  tariff: Tariff
+  status: 'preparing' | 'open' | 'processing' | 'paid' | 'overdue' | 'canceling' | 'ended' | 'expired'
+  checked: number
+}
 export type Customer = Plan & {
+  stripeTest?: StripeTestStatus
   signupName?: string
   domain: string
   bytes: number

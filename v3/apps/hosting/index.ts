@@ -7,6 +7,7 @@ import { aliasName, confirmed } from './aliases.ts'
 import { edgeConfig } from './network.ts'
 import { monthly } from './billing.ts'
 import { hosting } from './server.ts'
+import { readSandbox } from './stripe.ts'
 
 process.umask(0o077)
 const cmd = process.argv[2]
@@ -133,6 +134,7 @@ if (cmd === 'monthly') {
   const app = await hosting({
     db,
     host: domain,
+    sandbox: readSandbox(process.env.OB_STRIPE_TEST_FILE ?? '/keys/stripe-test.json'),
     registration: process.env.OB_SIGNUP === 'direct' ? 'direct' : process.env.OB_SIGNUP === '1',
     edge,
     testPort: loopbackPort,

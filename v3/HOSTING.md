@@ -196,16 +196,63 @@ Bei **Professional** kostet jede weitere Firma ab der vierten 9,99 € netto im 
 
 Der Anbieter sieht Tarif, gewünschte Benutzerzahl und bei Professional die Firmenzahl. Die Tarifanfrage enthält keine Firmennamen und keine Liste der Zugriffsrechte. **Tarif berechnen → Tarif übernehmen** füllt die Konditionen aus. Erst **Vertrag speichern** ändert den Monatspreis. Änderungen an Zahlungsstand und Zugangsstatus lassen bestehende Vereinbarungen unverändert. Eine manuelle Preiseingabe gilt als individuelle Vereinbarung. Bei Solo prüft der Server die gebuchte Benutzerzahl bei Einladungen und beim Wechsel des Tarifs. Im kostenlosen Pilot ohne Tarif, bei Business und Professional bleibt die Teamgröße durch die technischen Grenzen beschränkt. Weitere Passkeys, Team-Einladungen oder Firmen ändern den Preis nicht automatisch.
 
-Der Befehl `monthly` erzeugt pro aktivem, registriertem Kunden mit offenem Zeitraum und positivem Monatspreis höchstens einen Entwurf je UTC-Kalendermonat. Der Timer prüft täglich. **Monatsabrechnung → Abrechnung als CSV** liefert die Entwürfe in Cent. Preise, Teilmonate, Änderungen und Zahlungen vor der Rechnung prüfen. Kein Zahlungsanbieter ist verbunden. Vor dem endgültigen Löschen eines Kunden seine Abrechnung sichern.
+Der Befehl `monthly` erzeugt pro aktivem, registriertem Kunden mit offenem Zeitraum und positivem Monatspreis höchstens einen Entwurf je UTC-Kalendermonat. Der Timer prüft täglich. **Monatsabrechnung → Abrechnung als CSV** liefert die Entwürfe in Cent. Preise, Teilmonate, Änderungen und Zahlungen vor der Rechnung prüfen. Die Monatsentwürfe lösen keine Zahlung aus. Vor dem endgültigen Löschen eines Kunden seine Abrechnung sichern.
 
-## Optionaler Stripe-Test für Entwickler
 
-Der separate Test in `apps/hosting/stripe-sandbox.ts` verwendet dieselben Positionen wie das Portal. Er läuft ohne Tresor und ohne Verbindung zur Kundendatenbank. Er ist kein Bestandteil des laufenden Hostingdienstes. Ohne zusätzliche Parameter zeigt der folgende Befehl im Ordner `v3` nur die lokale Kalkulation für vier Firmen und fünf Benutzer an.
+## Stripe-Testbetrieb
 
-```sh
-pnpm exec tsx apps/hosting/stripe-sandbox.ts
-```
+Der Test verwendet [Stripe Checkout mit Managed Payments](https://docs.stripe.com/payments/managed-payments/set-up). Die Anwendung akzeptiert ausschließlich Testschlüssel. Ein Test ändert weder Vertrag, Zugriffsrechte, Monatsentwürfe noch den echten Zahlungsstand. Für einen späteren Echtbetrieb sind separate Freigaben und ein Abgleich mit den Hostingverträgen erforderlich.
 
-Für den optionalen [Stripe-Checkout mit Managed Payments](https://docs.stripe.com/payments/managed-payments/set-up) ist eine dafür freigeschaltete Stripe-Testumgebung erforderlich. Lege drei aktive monatliche EUR-Testpreise mit exklusiver Steuer und festen Stückpreisen an. Verwende 2.999 Cent für `Professional`, 499 Cent für `ProfessionalUser` und 999 Cent für `ProfessionalCompany`. Gib die drei Preis-IDs als JSON-Objekt unter diesen Schlüsseln in `OB_STRIPE_TEST_PRICES` an. Stelle den Testschlüssel über `OB_STRIPE_TEST_KEY` bereit. Schlüssel und Checkout-Links vertraulich behandeln.
+### Test durchführen
 
-Mit `--sandbox` liest der Test die hinterlegten Testpreise über die Stripe-API, prüft die Beträge und fordert eine einzige Abo-Checkout-Sitzung für das Beispiel an. Der ausgegebene Link ist nur für die Sandbox. Die Rücksprungziele unter `https://localhost:4242` sind Platzhalter für die lokale Testumgebung. Die Anwendung verarbeitet keine Rücksprünge und schaltet keine Zugänge frei. Für den produktiven Einsatz fehlen unter anderem die Anbieterfreigabe, die verifizierte Verarbeitung von Zahlungsereignissen und der Abgleich der Abos mit den Verträgen.
+1. Im Anbieterportal **Stripe · Testumgebung** öffnen und **Sieben Testpreise prüfen** wählen. Ist das Portal selbst freigeschaltet, erscheint darunter ein unabhängiger Tarifrechner. Freigegebene Kunden finden den Test im Browser unter **Meine Firmen → Hosting und Tarif**. Nur das Inhaberkonto kann testen.
+2. Tarif und Personenzahl wählen. Bei Professional lässt sich die Firmenzahl anpassen. Eine offene Tarifanfrage liefert die Auswahl im Kundentresor. **Test-Checkout vorbereiten** öffnet keinen Vertrag.
+3. **Testzahlung bei Stripe öffnen** führt in einem separaten Tab zur Sandbox. Prüfe den Testmodus. Verwende ausschließlich fiktive Angaben und [Stripe-Testkarten](https://docs.stripe.com/testing). Die Rückkehrseite bestätigt keine Zahlung.
+4. Über **Teststatus aktualisieren** den Zustand mit Stripe abgleichen. Wer den Checkout noch nicht abgeschlossen hat, kann über **Test-Checkout beenden** den Link ungültig machen und neu beginnen. Ein angelegtes Testabo lässt sich im Stripe-Dashboard der Sandbox kündigen. Nach dem Ende kann der nächste Test beginnen.
+5. Mit **Kunden aktualisieren** sieht der Anbieter den letzten Teststatus einer Kundenorganisation getrennt vom Zahlungsstand des echten Vertrags.
+
+### Einrichtung
+
+1. In einer eigenen Stripe-Sandbox Managed Payments für die angebotene Leistung und den [passenden Produktsteuercode](https://docs.stripe.com/payments/managed-payments/eligibility) prüfen. Die Preise sind monatliche EUR-Stückpreise mit exklusiver Steuer. Die Vorschau läuft lokal im Verzeichnis `v3`.
+
+   ```sh
+   pnpm exec tsx apps/hosting/stripe-sandbox.ts --catalog
+   ```
+
+2. Die sieben Testpreise manuell anlegen oder für die Einrichtung `OB_STRIPE_TEST_KEY` und `OB_STRIPE_TAX_CODE` über einen vertraulichen Kanal bereitstellen. Der folgende Aufruf legt fehlende Testprodukte samt Preisen an, prüft die Beträge und gibt die Preis-IDs als JSON aus. Er verwendet feste Produktkennungen und überschreibt keine vorhandenen Produkte.
+
+   ```sh
+   pnpm exec tsx apps/hosting/stripe-sandbox.ts --create-test-catalog
+   ```
+
+3. Im Testmodus einen [Webhook](https://docs.stripe.com/webhooks) für die Registrierungsdomain unter `https://anmelden.<Kundenzone>/_stripe/webhook` anlegen. Diese Route benötigt den normalen Reverse Proxy mit geprüfter Client-IP. Die IP-Freigabe des Anbieterportals bleibt unverändert. Ereignisse als vollständige Objekte mit Version `2025-03-31.basil` abonnieren.
+
+   - `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`
+   - `customer.subscription.updated`, `customer.subscription.deleted`
+   - `invoice.paid`, `invoice.payment_failed`, `invoice.payment_action_required`
+
+4. Die Konfiguration außerhalb des Repositories als `/keys/stripe-test.json` in den Portalcontainer einbinden. Alternativ den Pfad mit `OB_STRIPE_TEST_FILE` festlegen. Nur der Dienstbenutzer benötigt Leserechte. Platzhalter im Beispiel vollständig ersetzen. Für den laufenden Dienst einen eingeschränkten Testschlüssel mit Zugriff auf Preise, Checkout-Sitzungen, Abos und Rechnungen bevorzugen. Niemals Schlüssel, Webhook-Geheimnisse oder Checkout-Links in Tickets oder Protokolle kopieren.
+
+   ```json
+   {
+     "key": "<Stripe-Testschlüssel>",
+     "webhook": "<Signaturgeheimnis des Test-Webhooks>",
+     "tenants": ["portal.example.org", "k-beispiel.kunden.example.org"],
+     "prices": {
+       "Solo": "<Preis-ID>", "SoloUser": "<Preis-ID>",
+       "Business": "<Preis-ID>", "BusinessUser": "<Preis-ID>",
+       "Professional": "<Preis-ID>", "ProfessionalUser": "<Preis-ID>",
+       "ProfessionalCompany": "<Preis-ID>"
+     }
+   }
+   ```
+
+5. Nur ausdrücklich freigegebene Hosts unter `tenants` eintragen. Wildcards sind unzulässig. Vor dem Neustart Datei und Rechte prüfen. Ungültige Konfigurationen verhindern den Start. Ohne Datei bleibt die Anbindung aus. Vor der Abschaltung laufende Testabos und Webhook im Stripe-Dashboard deaktivieren.
+
+### Zahlungsnachweis und Grenzen
+
+Die App überträgt für den Checkout Preis-IDs, Mengen, eine zufällige Referenz und die gemeinsame Rücksprungadresse. Schlüssel und Tresorinhalte bleiben außen vor. Die Checkout-URL wird nur dem angemeldeten Inhaberkonto zum Öffnen zurückgegeben. Stripe erhält die auf der Zahlungsseite eingegebenen Angaben direkt.
+
+OpenBilanz prüft die Signatur über den unveränderten Webhook-Inhalt mit fünf Minuten Zeittoleranz. Bekannte Ereignisse stoßen einen erneuten Abruf der aktuellen Sitzung samt Abo und letzter Rechnung an. Pro Versuch speichert der Dienst die letzten 64 Ereigniskennungen. Veraltete Ereignisse überschreiben den Zustand daher nicht mit alten Zahlungsdaten. Bei Ausfall des Webhooks ist der Status manuell abrufbar.
+
+Bei einem Verbindungsabbruch verwendet der Dienst dieselbe Referenz für einen erneuten Start. Bleibt ein Versuch länger als 23 Stunden ohne bestätigte Sitzungskennung, prüfe die Sandbox vor einem weiteren Versuch. Automatische Wiederholungen sind dann gesperrt. Der Test umfasst volle monatliche Tarifbeträge. Rabatte, Gutschriften, Erstattungen und anteilige Tarifwechsel benötigen vor dem Echtbetrieb eine eigene Prüfung.

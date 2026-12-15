@@ -16,6 +16,7 @@ import {
   type Tariff,
   type Tier,
 } from '../../../packages/vault/tariff.ts'
+import { StripeCheckout } from './stripe.tsx'
 import { useState } from 'react'
 import { Button, download } from '../../../packages/ui/index.tsx'
 import type { Customer, Call, Plan, TierRequest } from '../../../packages/vault/types.ts'
@@ -195,7 +196,12 @@ export function TariffPicker({
     </>
   )
 }
-type Info = { plan: Plan; request?: TierRequest }
+type Info = {
+  plan: Plan
+  request?: TierRequest
+  sandbox?: boolean
+  stripeTest?: Customer['stripeTest']
+}
 export function Subscription({ call }: { call: Call }) {
   const { run, busy, error } = useTask()
   const [info, update] = useState<Info>()
@@ -257,13 +263,20 @@ export function Subscription({ call }: { call: Call }) {
             onClick={() =>
               run(async () => {
                 const next = await call<Info>('requestTier', info.request ? { tier: 'cancel' } : choice)
-                update(next)
+                update({ ...next, sandbox: info.sandbox, stripeTest: info.stripeTest })
                 if (!next.request) set(next.plan.tariff ?? defaultTariff)
               })
             }
           >
             {info.request ? 'Anfrage zurückziehen' : 'Tarifwechsel anfragen'}
           </Button>
+          {info.sandbox && (
+            <StripeCheckout
+              call={call}
+              initial={info.stripeTest}
+              choice={info.request ? requestedTariff(info.request) : choice}
+            />
+          )}
         </>
       )}
     </details>

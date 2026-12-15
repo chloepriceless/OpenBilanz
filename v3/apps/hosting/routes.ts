@@ -20,7 +20,7 @@ import type { Pointer } from '../../packages/vault/types.ts'
 
 const tierName = z.enum(['Solo', 'Business', 'Professional'])
 const userCount = z.number().int().min(1).max(maxUsers)
-const tariff = z.strictObject({
+export const tariff = z.strictObject({
   tier: tierName,
   users: userCount,
   companies: z.number().int().min(1).max(maxCompanies).optional(),
@@ -106,6 +106,7 @@ export function provider(
             enrolled: !!org.users[0].credentials.length,
             request: org.request,
             charges: org.charges,
+            stripeTest: org.stripeTest?.summary,
           }
         })
     }

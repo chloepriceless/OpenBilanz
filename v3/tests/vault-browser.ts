@@ -1,3 +1,4 @@
+import { mockStripe } from './stripe-fixture.ts'
 import { settings } from '../apps/intake/sources.ts'
 import { encryptReceipt, uploadToken, destination } from '../packages/vault/intake.ts'
 import { readMail } from '../packages/documents/incoming.ts'
@@ -20,7 +21,9 @@ db.save(admin.org)
 const pair = generateKeyPairSync('rsa', { modulusLength: 3072 })
 const supportKey = pair.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url')
 const port = process.env.OB_PAIR_TEST ? 13338 : 35000 + Math.floor(Math.random() * 8000)
+const stripe = mockStripe()
 const app = await hosting({
+  sandbox: stripe.config,
   db,
   host: 'localhost',
   testPort: port,
@@ -126,6 +129,25 @@ try {
   )
   assert.ok(!rows.includes(code))
   console.log('DNS-Datei für Kunden mit übereinstimmender IPv6 und ohne Einmalcode OK')
+  stripe.config.tenants.push(admin.org.domain, domain)
+  await provider.getByText('Stripe · Testumgebung', { exact: true }).click()
+  await click(provider, 'Sieben Testpreise prüfen')
+  await provider.getByText(/Alle sieben monatlichen Testpreise/).waitFor()
+  await provider
+    .locator('details')
+    .filter({ hasText: 'Stripe · Testumgebung' })
+    .getByLabel('Gewünschter Tarif')
+    .selectOption('Solo')
+  await click(provider, 'Test-Checkout vorbereiten')
+  await provider.getByRole('link', { name: /Testzahlung bei Stripe/ }).waitFor()
+  assert.equal(stripe.session.amount_subtotal, 999)
+  provider.once('dialog', (d) => d.accept())
+  await click(provider, 'Test-Checkout beenden')
+  await provider.getByText(/Sitzung abgelaufen/).waitFor()
+  assert.equal(db.get(admin.org.domain)?.plan.cents, 0)
+  assert.equal(db.get(domain)?.stripeTest, undefined)
+  stripe.session.id = 'cs_test_Second'
+  await provider.getByText('Stripe · Testumgebung', { exact: true }).click()
   const owner = await page(domain)
   const key = await enroll(owner, code)
   await owner.getByText('Hosting und Tarif', { exact: true }).click()
@@ -136,12 +158,31 @@ try {
   await owner.locator('.vk-quote b').filter({ hasText: '23,98' }).waitFor()
   await owner.getByLabel('Benutzer insgesamt').fill('3')
   await owner.locator('.vk-quote b').filter({ hasText: '19,99' }).waitFor()
+  await click(owner, 'Test-Checkout vorbereiten')
+  const stripeLink = owner.getByRole('link', { name: /Testzahlung bei Stripe/ })
+  await stripeLink.waitFor()
+  assert.equal(await stripeLink.getAttribute('href'), stripe.session.url)
+  assert.equal(stripe.session.amount_subtotal, 1999)
+  owner.once('dialog', (d) => d.accept())
+  await click(owner, 'Test-Checkout beenden')
+  await owner.getByText(/Sitzung abgelaufen/).waitFor()
+  assert.equal(await stripeLink.count(), 0)
+  await click(owner, 'Test-Checkout vorbereiten')
+  await stripeLink.waitFor()
+  stripe.session.status = 'complete'
+  await click(owner, 'Teststatus aktualisieren')
+  await owner.getByText(/Testzahlung bestätigt/).waitFor()
+  assert.equal(await stripeLink.count(), 0)
+  assert.equal(db.get(domain)?.plan.paidThrough, '')
+  assert.ok(!JSON.stringify(stripe.calls).includes(domain))
+  console.log('Stripe-Testpreise, Checkout, Status und Trennung vom Vertrag OK')
   await click(owner, 'Tarifwechsel anfragen')
   await owner.getByText('Angefragt · Business', { exact: true }).waitFor()
   assert.equal(db.get(domain)?.request?.name, 'Business')
   assert.equal(db.get(domain)?.request?.users, 3)
   assert.equal(db.get(domain)?.plan.cents, 1999)
   await click(provider, 'Kunden aktualisieren')
+  await provider.getByText(/Testzahlung bestätigt/).waitFor()
   await provider
     .locator('.vk-company')
     .filter({ hasText: domain })
