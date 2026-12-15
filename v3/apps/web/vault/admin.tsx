@@ -1,6 +1,7 @@
+import { rates, monthly, type Tariff } from '../../../packages/vault/types.ts'
 import { Requests } from './signup.tsx'
 import { CustomerSetup } from './customer-setup.tsx'
-import { BillingDrafts } from './subscription.tsx'
+import { BillingDrafts, TariffPicker } from './subscription.tsx'
 import { useEffect, useState } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
 import type { Customer, Plan, Ticket } from '../../../packages/vault/types.ts'
@@ -18,7 +19,10 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
   const [invite, give] = useState<{ domain: string; code: string }>()
   const [manual, setManual] = useState(false)
   const [selected, select] = useState<Customer>()
-  const [price, cost] = useState('14.90')
+  const [price, cost] = useState((rates.Business / 100).toFixed(2))
+  const [tariff, apply] = useState<Tariff>()
+  const [editorId, resetEditor] = useState(0)
+  const [choice, pick] = useState<Tariff>()
   const [until, date] = useState('')
   const [query, filter] = useState('')
   const [confirm, verify] = useState('')
@@ -31,6 +35,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
     run(reload)
   }, [])
   const plan = (status: Plan['status']): Plan => ({
+    tariff,
     cents: Math.round(Number(price) * 100),
     paidThrough: until,
     status,
@@ -38,10 +43,17 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
   function edit(c?: Customer) {
     give(undefined)
     setManual(false)
+    resetEditor((n) => n + 1)
     select(c)
+    apply(c ? c.tariff : { tier: 'Business', users: 1 })
+    pick(
+      c?.request
+        ? { tier: c.request.name, users: c.request.users ?? 1 }
+        : (c?.tariff ?? { tier: 'Business', users: 1 })
+    )
     change('')
     verify('')
-    cost(c ? (c.cents / 100).toFixed(2) : '14.90')
+    cost(c ? (c.cents / 100).toFixed(2) : (rates.Business / 100).toFixed(2))
     date(c?.paidThrough ?? '')
   }
   const active = customers.filter((c) => c.status === 'active')
@@ -133,7 +145,10 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
               {selected && <p>{selected.domain}</p>}
               {selected?.request && (
                 <div className="vk-transfer">
-                  <b>Anfrage · {selected.request.name}</b>
+                  <b>
+                    Anfrage · {selected.request.name}
+                    {selected.request.users && ' · ' + selected.request.users + ' Benutzer'}
+                  </b>
                   <p>Konditionen mit dem Kunden abstimmen und den Vertrag unten separat speichern.</p>
                   <Button
                     disabled={busy}
@@ -151,6 +166,25 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                     Anfrage abschließen
                   </Button>
                 </div>
+              )}
+              <details key={editorId}>
+                <summary>Tarif berechnen</summary>
+                <TariffPicker initial={choice ?? { tier: 'Business', users: 1 }} onChange={pick} />
+                <Button
+                  disabled={!choice}
+                  onClick={() => {
+                    if (!choice) return
+                    cost((monthly(choice) / 100).toFixed(2))
+                    apply(choice)
+                  }}
+                >
+                  Tarif übernehmen
+                </Button>
+              </details>
+              {tariff && (
+                <p>
+                  {tariff.tier} · {tariff.users} Benutzer
+                </p>
               )}
               <form
                 onSubmit={(e) => {
@@ -177,7 +211,10 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                     max="100000"
                     required
                     value={price}
-                    onChange={(e) => cost(e.target.value)}
+                    onChange={(e) => {
+                      apply(undefined)
+                      cost(e.target.value)
+                    }}
                   />
                 </label>
                 <label>
@@ -215,7 +252,12 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                           return
                         await call('billing', {
                           domain: selected.domain,
-                          plan: { cents: selected.cents, paidThrough: selected.paidThrough, status },
+                          plan: {
+                            tariff: selected.tariff,
+                            cents: selected.cents,
+                            paidThrough: selected.paidThrough,
+                            status,
+                          },
                         })
                         edit()
                         await reload()

@@ -1,3 +1,4 @@
+import { rates, extraRates, monthly, type Tariff, type Tier } from '../../../packages/vault/types.ts'
 import { useState } from 'react'
 import { Button, download } from '../../../packages/ui/index.tsx'
 import type { Customer, Call, Plan, TierRequest } from '../../../packages/vault/types.ts'
@@ -45,15 +46,70 @@ export function BillingDrafts({ customers }: { customers: Customer[] }) {
     </details>
   )
 }
+export function TariffPicker({
+  onChange,
+  initial,
+}: {
+  onChange: (t?: Tariff) => void
+  initial: Tariff
+}) {
+  const [tier, choose] = useState(initial.tier)
+  const [count, fill] = useState(String(initial.users))
+  const valid = (n: string) => /^([1-9]\d?|100)$/.test(n)
+  function change(t: Tier, n: string) {
+    choose(t)
+    fill(n)
+    onChange(valid(n) ? { tier: t, users: Number(n) } : undefined)
+  }
+  return (
+    <>
+      <label>
+        Gewünschter Tarif
+        <select value={tier} onChange={(e) => change(e.target.value as Tier, count)}>
+          {Object.entries(rates).map(([t, cents]) => (
+            <option key={t} value={t}>
+              {t} · {euros(cents)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Benutzer insgesamt
+        <input
+          type="number"
+          min="1"
+          max="100"
+          step="1"
+          required
+          value={count}
+          onChange={(e) => change(tier, e.target.value)}
+        />
+      </label>
+      <small>Ein Benutzer inklusive · jeder weitere {euros(extraRates[tier])} netto pro Monat.</small>
+      {valid(count) ? (
+        <p>
+          <b>{euros(monthly({ tier, users: Number(count) }))} netto / Monat</b>
+        </p>
+      ) : (
+        <p role="alert">1 bis 100 Benutzer angeben.</p>
+      )}
+    </>
+  )
+}
 type Info = { plan: Plan; request?: TierRequest }
 export function Subscription({ call }: { call: Call }) {
   const { run, busy, error } = useTask()
   const [info, update] = useState<Info>()
-  const [tier, set] = useState('Business')
+  const [choice, set] = useState<Tariff | undefined>({ tier: 'Business', users: 1 })
   return (
     <details
       onToggle={(e) => {
-        if (e.currentTarget.open) run(async () => update(await call<Info>('subscription')))
+        if (!e.currentTarget.open) return update(undefined)
+        run(async () => {
+          const current = await call<Info>('subscription')
+          update(current)
+          set(current.plan.tariff ?? { tier: 'Business', users: 1 })
+        })
       }}
     >
       <summary>Hosting und Tarif</summary>
@@ -61,28 +117,40 @@ export function Subscription({ call }: { call: Call }) {
       {info && (
         <>
           <p>Vereinbarter Monatspreis · {euros(info.plan.cents)}</p>
+          {info.plan.tariff && (
+            <p>
+              {info.plan.tariff.tier} · {info.plan.tariff.users} Benutzer
+            </p>
+          )}
           <p>
-            Eine Anfrage ist unverbindlich. Der Anbieter erhält nur die gewünschte Tarifbezeichnung und
-            die Kundendomain.
+            Die monatlichen Nettopreise sind Richtwerte. Eine Anfrage ist unverbindlich. Der Anbieter
+            erhält Tarif, gewünschte Benutzerzahl und Kundendomain.
           </p>
           {info.request ? (
-            <p role="status">Angefragt · {info.request.name}</p>
+            <>
+              <p role="status">Angefragt · {info.request.name}</p>
+              {info.request.users && (
+                <p>
+                  {info.request.users} Benutzer ·{' '}
+                  {euros(monthly({ tier: info.request.name, users: info.request.users }))} netto / Monat
+                </p>
+              )}
+            </>
           ) : (
-            <label>
-              Gewünschter Tarif
-              <select value={tier} onChange={(e) => set(e.target.value)}>
-                {['Solo', 'Business', 'Professional'].map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </label>
+            <TariffPicker
+              key={JSON.stringify(info.plan.tariff)}
+              initial={choice ?? { tier: 'Business', users: 1 }}
+              onChange={set}
+            />
           )}
           <Button
-            disabled={busy}
+            disabled={busy || (!info.request && !choice)}
             onClick={() =>
-              run(async () =>
-                update(await call<Info>('requestTier', { tier: info.request ? 'cancel' : tier }))
-              )
+              run(async () => {
+                const next = await call<Info>('requestTier', info.request ? { tier: 'cancel' } : choice)
+                update(next)
+                if (!next.request) set(next.plan.tariff ?? { tier: 'Business', users: 1 })
+              })
             }
           >
             {info.request ? 'Anfrage zurückziehen' : 'Tarifwechsel anfragen'}

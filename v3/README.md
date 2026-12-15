@@ -20,7 +20,7 @@ Beim Wechsel zu einer anderen Seite bleibt deine Eingabe erhalten. Klicke links 
 | Aufgabe | Anleitung |
 | --- | --- |
 | Eigene Firma einrichten | [Profil wählen](HANDBUCH.md#eigene-firma) · [Sicherung importieren](BETRIEB.md#sicherung-und-migration) |
-| Preise kalkulieren | [Warenkorb und PDF](HANDBUCH.md#warenkorb-importieren) · [Marge und Rabatt](HANDBUCH.md#materialpreise) · [Anfahrt](HANDBUCH.md#arbeitszeit-und-anfahrt) |
+| Preise kalkulieren | [Warenkorb und PDF](HANDBUCH.md#warenkorb-importieren) · [Lieferantenvergleich](EINKAUF.md) · [Marge und Rabatt](HANDBUCH.md#materialpreise) · [Anfahrt](HANDBUCH.md#arbeitszeit-und-anfahrt) |
 | Auftrag abwickeln | [Zeiten und Abschläge](HANDBUCH.md#aufträge) · [Einkauf und Lager](HANDBUCH.md#einkauf-und-lager) · [Zahlungen](HANDBUCH.md#zahlungen-und-mahnwesen) |
 | Rechnungseingang | [E-Mail importieren, IMAP einrichten und optional Paperless-ngx verbinden](RECHNUNGSEINGANG.md) |
 | Buchhaltung vorbereiten | [Bank und Belege](HANDBUCH.md#bank-und-belege) · [Monatsabschluss](HANDBUCH.md#monatsabschluss) · [Kanzlei](HANDBUCH.md#kanzlei-und-jahreswechsel) · [Prüfungsexport mit PDFs](HANDBUCH.md#gobd-prüfungsexport) |

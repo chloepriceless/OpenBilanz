@@ -37,6 +37,12 @@ const unitAlias: Record<string, keyof typeof units> = {
   STD: 'HUR',
   HR: 'HUR',
   M: 'MTR',
+  QM: 'MTK',
+  'M²': 'MTK',
+  'M³': 'MTQ',
+  LFM: 'MTR',
+  HRS: 'HUR',
+  STCK: 'C62',
   M2: 'MTK',
   M3: 'MTQ',
   KG: 'KGM',
@@ -325,6 +331,12 @@ export type CartItem = {
   purchase?: number
   totalCents?: number
 }
+export function measureCode(value: string) {
+  const unit = value.trim().toUpperCase().replace(/\.$/, '')
+  const measure = unitAlias[unit] ?? unit
+  check(Object.hasOwn(units, measure), 'Unbekannte Einheit „' + unit + '“.')
+  return measure as CartItem['measure']
+}
 export function cartItems(sheet: Sheet): CartItem[] {
   const map = sheet.mapping
   check(
@@ -354,9 +366,7 @@ export function cartItems(sheet: Sheet): CartItem[] {
         text && text.length <= 400 && sku.length <= 80 && quantity <= 100000,
         'Bezeichnung, Artikelnummer oder Menge prüfen.'
       )
-      const unit = field('unit').toUpperCase().replace(/\.$/, '')
-      const measure = unitAlias[unit] ?? (unit || 'C62')
-      check(Object.hasOwn(units, measure), 'Unbekannte Einheit „' + unit + '“.')
+      const measure = measureCode(field('unit') || 'C62')
       const currency = field('currency').toUpperCase()
       check(!currency || currency === 'EUR' || currency === '€', 'Nur EUR möglich.')
       const raw = field('price').replace(/\s*(EUR|€)$/i, '')

@@ -2869,3 +2869,54 @@ label.statement-line {
   display: grid;
   gap: 8px;
 }
+
+.sourcing {
+  min-width: 0;
+  background: var(--base);
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.sourcing > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.sourcing[open] > summary {
+  margin-bottom: 14px;
+}
+.sourcing .source-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 10px;
+}
+.sourcing .source-fields > label,
+.sourcing .source-row > * {
+  min-width: 0;
+}
+.sourcing .source-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 0;
+}
+.sourcing .source-row > :first-child {
+  flex: 1 1 190px;
+}
+.sourcing .source-row label.check {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  align-items: flex-start;
+}
+.sourcing .source-row input:not([type='checkbox']) {
+  max-width: 95px;
+}
+.sourcing .source-row small {
+  display: block;
+}
+.sourcing a {
+  text-decoration: underline;
+}

@@ -1,7 +1,8 @@
+import { Sourcing, type SourcesHandle } from './sourcing.tsx'
 import { MaterialFields, parseRule, materialInput } from './pricing.tsx'
 import { saleCents, matchGroup, discountedCents } from '../../packages/invoices/pricing.ts'
 import type { State } from '../../packages/core/schema.ts'
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { Button, download, money } from '../../packages/ui/index.tsx'
 import { units } from '../../packages/invoices/ledger.ts'
 import {
@@ -38,6 +39,7 @@ export function CartImport({
   insert: (items: Input[]) => void
   close: () => void
 }) {
+  const sourcing = useRef<SourcesHandle>(null)
   const groups = outgoing ? (s.pricing?.groups ?? []) : []
   const [choices, assign] = useState<Record<number, string>>({})
   const defaults = outgoing ? s.pricing?.material : undefined
@@ -68,6 +70,17 @@ export function CartImport({
       if (invoice) return set(paidCart(invoice))
       const doc = docs.find((d) => 'pdf-' + d.id === key)
       if (!doc && !file) return
+      if (file && sourcing.current) {
+        const header = await file.slice(0, 4096).text()
+        if (
+          /^(?:DATANORM|DATPREIS)\.\d+$/i.test(file.name) ||
+          /\.(?:x8[12346]|datanorm)$/i.test(file.name) ||
+          /^[AP];[ANL];|<(?:[\w.-]+:)?(?:GAEB|Warenkorb)\b|^warenkorb=/im.test(header)
+        ) {
+          await sourcing.current.open(file)
+          return
+        }
+      }
       if (file && file.size > 5242880) throw Error('PDF bis 5 MB oder Textdatei bis 1 MB auswählen.')
       const bytes = doc
         ? Uint8Array.from(atob(doc.base64), (c) => c.charCodeAt(0))
@@ -178,6 +191,19 @@ export function CartImport({
         Order, Peppol Punch Out oder cXML PunchOut. Bis 100 Positionen, 1 MB (PDF 5 MB). Dateien werden
         lokal gelesen. Der Import prüft und ändert keinen Zahlungsstatus.
       </small>
+      <Sourcing
+        ref={sourcing}
+        useSheet={(next) => {
+          assign({})
+          omit([])
+          warn('')
+          choose('')
+          confirmPrice(false)
+          adjust(materialInput(defaults))
+          tax('')
+          set(next)
+        }}
+      />
       {(!!paid.length || !!docs.length) && (
         <label>
           Aus OpenBilanz
@@ -209,7 +235,7 @@ export function CartImport({
         <input
           type="file"
           disabled={busy}
-          accept=".xlsx,.csv,.tsv,.txt,.oci,.xml,.cxml,.pdf"
+          accept=".xlsx,.csv,.tsv,.txt,.oci,.xml,.cxml,.pdf,.001,.002,.003,.datanorm,.x81,.x82,.x83,.x84,.x86"
           onChange={(e) => {
             read('', e.target.files?.[0])
             e.target.value = ''

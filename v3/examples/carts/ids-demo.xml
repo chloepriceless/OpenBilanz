@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Warenkorb xmlns="http://www.itek.de/Shop-Anbindung/Warenkorb/">
+  <WarenkorbInfo>
+    <Date>2026-12-15</Date><Time>10:00:00</Time>
+    <RueckgabeKZ>Warenkorbrückgabe</RueckgabeKZ><Version>2.5</Version>
+  </WarenkorbInfo>
+  <Order>
+    <OrderItem>
+      <EAN>4006381333931</EAN><ArtNo>SHOP-201</ArtNo><Qty>10</Qty><QU>MTR</QU>
+      <Kurztext>Kupferrohr 15 mm</Kurztext>
+      <OfferPrice>300</OfferPrice><NetPrice>21.50</NetPrice><PriceBasis>100</PriceBasis>
+    </OrderItem>
+  </Order>
+</Warenkorb>

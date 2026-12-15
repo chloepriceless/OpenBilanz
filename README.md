@@ -16,7 +16,7 @@
 | --- | --- |
 | [Vom Angebot zur Rechnung](v3/HANDBUCH.md#vom-angebot-zur-rechnung) | [Erste Bilanz erstellen](docs/openbilanz-2.md#erste-bilanz) |
 | [Rechnungseingang und IMAP](v3/RECHNUNGSEINGANG.md) | [E-Rechnung lesen oder schreiben](E-RECHNUNG.md) |
-| [Warenkorb importieren](v3/HANDBUCH.md#warenkorb-importieren) | [Bankumsätze buchen](docs/openbilanz-2.md#bank-und-journal) |
+| [Warenkorb](v3/HANDBUCH.md#warenkorb-importieren) · [Lieferantenvergleich](v3/EINKAUF.md) | [Bankumsätze buchen](docs/openbilanz-2.md#bank-und-journal) |
 | [Arbeitszeit und Anfahrt berechnen](v3/HANDBUCH.md#arbeitszeit-und-anfahrt) | [Funktionsübersicht](docs/funktionen.md) |
 | [MCP verbinden](v3/BETRIEB.md#mcp-und-api) | [Daten sichern](docs/openbilanz-2.md#sicherung) |
 | [Selbst hosten](v3/BETRIEB.md#lokaler-server) · [Tresor](v3/HOSTING.md) | [Lokal starten](docs/openbilanz-2.md#lokal-starten) |

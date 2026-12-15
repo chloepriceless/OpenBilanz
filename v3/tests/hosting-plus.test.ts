@@ -7,7 +7,8 @@ import { Storage, organization } from '../apps/hosting/storage.ts'
 import { Access } from '../apps/hosting/access.ts'
 import { availableDomain, records } from '../apps/hosting/customer-dns.ts'
 import { accrue } from '../apps/hosting/billing.ts'
-import { tenant } from '../apps/hosting/routes.ts'
+import { rates, monthly } from '../packages/vault/types.ts'
+import { tenant, provider } from '../apps/hosting/routes.ts'
 import { Vault } from '../apps/web/vault/client.ts'
 import { memberKey, randomKey, signer } from '../packages/vault/crypto.ts'
 import { empty } from '../packages/core/schema.ts'
@@ -196,3 +197,42 @@ it('lists a 1301-receipt company without loading originals and batches transfers
     vi.unstubAllGlobals()
   }
 }, 60000)
+
+it('prices additional users per tier and keeps requests separate from contractual terms', () => {
+  expect(2 * rates.Solo + 2 * rates.Business + rates.Professional).toBe(8995)
+  for (const [tier, base, extra] of [
+    ['Solo', 999, 299],
+    ['Business', 1999, 399],
+    ['Professional', 2999, 499],
+  ] as const) {
+    expect(monthly({ tier, users: 1 })).toBe(base)
+    expect(monthly({ tier, users: 3 })).toBe(base + 2 * extra)
+    expect(monthly({ tier, users: 100 })).toBe(base + 99 * extra)
+  }
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const admin = organization('admin.example.org', plan).org
+    const access = new Access(db, admin.domain)
+    const { org } = organization(name, plan)
+    db.save(org)
+    const request = (args: unknown) => tenant(db, access, org, org.users[0], 'requestTier', args)
+    const tariff = { tier: 'Business', users: 3 }
+    for (const users of [0, 1.2, -1, 101, '3', null])
+      expect(() => request({ ...tariff, users })).toThrow()
+    request({ tier: 'Solo' })
+    expect(db.get(name)?.request?.users).toBe(1)
+    request(tariff)
+    expect(db.get(name)?.request?.users).toBe(3)
+    expect(db.get(name)?.plan).toEqual(plan)
+    const save = (cents: number) =>
+      provider(db, access, admin, 'kunden.example.org', 'billing', {
+        domain: name,
+        plan: { ...plan, tariff, cents },
+      })
+    expect(() => save(1999)).toThrow()
+    save(2797)
+    expect(db.get(name)?.plan).toEqual({ ...plan, cents: 2797, tariff })
+  } finally {
+    db.close()
+  }
+})

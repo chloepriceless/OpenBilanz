@@ -71,6 +71,8 @@ Ein eingereichter Entwurf steht im **Posteingang**. Die Links zum Fortsetzen bet
 
 ## Warenkorb importieren
 
+Für DATANORM, GAEB und IDS Connect öffne **Lieferanten vergleichen**. [Anleitung mit Beispieldateien und Preisvergleich](EINKAUF.md)
+
 1. Öffne den gespeicherten Warenkorb im Shop, aktualisiere die Preise und exportiere ihn.
 2. Öffne in der Rechnung oder im Angebot **Warenkorb oder Rechnung importieren**. Wähle eine Datei oder unter **Aus OpenBilanz** eine vollständig bezahlte Eingangsrechnung mit Einzelpositionen aus dem aktuellen Jahr oder ein PDF aus dem Belegarchiv.
 3. Wähle nur die benötigten Positionen aus. Prüfe Nettopreis, Preiseinheit, Umsatzsteuer und [Marge oder Aufschlag](#materialpreise).

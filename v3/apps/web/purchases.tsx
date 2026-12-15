@@ -1,3 +1,4 @@
+import { Sourcing } from './sourcing.tsx'
 import { useState } from 'react'
 import { Button, day, money } from '../../packages/ui/index.tsx'
 import { cents, check, sum } from '../../packages/core/schema.ts'
@@ -232,6 +233,7 @@ export function Purchasing(p: View) {
             Überfällig: orders.filter((o) => o.overdue).length,
           }}
         />
+        <Sourcing />
         {!available && (
           <div className="tools">
             {!suppliers.length && <Button onClick={() => go('Kontakte')}>Lieferanten anlegen</Button>}

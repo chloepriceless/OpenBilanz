@@ -1,3 +1,4 @@
+import { testTrade } from './trade-browser.ts'
 import { jobsBrowser } from './jobs-browser.ts'
 import { conditions } from './conditions-browser.ts'
 import { basket } from './gc-example.ts'
@@ -30,6 +31,7 @@ export async function sales(page: Page) {
     .click()
   await click('Rechnungen')
   await click('Artikel')
+  await testTrade(page)
   await click('Artikel importieren')
   await field('Warenkorbdatei oder Rechnung').setInputFiles({
     name: 'shop.csv',
