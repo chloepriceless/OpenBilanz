@@ -171,6 +171,28 @@ Unter **Hosting und Tarif** können Inhaber die Gesamtzahl der Benutzer angeben,
 | Business | 19,99 € | 3,99 € | 27,97 € |
 | Professional | 29,99 € | 4,99 € | 39,97 € |
 
-Der Anbieter sieht Tarif und gewünschte Benutzerzahl. **Tarif berechnen → Tarif übernehmen** füllt die Konditionen aus. Erst **Vertrag speichern** ändert den Monatspreis. Eine manuelle Preiseingabe gilt als individuelle Vereinbarung. Die Benutzerzahl dient der Kalkulation. Weitere Passkeys, Team-Einladungen oder Firmen ändern den Preis nicht automatisch.
+**Professional umfasst bis zu drei Firmen.** Jede weitere Firma kostet 9,99 € netto im Monat. Jeder Zusatzbenutzer kostet für alle Firmen zusammen 4,99 €. Ein zusätzliches Geschäftsjahr, ein Passkey oder eine Sicherungskopie zählt nicht als Firma. Der Tarifrechner verwendet ausschließlich die eingegebenen Gesamtzahlen. Die Zugriffsrechte vergibst du weiterhin separat.
+
+| Firmen | Benutzer insgesamt | Rechnung pro Monat | Netto |
+| ---: | ---: | --- | ---: |
+| 3 | 1 | Grundpreis | 29,99 € |
+| 3 | 3 | 29,99 € + 2 × 4,99 € | 39,97 € |
+| 4 | 3 | 29,99 € + 2 × 4,99 € + 9,99 € | 49,96 € |
+| 5 | 5 | 29,99 € + 4 × 4,99 € + 2 × 9,99 € | 69,93 € |
+
+Der Anbieter sieht Tarif, gewünschte Benutzerzahl und bei Professional die Firmenzahl. Die Tarifanfrage enthält keine Firmennamen und keine Liste der Zugriffsrechte. **Tarif berechnen → Tarif übernehmen** füllt die Konditionen aus. Erst **Vertrag speichern** ändert den Monatspreis. Eine manuelle Preiseingabe gilt als individuelle Vereinbarung. Die Benutzerzahl dient der Kalkulation. Weitere Passkeys, Team-Einladungen oder Firmen ändern den Preis nicht automatisch.
 
 Der Befehl `monthly` erzeugt pro aktivem, registriertem Kunden mit offenem Zeitraum und positivem Monatspreis höchstens einen Entwurf je UTC-Kalendermonat. Der Timer prüft täglich. **Monatsabrechnung → Abrechnung als CSV** liefert die Entwürfe in Cent. Preise, Teilmonate, Änderungen und Zahlungen vor der Rechnung prüfen. Kein Zahlungsanbieter ist verbunden. Vor dem endgültigen Löschen eines Kunden seine Abrechnung sichern.
+
+
+## Optionaler Stripe-Test für Entwickler
+
+Der separate Test in `apps/hosting/stripe-sandbox.ts` verwendet dieselben Positionen wie das Portal. Er läuft ohne Tresor und ohne Verbindung zur Kundendatenbank. Er ist kein Bestandteil des laufenden Hostingdienstes. Ohne zusätzliche Parameter zeigt der folgende Befehl im Ordner `v3` nur die lokale Kalkulation für vier Firmen und drei Benutzer an.
+
+```sh
+pnpm exec tsx apps/hosting/stripe-sandbox.ts
+```
+
+Für den optionalen [Stripe-Checkout mit Managed Payments](https://docs.stripe.com/payments/managed-payments/set-up) ist eine dafür freigeschaltete Stripe-Testumgebung erforderlich. Lege drei aktive monatliche EUR-Testpreise mit exklusiver Steuer und festen Stückpreisen an. Verwende 2.999 Cent für `Professional`, 499 Cent für `ProfessionalUser` und 999 Cent für `ProfessionalCompany`. Gib die drei Preis-IDs als JSON-Objekt unter diesen Schlüsseln in `OB_STRIPE_TEST_PRICES` an. Stelle den Testschlüssel über `OB_STRIPE_TEST_KEY` bereit. Schlüssel und Checkout-Links vertraulich behandeln.
+
+Mit `--sandbox` liest der Test die hinterlegten Testpreise über die Stripe-API, prüft die Beträge und fordert eine einzige Abo-Checkout-Sitzung für das Beispiel an. Der ausgegebene Link ist nur für die Sandbox. Die Rücksprungziele unter `https://localhost:4242` sind Platzhalter für die lokale Testumgebung. Die Anwendung verarbeitet keine Rücksprünge und schaltet keine Zugänge frei. Für den produktiven Einsatz fehlen unter anderem die Anbieterfreigabe, die verifizierte Verarbeitung von Zahlungsereignissen und der Abgleich der Abos mit den Verträgen.

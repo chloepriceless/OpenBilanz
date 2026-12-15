@@ -7,7 +7,7 @@ import { Storage, organization } from '../apps/hosting/storage.ts'
 import { Access } from '../apps/hosting/access.ts'
 import { availableDomain, records } from '../apps/hosting/customer-dns.ts'
 import { accrue } from '../apps/hosting/billing.ts'
-import { rates, monthly } from '../packages/vault/types.ts'
+import { rates, monthly } from '../packages/vault/tariff.ts'
 import { tenant, provider } from '../apps/hosting/routes.ts'
 import { Vault } from '../apps/web/vault/client.ts'
 import { memberKey, randomKey, signer } from '../packages/vault/crypto.ts'
@@ -221,7 +221,15 @@ it('prices additional users per tier and keeps requests separate from contractua
       expect(() => request({ ...tariff, users })).toThrow()
     request({ tier: 'Solo' })
     expect(db.get(name)?.request?.users).toBe(1)
+    const pro = { tier: 'Professional', users: 3, companies: 4 }
+    for (const companies of [0, 201, -1, 1.1, null, '3'])
+      expect(() => request({ ...pro, companies })).toThrow()
+    expect(() => request({ ...tariff, companies: 4 })).toThrow()
+    request(pro)
+    expect(db.get(name)?.request).toMatchObject({ name: 'Professional', users: 3, companies: 4 })
+    expect(db.get(name)?.plan).toEqual(plan)
     request(tariff)
+    expect(db.get(name)?.request?.companies).toBeUndefined()
     expect(db.get(name)?.request?.users).toBe(3)
     expect(db.get(name)?.plan).toEqual(plan)
     const save = (cents: number) =>
@@ -232,6 +240,14 @@ it('prices additional users per tier and keeps requests separate from contractua
     expect(() => save(1999)).toThrow()
     save(2797)
     expect(db.get(name)?.plan).toEqual({ ...plan, cents: 2797, tariff })
+    const savePro = (cents: number) =>
+      provider(db, access, admin, 'kunden.example.org', 'billing', {
+        domain: name,
+        plan: { ...plan, tariff: pro, cents },
+      })
+    expect(() => savePro(3997)).toThrow()
+    savePro(4996)
+    expect(db.get(name)?.plan).toEqual({ ...plan, cents: 4996, tariff: pro })
   } finally {
     db.close()
   }

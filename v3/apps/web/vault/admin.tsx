@@ -1,4 +1,10 @@
-import { rates, monthly, type Tariff } from '../../../packages/vault/types.ts'
+import {
+  rates,
+  monthly,
+  requestedTariff,
+  companyLabel,
+  type Tariff,
+} from '../../../packages/vault/tariff.ts'
 import { Requests } from './signup.tsx'
 import { CustomerSetup } from './customer-setup.tsx'
 import { BillingDrafts, TariffPicker } from './subscription.tsx'
@@ -46,11 +52,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
     resetEditor((n) => n + 1)
     select(c)
     apply(c ? c.tariff : { tier: 'Business', users: 1 })
-    pick(
-      c?.request
-        ? { tier: c.request.name, users: c.request.users ?? 1 }
-        : (c?.tariff ?? { tier: 'Business', users: 1 })
-    )
+    pick(c?.request ? requestedTariff(c.request) : (c?.tariff ?? { tier: 'Business', users: 1 }))
     change('')
     verify('')
     cost(c ? (c.cents / 100).toFixed(2) : (rates.Business / 100).toFixed(2))
@@ -148,6 +150,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
                   <b>
                     Anfrage · {selected.request.name}
                     {selected.request.users && ' · ' + selected.request.users + ' Benutzer'}
+                    {companyLabel(requestedTariff(selected.request))}
                   </b>
                   <p>Konditionen mit dem Kunden abstimmen und den Vertrag unten separat speichern.</p>
                   <Button
@@ -183,7 +186,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
               </details>
               {tariff && (
                 <p>
-                  {tariff.tier} · {tariff.users} Benutzer
+                  {tariff.tier} · {tariff.users} Benutzer{companyLabel(tariff)}
                 </p>
               )}
               <form

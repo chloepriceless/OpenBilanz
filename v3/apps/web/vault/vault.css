@@ -280,3 +280,37 @@
 .vk-records dd:last-child {
   margin-bottom: 0;
 }
+.vk-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 0 12px;
+}
+.vk-counts label,
+.vk-counts input {
+  min-width: 0;
+  width: 100%;
+}
+.vk-quote {
+  background: var(--base);
+  border-radius: 12px;
+  padding: 14px;
+  margin: 14px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.vk-quote div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 5px 0;
+  font-size: 13px;
+}
+.vk-quote div span:last-child {
+  white-space: nowrap;
+}
+.vk-quote b {
+  display: block;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  margin-top: 10px;
+  text-align: right;
+}

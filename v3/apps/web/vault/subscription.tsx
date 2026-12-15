@@ -1,4 +1,18 @@
-import { rates, extraRates, monthly, type Tariff, type Tier } from '../../../packages/vault/types.ts'
+import {
+  rates,
+  extraRates,
+  monthly,
+  priceLines,
+  validTariff,
+  companyRate,
+  includedCompanies,
+  maxCompanies,
+  maxUsers,
+  companyLabel,
+  requestedTariff,
+  type Tariff,
+  type Tier,
+} from '../../../packages/vault/tariff.ts'
 import { useState } from 'react'
 import { Button, download } from '../../../packages/ui/index.tsx'
 import type { Customer, Call, Plan, TierRequest } from '../../../packages/vault/types.ts'
@@ -46,6 +60,31 @@ export function BillingDrafts({ customers }: { customers: Customer[] }) {
     </details>
   )
 }
+function Breakdown({ choice }: { choice: Tariff }) {
+  return (
+    <div className="vk-quote" aria-live="polite">
+      {priceLines(choice).map(({ code, label, quantity, unit }) => (
+        <div key={code}>
+          <span>
+            {label}
+            {quantity > 1 ? ' · ' + quantity + ' × ' + euros(unit) : ''}
+          </span>
+          <span>{euros(quantity * unit)}</span>
+        </div>
+      ))}
+      <b>{euros(monthly(choice))} netto / Monat</b>
+    </div>
+  )
+}
+function selection(tier: Tier, users: string, companies: string) {
+  const count = (s: string) => (/^\d+$/.test(s) ? Number(s) : NaN)
+  const t = {
+    tier,
+    users: count(users),
+    ...(tier === 'Professional' ? { companies: count(companies) } : {}),
+  }
+  return validTariff(t) ? t : undefined
+}
 export function TariffPicker({
   onChange,
   initial,
@@ -55,17 +94,19 @@ export function TariffPicker({
 }) {
   const [tier, choose] = useState(initial.tier)
   const [count, fill] = useState(String(initial.users))
-  const valid = (n: string) => /^([1-9]\d?|100)$/.test(n)
-  function change(t: Tier, n: string) {
+  const [companies, changeCompanies] = useState(String(initial.companies ?? includedCompanies))
+  const choice = selection(tier, count, companies)
+  function change(t: Tier, n: string, c: string) {
     choose(t)
     fill(n)
-    onChange(valid(n) ? { tier: t, users: Number(n) } : undefined)
+    changeCompanies(c)
+    onChange(selection(t, n, c))
   }
   return (
     <>
       <label>
         Gewünschter Tarif
-        <select value={tier} onChange={(e) => change(e.target.value as Tier, count)}>
+        <select value={tier} onChange={(e) => change(e.target.value as Tier, count, companies)}>
           {Object.entries(rates).map(([t, cents]) => (
             <option key={t} value={t}>
               {t} · {euros(cents)}
@@ -73,25 +114,51 @@ export function TariffPicker({
           ))}
         </select>
       </label>
-      <label>
-        Benutzer insgesamt
-        <input
-          type="number"
-          min="1"
-          max="100"
-          step="1"
-          required
-          value={count}
-          onChange={(e) => change(tier, e.target.value)}
-        />
-      </label>
-      <small>Ein Benutzer inklusive · jeder weitere {euros(extraRates[tier])} netto pro Monat.</small>
-      {valid(count) ? (
-        <p>
-          <b>{euros(monthly({ tier, users: Number(count) }))} netto / Monat</b>
-        </p>
+      <div className="vk-counts">
+        <label>
+          Benutzer insgesamt
+          <input
+            type="number"
+            min="1"
+            max={maxUsers}
+            step="1"
+            required
+            value={count}
+            onChange={(e) => change(tier, e.target.value, companies)}
+          />
+        </label>
+        {tier === 'Professional' && (
+          <label>
+            Firmen insgesamt
+            <input
+              type="number"
+              min="1"
+              max={maxCompanies}
+              step="1"
+              required
+              value={companies}
+              onChange={(e) => change(tier, count, e.target.value)}
+            />
+          </label>
+        )}
+      </div>
+      <small>
+        Ein Benutzer inklusive · jeder weitere {euros(extraRates[tier])} netto pro Monat.
+        {tier === 'Professional' && (
+          <>
+            {' '}
+            Bis zu {includedCompanies} Firmen inklusive, jede weitere {euros(companyRate)}. Jeder
+            Benutzer zählt einmal für alle Firmen zusammen.
+          </>
+        )}
+      </small>
+      {choice ? (
+        <Breakdown choice={choice} />
       ) : (
-        <p role="alert">1 bis 100 Benutzer angeben.</p>
+        <p role="alert">
+          1 bis {maxUsers} Benutzer{tier === 'Professional' && ' und 1 bis ' + maxCompanies + ' Firmen'}{' '}
+          angeben.
+        </p>
       )}
     </>
   )
@@ -120,20 +187,23 @@ export function Subscription({ call }: { call: Call }) {
           {info.plan.tariff && (
             <p>
               {info.plan.tariff.tier} · {info.plan.tariff.users} Benutzer
+              {companyLabel(info.plan.tariff)}
             </p>
           )}
           <p>
             Die monatlichen Nettopreise sind Richtwerte. Eine Anfrage ist unverbindlich. Der Anbieter
-            erhält Tarif, gewünschte Benutzerzahl und Kundendomain.
+            erhält Tarif, gewünschte Benutzerzahl, bei Professional die Firmenzahl und die Kundendomain.
           </p>
           {info.request ? (
             <>
               <p role="status">Angefragt · {info.request.name}</p>
               {info.request.users && (
-                <p>
-                  {info.request.users} Benutzer ·{' '}
-                  {euros(monthly({ tier: info.request.name, users: info.request.users }))} netto / Monat
-                </p>
+                <>
+                  <p>
+                    {info.request.users} Benutzer{companyLabel(requestedTariff(info.request))}
+                  </p>
+                  <Breakdown choice={requestedTariff(info.request)} />
+                </>
               )}
             </>
           ) : (

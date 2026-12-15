@@ -5,20 +5,30 @@ import { availableDomain, records } from './customer-dns.ts'
 import { networks } from './network.ts'
 import type { Account, Org, Storage } from './storage.ts'
 import { issue, organization, hash } from './storage.ts'
-import { message, policyText, monthly } from '../../packages/vault/types.ts'
+import { maxCompanies, maxUsers, validTariff, monthly } from '../../packages/vault/tariff.ts'
+import { message, policyText } from '../../packages/vault/types.ts'
 import { signature, signed, type Access, requireThat, Failure, opaque } from './access.ts'
 import type { Pointer } from '../../packages/vault/types.ts'
 
 const tierName = z.enum(['Solo', 'Business', 'Professional'])
-const userCount = z.number().int().min(1).max(100)
+const userCount = z.number().int().min(1).max(maxUsers)
+const tariff = z.strictObject({
+  tier: tierName,
+  users: userCount,
+  companies: z.number().int().min(1).max(maxCompanies).optional(),
+})
+const request = z.union([
+  z.strictObject({ tier: z.literal('cancel') }),
+  tariff.extend({ users: userCount.default(1) }).refine(validTariff),
+])
 const plan = z
   .strictObject({
     cents: z.number().int().min(0).max(10000000),
     status: z.enum(['active', 'paused']),
     paidThrough: z.union([z.literal(''), z.iso.date()]),
-    tariff: z.strictObject({ tier: tierName, users: userCount }).optional(),
+    tariff: tariff.refine(validTariff).optional(),
   })
-  .refine((p) => !p.tariff || p.cents === monthly(p.tariff))
+  .refine((p) => !p.tariff || (validTariff(p.tariff) && p.cents === monthly(p.tariff)))
 const id = z.uuid()
 const seq = z.number().int().positive().max(2147483647)
 const cipher = z
@@ -169,11 +179,12 @@ export function tenant(
       return { plan: org.plan, request: org.request }
     case 'requestTier': {
       own()
-      const { tier, users } = z
-        .strictObject({ tier: z.union([tierName, z.literal('cancel')]), users: userCount.default(1) })
-        .parse(args)
-      if (tier === 'cancel') delete org.request
-      else org.request = { name: tier, users, requested: new Date().toISOString() }
+      const data = request.parse(args)
+      if (data.tier === 'cancel') delete org.request
+      else {
+        const { tier, ...counts } = data
+        org.request = { name: tier, ...counts, requested: new Date().toISOString() }
+      }
       persist()
       return { plan: org.plan, request: org.request }
     }
