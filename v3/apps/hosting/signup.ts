@@ -5,10 +5,22 @@ import { availableDomain } from './customer-dns.ts'
 import { randomBytes } from 'node:crypto'
 import { networks } from './network.ts'
 
-export type Signup = { id: string; ip: string; created: number; expires: number; approved?: boolean }
+export type Signup = {
+  id: string
+  name?: string
+  ip: string
+  created: number
+  expires: number
+  approved?: boolean
+}
 const day = 86400000
+const displayName = z
+  .string()
+  .max(100)
+  .refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value))
+  .transform((value) => value.trim().replace(/\s+/gu, ' ') || undefined)
 const input = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('request') }),
+  z.strictObject({ action: z.literal('request'), name: displayName.optional() }),
   z.strictObject({ action: z.literal('status'), secret: opaque }),
   z.strictObject({ action: z.literal('collect'), secret: opaque }),
 ])
@@ -23,6 +35,7 @@ export function signup(db: Storage, host: string, ip: string, body: unknown, now
     const secret = token()
     const request: Signup = {
       id: randomBytes(8).toString('hex'),
+      name: args.name,
       ip,
       created: now,
       expires: now + 7 * day,

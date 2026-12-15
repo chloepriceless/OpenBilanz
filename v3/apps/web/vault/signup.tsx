@@ -11,7 +11,9 @@ export function Registration() {
   const [status, update] = useState<{ approved: boolean; expires: number }>()
   const [result, display] = useState<{ domain: string; code: string }>()
   const { run, busy, error } = useTask()
-  async function send(body: object) {
+  async function send(
+    body: { action: 'request'; name?: string } | { action: 'status' | 'collect'; secret: string }
+  ) {
     const r = await fetch('/_signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -20,6 +22,8 @@ export function Registration() {
       cache: 'no-store',
       redirect: 'error',
     })
+    if (r.status === 400 && body.action === 'request')
+      throw Error('Bitte prüfe den Namen oder lass das Feld leer.')
     if (!r.ok)
       throw Error(
         r.status === 429
@@ -67,8 +71,9 @@ export function Registration() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
+                  const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
                   run(async () => {
-                    const info = await send({ action: 'request' })
+                    const info = await send({ action: 'request', name: name || undefined })
                     enter(info.secret)
                     show({ id: info.id, expires: info.expires })
                     update({ approved: false, expires: info.expires })
@@ -80,10 +85,23 @@ export function Registration() {
                   Du brauchst keine Einladung. Nach der Registrierung erhältst du einen privaten
                   Abholcode. Speichere ihn, damit du hier später deinen Zugang abholen kannst.
                 </p>
+                <label>
+                  Name (optional)
+                  <input
+                    name="name"
+                    autoComplete="name"
+                    maxLength={100}
+                    placeholder="Dein Name oder Firmenname"
+                    aria-describedby="signup-name-hint"
+                  />
+                </label>
+                <small id="signup-name-hint">
+                  Der Name hilft uns, deine Anfrage im Anbieterportal zuzuordnen.
+                </small>
                 <p>
-                  In der Warteliste speichern wir deine öffentliche IP-Adresse und eine zufällige Nummer
-                  für bis zu sieben Tage. Sicherungen können länger bestehen. Bei der Abholung wird
-                  diese IP als erste Zugangsregel übernommen.
+                  Dein Name, deine öffentliche IP-Adresse und die Registrierungsnummer stehen bis zur
+                  Abholung oder Ablehnung in der Warteliste, höchstens sieben Tage. Sicherungen können
+                  länger bestehen. Bei der Abholung übernehmen wir die IP als erste Zugangsregel.
                 </p>
                 <Button className="primary" type="submit" disabled={busy}>
                   Jetzt registrieren
@@ -206,16 +224,20 @@ export function Requests({ call, reload }: { call: Call; reload: () => Promise<v
         </Button>
       </div>
       <p>
-        Hier erscheinen neue Registrierungen automatisch beim Laden. Prüfe bei Bedarf die
-        Registrierungsnummer. Nach deiner Freischaltung holt die Person ihren Zugang selbst ab. Eine
-        Einladung ist nicht nötig.
+        Namen sind freiwillige, ungeprüfte Angaben. Gleiche bei Rückfragen die Registrierungsnummer ab.
+        Nach deiner Freischaltung holt die Person ihren Zugang selbst ab.
       </p>
       {!rows.length && <p>Noch keine Registrierungen in der Warteliste.</p>}
       {[...rows]
         .sort((a, b) => Number(!!a.approved) - Number(!!b.approved))
         .map((r) => (
           <div key={r.id} className="vk-transfer">
-            <b>{r.id}</b>
+            {r.name && (
+              <b>
+                <bdi>{r.name}</bdi>
+              </b>
+            )}
+            <span>Registrierungsnummer · {r.id}</span>
             <p>
               {r.ip} · registriert am {date(r.created)} · gültig bis {date(r.expires)}
             </p>

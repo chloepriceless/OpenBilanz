@@ -9,6 +9,28 @@ const host = 'kunden.example.org',
   name = 'anmelden.' + host
 const request = { action: 'request' }
 const ip = '192.0.2.77'
+it('keeps an optional, unverified name in the approval queue only', () => {
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const ask = (name: string) => signup(db, host, ip, { ...request, name }, 10)
+    for (const invalid of ['a'.repeat(101), 'Firma\nFreigeschaltet', 'A\u202eB'])
+      expect(() => ask(invalid)).toThrow()
+    const first = ask('  Jörg   Weiß & Co.  ')
+    if (!('id' in first)) throw Error()
+    expect(first).not.toHaveProperty('name')
+    const rows = reviewSignups(db, { id: first.id, approve: true }, 11)
+    expect(rows[0].name).toBe('Jörg Weiß & Co.')
+    const result = signup(db, host, ip, { action: 'collect', secret: first.secret }, 12)
+    if (!result.domain) throw Error()
+    expect(result).not.toHaveProperty('name')
+    expect(JSON.stringify(db.get(result.domain))).not.toContain('Jörg')
+    expect(db.signups()).toEqual([])
+    ask('    ')
+    expect(db.signups()[0].name).toBeUndefined()
+  } finally {
+    db.close()
+  }
+})
 it('limits signup to its own host and origin and requires provider approval plus the original source address', async () => {
   const db = new Storage(':memory:', randomBytes(32))
   db.save(organization(edge.portal, { status: 'active', paidThrough: '', cents: 0 }).org)
