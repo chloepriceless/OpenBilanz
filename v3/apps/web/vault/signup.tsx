@@ -37,9 +37,7 @@ export function Registration() {
         </div>
       </div>
       <h1>Für Hosting registrieren</h1>
-      <p>
-        Kostenloser Pilot für Beispieldaten. Der Anbieter schaltet jede Registrierung persönlich frei.
-      </p>
+      <p>Das Hosting ist im Pilotbetrieb kostenlos. Wir prüfen jede Registrierung persönlich.</p>
       {result ? (
         <section className="vk-secret">
           <h2>Dein Zugang ist bereit</h2>
@@ -70,7 +68,7 @@ export function Registration() {
                 onSubmit={(e) => {
                   e.preventDefault()
                   run(async () => {
-                    const info = await send({ action: 'request', pilot: true })
+                    const info = await send({ action: 'request' })
                     enter(info.secret)
                     show({ id: info.id, expires: info.expires })
                     update({ approved: false, expires: info.expires })
@@ -79,18 +77,14 @@ export function Registration() {
               >
                 <h2>Neu registrieren</h2>
                 <p>
-                  Du brauchst keine Einladung. Deine Registrierung erscheint direkt im Anbieterportal.
-                  Speichere den privaten Abholcode, um hier später die Freischaltung zu prüfen.
+                  Du brauchst keine Einladung. Nach der Registrierung erhältst du einen privaten
+                  Abholcode. Speichere ihn, damit du hier später deinen Zugang abholen kannst.
                 </p>
                 <p>
                   In der Warteliste speichern wir deine öffentliche IP-Adresse und eine zufällige Nummer
                   für bis zu sieben Tage. Sicherungen können länger bestehen. Bei der Abholung wird
                   diese IP als erste Zugangsregel übernommen.
                 </p>
-                <label className="check">
-                  <input type="checkbox" required />
-                  Ich verwende ausschließlich erfundene Testdaten.
-                </label>
                 <Button className="primary" type="submit" disabled={busy}>
                   Jetzt registrieren
                 </Button>

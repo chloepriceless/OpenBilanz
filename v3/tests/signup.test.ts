@@ -7,7 +7,7 @@ import { edgeConfig } from '../apps/hosting/network.ts'
 const edge = edgeConfig('portal.example.org', '192.0.2.3', '172.19.0.5')
 const host = 'kunden.example.org',
   name = 'anmelden.' + host
-const request = { action: 'request', pilot: true }
+const request = { action: 'request' }
 const ip = '192.0.2.77'
 it('limits signup to its own host and origin and requires provider approval plus the original source address', async () => {
   const db = new Storage(':memory:', randomBytes(32))

@@ -8,7 +8,7 @@
 | [Gehosteter Tresor](#abrufdienst-für-den-gehosteten-tresor) | Ein Dienst auf deinem Rechner, Server oder NAS holt die Belege und verschlüsselt sie vor dem Versand. Der Browser darf dabei geschlossen sein. |
 | [Eigener Buchhaltungsserver](BETRIEB.md#bank-und-e-mail) | Der Server ruft IMAP und auf Wunsch Paperless direkt ab. Er hat Zugriff auf die Zugangsdaten und Dokumente. |
 
-> Der öffentliche Hosting-Pilot ist für Beispieldaten vorgesehen. Nutze zum Testen ein eigenes Testpostfach und ein getrenntes Testarchiv. Verwende keine echten Kundendaten. Der neue Abrufdienst hat noch keine unabhängige Sicherheitsprüfung durchlaufen.
+> Prüfe die Zuordnung zum richtigen Firmenjahr beim ersten Abruf mit einer Beispielrechnung. Der neue Abrufdienst hat noch keine unabhängige Sicherheitsprüfung durchlaufen.
 
 ## Erst eine Rechnung testen
 

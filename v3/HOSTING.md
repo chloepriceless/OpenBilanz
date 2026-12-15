@@ -1,6 +1,6 @@
 # OpenBilanz Tresor · Pilotbetrieb 3.3
 
-**Für Tests mit erfundenen Daten.** Die Sicherheitsprüfung durch unabhängige Dritte steht aus. Die öffentliche Browser-App bleibt ohne Anmeldung verfügbar. Der Tresor hat eigene Schlüssel und einen eigenen Speicher. Es gibt keine automatische Migration.
+**Das Hosting ist im Pilotbetrieb kostenlos.** Die unabhängige Sicherheitsprüfung der aktuellen Version steht noch aus. Die öffentliche Browser-App bleibt ohne Anmeldung verfügbar. Der Tresor hat eigene Schlüssel und einen eigenen Speicher. Es gibt keine automatische Migration.
 
 | Betriebsart | Speicher und Zugriff |
 | --- | --- |
@@ -147,10 +147,10 @@ Die Signatur belegt die Verwendung des Inhaberschlüssels. Daraus folgen weder e
 
 Die Registrierung ist standardmäßig deaktiviert. Mit `OB_SIGNUP=1` und einer eigenen HTTPS-Route für `anmelden.<Kundenzone>` kann eine Person einen Pilotzugang anfragen. Der Proxy muss dieselbe geprüfte Quell-IP wie bei der Kundendomain übermitteln. Der Registrierungshost liefert keine Tresor-API. Die Portal-IP bleibt unverändert.
 
-1. Auf der [Website](https://openbilanz.de/) oben **Registrieren** wählen und die Verwendung von Beispieldaten bestätigen. Registrierungsnummer und privaten Abholcode sichern. Bei Rückfragen nur die Nummer weitergeben. Diese bestätigt keine Identität.
+1. Auf der [Website](https://openbilanz.de/) oben **Registrieren** wählen und auf **Jetzt registrieren** klicken. Registrierungsnummer und privaten Abholcode sichern. Bei Rückfragen nur die Nummer weitergeben. Diese bestätigt keine Identität.
 2. Im Anbieterportal **Registrierungen → Registrierungen aktualisieren** wählen. Die offenen Registrierungen stehen oben. Nach der Prüfung **Zugang freischalten** oder **Registrierung ablehnen** wählen. Freischaltungen lassen sich bis zur Abholung zurücknehmen. Eine Registrierung läuft nach sieben Tagen ab. Drei gleichzeitige Registrierungen je IP und insgesamt 200 sind möglich.
 3. Am selben Anschluss mit derselben öffentlichen IP erneut **Registrieren** öffnen. Unter **Schon registriert?** den privaten Abholcode eingeben und **Status prüfen** wählen. Die Prüfung verbraucht den Code nicht. Erst **Zugang abholen** erzeugt einmalig die Organisation, zufällige Subdomain und erste IP-Regel. Adresse und Einmalcode sofort sichern und binnen 24 Stunden den Passkey einrichten. Bei Netzwechsel vor Abholung erneut registrieren. Nach verlorener Abholung kann der Betreiber nach Identitätsprüfung einen neuen Einmalcode ausstellen.
-4. Eine Pilotorganisation startet mit 0 Euro. Tarife separat abstimmen. Es werden weder Kontaktdaten abgefragt noch Nachrichten verschickt. Wartelistendaten werden bei Abholung, Ablehnung oder Ablauf entfernt. Sicherungen können ältere Stände enthalten. Ausschließlich Beispieldaten verwenden.
+4. Eine Pilotorganisation startet mit 0 Euro. Tarife separat abstimmen. Es werden weder Kontaktdaten abgefragt noch Nachrichten verschickt. Wartelistendaten werden bei Abholung, Ablehnung oder Ablauf entfernt. Sicherungen können ältere Stände enthalten.
 
 ## Einrichtung und Vertrag
 

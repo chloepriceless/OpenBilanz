@@ -8,7 +8,7 @@ import { networks } from './network.ts'
 export type Signup = { id: string; ip: string; created: number; expires: number; approved?: boolean }
 const day = 86400000
 const input = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('request'), pilot: z.literal(true) }),
+  z.strictObject({ action: z.literal('request') }),
   z.strictObject({ action: z.literal('status'), secret: opaque }),
   z.strictObject({ action: z.literal('collect'), secret: opaque }),
 ])
