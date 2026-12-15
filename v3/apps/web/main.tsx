@@ -26,7 +26,7 @@ import { createRoot } from 'react-dom/client'
 import {
   LayoutDashboard,
   CreditCard,
-  Sparkles,
+  MessageCircle,
   FileArchive,
   ListChecks,
   Monitor,
@@ -77,13 +77,14 @@ import { V2Workspace } from './v2-workspace.tsx'
 import { Workspace } from './start.tsx'
 import { Plugins } from './plugins.tsx'
 import { Form, kinds } from './forms.tsx'
+import { ByokProvider } from './byok.tsx'
 import './style.css'
 
 const Billing = React.lazy(() => import('./vault/billing.tsx'))
 const pages = [
   ['Übersicht', LayoutDashboard, ''],
   ['Betrieb', Gauge, ''],
-  ['KI-Assistent', Sparkles, ''],
+  ['Finanzfragen', MessageCircle, ''],
   ['Aufgaben', ListChecks, ''],
   ['Posteingang', Inbox, ''],
   ['Bank', Landmark, 'Finanzen'],
@@ -685,7 +686,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
               client={remote}
               refresh={refresh}
             />
-          ) : page === 'KI-Assistent' ? (
+          ) : page === 'Finanzfragen' ? (
             <Assistant
               s={s}
               month={month}
@@ -940,7 +941,9 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
       <QuoteEditor.Provider
         value={({ source, convert }) => desk.start({ kind: convert ? 'convert' : 'quote', source })}
       >
-        {shell}
+        <ByokProvider key={scope} label={s.company + ' · ' + s.year} store={vault?.byok}>
+          {shell}
+        </ByokProvider>
       </QuoteEditor.Provider>
     </Routing.Provider>
   )

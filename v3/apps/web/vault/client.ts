@@ -256,7 +256,23 @@ export async function unlock(login: Login, manual: string, remember: boolean): P
   if (prf && remember) localStorage.setItem(await localSlot(login), await seal(prf, context, key))
   return { org, uid, owner, key, author: owner ? sk?.verifier : login.session.author }
 }
+export function byokStore({ org, uid, key }: Principal, box: string) {
+  const context = ['byok-device-v1', org, uid, box]
+  const slot = async () => 'ob-byok-' + (await digest(JSON.stringify(context)))
+  return {
+    async load() {
+      const wrapped = localStorage.getItem(await slot())
+      return wrapped ? JSON.parse(await unseal(key, context, wrapped)) : undefined
+    },
+    async save(c?: import('../../../packages/reporting/byok.ts').Connection) {
+      const name = await slot()
+      if (c) localStorage.setItem(name, await seal(key, context, JSON.stringify(c)))
+      else localStorage.removeItem(name)
+    },
+  }
+}
 export type Opened = {
+  byok?: ReturnType<typeof byokStore>
   billing?: Call
   intake?: Intake
   sequence: () => number
@@ -573,6 +589,7 @@ export class Vault {
       lock,
       local: this.local,
       canRollover: owner,
+      byok: byokStore(this.principal, p.box),
       billing:
         owner && !this.local && typeof location !== 'undefined' && location.protocol !== 'obdesktop:'
           ? this.call

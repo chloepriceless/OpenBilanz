@@ -1,9 +1,11 @@
-import { useState } from 'react'
-import { Bot, Send, Sparkles, ShieldCheck, History, ChevronRight } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { ChartNoAxesCombined, Send, Sparkles, ShieldCheck, History, ChevronRight } from 'lucide-react'
 import { Button, Jump, money, Panel, day } from '../../packages/ui/index.tsx'
 import type { State } from '../../packages/core/schema.ts'
 import type { Client } from '../../packages/sdk/index.ts'
-import { answer, questions } from '../../packages/reporting/assistant.ts'
+import { answer, questionPeriod, questions } from '../../packages/reporting/assistant.ts'
+import { ByokButton, requestExplanation, useByok } from './byok.tsx'
+import { providers, instruction, summaryText } from '../../packages/reporting/byok.ts'
 import { months } from './months.ts'
 
 type Request = { question: string; month: number }
@@ -26,6 +28,7 @@ function Response({ s, request, go, client, model }: Omit<Props, 'month'> & { re
   const { title, scope, facts } = result
   return (
     <section className="stack" aria-live="polite">
+      <small>{request.question}</small>
       <div className="row">
         <h2>{title}</h2>
         <span className="pill">{scope}</span>
@@ -84,29 +87,50 @@ export function Explanation({
   request: Request
   report: { title: string; scope: string; facts: { label: string; value: number; unit: string }[] }
 }) {
+  const { connection, revision } = useByok()
+  const label = connection ? providers[connection.provider].name + ' · ' + connection.model : model
+  const controller = useRef<AbortController | undefined>(undefined)
   const [confirm, show] = useState(false),
     [busy, wait] = useState(false),
     [extra, set] = useState(''),
     [error, warn] = useState('')
   const { title, scope, facts } = report
-  const preview = JSON.stringify({ title, scope, facts })
+  const preview = summaryText({ title, scope, facts })
+  useEffect(() => {
+    show(false)
+    set('')
+    warn('')
+    wait(false)
+    return () => {
+      controller.current?.abort()
+      controller.current = undefined
+    }
+  }, [preview, revision, s.revision, model])
   async function explain() {
-    if (!client || !model) return
+    if (busy || controller.current || (!connection && (!client || !model))) return
+    const action = new AbortController()
+    controller.current = action
     wait(true)
     warn('')
     show(false)
     try {
-      set(await client.explain(request.question, request.month, s.revision, preview, model))
+      const response = connection
+        ? await requestExplanation(connection, JSON.parse(preview), action.signal)
+        : await client!.explain(request.question, request.month, s.revision, preview, model!)
+      if (!action.signal.aborted) set(response)
     } catch (e) {
-      warn((e as Error).message)
+      if (!action.signal.aborted) warn((e as Error).message)
     } finally {
-      wait(false)
+      if (controller.current === action) {
+        controller.current = undefined
+        wait(false)
+      }
     }
   }
   return (
     <>
       {' '}
-      {client && model && !extra && (
+      {(connection || (client && model)) && !extra && (
         <Button disabled={busy} onClick={() => show(true)}>
           <Sparkles />
           {busy ? 'Erklärung wird erstellt …' : 'Mit Sprachmodell erklären'}
@@ -115,20 +139,29 @@ export function Explanation({
       {error && <p role="alert">{error}</p>}
       {extra && (
         <div className="note">
-          <b>KI-Erklärung · {model}</b>
+          <b>KI-Erklärung · {label}</b>
           <p>{extra}</p>
           <small>Bitte mit den Kennzahlen abgleichen. KI kann sich irren.</small>
         </div>
       )}
       {confirm && (
         <Panel title="Datenfreigabe" onClose={() => show(false)}>
-          <b>{model}</b>
+          <b>{label}</b>
           <p>
             Diese Kennzahlen und der Zeitraum werden einmalig zusammen mit einer allgemeinen Anweisung
-            zur Erklärung an das konfigurierte Modell gesendet. Der Fragetext bleibt auf deinem
-            OpenBilanz-Server.
+            zur Erklärung an das konfigurierte Modell gesendet.{' '}
+            {connection ? (
+              <>
+                Dein Browser sendet direkt an{' '}
+                <b>{new URL(providers[connection.provider].url).hostname}</b>. Die Frage, Firmennamen
+                und Einzelbuchungen bleiben auf deinem Gerät. Es können Kosten entstehen.
+              </>
+            ) : (
+              'Der Fragetext bleibt auf deinem OpenBilanz-Server.'
+            )}
           </p>
-          <pre>{JSON.stringify({ title, scope, facts }, null, 2)}</pre>
+          {connection && <p>{instruction}</p>}
+          <pre>{JSON.stringify(JSON.parse(preview), null, 2)}</pre>
           <Button className="primary" onClick={explain}>
             Jetzt an das Modell senden
           </Button>
@@ -140,11 +173,13 @@ export function Explanation({
 }
 
 export function Assistant({ s, month, go, model, client }: Props) {
-  const [value, input] = useState(''),
+  const [value, input] = useState(questions.closing[0]),
     [current, select] = useState(month),
     [recent, remember] = useState<Request[]>([])
   function ask(question: string, m = current) {
-    if (!question.trim()) return
+    question = question.trim() || questions.closing[0]
+    const { explicit } = questionPeriod(question)
+    if (explicit.length === 1 && explicit[0] >= 1 && explicit[0] <= 12) m = explicit[0]
     input(question)
     select(m)
     remember(
@@ -161,13 +196,13 @@ export function Assistant({ s, month, go, model, client }: Props) {
         <section className="ask-box">
           <div className="row">
             <h2>
-              <Bot /> Frag OpenBilanz
+              <ChartNoAxesCombined /> Zahlen auswerten
             </h2>
             <span className="pill">Lokale Analyse</span>
           </div>
           <p>
-            Stell eine Frage zu deinen Zahlen. Für Monatsfragen kannst du den Monat auswählen oder
-            ausschreiben.
+            Die Auswertung läuft auf diesem Gerät und funktioniert ohne KI-Schlüssel. Ein Monat in der
+            Frage hat Vorrang vor der Auswahl.
           </p>
           <form
             onSubmit={(e) => {
@@ -179,10 +214,17 @@ export function Assistant({ s, month, go, model, client }: Props) {
               aria-label="Finanzfrage"
               rows={3}
               maxLength={400}
-              placeholder="Was fehlt für den Monatsabschluss?"
+              placeholder={questions.closing[0]}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  ask(value)
+                }
+              }}
               value={value}
               onChange={(e) => input(e.target.value)}
             />
+            {!value.trim() && <small>Ohne Eingabe wird der Monatsabschluss geprüft.</small>}
             <div className="row">
               <select
                 aria-label="Monat der Analyse"
@@ -195,12 +237,21 @@ export function Assistant({ s, month, go, model, client }: Props) {
                   </option>
                 ))}
               </select>
-              <Button className="primary" type="submit" disabled={!value.trim()}>
+              <Button className="primary" type="submit">
                 <Send />
                 Auswerten
               </Button>
             </div>
           </form>
+          <div className="tools ask-shortcuts">
+            <Button onClick={() => ask('Umsatz im ' + months[current - 1] + ' ' + s.year)}>
+              Umsatz · {months[current - 1]}
+            </Button>
+            <Button onClick={() => ask('Gewinn im ' + months[current - 1] + ' ' + s.year)}>
+              Ergebnis · {months[current - 1]}
+            </Button>
+            <Button onClick={() => ask(questions.invoices[0])}>Offene Rechnungen</Button>
+          </div>
         </section>
         {request && (
           <Response
@@ -241,7 +292,7 @@ export function Assistant({ s, month, go, model, client }: Props) {
       </div>
       <div className="stack">
         <section>
-          <h2>Fragen zum Einstieg</h2>
+          <h2>Weitere Fragen</h2>
           {Object.values(questions).map(([q]) => (
             <button key={q} className="listline example" onClick={() => ask(q)}>
               <span>{q}</span>
@@ -258,11 +309,8 @@ export function Assistant({ s, month, go, model, client }: Props) {
             OpenBilanz erkennt das Thema anhand von Beispielfragen und berechnet die Antwort aus diesem
             Arbeitsbereich. Der Verlauf bleibt nur auf dieser Seite. Es werden keine Buchungen geändert.
           </p>
-          <small>
-            {model
-              ? 'Optionales Modell nach Freigabe · ' + model
-              : 'Kein externes Sprachmodell aktiviert.'}
-          </small>
+          {model && <small>Eigener Server · {model}</small>}
+          <ByokButton />
           <Jump text="MCP einrichten" onClick={() => go('Integrationen')} />
         </section>
       </div>

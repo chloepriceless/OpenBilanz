@@ -368,6 +368,30 @@ try {
   await click(owner, 'Sperren')
   await click(owner, 'Mit Passkey anmelden')
   await owner.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
+  const localAiToken = 'test-personal-ai-credential'
+  await click(owner, 'Finanzfragen')
+  await click(owner, 'Auswerten')
+  await owner.locator('.answer-values').waitFor()
+  await click(owner, 'Eigene KI verbinden')
+  await owner.getByLabel('Modell-ID').fill('testmodel')
+  await owner.getByLabel('Eigener API-Schlüssel').fill(localAiToken)
+  await owner.getByLabel(/für mein Konto und dieses Firmenjahr/).check()
+  await click(owner, 'Verbindung übernehmen')
+  await owner.getByText('Verbindung verwalten', { exact: true }).waitFor()
+  assert.ok(!requests.some((r) => r.includes(localAiToken)))
+  assert.ok(
+    !(await owner.evaluate(
+      (k) => JSON.stringify([localStorage, sessionStorage]).includes(k),
+      localAiToken
+    ))
+  )
+  await click(owner, 'Sperren')
+  await click(owner, 'Mit Passkey anmelden')
+  await click(owner, 'Finanzfragen')
+  await click(owner, 'Verbindung verwalten')
+  await click(owner, 'Verbindung entfernen')
+  await owner.getByText('Eigene KI verbinden', { exact: true }).waitFor()
+  console.log('Gerätebindung und Entfernen der verschlüsselten KI-Verbindung OK')
   await click(owner, 'Abrechnung')
   await owner.getByRole('heading', { name: 'Abrechnung', exact: true }).waitFor()
   await owner.getByRole('link', { name: 'PDF öffnen · TEST-1001' }).waitFor()

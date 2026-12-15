@@ -32,11 +32,8 @@ it('erkennt alle Beispielthemen, lehnt unsichere Bereiche und andere Jahre ab', 
   })
   expect(answer(s, 'Wie hoch ist der Umsatz im Februar?')).toMatchObject({
     scope: '2024-02',
-    facts: [
-      { label: 'Bank zum Monatsende' },
-      { label: 'Umsatz', value: 752000 },
-      { label: 'Ergebnis' },
-    ],
+    title: 'Umsatz · Februar 2024',
+    facts: [{ label: 'Umsatz', value: 752000 }],
   })
   for (const q of ['Wetter in Hamburg', 'Gewinn 2023', 'Bank im Januar und März'])
     expect(answer(s, q).topic).toBe('unknown')
@@ -199,4 +196,43 @@ it('zeigt im Leitfaden die tatsächlich blockierenden Vorgänge des gewählten M
     ])
     expect(checks.some((x) => x.count && !x.optional)).toBe(!state.canClose)
   }
+})
+
+it('beantwortet einzelne Kennzahlen für Monatskürzel und verwechselt sie nicht mit dem ganzen Jahr', () => {
+  const s = demo(2024)
+  for (const period of ['jan 2024', 'Jan. 2024', 'Januar', '01/2024', '2024-01', '1.2024']) {
+    expect(answer(s, 'wie viel umsatz gab es ' + period + ' ?', 9)).toMatchObject({
+      title: 'Umsatz · Januar 2024',
+      month: 1,
+      scope: '2024-01',
+      facts: [{ label: 'Umsatz', value: 680000 }],
+    })
+  }
+  expect(answer(s, 'Umsatz 2024', 2)).toMatchObject({
+    title: 'Umsatz · 2024',
+    scope: 'Geschäftsjahr 2024',
+  })
+  expect(answer(s, 'Gewinn Mrz 2024', 1)).toMatchObject({
+    scope: '2024-03',
+    facts: [{ label: 'Ergebnis' }],
+  })
+  expect(answer(s, 'Kontostand Sept. 2024', 2)).toMatchObject({
+    month: 9,
+    facts: [{ label: 'Bankbestand' }],
+  })
+  for (const q of [
+    'Umsatz 13/2024',
+    'Umsatz Jan 2023',
+    'Umsatz Dezember und Jan',
+    'Umsatzsteuer Januar',
+    'Umsatz im Q1',
+    'Umsatz 02.01.2024',
+  ])
+    expect(answer(s, q).topic, q).toBe('unknown')
+  expect(answer(empty('Firma', 2026), 'wie viel umsatz gab es jan 2026 ?', 12)).toMatchObject({
+    title: 'Umsatz · Januar 2026',
+    scope: '2026-01',
+    facts: [{ label: 'Umsatz', value: 0 }],
+    note: expect.stringContaining('keine Erlöse'),
+  })
 })

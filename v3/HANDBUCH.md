@@ -9,7 +9,7 @@
 | Kalkulieren | [Material](#materialpreise) · [Arbeitszeit und Anfahrt](#arbeitszeit-und-anfahrt) |
 | Betrieb | [Aufträge](#aufträge) · [Einkauf und Lager](#einkauf-und-lager) · [Planung und EÜR](#planung-und-eür) |
 | Buchhaltung | [Bank und Belege](#bank-und-belege) · [Monatsabschluss](#monatsabschluss) · [Kanzlei und Jahreswechsel](#kanzlei-und-jahreswechsel) · [GoBD-Prüfungsexport](#gobd-prüfungsexport) |
-| Hilfe | [KI-Assistent](#ki-assistent) · [Sicherung](BETRIEB.md#sicherung-und-migration) · [Fehlerbericht](#fehlerbericht) · [Funktionsgrenzen](#funktionsgrenzen) |
+| Hilfe | [Finanzfragen](#finanzfragen) · [Sicherung](BETRIEB.md#sicherung-und-migration) · [Fehlerbericht](#fehlerbericht) · [Funktionsgrenzen](#funktionsgrenzen) |
 
 ## Eigene Firma
 
@@ -297,11 +297,17 @@ Beim Jahreswechsel übernimmt der neue Arbeitsbereich die noch gültigen Angebot
 
 [Folgejahr auf dem Server anlegen](BETRIEB.md#jahreswechsel) · [Kanzleizugang einrichten](BETRIEB.md#kanzleizugang)
 
-## KI-Assistent
+## Finanzfragen
 
-**KI-Assistent** beantwortet Fragen zu Abschluss, Belegen, Bank, Rechnungen, Zahlungsfluss, Planung und Ergebnis. Die lokale Klassifikation vergleicht Zeichenfolgen aus drei Buchstaben mit deutschen Beispielfragen. Bei unsicherer Zuordnung bittet der Assistent um eine genauere Frage. Die Zahlen werden aus den Daten der geöffneten Firma berechnet. Zeitraum und Quelle stehen bei der Antwort. Ein ausgeschriebener Monat hat Vorrang vor der Monatsauswahl. Umsatz und Ergebnis gelten ohne Monatsnamen für das Geschäftsjahr. Die Planung nutzt sechs Monate ab dem aktuellen Monat oder dem Dezember des ausgewählten abweichenden Jahres. Der Frageverlauf wird beim Verlassen der Seite verworfen.
+**Auswerten** funktioniert ohne Schlüssel und offline. Die vorgeschlagene Frage prüft den Monatsabschluss. Du kannst sie ersetzen, direkt mit der Eingabetaste auswerten oder über die Schaltflächen Umsatz, Ergebnis und offene Rechnungen aufrufen. Die Auswertung verwendet die Daten des geöffneten Arbeitsbereichs. Sie ändert keine Buchungen. Der Frageverlauf endet beim Verlassen der Seite.
 
-[Optionales Sprachmodell konfigurieren](BETRIEB.md#sprachmodell) · [MCP-Werkzeuge](BETRIEB.md#mcp-und-api)
+- „Wie viel Umsatz gab es Jan 2026?“ zeigt im Geschäftsjahr 2026 die Summe der Buchungen auf Umsatzkonten für Januar, einschließlich Gegenbuchungen. Ungebuchte Rechnungen sind darin nicht enthalten. „Januar“, „Jan.“, „01/2026“ und „2026-01“ sind gleichwertig.
+- Ein Monat in der Frage hat Vorrang. Umsatz und Ergebnis ohne Monatsangabe beziehen sich auf das Geschäftsjahr. Für die Monatsprüfung, Belege, Zahlungsfluss und Bankabgleich gilt sonst die Monatsauswahl.
+- Bei Fragen zu mehreren Monaten oder einem anderen Geschäftsjahr hilft die App beim Eingrenzen. Sie erkennt Themen anhand von Stichwörtern und Beispielfragen.
+
+**Eigene KI verbinden** ist optional. Wähle in der Web-App deinen Anbieter und hinterlege deine Modell-ID und deinen eigenen API-Schlüssel. „Mit Sprachmodell erklären“ zeigt die Kennzahlen zur Prüfung. Erst „Jetzt an das Modell senden“ beauftragt den Anbieter. Unter „Verbindung verwalten“ kannst du die Verbindung entfernen.
+
+[Anbieter und Schlüssel](BETRIEB.md#sprachmodell) · [MCP-Werkzeuge](BETRIEB.md#mcp-und-api)
 
 ## Verschlüsselter Tresor
 

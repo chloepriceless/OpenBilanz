@@ -91,15 +91,13 @@ export function MonthAnalysis({
           <Button onClick={() => go('Journal', month)}>Im Monatsjournal prüfen</Button>
         </details>
       )}
-      {client && model && (
-        <Explanation
-          s={s}
-          request={{ question: closingQuestion, month }}
-          report={report}
-          client={client}
-          model={model}
-        />
-      )}
+      <Explanation
+        s={s}
+        request={{ question: closingQuestion, month }}
+        report={report}
+        client={client}
+        model={model}
+      />
     </section>
   )
 }

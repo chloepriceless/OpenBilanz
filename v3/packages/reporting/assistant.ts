@@ -1,7 +1,7 @@
 import { monthReview } from './month-review.ts'
 import { z } from 'zod'
 import { sum, today, type State } from '../core/schema.ts'
-import { missing } from '../accounting/index.ts'
+import { lookup, missing } from '../accounting/index.ts'
 import { monthStatus } from '../accounting/closing.ts'
 import { period } from '../accounting/seal.ts'
 import { open } from '../invoices/index.ts'
@@ -53,6 +53,7 @@ export const questions = {
     'Liquiditätsvorschau',
   ],
   result: [
+    'Wie hoch ist der Umsatz?',
     'Wie hoch ist der Gewinn?',
     'Umsatz und Ergebnis',
     'Wie viel Geld ist auf dem Konto?',
@@ -83,6 +84,27 @@ const stop = new Set(
     ' '
   )
 )
+const monthByWord = new Map<string, number>()
+months.forEach((name, i) => {
+  for (const word of [name, name.slice(0, 3)]) monthByWord.set(normalize(word), i + 1)
+})
+for (const word of ['maerz', 'mrz', 'maer', 'mar', 'marz']) monthByWord.set(word, 3)
+monthByWord.set('sept', 9)
+export function questionPeriod(q: string) {
+  const words = normalize(q).split(' ')
+  const explicit = words.flatMap((word) => monthByWord.get(word) ?? [])
+  for (const match of q.matchAll(/\b(?:(\d{1,2})[./-]\d{4}|\d{4}[-/.](\d{1,2}))\b/g))
+    explicit.push(Number(match[1] ?? match[2]))
+  return { words, explicit: [...new Set(explicit)] }
+}
+function requestedMetrics(words: string[]) {
+  const revenue = words.some((w) =>
+    /^(?:umsatz|umsaetze|monatsumsatz|jahresumsatz|umsatzerloese|nettoumsatz)$/.test(w)
+  )
+  const profit = words.some((w) => /^(?:gewinn|verlust|ergebnis|jahresergebnis|monatsgewinn)$/.test(w))
+  const cash = words.some((w) => /^(?:bankbestand|kontostand|bankguthaben)$/.test(w))
+  return { revenue, profit, cash, count: Number(revenue) + Number(profit) + Number(cash) }
+}
 // Nearest labelled example on character trigrams. Keep the vocabulary independent of customer data.
 function features(text: string) {
   const parts = normalize(text)
@@ -109,21 +131,54 @@ export function classify(question: string) {
 }
 export function answer(s: State, question: string, chosen?: number) {
   const opts = askSchema.parse({ question, month: chosen })
-  const words = normalize(opts.question).split(' ')
-  const named = months.flatMap((m, i) => (words.includes(normalize(m)) ? [i + 1] : []))
+  const { words, explicit: named } = questionPeriod(opts.question)
+  const metrics = requestedMetrics(words)
   const month = named[0] ?? opts.month ?? (s.year === +today().slice(0, 4) ? +today().slice(5, 7) : 12)
-  const topic = classify(opts.question)
+  const topic =
+    metrics.count && !words.includes('bankabgleich')
+      ? 'result'
+      : classify(words.filter((word) => !monthByWord.has(word) && !/^\d+$/.test(word)).join(' '))
   const context = { year: s.year, revision: s.revision }
   const unknown = (note: string) => ({ ...context, topic: 'unknown' as const, note })
-  if (words.some((x) => /^(19|20|21)\d\d$/.test(x) && +x !== s.year))
+  if (words.some((x) => /^(?:19|20|21)\d{2}$/.test(x) && +x !== s.year))
     return unknown('Öffne zuerst das gewünschte Geschäftsjahr unter Firmen.')
-  if (named.length > 1) return unknown('Bitte frage einen Monat nach dem anderen ab.')
+  if (
+    named.length > 1 ||
+    /\b(?:q[1-4]|quartal|halbjahr|vorjahr|letzte[nrs]? monat|vormonat|letztes jahr)\b/.test(
+      words.join(' ')
+    ) ||
+    /\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b/.test(opts.question)
+  )
+    return unknown('Bitte frage einen Monat nach dem anderen ab.')
+  if (named.some((n) => n < 1 || n > 12))
+    return unknown('Bitte gib einen gültigen Monat zwischen 01 und 12 an.')
+  if (
+    words.some((w) => /^(?:umsatzsteuer|ust|umsatzrendite|bruttoumsatz|umsatzwachstum)/.test(w)) ||
+    (metrics.revenue &&
+      words.some((w) =>
+        [
+          'kunden',
+          'kunde',
+          'kundin',
+          'brutto',
+          'lieferant',
+          'artikel',
+          'produkt',
+          'umsatzrendite',
+        ].includes(w)
+      ))
+  )
+    return unknown(
+      'Ich kann den gebuchten Umsatz der gesamten Firma für einen Monat oder ein Geschäftsjahr auswerten.'
+    )
   if (!topic)
     return unknown(
       'Ich kann die Frage keinem Bereich sicher zuordnen. Wähle eine Beispielfrage oder formuliere sie genauer.'
     )
+  const selectedMonth = words.some((w) => ['monat', 'monatsumsatz', 'monatsgewinn'].includes(w))
   const monthly =
-    ['closing', 'bank', 'proof', 'flow'].includes(topic) || (topic === 'result' && named.length === 1)
+    ['closing', 'bank', 'proof', 'flow'].includes(topic) ||
+    (topic === 'result' && (named.length === 1 || selectedMonth))
   if (named.length && !monthly)
     return unknown(
       'Diese Auswertung ist nur für den gesamten Arbeitsbereich verfügbar. Bitte frage ohne Monatsnamen.'
@@ -155,6 +210,43 @@ export function answer(s: State, question: string, chosen?: number) {
   }
   switch (topic) {
     case 'result': {
+      if (metrics.count === 1) {
+        const label = monthly
+          ? new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(
+              new Date(s.year, month - 1, 1)
+            )
+          : String(s.year)
+        const entries = !monthly
+          ? s.entries
+          : s.entries.filter((e) =>
+              metrics.cash ? e.date.slice(0, 7) <= scope : e.date.startsWith(scope)
+            )
+        const k = dashboard({ ...s, entries, invoices: [] })
+        const metric = metrics.revenue ? 'Umsatz' : metrics.profit ? 'Ergebnis' : 'Bankbestand'
+        const value = metrics.revenue ? k.revenue : metrics.profit ? k.profit : k.cash
+        const hasRevenue = entries.some((e) =>
+          [e.credit, e.debit].some((n) => lookup(n)?.kat === 'umsatz')
+        )
+        return result(
+          metric + ' · ' + label,
+          metrics.revenue
+            ? hasRevenue
+              ? 'Summe der gebuchten Erlöse nach Abzug von Gegenbuchungen.'
+              : 'Für diesen Zeitraum sind keine Erlöse auf Umsatzkonten gebucht.'
+            : metrics.profit
+              ? 'Vorläufiges Ergebnis aus den gebuchten Erträgen und Aufwendungen.'
+              : monthly
+                ? 'Bankbestand bis zum Monatsende.'
+                : 'Bankbestand aus allen Buchungen im Geschäftsjahr.',
+          metrics.revenue
+            ? 'Journal · Umsatzkonten'
+            : metrics.cash
+              ? 'Journal · Konto 1800'
+              : 'Journal · GuV',
+          monthly ? 'Journal' : 'Auswertungen',
+          [amount(metric, value)]
+        )
+      }
       if (monthly) {
         const end = period(s.year, month)
         const entries = s.entries.filter((e) => e.date.startsWith(end))

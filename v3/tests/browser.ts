@@ -94,7 +94,58 @@ try {
   await title('Finanzübersicht')
   await nativeStatements(page)
   await business(page)
-  await click('KI-Assistent')
+  await click('Finanzfragen')
+  await click('Auswerten')
+  await page.locator('.answer-values').waitFor()
+  await field('Finanzfrage').fill('  ')
+  await click('Auswerten')
+  await field('Finanzfrage').fill('wie viel umsatz gab es jan ?')
+  await field('Finanzfrage').press('Enter')
+  await page.getByRole('heading', { name: /^Umsatz · Januar / }).waitFor()
+  assert.equal(await page.locator('.answer-values strong').count(), 1)
+  let sends = 0
+  const destination = 'https://api.mistral.ai/v1/chat/completions'
+  const demoKey = 'test-byok-only'
+  await page.context().route(destination, async (route) => {
+    const req = route.request()
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'POST',
+      'access-control-allow-headers': 'authorization,content-type',
+    }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    sends++
+    assert.equal(req.headers().authorization, 'Bearer ' + demoKey)
+    assert.ok(!req.headers().referer)
+    assert.doesNotMatch(req.postData()!, /wie viel umsatz|test-byok|Nordwerk|Buchungstext|Hafenblick/)
+    await route.fulfill({
+      headers,
+      json: { choices: [{ message: { content: 'Testantwort des Anbieters' } }] },
+    })
+  })
+  await click('Eigene KI verbinden')
+  await page.getByRole('combobox', { name: 'Anbieter', exact: true }).selectOption('mistral')
+  await field('Modell-ID').fill('testmodel')
+  await field('Eigener API-Schlüssel').fill(demoKey)
+  await click('Verbindung übernehmen')
+  await click('Mit Sprachmodell erklären')
+  await page
+    .getByRole('dialog')
+    .getByText(/api.mistral.ai/)
+    .waitFor()
+  await click('Abbrechen')
+  assert.equal(sends, 0)
+  await click('Mit Sprachmodell erklären')
+  await click('Jetzt an das Modell senden')
+  await page.getByText('Testantwort des Anbieters').waitFor()
+  assert.equal(sends, 1)
+  assert.ok(
+    !(await page.evaluate((k) => JSON.stringify([localStorage, sessionStorage]).includes(k), demoKey))
+  )
+  await click('Verbindung verwalten')
+  await click('Verbindung entfernen')
+  await page.getByRole('button', { name: 'Eigene KI verbinden' }).waitFor()
+  assert.equal(await page.getByText('Testantwort des Anbieters').count(), 0)
   await field('Finanzfrage').fill('Was fehlt für den Monatsabschluss im Februar?')
   await click('Auswerten')
   await page.locator('.answer-values').waitFor()
@@ -535,7 +586,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   for (const name of [
     'Bank',
-    'KI-Assistent',
+    'Finanzfragen',
     'Aufgaben',
     'Journal',
     'Belege',
@@ -671,7 +722,7 @@ try {
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Monatsanalyse, Kontakte, Szenarien, Rechnungs-PDF, Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, KI-Assistent, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
+    'Monatsanalyse, Kontakte, Szenarien, Rechnungs-PDF, Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, Finanzfragen, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
   )
 } finally {
   await browser.close()

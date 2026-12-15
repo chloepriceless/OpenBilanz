@@ -1,3 +1,4 @@
+import { byokWorker, workerPolicy } from '../../packages/reporting/byok.ts'
 import { MailQueue, mailAction, requestAddress, address, type SendMail } from './owner-mail.ts'
 import { deliver } from './intake.ts'
 import { signup, reviewSignups } from './signup.ts'
@@ -564,9 +565,11 @@ export async function hosting({
               )
           )
       } else
-        api.get('/' + name.replaceAll('\\', '/'), async (_, r) =>
-          r.type(type).send(await readFile(path))
-        )
+        api.get('/' + name.replaceAll('\\', '/'), async (_, r) => {
+          if (byokWorker.test(name.replaceAll('\\', '/')))
+            r.header('Content-Security-Policy', workerPolicy)
+          return r.type(type).send(await readFile(path))
+        })
     }
   }
   return api

@@ -290,6 +290,16 @@ Die Funktion ist standardmäßig deaktiviert. Für einen freigegebenen Mandanten
 
 ## Sprachmodell
 
+### Eigener Schlüssel in der Web-App
+
+Unter **Finanzfragen → Eigene KI verbinden** stehen OpenAI, Mistral, Google Gemini und Anthropic Claude zur Auswahl. Die Modell-ID findest du bei deinem Anbieter. Kosten und Zugriffsrechte regelst du dort. Es gibt keinen gemeinsamen OpenBilanz-Schlüssel und keinen automatischen Wechsel des Anbieters.
+
+Die Web-App hält die Verbindung im Arbeitsspeicher, bis du den Arbeitsbereich wechselst oder die Seite neu lädst. Im Tresor kannst du sie optional für das aktuelle Konto und Firmenjahr verschlüsselt auf diesem Gerät speichern. Die Einstellung wird weder synchronisiert noch in die Firmensicherung übernommen. Entferne sie auf jedem Gerät separat. Bei Verlust oder Verdacht auf Missbrauch widerrufe den Schlüssel beim Anbieter.
+
+Jede Anfrage erfordert eine Bestätigung der Vorschau. Ein separater Browser-Worker sendet über HTTPS Modell-ID, Erklärungsanweisung, Titel, Zeitraum und die ausgewählten Kennzahlen direkt an den Anbieter. Der Anbieter erhält den API-Schlüssel und die üblichen Verbindungsdaten wie die IP-Adresse. Firmenname, Fragetext, Buchungstexte, Belege und Einzelposten sind kein Teil dieser Anfrage. Kennzahlen können vertraulich sein. Verwende nur ein vertrauenswürdiges Gerät und einen eingeschränkten Schlüssel. Während der Nutzung können kompromittierte Browser, Erweiterungen oder manipulierte Webversionen den Schlüssel auslesen. Einzelne Anbieter oder Organisationsrichtlinien können direkte Browseranfragen blockieren.
+
+### Separater privater Server
+
 Ohne Konfiguration funktioniert die lokale Analyse auch offline. Für eine zusätzliche Erklärung kann die Administration einen eigenen Dienst für genau einen Mandanten konfigurieren. Die folgenden Variablen werden beim Serverstart gelesen und sind auch in Docker Compose vorgesehen.
 
 | Variable | Wert |

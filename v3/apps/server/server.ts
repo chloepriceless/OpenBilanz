@@ -1,3 +1,4 @@
+import { byokWorker, workerPolicy } from '../../packages/reporting/byok.ts'
 import { securityEvent } from '../security-log.ts'
 import { services } from './services.ts'
 import type { Links } from '../../packages/database/links.ts'
@@ -440,9 +441,11 @@ export async function createServer(
       const type = mime[extname(name)]
       if (!type) continue
       const file = join(root, name)
-      app.get('/' + name.replaceAll('\\', '/'), async (_, reply) =>
-        reply.type(type).send(await readFile(file))
-      )
+      app.get('/' + name.replaceAll('\\', '/'), async (_, reply) => {
+        if (byokWorker.test(name.replaceAll('\\', '/')))
+          reply.header('Content-Security-Policy', workerPolicy)
+        return reply.type(type).send(await readFile(file))
+      })
     }
     app.get('/', async (_, reply) =>
       reply.type(mime['.html']).send(await readFile(join(root, 'index.html')))
