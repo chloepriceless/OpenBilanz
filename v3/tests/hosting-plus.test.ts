@@ -200,14 +200,14 @@ it('lists a 1301-receipt company without loading originals and batches transfers
 
 it('prices additional users per tier and keeps requests separate from contractual terms', () => {
   expect(2 * rates.Solo + 2 * rates.Business + rates.Professional).toBe(8995)
-  for (const [tier, base, extra] of [
-    ['Solo', 999, 299],
-    ['Business', 1999, 399],
-    ['Professional', 2999, 499],
+  for (const [tier, base, extra, included] of [
+    ['Solo', 999, 299, 1],
+    ['Business', 1999, 399, 3],
+    ['Professional', 2999, 499, 3],
   ] as const) {
     expect(monthly({ tier, users: 1 })).toBe(base)
-    expect(monthly({ tier, users: 3 })).toBe(base + 2 * extra)
-    expect(monthly({ tier, users: 100 })).toBe(base + 99 * extra)
+    expect(monthly({ tier, users: 3 })).toBe(base + (3 - included) * extra)
+    expect(monthly({ tier, users: 100 })).toBe(base + (100 - included) * extra)
   }
   const db = new Storage(':memory:', randomBytes(32))
   try {
@@ -225,6 +225,9 @@ it('prices additional users per tier and keeps requests separate from contractua
     for (const companies of [0, 201, -1, 1.1, null, '3'])
       expect(() => request({ ...pro, companies })).toThrow()
     expect(() => request({ ...tariff, companies: 4 })).toThrow()
+    request({ tier: 'Business', companies: 2 })
+    expect(db.get(name)?.request).toMatchObject({ name: 'Business', users: 3, companies: 2 })
+    expect(() => request({ ...tariff, companies: 3 })).toThrow()
     request(pro)
     expect(db.get(name)?.request).toMatchObject({ name: 'Professional', users: 3, companies: 4 })
     expect(db.get(name)?.plan).toEqual(plan)
@@ -237,17 +240,40 @@ it('prices additional users per tier and keeps requests separate from contractua
         domain: name,
         plan: { ...plan, tariff, cents },
       })
-    expect(() => save(1999)).toThrow()
-    save(2797)
-    expect(db.get(name)?.plan).toEqual({ ...plan, cents: 2797, tariff })
+    expect(() => save(2797)).toThrow()
+    save(1999)
+    expect(db.get(name)?.plan).toEqual({ ...plan, cents: 1999, tariff })
     const savePro = (cents: number) =>
       provider(db, access, admin, 'kunden.example.org', 'billing', {
         domain: name,
         plan: { ...plan, tariff: pro, cents },
       })
-    expect(() => savePro(3997)).toThrow()
-    savePro(4996)
-    expect(db.get(name)?.plan).toEqual({ ...plan, cents: 4996, tariff: pro })
+    expect(() => savePro(4996)).toThrow()
+    savePro(3998)
+    expect(db.get(name)?.plan).toEqual({ ...plan, cents: 3998, tariff: pro })
+  } finally {
+    db.close()
+  }
+})
+
+it('preserves existing contracts for status updates and only reprices explicitly', () => {
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const admin = organization('admin.example.org', plan).org
+    const access = new Access(db, admin.domain)
+    const previous = { ...plan, cents: 2797, tariff: { tier: 'Business' as const, users: 3 } }
+    const { org } = organization(name, previous)
+    db.save(org)
+    const save = (value: unknown) =>
+      provider(db, access, admin, 'kunden.example.org', 'billing', { domain: name, plan: value })
+    save({ ...previous, status: 'paused' })
+    save({ ...previous, paidThrough: '2027-01-31' })
+    expect(db.get(name)?.plan).toEqual({ ...previous, paidThrough: '2027-01-31' })
+    expect(() => save({ ...previous, cents: 2597 })).toThrow()
+    expect(() => save({ ...previous, tariff: { tier: 'Business', users: 2 } })).toThrow()
+    save({ ...previous, cents: 1999 })
+    expect(db.get(name)?.plan.cents).toBe(1999)
+    expect(() => save(previous)).toThrow()
   } finally {
     db.close()
   }

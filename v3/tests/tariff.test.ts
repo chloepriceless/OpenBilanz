@@ -1,20 +1,36 @@
 import { it, expect, vi } from 'vitest'
 import { priceLines, monthly, requestedTariff } from '../packages/vault/tariff.ts'
 import { testCheckout } from '../apps/hosting/stripe-sandbox.ts'
-const pro = { tier: 'Professional', users: 3, companies: 4 } as const
+const pro = { tier: 'Professional', users: 5, companies: 4 } as const
 const ids = { Professional: 'price_P', ProfessionalUser: 'price_U', ProfessionalCompany: 'price_C' }
 const key = ['rk', 'test', 'placeholder'].join('_')
+it('includes one, two or three companies and only charges seats beyond the allowance', () => {
+  const solo = { tier: 'Solo', users: 1, companies: 1 } as const
+  const business = { tier: 'Business', users: 3, companies: 2 } as const
+  expect(monthly(solo)).toBe(999)
+  expect(() => monthly({ ...solo, companies: 2 })).toThrow()
+  expect(monthly({ ...solo, users: 2 })).toBe(1298)
+  expect(priceLines(business)).toEqual([
+    { code: 'Business', label: 'Business', unit: 1999, quantity: 1 },
+  ])
+  expect(monthly({ ...business, users: 1, companies: 1 })).toBe(1999)
+  expect(monthly({ ...business, users: 4 })).toBe(2398)
+  expect(() => monthly({ ...business, companies: 3 })).toThrow()
+  expect(monthly({ ...pro, users: 3, companies: 3 })).toBe(2999)
+  expect(monthly({ ...pro, users: 4, companies: 3 })).toBe(3498)
+  expect(monthly({ ...pro, users: 3, companies: 4 })).toBe(3998)
+})
 it('bills each extra user once regardless of company count and preserves previous agreements', () => {
-  expect(monthly(requestedTariff({ name: 'Professional', requested: '', users: 3 }))).toBe(3997)
+  expect(monthly(requestedTariff({ name: 'Professional', requested: '', users: 3 }))).toBe(2999)
   expect(priceLines({ ...pro, users: 1, companies: 1 })).toHaveLength(1)
   for (const companies of [1, 2, 3, 4, 5, 50, 200]) {
     const basic = monthly({ ...pro, companies, users: 1 })
     expect(basic).toBe(2999 + Math.max(companies - 3, 0) * 999)
     expect(monthly({ ...pro, companies }) - basic).toBe(998)
-    expect(monthly({ ...pro, companies, users: 100 }) - basic).toBe(99 * 499)
+    expect(monthly({ ...pro, companies, users: 100 }) - basic).toBe(97 * 499)
   }
   expect(monthly(pro)).toBe(4996)
-  expect(monthly({ ...pro, companies: 5, users: 5 })).toBe(6993)
+  expect(monthly({ ...pro, companies: 5, users: 5 })).toBe(5995)
   expect(() => priceLines({ ...pro, tier: 'Business' })).toThrow()
 })
 it('prepares one managed monthly checkout with only an opaque reference and sandbox prices', async () => {

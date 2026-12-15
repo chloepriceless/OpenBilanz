@@ -5,7 +5,13 @@ import { availableDomain, records } from './customer-dns.ts'
 import { networks } from './network.ts'
 import type { Account, Org, Storage } from './storage.ts'
 import { issue, organization, hash } from './storage.ts'
-import { maxCompanies, maxUsers, validTariff, monthly } from '../../packages/vault/tariff.ts'
+import {
+  includedUsers,
+  maxCompanies,
+  maxUsers,
+  validTariff,
+  monthly,
+} from '../../packages/vault/tariff.ts'
 import { message, policyText } from '../../packages/vault/types.ts'
 import { signature, signed, type Access, requireThat, Failure, opaque } from './access.ts'
 import type { Pointer } from '../../packages/vault/types.ts'
@@ -19,16 +25,20 @@ const tariff = z.strictObject({
 })
 const request = z.union([
   z.strictObject({ tier: z.literal('cancel') }),
-  tariff.extend({ users: userCount.default(1) }).refine(validTariff),
+  tariff
+    .extend({ users: userCount.optional() })
+    .transform((t) => ({ ...t, users: t.users ?? includedUsers[t.tier] }))
+    .refine(validTariff),
 ])
-const plan = z
-  .strictObject({
-    cents: z.number().int().min(0).max(10000000),
-    status: z.enum(['active', 'paused']),
-    paidThrough: z.union([z.literal(''), z.iso.date()]),
-    tariff: tariff.refine(validTariff).optional(),
-  })
-  .refine((p) => !p.tariff || (validTariff(p.tariff) && p.cents === monthly(p.tariff)))
+const planFields = z.strictObject({
+  cents: z.number().int().min(0).max(10000000),
+  status: z.enum(['active', 'paused']),
+  paidThrough: z.union([z.literal(''), z.iso.date()]),
+  tariff: tariff.refine(validTariff).optional(),
+})
+const plan = planFields.refine(
+  (p) => !p.tariff || (validTariff(p.tariff) && p.cents === monthly(p.tariff))
+)
 const id = z.uuid()
 const seq = z.number().int().positive().max(2147483647)
 const cipher = z
@@ -114,9 +124,17 @@ export function provider(
       return {}
     }
     case 'billing': {
-      const params = z.strictObject({ domain, plan }).parse(input)
+      const params = z.strictObject({ domain, plan: planFields }).parse(input)
       const org = customer(params.domain)
-      org.plan = params.plan
+      // Preserve an agreed rate when only the payment date or access status changes.
+      const before = org.plan.tariff,
+        after = params.plan.tariff
+      const unchanged =
+        org.plan.cents === params.plan.cents &&
+        before?.tier === after?.tier &&
+        before?.users === after?.users &&
+        before?.companies === after?.companies
+      org.plan = unchanged ? params.plan : plan.parse(params.plan)
       if (org.plan.status === 'paused') access.expire(org.domain)
       db.save(org)
       return {}

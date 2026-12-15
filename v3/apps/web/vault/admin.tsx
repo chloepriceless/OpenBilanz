@@ -1,5 +1,6 @@
 import {
   rates,
+  defaultTariff,
   monthly,
   requestedTariff,
   companyLabel,
@@ -51,8 +52,8 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
     setManual(false)
     resetEditor((n) => n + 1)
     select(c)
-    apply(c ? c.tariff : { tier: 'Business', users: 1 })
-    pick(c?.request ? requestedTariff(c.request) : (c?.tariff ?? { tier: 'Business', users: 1 }))
+    apply(c ? c.tariff : defaultTariff)
+    pick(c?.request ? requestedTariff(c.request) : (c?.tariff ?? defaultTariff))
     change('')
     verify('')
     cost(c ? (c.cents / 100).toFixed(2) : (rates.Business / 100).toFixed(2))
@@ -172,7 +173,7 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
               )}
               <details key={editorId}>
                 <summary>Tarif berechnen</summary>
-                <TariffPicker initial={choice ?? { tier: 'Business', users: 1 }} onChange={pick} />
+                <TariffPicker initial={choice ?? defaultTariff} onChange={pick} />
                 <Button
                   disabled={!choice}
                   onClick={() => {
@@ -187,6 +188,13 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
               {tariff && (
                 <p>
                   {tariff.tier} · {tariff.users} Benutzer{companyLabel(tariff)}
+                  {selected && selected.cents !== monthly(tariff) && tariff === selected.tariff && (
+                    <small>
+                      {' '}
+                      · Vereinbarter Preis bleibt erhalten. Für die neue Staffel „Tarif übernehmen“
+                      wählen.
+                    </small>
+                  )}
                 </p>
               )}
               <form

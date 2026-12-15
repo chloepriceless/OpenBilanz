@@ -6,6 +6,8 @@ import {
   validTariff,
   companyRate,
   includedCompanies,
+  includedUsers,
+  defaultTariff,
   maxCompanies,
   maxUsers,
   companyLabel,
@@ -94,7 +96,13 @@ export function TariffPicker({
 }) {
   const [tier, choose] = useState(initial.tier)
   const [count, fill] = useState(String(initial.users))
-  const [companies, changeCompanies] = useState(String(initial.companies ?? includedCompanies))
+  const [companies, changeCompanies] = useState(
+    String(
+      initial.tier === 'Professional' && initial.companies !== undefined
+        ? initial.companies
+        : includedCompanies.Professional
+    )
+  )
   const choice = selection(tier, count, companies)
   function change(t: Tier, n: string, c: string) {
     choose(t)
@@ -143,13 +151,11 @@ export function TariffPicker({
         )}
       </div>
       <small>
-        Ein Benutzer inklusive · jeder weitere {euros(extraRates[tier])} netto pro Monat.
+        Inklusive {includedCompanies[tier]} {tier === 'Solo' ? 'Firma' : 'Firmen'} und{' '}
+        {includedUsers[tier]} Benutzer. Jeder weitere Benutzer kostet {euros(extraRates[tier])} netto
+        pro Monat für alle Firmen zusammen.
         {tier === 'Professional' && (
-          <>
-            {' '}
-            Bis zu {includedCompanies} Firmen inklusive, jede weitere {euros(companyRate)}. Jeder
-            Benutzer zählt einmal für alle Firmen zusammen.
-          </>
+          <> Jede weitere Firma kostet {euros(companyRate)} netto pro Monat.</>
         )}
       </small>
       {choice ? (
@@ -167,7 +173,7 @@ type Info = { plan: Plan; request?: TierRequest }
 export function Subscription({ call }: { call: Call }) {
   const { run, busy, error } = useTask()
   const [info, update] = useState<Info>()
-  const [choice, set] = useState<Tariff | undefined>({ tier: 'Business', users: 1 })
+  const [choice, set] = useState<Tariff | undefined>(defaultTariff)
   return (
     <details
       onToggle={(e) => {
@@ -175,7 +181,7 @@ export function Subscription({ call }: { call: Call }) {
         run(async () => {
           const current = await call<Info>('subscription')
           update(current)
-          set(current.plan.tariff ?? { tier: 'Business', users: 1 })
+          set(current.plan.tariff ?? defaultTariff)
         })
       }}
     >
@@ -209,7 +215,7 @@ export function Subscription({ call }: { call: Call }) {
           ) : (
             <TariffPicker
               key={JSON.stringify(info.plan.tariff)}
-              initial={choice ?? { tier: 'Business', users: 1 }}
+              initial={choice ?? defaultTariff}
               onChange={set}
             />
           )}
@@ -219,7 +225,7 @@ export function Subscription({ call }: { call: Call }) {
               run(async () => {
                 const next = await call<Info>('requestTier', info.request ? { tier: 'cancel' } : choice)
                 update(next)
-                if (!next.request) set(next.plan.tariff ?? { tier: 'Business', users: 1 })
+                if (!next.request) set(next.plan.tariff ?? defaultTariff)
               })
             }
           >

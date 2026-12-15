@@ -163,31 +163,32 @@ Die Registrierung ist standardmäßig deaktiviert. Richte eine eigene HTTPS-Rout
 
 Bei manueller Anlage über **Kunde manuell anlegen → Kunde anlegen** erscheinen die Zugangsdaten und bei konfiguriertem Adresspool **Einrichtung · DNS und Zugang**. Derselbe Bereich steht über die gewählte Kundenzeile erneut bereit. Die Kunden registrieren ihren eigenen Passkey mit der Einladung und sichern den Wiederherstellungsschlüssel. Für die Kundenzone unterstützt das Portal einen festen IPv4-Wert und ein IPv6-Präfix aus fünf Gruppen einschließlich abschließendem Doppelpunkt. Die letzten zwölf Hex-Zeichen des Kundennamens bilden die letzten drei IPv6-Gruppen. Den A-Eintrag beim Anlegen des individuellen AAAA-Eintrags ebenfalls setzen. Ein exakter Name verdrängt die Wildcard für diesen Namen ([RFC 4592](https://www.rfc-editor.org/rfc/rfc4592.html)). Die Kundenadresse ersetzt keine Netzwerkfreigabe. Die DNS-Prüfung prüft die aufgelösten Ziele. Ob IPv4 durch einen Platzhalter oder einen Einzelrecord entsteht, lässt sich daraus nicht ablesen.
 
-Unter **Hosting und Tarif** können Inhaber die Gesamtzahl der Benutzer angeben, einen Wechsel anfragen und die Anfrage zurückziehen. Der kostenlose Pilot läuft weiter, bis ein Vertrag vereinbart wird. Als monatliche Nettorichtwerte gelten folgende Preise mit einem enthaltenen Benutzer.
+Unter **Hosting und Tarif** können Inhaber die Gesamtzahl der Benutzer angeben, einen Wechsel anfragen und die Anfrage zurückziehen. Der kostenlose Pilot läuft weiter, bis ein Vertrag vereinbart wird. Für neue Anfragen gelten folgende monatliche Nettorichtwerte.
 
-| Tarif | Grundpreis | Je weiterer Benutzer | Beispiel mit drei Benutzern |
-| --- | ---: | ---: | ---: |
-| Solo | 9,99 € | 2,99 € | 15,97 € |
-| Business | 19,99 € | 3,99 € | 27,97 € |
-| Professional | 29,99 € | 4,99 € | 39,97 € |
+| Tarif | Grundpreis | Firmen inklusive | Benutzer inklusive | Je weiterer Benutzer |
+| --- | ---: | ---: | ---: | ---: |
+| Solo | 9,99 € | 1 | 1 | 2,99 € |
+| Business | 19,99 € | 2 | 3 | 3,99 € |
+| Professional | 29,99 € | 3 | 3 | 4,99 € |
 
-**Professional umfasst bis zu drei Firmen.** Jede weitere Firma kostet 9,99 € netto im Monat. Jeder Zusatzbenutzer kostet für alle Firmen zusammen 4,99 €. Ein zusätzliches Geschäftsjahr, ein Passkey oder eine Sicherungskopie zählt nicht als Firma. Der Tarifrechner verwendet ausschließlich die eingegebenen Gesamtzahlen. Die Zugriffsrechte vergibst du weiterhin separat.
+Bei **Business** arbeiten drei Personen für bis zu zwei Firmen zum Grundpreis von 19,99 €. Ein vierter Benutzer erhöht den Preis auf 23,98 €. Für eine einzelne Firma mit drei Benutzern kostet Solo 15,97 €.
 
-| Firmen | Benutzer insgesamt | Rechnung pro Monat | Netto |
-| ---: | ---: | --- | ---: |
-| 3 | 1 | Grundpreis | 29,99 € |
-| 3 | 3 | 29,99 € + 2 × 4,99 € | 39,97 € |
-| 4 | 3 | 29,99 € + 2 × 4,99 € + 9,99 € | 49,96 € |
-| 5 | 5 | 29,99 € + 4 × 4,99 € + 2 × 9,99 € | 69,93 € |
+Bei **Professional** kostet jede weitere Firma ab der vierten 9,99 € netto im Monat. Jeder Benutzer zählt einmal pro Konto, unabhängig davon, für wie viele Firmen er arbeitet. Ein zusätzliches Geschäftsjahr, ein Passkey oder eine Sicherungskopie zählt nicht als Firma. Der Tarifrechner verwendet ausschließlich die eingegebenen Gesamtzahlen. Die Zugriffsrechte vergibst du weiterhin separat.
 
-Der Anbieter sieht Tarif, gewünschte Benutzerzahl und bei Professional die Firmenzahl. Die Tarifanfrage enthält keine Firmennamen und keine Liste der Zugriffsrechte. **Tarif berechnen → Tarif übernehmen** füllt die Konditionen aus. Erst **Vertrag speichern** ändert den Monatspreis. Eine manuelle Preiseingabe gilt als individuelle Vereinbarung. Die Benutzerzahl dient der Kalkulation. Weitere Passkeys, Team-Einladungen oder Firmen ändern den Preis nicht automatisch.
+| Professional | Benutzer insgesamt | Rechnung pro Monat | Netto |
+| --- | ---: | --- | ---: |
+| 3 Firmen | 3 | Grundpreis | 29,99 € |
+| 4 Firmen | 3 | 29,99 € + 9,99 € | 39,98 € |
+| 4 Firmen | 5 | 29,99 € + 2 × 4,99 € + 9,99 € | 49,96 € |
+| 5 Firmen | 5 | 29,99 € + 2 × 4,99 € + 2 × 9,99 € | 59,95 € |
+
+Der Anbieter sieht Tarif, gewünschte Benutzerzahl und bei Professional die Firmenzahl. Die Tarifanfrage enthält keine Firmennamen und keine Liste der Zugriffsrechte. **Tarif berechnen → Tarif übernehmen** füllt die Konditionen aus. Erst **Vertrag speichern** ändert den Monatspreis. Änderungen an Zahlungsstand und Zugangsstatus lassen bestehende Vereinbarungen unverändert. Eine manuelle Preiseingabe gilt als individuelle Vereinbarung. Die Benutzerzahl dient der Kalkulation. Weitere Passkeys, Team-Einladungen oder Firmen ändern den Preis nicht automatisch.
 
 Der Befehl `monthly` erzeugt pro aktivem, registriertem Kunden mit offenem Zeitraum und positivem Monatspreis höchstens einen Entwurf je UTC-Kalendermonat. Der Timer prüft täglich. **Monatsabrechnung → Abrechnung als CSV** liefert die Entwürfe in Cent. Preise, Teilmonate, Änderungen und Zahlungen vor der Rechnung prüfen. Kein Zahlungsanbieter ist verbunden. Vor dem endgültigen Löschen eines Kunden seine Abrechnung sichern.
 
-
 ## Optionaler Stripe-Test für Entwickler
 
-Der separate Test in `apps/hosting/stripe-sandbox.ts` verwendet dieselben Positionen wie das Portal. Er läuft ohne Tresor und ohne Verbindung zur Kundendatenbank. Er ist kein Bestandteil des laufenden Hostingdienstes. Ohne zusätzliche Parameter zeigt der folgende Befehl im Ordner `v3` nur die lokale Kalkulation für vier Firmen und drei Benutzer an.
+Der separate Test in `apps/hosting/stripe-sandbox.ts` verwendet dieselben Positionen wie das Portal. Er läuft ohne Tresor und ohne Verbindung zur Kundendatenbank. Er ist kein Bestandteil des laufenden Hostingdienstes. Ohne zusätzliche Parameter zeigt der folgende Befehl im Ordner `v3` nur die lokale Kalkulation für vier Firmen und fünf Benutzer an.
 
 ```sh
 pnpm exec tsx apps/hosting/stripe-sandbox.ts
