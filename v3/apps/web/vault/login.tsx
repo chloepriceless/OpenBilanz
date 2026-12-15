@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
 import { digest, randomKey } from '../../../packages/vault/crypto.ts'
 import type { Identity } from '../../../packages/vault/types.ts'
@@ -14,6 +14,7 @@ import {
   Vault,
   type Login,
 } from './client.ts'
+import { KeyCheck } from './key-check.tsx'
 import { localLogin, localExists } from './local.ts'
 import { useTask } from './common.tsx'
 export type Ready = { login: Login; vault?: Vault }
@@ -26,6 +27,20 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
   const [code, input] = useState('')
   const [flow, start] = useState<Awaited<ReturnType<typeof begin>>>()
   const [key, set] = useState('')
+  const manual = useRef<HTMLInputElement>(null)
+  const [autofill, allowFill] = useState(false)
+  const [compare, reveal] = useState(false)
+  useEffect(() => {
+    if (!compare) return
+    const hide = () => reveal(false)
+    const timer = setTimeout(hide, 60000)
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', hide)
+    }
+  }, [compare])
+  const [hasCopy, setCopy] = useState(false)
   const [seed] = useState(randomKey)
   const [deviceSecret] = useState(randomKey)
   const [repeated, repeat] = useState('')
@@ -91,17 +106,24 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
       </div>
     )
   async function finish() {
+    reveal(false)
+    // Password managers may change the DOM without notifying React. Read once before any await.
+    const entered = manual.current ? pastedKey(manual.current.value) : key
+    if (manual.current) {
+      if (!entered) throw Error('Bitte füge deinen Wiederherstellungsschlüssel ein.')
+      set(entered)
+    }
     if (fresh && (!approved || repeated !== seed)) throw Error('Gesicherten Schlüssel bestätigen.')
     if (local) {
-      const current = await localLogin(fresh ? seed : recoveryKey(key), !!fresh)
+      const current = await localLogin(fresh ? seed : recoveryKey(entered), !!fresh)
       enter({
         login: current,
-        vault: new Vault(await unlock(current, fresh ? seed : key, false), current.call, true),
+        vault: new Vault(await unlock(current, fresh ? seed : entered, false), current.call, true),
       })
       return
     }
     if (login) {
-      const p = await unlock(login, key, remember)
+      const p = await unlock(login, entered, remember)
       if (sync) await syncPasskey(login, p.key, true)
       enter({ login, vault: new Vault(p, login.call) })
       return
@@ -124,15 +146,21 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
     }
     const auth = await signIn(
       flow,
-      flow && !flow.provider ? (fresh ? seed : recoveryKey(key)) : undefined
+      flow && !flow.provider ? (fresh ? seed : recoveryKey(entered)) : undefined
     )
     if (auth.session.provider) enter({ login: auth })
     else {
-      if (
-        !flow &&
-        auth.prf &&
-        (auth.session.passkeyWrap || localStorage.getItem(await localSlot(auth)))
-      ) {
+      if (flow && !fresh) set(entered)
+      let saved = false
+      if (!flow) {
+        try {
+          saved = !!localStorage.getItem(await localSlot(auth))
+        } catch {
+          /* Manual unlock remains available. */
+        }
+        setCopy(saved)
+      }
+      if (!flow && auth.prf && (auth.session.passkeyWrap || saved)) {
         try {
           const principal = await unlock(auth, '', false)
           enter({ login: auth, vault: new Vault(principal, auth.call) })
@@ -271,30 +299,70 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
                 <>
                   {login && !desktop && !fresh && (
                     <p>
-                      {login.prf
-                        ? 'Der Passkey hat dich angemeldet. Für diesen Browser fehlt noch die Freigabe. Du kannst sie auf einem entsperrten Gerät unter „Meine Firmen → Passkeys und Geräte“ aktivieren und dich hier erneut anmelden.'
-                        : 'Du bist angemeldet. Dieser Passkey hat keinen Schlüssel zum Entsperren bereitgestellt.'}
+                      Passkey bestätigt.{' '}
+                      {hasCopy || login.session.passkeyWrap
+                        ? login.prf
+                          ? 'Die gespeicherte Kopie konnte den Tresor nicht öffnen.'
+                          : 'Eine verschlüsselte Kopie ist vorhanden. Bitte nutze den ursprünglichen Browser und denselben Passwortmanager mit Passkey-Verschlüsselung (PRF).'
+                        : 'Für diesen Passkey ist hier keine Schlüsselkopie verfügbar.'}
                     </p>
                   )}
                   <label>
                     Wiederherstellungsschlüssel
                     <input
                       type="password"
-                      name="password"
-                      autoComplete={fresh ? 'off' : 'current-password'}
+                      key={autofill ? 'fill' : 'manual'}
+                      ref={manual}
+                      name={autofill ? 'password' : undefined}
+                      data-1p-ignore={autofill ? undefined : 'true'}
+                      data-lpignore={autofill ? undefined : 'true'}
+                      autoComplete={autofill ? 'current-password' : 'off'}
                       autoCapitalize="none"
                       autoCorrect="off"
                       spellCheck={false}
-                      value={key}
-                      onChange={(e) => set(pastedKey(e.target.value))}
+                      defaultValue=""
+                      onInput={(e) => {
+                        reveal(false)
+                        set(pastedKey(e.currentTarget.value))
+                      }}
                     />
                   </label>
-                  {!fresh && (
-                    <p>
-                      43 Zeichen aus deiner Sicherung. Wenn du sie als Passwort für diese Kundenadresse
-                      gespeichert hast, kannst du sie mit 1Password ausfüllen.
-                    </p>
-                  )}
+                  <p>
+                    Füge die 43 Zeichen aus „Dein Wiederherstellungsschlüssel“ ein. Die Prüfung erfolgt
+                    auf diesem Gerät.
+                  </p>
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      set('')
+                      reveal(false)
+                      allowFill(!autofill)
+                    }}
+                  >
+                    {autofill ? 'Zur manuellen Eingabe' : 'Automatisches Ausfüllen zulassen'}
+                  </Button>
+                  {key.length === 43 &&
+                    (compare ? (
+                      <KeyCheck
+                        value={key}
+                        close={() => reveal(false)}
+                        replace={(v) => {
+                          if (manual.current) manual.current.value = v
+                          set(v)
+                        }}
+                      />
+                    ) : (
+                      <Button
+                        disabled={busy}
+                        onClick={() => {
+                          const actual = pastedKey(manual.current?.value ?? '')
+                          set(actual)
+                          reveal(actual.length === 43)
+                        }}
+                      >
+                        43 Zeichen offen vergleichen
+                      </Button>
+                    ))}
                 </>
               )}
               {login?.prf && (
@@ -329,14 +397,19 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
           )
         )}
         {error}
+        {error && login && !enrolling && (
+          <p>
+            Vergleiche bei einem Screenshot die Zeichen mit dem Original. Der Einmalcode für die
+            Einrichtung ist ebenfalls 43 Zeichen lang. Lösche keine Browserdaten.
+          </p>
+        )}
         <Button
           className="primary"
           disabled={
             busy ||
             (local && exists === undefined) ||
             (!!fresh && (!approved || repeated !== seed)) ||
-            (enrolling && !flow && !login && !code) ||
-            (!fresh && needKey && !key)
+            (enrolling && !flow && !login && !code)
           }
           onClick={() => run(finish)}
         >

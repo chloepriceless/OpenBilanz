@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Storage, organization, type Account } from '../apps/hosting/storage.ts'
 import { Access } from '../apps/hosting/access.ts'
 import { tenant } from '../apps/hosting/routes.ts'
-import { Vault, pendingShares, teamGrants } from '../apps/web/vault/client.ts'
+import { Vault, pendingShares, teamGrants, passkeyOutput } from '../apps/web/vault/client.ts'
 import {
   memberKey,
   randomKey,
@@ -200,4 +200,14 @@ it('removes a member without widening inherited restrictions on other accounts',
   expect(pendingShares(after)).toHaveLength(1)
   await expect(staff.list()).rejects.toThrow()
   expect(await reader.load((await reader.list()).files[0])).toEqual(state)
+})
+
+it('accepts 32-byte PRF buffers and only the selected bytes of typed views', () => {
+  const full = new Uint8Array(randomBytes(64))
+  const expected = Buffer.from(full.slice(8, 40)).toString('base64url')
+  expect(passkeyOutput(full.slice(8, 40).buffer)).toBe(expected)
+  expect(passkeyOutput(full.subarray(8, 40))).toBe(expected)
+  expect(passkeyOutput(new DataView(full.buffer, 8, 32))).toBe(expected)
+  for (const wrong of [full, full.subarray(0, 31), expected, undefined, null, {}])
+    expect(passkeyOutput(wrong)).toBeUndefined()
 })

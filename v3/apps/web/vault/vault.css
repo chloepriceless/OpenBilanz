@@ -397,3 +397,39 @@
   background: var(--soft);
   border-color: var(--line);
 }
+
+.vk .vk-key-check {
+  padding: 12px;
+  margin-top: 12px;
+}
+.vk-letters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(36px, 1fr));
+  gap: 4px;
+}
+.vk-letters button {
+  background: var(--base);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 0;
+  color: var(--ink);
+  text-align: center;
+}
+.vk-letters button[data-confusable='true'] {
+  background: #fff1cc;
+  color: #693f06;
+}
+.vk-letters button[aria-pressed='true'] {
+  outline: 2px solid var(--green);
+}
+.vk-letters button span {
+  display: block;
+  font-size: 11px;
+}
+.vk-letters button b {
+  font:
+    20px/1.35 Menlo,
+    Consolas,
+    monospace;
+  font-variant-numeric: slashed-zero;
+}

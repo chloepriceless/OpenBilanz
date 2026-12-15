@@ -410,7 +410,27 @@ try {
   await field.fill('!'.repeat(43))
   await click(owner, 'Entsperren')
   await owner.getByText(/Kopiere alle 43 Zeichen/).waitFor()
-  await field.fill(key!.slice(0, 20) + '\u200b ' + key!.slice(20))
+  assert.equal(await field.getAttribute('autocomplete'), 'off')
+  const wrong = (key![0] === 'I' ? '1' : 'I') + key!.slice(1)
+  await field.fill(wrong)
+  await click(owner, 'Entsperren')
+  await owner.getByText(/Das Format stimmt/).waitFor()
+  await click(owner, '43 Zeichen offen vergleichen')
+  await click(owner, 'Stelle 1')
+  await owner.getByLabel('Zeichen ersetzen').fill(key![0])
+  assert.equal((await field.inputValue()) === key, true)
+  await click(owner, 'Zeichen ausblenden')
+  assert.equal(await owner.locator('.vk-letters').count(), 0)
+  await click(owner, 'Automatisches Ausfüllen zulassen')
+  assert.equal(await field.getAttribute('autocomplete'), 'current-password')
+  // An extension can replace an existing value without firing an input event.
+  await field.fill(wrong)
+  await field.evaluate(
+    (el: HTMLInputElement, v: string) => {
+      el.value = v
+    },
+    key!.slice(0, 20) + '\u200b ' + key!.slice(20)
+  )
   await click(owner, 'Entsperren')
   await owner.getByRole('heading', { name: 'Finanzübersicht' }).waitFor()
   console.log('Passkey ohne lokale Kopie, Widerruf und manuelle Eingabe OK')

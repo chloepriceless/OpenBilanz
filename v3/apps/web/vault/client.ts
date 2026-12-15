@@ -109,6 +109,16 @@ type Flow = {
 export function begin(code: string) {
   return endpoint(location.origin)<Flow>('begin', { code })
 }
+// Extensions may provide buffers from another realm or a view into a larger buffer.
+export function passkeyOutput(value: unknown) {
+  if (!value || typeof value !== 'object') return
+  const bytes = ArrayBuffer.isView(value)
+    ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    : Object.prototype.toString.call(value) === '[object ArrayBuffer]'
+      ? new Uint8Array(value as ArrayBuffer)
+      : undefined
+  if (bytes?.length === 32) return encode(bytes)
+}
 async function authenticate(reg?: Flow) {
   const api = endpoint(location.origin)
   const start =
@@ -130,8 +140,7 @@ async function authenticate(reg?: Flow) {
   // Never serialize the PRF output, including on browsers with credential.toJSON().
   const out = (result.clientExtensionResults as { prf?: { results?: { first?: ArrayBuffer } } }).prf
     ?.results?.first
-  const prf =
-    out instanceof ArrayBuffer && out.byteLength === 32 ? encode(new Uint8Array(out)) : undefined
+  const prf = passkeyOutput(out)
   const response = {
     type: result.type,
     id: result.id,
@@ -225,13 +234,17 @@ export async function unlock(login: Login, manual: string, remember: boolean): P
   const { token, verifier } = login.session
   const sk = token && key ? await signer(key, org, uid) : undefined
   const old = key && !verifier ? await proof(key, org) : ''
+  if (!key) throw Error('Bitte gib den Wiederherstellungsschlüssel ein.')
   if (
-    !key ||
-    (verifier
+    verifier
       ? sk?.verifier !== verifier
-      : (token ? await migrationMac(old, 'session:' + token) : old) !== expected)
+      : (token ? await migrationMac(old, 'session:' + token) : old) !== expected
   )
-    throw Error('Wiederherstellungsschlüssel erforderlich. Bitte die 43 Zeichen prüfen.')
+    throw Error(
+      manual
+        ? 'Das Format stimmt, aber dieser Schlüssel passt nicht zum angemeldeten Konto.'
+        : 'Die gespeicherte Kopie passt nicht zum Konto. Bitte den Schlüssel manuell eingeben.'
+    )
   if (sk && !verifier) {
     const value = registration(org, uid, token, 'migration', sk.verifier)
     await login.call('upgrade', {
