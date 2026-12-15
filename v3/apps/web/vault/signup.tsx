@@ -6,13 +6,16 @@ import { useTask } from './common.tsx'
 const date = (v: number) =>
   new Date(v).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 export function Registration() {
+  const direct = !!document.querySelector('meta[name="ob-vault"][data-direct]')
   const [receipt, show] = useState<{ id: string; expires: number }>()
   const [secret, enter] = useState('')
   const [status, update] = useState<{ approved: boolean; expires: number }>()
   const [result, display] = useState<{ domain: string; code: string }>()
   const { run, busy, error } = useTask()
   async function send(
-    body: { action: 'request'; name?: string } | { action: 'status' | 'collect'; secret: string }
+    body:
+      | { action: 'request' | 'register'; name?: string }
+      | { action: 'status' | 'collect'; secret: string }
   ) {
     const r = await fetch('/_signup', {
       method: 'POST',
@@ -22,7 +25,7 @@ export function Registration() {
       cache: 'no-store',
       redirect: 'error',
     })
-    if (r.status === 400 && body.action === 'request')
+    if (r.status === 400 && 'name' in body)
       throw Error('Bitte prüfe den Namen oder lass das Feld leer.')
     if (!r.ok)
       throw Error(
@@ -41,12 +44,17 @@ export function Registration() {
         </div>
       </div>
       <h1>Für Hosting registrieren</h1>
-      <p>Das Hosting ist im Pilotbetrieb kostenlos. Wir prüfen jede Registrierung persönlich.</p>
+      <p>
+        Das Hosting ist im Pilotbetrieb kostenlos.{' '}
+        {direct
+          ? 'Dein Zugang wird sofort freigeschaltet.'
+          : 'Wir prüfen jede Registrierung persönlich.'}
+      </p>
       {result ? (
         <section className="vk-secret">
           <h2>Dein Zugang ist bereit</h2>
           <p>
-            Sichere Adresse und Einmalcode jetzt getrennt. Der Abholcode ist verbraucht. Die neue
+            Sichere Adresse und Einmalcode jetzt getrennt. Der Code wird nur hier angezeigt. Die neue
             Adresse kann einige Minuten benötigen.
           </p>
           <a
@@ -73,6 +81,10 @@ export function Registration() {
                   e.preventDefault()
                   const name = String(new FormData(e.currentTarget).get('name') ?? '').trim()
                   run(async () => {
+                    if (direct) {
+                      display(await send({ action: 'register', name: name || undefined }))
+                      return
+                    }
                     const info = await send({ action: 'request', name: name || undefined })
                     enter(info.secret)
                     show({ id: info.id, expires: info.expires })
@@ -82,8 +94,9 @@ export function Registration() {
               >
                 <h2>Neu registrieren</h2>
                 <p>
-                  Du brauchst keine Einladung. Nach der Registrierung erhältst du einen privaten
-                  Abholcode. Speichere ihn, damit du hier später deinen Zugang abholen kannst.
+                  {direct
+                    ? 'Du erhältst sofort deine eigene Kundenadresse und einen Einmalcode für den ersten Passkey.'
+                    : 'Du brauchst keine Einladung. Speichere den privaten Abholcode, um hier später deinen Zugang abzuholen.'}
                 </p>
                 <label>
                   Name (optional)
@@ -96,13 +109,23 @@ export function Registration() {
                   />
                 </label>
                 <small id="signup-name-hint">
-                  Der Name hilft uns, deine Anfrage im Anbieterportal zuzuordnen.
+                  {direct
+                    ? 'Der Name ist im Anbieterportal sieben Tage bei deiner Kundenadresse sichtbar.'
+                    : 'Der Name hilft uns, deine Anfrage im Anbieterportal zuzuordnen.'}
                 </small>
-                <p>
-                  Dein Name, deine öffentliche IP-Adresse und die Registrierungsnummer stehen bis zur
-                  Abholung oder Ablehnung in der Warteliste, höchstens sieben Tage. Sicherungen können
-                  länger bestehen. Bei der Abholung übernehmen wir die IP als erste Zugangsregel.
-                </p>
+                {direct ? (
+                  <p>
+                    Wir schalten deine aktuelle öffentliche IP-Adresse für den Zugang frei. Zum Schutz
+                    vor Missbrauch speichern wir die Registrierungsdaten sieben Tage. Sicherungen können
+                    länger bestehen.
+                  </p>
+                ) : (
+                  <p>
+                    Dein Name, deine öffentliche IP-Adresse und die Registrierungsnummer stehen bis zur
+                    Abholung oder Ablehnung in der Warteliste, höchstens sieben Tage. Sicherungen können
+                    länger bestehen. Bei der Abholung übernehmen wir die IP als erste Zugangsregel.
+                  </p>
+                )}
                 <Button className="primary" type="submit" disabled={busy}>
                   Jetzt registrieren
                 </Button>
@@ -121,79 +144,127 @@ export function Registration() {
               </div>
             )}
           </section>
-          <section>
-            <h2>{receipt ? 'Deine Freischaltung' : 'Schon registriert?'}</h2>
-            <p>
-              Prüfe den Status innerhalb von sieben Tagen ab Registrierung mit derselben öffentlichen
-              IP. Es kommt keine E-Mail.
-            </p>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault()
-                run(async () => {
-                  update(undefined)
-                  update(await send({ action: 'status', secret: secret.trim() }))
-                })
-              }}
-            >
-              {!receipt && (
-                <label>
-                  Abholcode
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    required
-                    maxLength={43}
-                    minLength={43}
-                    value={secret}
-                    onChange={(e) => {
-                      enter(e.target.value)
-                      update(undefined)
-                    }}
-                  />
-                </label>
-              )}
-              <Button disabled={busy || !secret} type="submit">
-                Status prüfen
-              </Button>
-            </form>
-            {status && (
-              <div className="vk-transfer" role="status">
-                <b>{status.approved ? 'Freigeschaltet' : 'Freischaltung ausstehend'}</b>
+          {direct ? (
+            <section>
+              <h2>So startest du</h2>
+              <ol>
+                <li>Speichere die Kundenadresse und den Einmalcode. Du erhältst keine E-Mail.</li>
+                <li>Öffne die Adresse am selben Internetanschluss innerhalb von 24 Stunden.</li>
+                <li>
+                  Richte deinen Passkey ein und sichere den Wiederherstellungsschlüssel getrennt vom
+                  Gerät.
+                </li>
+              </ol>
+              <details>
+                <summary>Du hast schon einen Abholcode?</summary>
                 <p>
-                  {status.approved
-                    ? 'Du kannst jetzt deine Kundenadresse und den Einmalcode für den Passkey abholen. Der Abholcode ist danach verbraucht.'
-                    : 'Der Anbieter prüft deine Registrierung. Du kannst den Status später erneut prüfen.'}
+                  Frühere Registrierungen kannst du innerhalb von sieben Tagen mit der ursprünglichen
+                  IP-Adresse direkt abschließen.
                 </p>
-                <p>Abholung möglich bis {date(status.expires)}.</p>
-                {status.approved && (
-                  <Button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        try {
-                          const value = await send({ action: 'collect', secret: secret.trim() })
-                          if (value.pending) {
-                            update({ ...status, approved: false })
-                            return
-                          }
-                          display(value)
-                          enter('')
-                          show(undefined)
-                        } catch (e) {
-                          update(undefined)
-                          throw e
-                        }
-                      })
-                    }
-                  >
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    run(async () => {
+                      const value = await send({ action: 'collect', secret: secret.trim() })
+                      if (value.pending) throw Error('Bitte lade die Seite neu.')
+                      display(value)
+                      enter('')
+                    })
+                  }}
+                >
+                  <label>
+                    Abholcode
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      required
+                      maxLength={43}
+                      minLength={43}
+                      value={secret}
+                      onChange={(e) => enter(e.target.value)}
+                    />
+                  </label>
+                  <Button type="submit" disabled={busy || !secret}>
                     Zugang abholen
                   </Button>
+                </form>
+              </details>
+            </section>
+          ) : (
+            <section>
+              <h2>{receipt ? 'Deine Freischaltung' : 'Schon registriert?'}</h2>
+              <p>
+                Prüfe den Status innerhalb von sieben Tagen ab Registrierung mit derselben öffentlichen
+                IP. Es kommt keine E-Mail.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  run(async () => {
+                    update(undefined)
+                    update(await send({ action: 'status', secret: secret.trim() }))
+                  })
+                }}
+              >
+                {!receipt && (
+                  <label>
+                    Abholcode
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      required
+                      maxLength={43}
+                      minLength={43}
+                      value={secret}
+                      onChange={(e) => {
+                        enter(e.target.value)
+                        update(undefined)
+                      }}
+                    />
+                  </label>
                 )}
-              </div>
-            )}
-          </section>
+                <Button disabled={busy || !secret} type="submit">
+                  Status prüfen
+                </Button>
+              </form>
+              {status && (
+                <div className="vk-transfer" role="status">
+                  <b>{status.approved ? 'Freigeschaltet' : 'Freischaltung ausstehend'}</b>
+                  <p>
+                    {status.approved
+                      ? 'Du kannst jetzt deine Kundenadresse und den Einmalcode für den Passkey abholen. Der Abholcode ist danach verbraucht.'
+                      : 'Der Anbieter prüft deine Registrierung. Du kannst den Status später erneut prüfen.'}
+                  </p>
+                  <p>Abholung möglich bis {date(status.expires)}.</p>
+                  {status.approved && (
+                    <Button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          try {
+                            const value = await send({ action: 'collect', secret: secret.trim() })
+                            if (value.pending) {
+                              update({ ...status, approved: false })
+                              return
+                            }
+                            display(value)
+                            enter('')
+                            show(undefined)
+                          } catch (e) {
+                            update(undefined)
+                            throw e
+                          }
+                        })
+                      }
+                    >
+                      Zugang abholen
+                    </Button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
       {error}

@@ -21,7 +21,7 @@ type Options = {
   testPort?: number
   edge?: Edge
   dns?: DynamicDNS
-  registration?: boolean
+  registration?: boolean | 'direct'
   checkAlias?: typeof confirmed
 }
 export async function hosting({
@@ -218,7 +218,7 @@ export async function hosting({
   })
   api.post('/_signup', { bodyLimit: 512 }, async (req) => {
     requireThat(registration && req.hostname === signupHost, 404)
-    return db.atomic(() => signup(db, host, ipOf(req), req.body))
+    return db.atomic(() => signup(db, host, ipOf(req), req.body, Date.now(), registration === 'direct'))
   })
   api.options('/_vault', async (_, r) => r.code(204).send())
   api.post('/_vault', async (req, reply) => {
@@ -258,7 +258,7 @@ export async function hosting({
     if (!['heartbeat', 'logout', 'end', 'endAll'].includes(op)) throttle('requests:' + org.domain, 1200)
     if (op === 'reviewSignups') {
       requireThat(org.domain === admin && user.owner && !desktop)
-      if (!registration) return null
+      if (registration !== true) return null
       return db.atomic(() => reviewSignups(db, args))
     }
     if (op === 'inspectDNS') {
@@ -409,7 +409,12 @@ export async function hosting({
               .type(type)
               .send(
                 registration && req.hostname === signupHost
-                  ? html.replace('name="ob-vault" content="hosted"', 'name="ob-vault" content="signup"')
+                  ? html.replace(
+                      'name="ob-vault" content="hosted"',
+                      registration === 'direct'
+                        ? 'name="ob-vault" content="signup" data-direct'
+                        : 'name="ob-vault" content="signup"'
+                    )
                   : html
               )
           )

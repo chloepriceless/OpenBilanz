@@ -78,10 +78,18 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
       <div className="vk-grid">
         <section>
           <BillingDrafts customers={customers} />
-          <h2>Organisationen</h2>
+          <div className="row">
+            <h2>Organisationen</h2>
+            <Button disabled={busy} onClick={() => run(reload)}>
+              Kunden aktualisieren
+            </Button>
+          </div>
+          {customers.some((c) => c.signupName) && (
+            <small>Freiwillige Namen sind ungeprüft und werden sieben Tage angezeigt.</small>
+          )}
           <input
-            placeholder="Subdomain suchen"
-            aria-label="Subdomain suchen"
+            placeholder="Name oder Subdomain suchen"
+            aria-label="Name oder Subdomain suchen"
             value={query}
             onChange={(e) => filter(e.target.value)}
           />
@@ -89,9 +97,18 @@ export function Admin({ login, lock }: { login: Login; lock: () => void }) {
             <p>Noch keine Kunden angelegt. Beim Anlegen erhält jeder Kunde eine eigene Subdomain.</p>
           )}
           {customers
-            .filter((c) => c.domain.includes(query.trim().toLowerCase()))
+            .filter((c) =>
+              [c.domain, c.signupName].some((value) =>
+                value?.toLowerCase().includes(query.trim().toLowerCase())
+              )
+            )
             .map((c) => (
               <button className="vk-company" key={c.domain} onClick={() => edit(c)}>
+                {c.signupName && (
+                  <b>
+                    <bdi>{c.signupName}</bdi>
+                  </b>
+                )}
                 <b>{c.domain}</b>
                 {c.request && <span>Tarifanfrage · {c.request.name}</span>}
                 <small>

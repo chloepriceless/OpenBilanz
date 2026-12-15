@@ -22,6 +22,7 @@ export type Plan = { cents: number; paidThrough: string; status: 'active' | 'pau
 export type TierRequest = { name: string; requested: string }
 export type Charge = { month: string; cents: number }
 export type Customer = Plan & {
+  signupName?: string
   domain: string
   bytes: number
   created: number

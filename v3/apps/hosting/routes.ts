@@ -56,7 +56,13 @@ export function provider(
     return found
   }
   switch (op) {
-    case 'customers':
+    case 'customers': {
+      const names = new Map(
+        db
+          .signups()
+          .filter((r) => r.issued && r.name && r.expires > Date.now())
+          .map((r) => [r.issued, r.name])
+      )
       return db
         .domains()
         .filter((d) => d !== admin.domain)
@@ -64,6 +70,7 @@ export function provider(
           const org = customer(domain)
           return {
             domain,
+            signupName: names.get(domain),
             created: org.created,
             ...org.plan,
             bytes: db.bytes(domain),
@@ -73,6 +80,7 @@ export function provider(
             charges: org.charges,
           }
         })
+    }
     case 'create': {
       const args = z.strictObject({ plan, rules: networks }).parse(input)
       const name = 'k-' + randomBytes(16).toString('hex') + '.' + suffix

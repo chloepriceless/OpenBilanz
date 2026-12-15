@@ -24,7 +24,7 @@ const app = await hosting({
   db,
   host: 'localhost',
   testPort: port,
-  registration: true,
+  registration: 'direct',
   assets: resolve('apps/web/dist'),
   supportKey,
 })
@@ -94,30 +94,18 @@ try {
   assert.ok(await applicant.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   const registration = applicant.waitForRequest((req) => new URL(req.url()).pathname === '/_signup')
   await click(applicant, 'Jetzt registrieren')
-  assert.deepEqual((await registration).postDataJSON(), { action: 'request', name: 'Müller & Söhne' })
-  await applicant.getByText('Registrierung eingegangen').waitFor()
-  assert.ok(await applicant.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  assert.equal(await applicant.getByRole('button', { name: 'Zugang abholen' }).count(), 0)
-  const pickup = await applicant.locator('.vk-secret code').innerText()
-  await applicant.reload()
-  await applicant.getByLabel('Abholcode').fill(pickup)
-  await click(applicant, 'Status prüfen')
-  await applicant.getByText('Freischaltung ausstehend').waitFor()
-  await click(provider, 'Registrierungen aktualisieren')
-  await provider.getByText('Registrierungen · 1 offen').waitFor()
-  await provider.getByText('Müller & Söhne', { exact: true }).waitFor()
-  await click(provider, 'Zugang freischalten')
-  await provider.getByText('Freigeschaltet · Abholung ausstehend').waitFor()
-  await click(applicant, 'Status prüfen')
-  await applicant.getByText('Freigeschaltet', { exact: true }).waitFor()
-  assert.equal(db.domains().length, 1)
-  await click(applicant, 'Zugang abholen')
+  assert.deepEqual((await registration).postDataJSON(), { action: 'register', name: 'Müller & Söhne' })
   await applicant.getByText('Dein Zugang ist bereit').waitFor()
+  assert.ok(await applicant.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.equal(db.domains().length, 2)
+  await click(provider, 'Kunden aktualisieren')
+  await provider.getByText('Müller & Söhne', { exact: true }).waitFor()
+  assert.equal(await provider.getByRole('button', { name: 'Zugang freischalten' }).count(), 0)
   const self = await page(await applicant.locator('.vk-secret a').innerText())
   await enroll(self, await applicant.locator('.vk-secret code').innerText())
   await self.close()
   await applicant.close()
-  console.log('Registrierung, Abholung und erster Passkey OK')
+  console.log('Sofortzugang, Name im Portal und erster Passkey OK')
   await click(provider, 'Kunde manuell anlegen')
   await provider.getByLabel('Erlaubte IP-Adressen und Netze').fill('127.0.0.1')
   await click(provider, 'Kunde anlegen')

@@ -21,7 +21,7 @@ it('keeps an optional, unverified name in the approval queue only', () => {
     const rows = reviewSignups(db, { id: first.id, approve: true }, 11)
     expect(rows[0].name).toBe('Jörg Weiß & Co.')
     const result = signup(db, host, ip, { action: 'collect', secret: first.secret }, 12)
-    if (!result.domain) throw Error()
+    if (!('domain' in result)) throw Error()
     expect(result).not.toHaveProperty('name')
     expect(JSON.stringify(db.get(result.domain))).not.toContain('Jörg')
     expect(db.signups()).toEqual([])
@@ -89,6 +89,80 @@ it('expires requests, bounds the queue and supports withdrawing approval before 
     reviewSignups(db, { id: first.id, approve: false }, 11)
     expect(() => signup(db, host, ip, { action: 'collect', secret: first.secret }, 12)).toThrow()
     expect(reviewSignups(db, {}, 10 + 7 * 86400000)).toEqual([])
+  } finally {
+    db.close()
+  }
+})
+
+it('activates a separate free account immediately, without accepting a plan, IP or role from the client', async () => {
+  const db = new Storage(':memory:', randomBytes(32))
+  db.save(organization(edge.portal, { status: 'active', paidThrough: '', cents: 0 }).org)
+  const app = await hosting({ db, host, edge, registration: 'direct' })
+  const post = (payload: object, source = ip) =>
+    app.inject({
+      method: 'POST',
+      url: '/_signup',
+      remoteAddress: edge.proxyIP,
+      headers: { host: name, origin: 'https://' + name, 'x-openbilanz-ip': source },
+      payload,
+    })
+  const direct = { action: 'register', name: 'Beispiel' }
+  try {
+    expect(() => signup(db, host, ip, direct)).toThrow()
+    for (const field of [
+      { ip: '192.0.2.1' },
+      { domain: edge.portal },
+      { role: 'owner' },
+      { plan: { cents: 0 } },
+    ])
+      expect((await post({ ...direct, ...field })).statusCode).toBe(400)
+    expect(db.domains()).toEqual([edge.portal])
+    const res = await post(direct)
+    expect(res.statusCode).toBe(200)
+    const result = res.json()
+    expect(result).toEqual({
+      domain: expect.stringMatching(/^k-[0-9a-f]{32}\.kunden\.example\.org$/),
+      code: expect.stringMatching(/^[\w-]{43}$/),
+    })
+    const org = db.get(result.domain)!
+    expect(org.network?.rules).toEqual([ip])
+    expect(org.plan).toEqual({ status: 'active', paidThrough: '', cents: 0 })
+    expect(org.users[0].credentials).toEqual([])
+    expect(JSON.stringify(org)).not.toContain(result.code)
+    expect(JSON.stringify(db.signups())).not.toContain(result.code)
+    expect(reviewSignups(db, {})).toEqual([])
+    expect(db.signups()[0].issued).toBe(result.domain)
+    const old = (await post(request)).json()
+    expect((await post({ action: 'status', secret: old.secret })).json().approved).toBe(true)
+    const pickup = { action: 'collect', secret: old.secret }
+    expect((await post(pickup, '192.0.2.2')).statusCode).toBe(404)
+    expect((await post(pickup)).statusCode).toBe(200)
+    expect((await post(pickup)).statusCode).toBe(404)
+    expect((await post({ action: 'register' })).statusCode).toBe(200)
+    expect((await post(direct)).statusCode).toBe(429)
+    expect(db.domains()).toHaveLength(4)
+    db.verify()
+  } finally {
+    await app.close()
+    db.close()
+  }
+})
+
+it('allows outstanding pickup codes once and counts rotating IPv6 addresses together', () => {
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const first = signup(db, host, '2001:db8::1', request, 1)
+    if (!('secret' in first) || !first.secret) throw Error()
+    const pickup = { action: 'collect', secret: first.secret }
+    expect(signup(db, host, '2001:db8::1', pickup, 2, true)).toHaveProperty('code.length', 43)
+    expect(() => signup(db, host, '2001:db8::1', pickup, 2, true)).toThrow()
+    const create = (n: number, time = 3) =>
+      signup(db, host, '2001:db8::' + n, { action: 'register' }, time, true)
+    create(2)
+    create(3)
+    expect(() => create(4)).toThrow()
+    expect(create(4, 7 * 86400000 + 10)).toHaveProperty('code.length', 43)
+    expect(db.signups()).toHaveLength(1)
   } finally {
     db.close()
   }

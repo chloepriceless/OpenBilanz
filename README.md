@@ -4,7 +4,7 @@
 
 **[OpenBilanz 3 starten →](https://openbilanz.de/app/)** · Angebote, Rechnungen, Aufträge und Zahlungen
 
-**[Für Hosting registrieren →](https://anmelden.kunden.openbilanz.de/)** · Kostenloser Pilot mit persönlicher Freischaltung
+**[Für Hosting registrieren →](https://anmelden.kunden.openbilanz.de/)** · Kostenloser Pilot mit Sofortzugang
 
 **[Vorhandene Bilanz öffnen →](https://openbilanz.de/app/?open=v2)** · OBZ, JSON oder bisherige Browserdaten
 
