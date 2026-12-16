@@ -75,6 +75,22 @@ function importZeilen(a,rows){
   a.buchungen.push.apply(a.buchungen,rows);
   return true;
 }
+function istKleinunternehmer() {
+  var k = S.unternehmen && S.unternehmen.kleinunternehmer;
+  return k === 'ja' || k === true;
+}
+/* Warnbox, wenn dieselbe Datei laut Importprotokoll schon übernommen wurde. */
+function wiederholungsBox(a, parsed) {
+  if (!parsed.dateiHash || !ImportProtokoll.istWiederholung(a.importLog, parsed.dateiHash)) return '';
+  return '<div class="box box-warn" style="margin-top:10px"><b>Diese Datei wurde bereits importiert.</b> ' +
+    'Bereits übernommene Zeilen sind abgewählt und markiert. Eine zweite Übernahme erzeugt doppelte Buchungen.</div>';
+}
+function hinweisListe(titel, liste) {
+  if (!liste || !liste.length) return '';
+  return '<div class="box box-info" style="margin-top:10px"><b>' + esc(titel) + '</b>' +
+    '<ul style="margin:6px 0 0 18px">' + liste.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') +
+    '</ul></div>';
+}
 function kontoOptionenHtml() {
   return SKR04.alleKonten().map(function (k) {
     return '<option value="' + esc(k.nr) + '">' + esc(k.nr) + ' &ndash; ' + esc(k.name) + '</option>';
@@ -169,7 +185,15 @@ function eRechnungVorschau(m, a, parsed) {
           '<td class="rechts mono">' + (p.ustSatz || 0) + '</td></tr>';
       }).join('') + '</tbody></table></details>';
   }
-  box.innerHTML = dupBox + '<table class="liste" style="margin-top:10px"><tbody>' +
+  var klein = istKleinunternehmer();
+  var vorab = Importe.eRechnungBuchungen(r, { konto: '6300', kleinunternehmer: klein });
+  if (vorab.fehler) {
+    box.innerHTML = dupBox + '<div class="box box-warn" style="margin-top:10px">' + esc(vorab.fehler) + '</div>';
+    return;
+  }
+  box.innerHTML = dupBox + hinweisListe(r.gutschrift ? 'Gutschrift' : 'Hinweise', vorab.hinweise) +
+    '<table class="liste" style="margin-top:10px"><tbody>' +
+    '<tr><td>Belegart</td><td>' + (r.gutschrift ? 'Gutschrift / Rechnungskorrektur' : 'Rechnung') + '</td></tr>' +
     '<tr><td>Rechnungsnummer</td><td class="mono">' + esc(r.nummer || '—') + '</td></tr>' +
     '<tr><td>Rechnungsdatum</td><td class="mono">' + datumDe(r.datum) + '</td></tr>' +
     '<tr><td>Rechnungssteller</td><td>' + esc(r.verkaeufer || '—') + '</td></tr>' +
@@ -179,10 +203,12 @@ function eRechnungVorschau(m, a, parsed) {
     '<tr><td>Bruttobetrag</td><td class="rechts mono">' + geld(r.brutto) + '</td></tr>' +
     '</tbody></table>' + warnBox + posBlock +
     '<div class="gitter g2" style="margin-top:10px">' +
-    feldWrap('Aufwandskonto', 'Soll-Konto für den Nettobetrag (aufklappen oder tippen)',
+    feldWrap('Aufwandskonto', (klein ? 'Konto für den Bruttobetrag (§ 19 UStG, kein Vorsteuerabzug)'
+      : 'Konto für den Nettobetrag') + ' (aufklappen oder tippen)',
       kontoDropdown('id="erKonto"', '6300')) +
     '<div style="display:flex;align-items:flex-end"><button class="btn btn-pri" ' +
-    'id="erUebernehmen">Als Eingangsrechnung buchen</button></div></div>';
+    'id="erUebernehmen">' + (r.gutschrift ? 'Als Gutschrift buchen' : 'Als Eingangsrechnung buchen') +
+    '</button></div></div>';
   box.querySelector('#erUebernehmen').onclick = function () {
     var vorgemerkt=[];
     if (dup && dup.length) {
@@ -190,18 +216,16 @@ function eRechnungVorschau(m, a, parsed) {
         'erneut übernehmen? (Erzeugt doppelte Buchungen.)')) return;
     }
     var konto = box.querySelector('#erKonto').value, stamp = Date.now();
-    var basis = 'Eingangsrechnung ' + (r.verkaeufer ? r.verkaeufer + ' ' : '') + (r.nummer || '');
     var hash = parsed.dateiHash || null;
-    vorgemerkt.push({ id: 'B-ER-' + stamp + '-0', datum: r.datum,
-      betrag: Berechnung.cent(r.netto), text: basis.slice(0, 90),
-      soll: konto, haben: '3300', eRechnungHash: hash });
-    var n = 1;
-    if (r.ust > 0.005) {
-      vorgemerkt.push({ id: 'B-ER-' + stamp + '-1', datum: r.datum,
-        betrag: Berechnung.cent(r.ust), text: ('Vorsteuer ' + (r.nummer || '')).slice(0, 90),
-        soll: '1406', haben: '3300', eRechnungHash: hash });
-      n = 2;
-    }
+    /* Buchungssätze aus Importe.eRechnungBuchungen: Gutschrift umgekehrt,
+     * § 19 ohne Vorsteuer, Reverse Charge auf 1407/3837. */
+    var satz = Importe.eRechnungBuchungen(r, { konto: konto, kleinunternehmer: klein });
+    if (satz.fehler) { alert(satz.fehler); return; }
+    satz.buchungen.forEach(function (b, i) {
+      vorgemerkt.push({ id: 'B-ER-' + stamp + '-' + i, datum: r.datum, betrag: Berechnung.cent(b.betrag),
+        text: b.text, soll: b.soll, haben: b.haben, eRechnungHash: hash });
+    });
+    var n = vorgemerkt.length;
     if(!importZeilen(a,vorgemerkt))return;
     speichereStill(function () {
       hinweisToast(n + ' Buchung(en) aus der E-Rechnung übernommen.');
@@ -222,28 +246,40 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
       esc(parsed.fehler) + '</div>';
     return;
   }
-  var tx = parsed.tx;
+  var tx = parsed.tx, klein = istKleinunternehmer();
+  // Dublettenschutz: Zeilen-Fingerabdruck gegen bereits importierte Buchungen
+  var doppelt = ImportProtokoll.dubletten('bank', tx, a.buchungen);
+  var anzahlDoppelt = doppelt.filter(Boolean).length;
   var bankOpt = SKR04.alleKonten().filter(function (k) { return /^18/.test(k.nr); })
     .map(function (k) {
       return '<option value="' + k.nr + '">' + k.nr + ' &ndash; ' + esc(k.name) + '</option>';
     }).join('');
-  var h = '<div class="karte-hint" style="margin-top:10px">' + tx.length +
-    ' Umsatz/-sätze gelesen. Ziel-Bankkonto wählen, Gegenkonto je Zeile prüfen, ' +
-    'dann übernehmen.</div>' +
+  var satzOpt = '<option value="0">ohne</option><option value="19">19 %</option><option value="7">7 %</option>';
+  var h = wiederholungsBox(a, parsed) +
+    (anzahlDoppelt ? '<div class="box box-warn" style="margin-top:10px">' + anzahlDoppelt +
+      ' Umsatz/-sätze stehen bereits im Journal und sind abgewählt.</div>' : '') +
+    '<div class="karte-hint" style="margin-top:10px">' + tx.length +
+    ' Umsatz/-sätze gelesen' + (parsed.uebersprungen ? ', ' + parsed.uebersprungen +
+      ' Umsatz/-sätze über 0,00 € übersprungen' : '') + '. Ziel-Bankkonto wählen, Gegenkonto je Zeile prüfen, ' +
+    'dann übernehmen. Unbekannte Eingänge gleichen die Forderung (1200) aus; wer einen Erlös oder Aufwand ' +
+    'direkt bucht, wählt den USt-Satz, damit brutto in Netto und Steuer geteilt wird.</div>' +
     feldWrap('Ziel-Bankkonto', 'der Auszug wird auf dieses Konto gebucht',
       '<select id="impBankkonto">' + bankOpt + '</select>') +
     '<table class="liste"><thead><tr><th></th><th>Datum</th><th>Partner</th>' +
-    '<th>Verwendungszweck</th><th class="rechts">Betrag</th><th>Gegenkonto</th><th></th>' +
-    '</tr></thead><tbody>';
+    '<th>Verwendungszweck</th><th class="rechts">Betrag</th><th>Gegenkonto</th>' +
+    (klein ? '' : '<th>USt</th>') + '<th></th></tr></thead><tbody>';
   tx.forEach(function (t, i) {
     var vor = t.kontoHint || Importe.bankKontoVorschlag(t.zweck + ' ' + t.partner, t.eingang,
       (S.unternehmen && S.unternehmen.kontierungsregeln) || []);
-    h += '<tr><td><input type="checkbox" class="camtChk" data-i="' + i + '" checked></td>' +
+    h += '<tr><td><input type="checkbox" class="camtChk" data-i="' + i + '"' + (doppelt[i] ? '' : ' checked') +
+      (doppelt[i] ? ' title="bereits importiert"' : '') + '></td>' +
       '<td class="mono">' + datumDe(t.datum) + '</td>' +
-      '<td>' + esc(t.partner || '') + '</td>' +
+      '<td>' + esc(t.partner || '') + (doppelt[i] ? ' <span class="bu-tag">bereits importiert</span>' : '') + '</td>' +
       '<td>' + esc(String(t.zweck || '').slice(0, 70)) + '</td>' +
       '<td class="rechts mono">' + (t.eingang ? '+' : '−') + geld(t.betrag) + '</td>' +
       '<td>' + kontoDropdown('class="camtKonto" data-i="' + i + '" style="width:170px"', vor) + '</td>' +
+      (klein ? '' : '<td><select class="camtSatz" data-i="' + i + '" aria-label="USt-Satz">' + satzOpt +
+        '</select></td>') +
       '<td><span class="btn btn-sm camtDel" data-i="' + i +
       '" title="Diese Buchung entfernen (wird nicht übernommen)">&times;</span></td></tr>';
   });
@@ -259,33 +295,45 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
   });
   box.querySelector('#camtUebernehmen').onclick = function () {
     var vorgemerkt=[];
-    var n = 0, stamp = Date.now();
+    var n = 0, stamp = Date.now(), doppeltGewaehlt = 0;
     var bankKonto = (box.querySelector('#impBankkonto') || {}).value || '1800';
-    box.querySelectorAll('.camtChk').forEach(function (chk) {
-      if (!chk.checked) return;
-      var i = parseInt(chk.dataset.i, 10), t = tx[i];
-      var konto = box.querySelector('.camtKonto[data-i="' + i + '"]').value;
-      vorgemerkt.push({
-        id: 'B-' + quelle + '-' + stamp + '-' + i, datum: t.datum,
-        betrag: Berechnung.cent(t.betrag),
-        text: ((t.partner ? t.partner + ' — ' : '') + (t.zweck || 'Umsatz')).slice(0, 90),
-        soll: t.eingang ? bankKonto : konto, haben: t.eingang ? konto : bankKonto
+    try {
+      box.querySelectorAll('.camtChk').forEach(function (chk) {
+        if (!chk.checked) return;
+        var i = parseInt(chk.dataset.i, 10), t = tx[i];
+        var konto = box.querySelector('.camtKonto[data-i="' + i + '"]').value;
+        var satzEl = box.querySelector('.camtSatz[data-i="' + i + '"]');
+        var fp = ImportProtokoll.bankFingerabdruck(t);
+        if (doppelt[i]) doppeltGewaehlt++;
+        Importe.bankBuchungen(t, { bankKonto: bankKonto, konto: konto, kleinunternehmer: klein,
+          satz: satzEl ? satzEl.value : 0 }).forEach(function (b, j) {
+          vorgemerkt.push({ id: 'B-' + quelle + '-' + stamp + '-' + i + (j ? '-' + j : ''), datum: t.datum,
+            betrag: Berechnung.cent(b.betrag), text: b.text, soll: b.soll, haben: b.haben, importFp: fp });
+        });
+        n++;
       });
-      n++;
-    });
+    } catch (e) { alert(e.message); return; }
     if (!n) { alert('Keine Zeile ausgewählt.'); return; }
+    if (doppeltGewaehlt && !confirm(doppeltGewaehlt + ' ausgewählte Umsatz/-sätze stehen bereits im Journal. ' +
+      'Trotzdem erneut buchen?')) return;
+    if (parsed.dateiHash && ImportProtokoll.istWiederholung(a.importLog, parsed.dateiHash) &&
+      !confirm('Diese Datei wurde bereits importiert. Trotzdem übernehmen?')) return;
     if(!importZeilen(a,vorgemerkt))return;
     var fmtLabel = quelle === 'CAMT' ? 'CAMT.053'
       : quelle === 'IBKR' ? 'Broker (IBKR Flex)' : quelle;
     a.importLog = ImportProtokoll.anhaengen(a.importLog,
-      ImportProtokoll.eintrag(fmtLabel, tx, { uebernommen: n }));
+      ImportProtokoll.eintrag(fmtLabel, tx, { uebernommen: n,
+        uebersprungen: (tx.length - n) + (parsed.uebersprungen || 0),
+        dateiHash: parsed.dateiHash, dateiname: parsed.dateiname }));
     speichereStill(function () {
-      hinweisToast(n + ' Buchung(en) aus dem Import übernommen.');
+      hinweisToast(n + ' Umsatz/-sätze (' + vorgemerkt.length + ' Buchung(en)) aus dem Import übernommen.');
       renderBuchhaltung(m);
     });
   };
 }
-/* Vorschau-Tabelle für den DATEV-Import (vollständige Soll/Haben-Buchungen). */
+/* Vorschau-Tabelle für den DATEV-Import (vollständige Soll/Haben-Buchungen).
+ * Eine DATEV-Zeile kann durch die Steuerautomatik zu zwei Buchungen werden
+ * (Netto + Steuer); sie werden nur gemeinsam übernommen (gruppe). */
 function datevVorschau(m, a, parsed, boxId) {
   var box = m.querySelector(boxId);
   if (!box) return;
@@ -295,39 +343,61 @@ function datevVorschau(m, a, parsed, boxId) {
     return;
   }
   var bu = parsed.buchungen;
-  var h = '<div class="karte-hint" style="margin-top:10px">' + bu.length +
+  var gruppe = parsed.gruppen || bu.map(function (b, i) { return i; });
+  var doppelt = ImportProtokoll.dubletten('datev', bu, a.buchungen);
+  var gruppeDoppelt = {};
+  bu.forEach(function (b, i) { if (doppelt[i]) gruppeDoppelt[gruppe[i]] = true; });
+  var anzahlDoppelt = Object.keys(gruppeDoppelt).length;
+  var h = wiederholungsBox(a, parsed) +
+    (anzahlDoppelt ? '<div class="box box-warn" style="margin-top:10px">' + anzahlDoppelt +
+      ' DATEV-Zeile(n) stehen mit Datum, Betrag und Konten bereits im Journal und sind abgewählt.</div>' : '') +
+    hinweisListe('Personenkonten abgebildet', parsed.hinweise) +
+    '<div class="karte-hint" style="margin-top:10px">' + bu.length +
     ' Buchung(en) gelesen' + (parsed.jahr ? ' (Wirtschaftsjahr ' + esc(parsed.jahr) + ')' : '') +
-    '. Vor der Übernahme prüfen.</div>' +
+    '. Steuer von Automatikkonten und BU-Schlüsseln ist als eigene Buchung (↳) ausgewiesen. ' +
+    'Vor der Übernahme prüfen.</div>' +
     '<table class="liste"><thead><tr><th></th><th>Datum</th><th>Soll</th>' +
     '<th>Haben</th><th class="rechts">Betrag</th><th>Text</th></tr></thead><tbody>';
   bu.forEach(function (b, i) {
-    h += '<tr><td><input type="checkbox" class="dtvImpChk" data-i="' + i + '" checked></td>' +
+    var erste = i === 0 || gruppe[i - 1] !== gruppe[i];
+    h += '<tr><td>' + (erste ? '<input type="checkbox" class="dtvImpChk" data-g="' + esc(gruppe[i]) + '"' +
+        (gruppeDoppelt[gruppe[i]] ? ' title="bereits im Journal"' : ' checked') + '>' : '↳') + '</td>' +
       '<td class="mono">' + datumDe(b.datum) + '</td>' +
       '<td class="mono">' + esc(b.soll) + '</td>' +
       '<td class="mono">' + esc(b.haben) + '</td>' +
       '<td class="rechts mono">' + geld(b.betrag) + '</td>' +
-      '<td>' + esc(String(b.text || '').slice(0, 60)) + '</td></tr>';
+      '<td>' + esc(String(b.text || '').slice(0, 60)) +
+      (doppelt[i] ? ' <span class="bu-tag">bereits im Journal</span>' : '') + '</td></tr>';
   });
   h += '</tbody></table><div class="btn-reihe"><button class="btn btn-pri" ' +
     'id="dtvImpUebernehmen">Ausgewählte Buchungen übernehmen</button></div>';
   box.innerHTML = h;
   box.querySelector('#dtvImpUebernehmen').onclick = function () {
-    var vorgemerkt=[];
-    var n = 0, stamp = Date.now();
+    var vorgemerkt=[], gewaehlt = {}, zeilen = 0, doppeltGewaehlt = 0;
+    var stamp = Date.now();
     box.querySelectorAll('.dtvImpChk').forEach(function (chk) {
       if (!chk.checked) return;
-      var b = bu[parseInt(chk.dataset.i, 10)];
+      gewaehlt[chk.dataset.g] = true; zeilen++;
+      if (gruppeDoppelt[chk.dataset.g]) doppeltGewaehlt++;
+    });
+    bu.forEach(function (b, i) {
+      if (!gewaehlt[String(gruppe[i])]) return;
       vorgemerkt.push({
-        id: 'B-DATEV-' + stamp + '-' + n, datum: b.datum,
+        id: 'B-DATEV-' + stamp + '-' + vorgemerkt.length, datum: b.datum,
         betrag: Berechnung.cent(b.betrag), text: String(b.text || '').slice(0, 90),
         soll: b.soll, haben: b.haben
       });
-      n++;
     });
+    var n = vorgemerkt.length;
     if (!n) { alert('Keine Zeile ausgewählt.'); return; }
+    if (doppeltGewaehlt && !confirm(doppeltGewaehlt + ' ausgewählte DATEV-Zeile(n) stehen bereits im Journal. ' +
+      'Trotzdem erneut buchen?')) return;
+    if (parsed.dateiHash && ImportProtokoll.istWiederholung(a.importLog, parsed.dateiHash) &&
+      !confirm('Diese Datei wurde bereits importiert. Trotzdem übernehmen?')) return;
     if(!importZeilen(a,vorgemerkt))return;
     a.importLog = ImportProtokoll.anhaengen(a.importLog,
-      ImportProtokoll.eintrag('DATEV', bu, { uebernommen: n }));
+      ImportProtokoll.eintrag('DATEV', bu, { uebernommen: n, uebersprungen: bu.length - n,
+        dateiHash: parsed.dateiHash, dateiname: parsed.dateiname }));
     speichereStill(function () {
       hinweisToast(n + ' Buchung(en) aus dem DATEV-Import übernommen.');
       renderBuchhaltung(m);
@@ -1205,12 +1275,23 @@ function renderBuchhaltung(m) {
         .replace(/[^\w]+/g, '_') + '.csv', 'text/csv;charset=utf-8');
     });
   };
+  /* SHA-256 und Dateiname der Importdatei an das Parser-Ergebnis hängen —
+   * Grundlage der Wiederholungserkennung im Importprotokoll. */
+  function mitDateiHash(parsed, inhalt, datei, weiter) {
+    parsed = parsed || {};
+    parsed.dateiname = datei && datei.name;
+    if (parsed.fehler) { weiter(parsed); return; }
+    Belege.sha256Hex(inhalt).then(function (h) { parsed.dateiHash = h; weiter(parsed); },
+      function () { weiter(parsed); });
+  }
   var datevImpIn = m.querySelector('#datevImpDatei');
   if (datevImpIn) datevImpIn.onchange = function () {
     var f = datevImpIn.files && datevImpIn.files[0];
     if (!f) return;
     var rd = new FileReader();
-    rd.onload = function () { datevVorschau(m, a, Datev.parse(rd.result), '#datevImpVorschau'); };
+    rd.onload = function () {
+      mitDateiHash(Datev.parse(rd.result), rd.result, f, function (p) { datevVorschau(m, a, p, '#datevImpVorschau'); });
+    };
     rd.onerror = function () { alert('Die Datei konnte nicht gelesen werden.'); };
     rd.readAsText(f);
   };
@@ -1220,7 +1301,7 @@ function renderBuchhaltung(m) {
     if (!f) return;
     var rd = new FileReader();
     rd.onload = function () {
-      camtVorschau(m, a, Mt940.parse(rd.result), 'MT940', '#mt940Vorschau');
+      mitDateiHash(Mt940.parse(rd.result), rd.result, f, function (p) { camtVorschau(m, a, p, 'MT940', '#mt940Vorschau'); });
     };
     rd.onerror = function () { alert('Die Datei konnte nicht gelesen werden.'); };
     rd.readAsText(f);
@@ -1252,7 +1333,7 @@ function renderBuchhaltung(m) {
     if (!f) return;
     var rd = new FileReader();
     rd.onload = function () {
-      camtVorschau(m, a, Importe.parseCamt(rd.result), 'CAMT', '#camtVorschau');
+      mitDateiHash(Importe.parseCamt(rd.result), rd.result, f, function (p) { camtVorschau(m, a, p, 'CAMT', '#camtVorschau'); });
     };
     rd.onerror = function () { alert('Die Datei konnte nicht gelesen werden.'); };
     rd.readAsText(f);
@@ -1263,7 +1344,7 @@ function renderBuchhaltung(m) {
     if (!f) return;
     var rd = new FileReader();
     rd.onload = function () {
-      camtVorschau(m, a, Importe.parseIbkrFlex(rd.result), 'IBKR', '#ibkrVorschau');
+      mitDateiHash(Importe.parseIbkrFlex(rd.result), rd.result, f, function (p) { camtVorschau(m, a, p, 'IBKR', '#ibkrVorschau'); });
     };
     rd.onerror = function () { alert('Die Datei konnte nicht gelesen werden.'); };
     rd.readAsText(f);

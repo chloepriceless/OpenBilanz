@@ -8,6 +8,7 @@ type BankResult = {
     kontoHint?: string
   }[]
   fehler?: string
+  uebersprungen?: number
 }
 type Account = { nr: string; name: string; seite: string; kat?: string; pos?: string }
 type Position = {

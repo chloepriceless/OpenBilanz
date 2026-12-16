@@ -8,6 +8,8 @@
  *   parseERechnung(xml)   XRechnung / ZUGFeRD (CII und UBL) -> { rechnung: {} }
  *   parseERechnungPdf(b)  ZUGFeRD-PDF/A-3 → XML extrahieren, dann parseERechnung
  *   bankKontoVorschlag(text, eingang)  SKR04-Gegenkonto-Heuristik
+ *   eRechnungBuchungen(r, opt)  Buchungssätze einer Eingangsrechnung/Gutschrift
+ *   bankBuchungen(t, opt)  Buchungssätze eines Bankumsatzes (optional brutto geteilt)
  *   isoDat(s)             Datumsnormalisierung -> 'YYYY-MM-DD'
  *
  * Ergänzt die reinen Textparser mt940.js und datev.js um die XML-Formate.
@@ -49,11 +51,14 @@
     if (!ntrys.length) {
       return { fehler: 'Keine Umsätze (Ntry) gefunden — ist das eine CAMT.053-Datei?' };
     }
-    var problem=false;
+    var problem=false, nullzeilen=0;
     var tx = ntrys.map(function (n) {
       var element=first(n,'Amt'), ccy=element&&element.getAttribute&&element.getAttribute('Ccy');
       if(!/^(?:CRDT|DBIT)$/.test(txt(first(n,'CdtDbtInd'))) ||
-        (ccy&&ccy!=='EUR') || !/^\d+(?:[,.]\d{1,2})?$/.test(txt(element))||!(Number(txt(element).replace(',','.'))>0))problem=true;
+        (ccy&&ccy!=='EUR') || !/^\d+(?:[,.]\d{1,2})?$/.test(txt(element)))problem=true;
+      /* 0,00-Umsätze (z. B. Kontoführungs-Info) haben keine Buchungswirkung:
+       * überspringen und zählen statt den ganzen Auszug abzulehnen. */
+      else if(!(Number(txt(element).replace(',','.'))>0)){ nullzeilen++; return null; }
       var dtRoot = first(n, 'BookgDt') || first(n, 'ValDt') || n;
       return {
         datum: txt(first(dtRoot, 'Dt')).slice(0, 10),
@@ -64,7 +69,9 @@
       };
     });
     if(problem)return {fehler:'CAMT – Richtung, EUR und Beträge aller Positionen prüfen.'};
-    return { tx: tx };
+    tx = tx.filter(Boolean);
+    if (!tx.length) return { fehler: 'Der Auszug enthält nur Umsätze über 0,00 € — nichts zu buchen.' };
+    return { tx: tx, uebersprungen: nullzeilen };
   }
 
   /* Broker-Import: Interactive-Brokers-Flex-XML. Liefert Trades und Cash-
@@ -305,6 +312,14 @@
       r.verkaeufer = xmlText(sellerParty, 'Name') || '';
       r.profil     = _profilLabel(xmlText(guideline, 'ID'));
       r.positionen = _ciiPositionen(xml);
+      r.typCode    = xmlText(exch, 'TypeCode') || '';
+      r.waehrung   = xmlText(xml, 'InvoiceCurrencyCode') || '';
+      var hts = xmlInner(xml, 'ApplicableHeaderTradeSettlement') || '';
+      r.steuern = xmlInnerAll(hts, 'ApplicableTradeTax').map(function (t) {
+        return { kategorie: xmlText(t, 'CategoryCode') || '', satz: _z(xmlText(t, 'RateApplicablePercent')),
+          basis: _z(xmlText(t, 'BasisAmount')), steuer: _z(xmlText(t, 'CalculatedAmount')) };
+      });
+      r.kategorien = xmlInnerAll(xml, 'CategoryCode').map(function (c) { return _xmlUnesc(c).trim(); });
     } else {
       var invInner = xmlInner(xml, 'Invoice') || xmlInner(xml, 'CreditNote') || xml;
       var supplier = xmlInner(invInner, 'AccountingSupplierParty') || '';
@@ -322,10 +337,40 @@
                      xmlText(partyName, 'Name') || '';
       r.profil     = _profilLabel(xmlText(invInner, 'CustomizationID'));
       r.positionen = _ublPositionen(xml);
+      r.typCode    = xmlText(invInner, 'InvoiceTypeCode') || xmlText(invInner, 'CreditNoteTypeCode') || '';
+      r.waehrung   = xmlText(invInner, 'DocumentCurrencyCode') || '';
+      r.steuern = xmlInnerAll(invInner, 'TaxSubtotal').map(function (t) {
+        var cat = xmlInner(t, 'TaxCategory') || '';
+        return { kategorie: xmlText(cat, 'ID') || '', satz: _z(xmlText(cat, 'Percent')),
+          basis: _z(xmlText(t, 'TaxableAmount')), steuer: _z(xmlText(t, 'TaxAmount')) };
+      });
+      r.kategorien = xmlInnerAll(xml, 'TaxCategory').concat(xmlInnerAll(xml, 'ClassifiedTaxCategory'))
+        .map(function (c) { return xmlText(c, 'ID') || ''; });
+    }
+    /* Gutschrift (UBL CreditNote bzw. Typcode 381/396): Buchung wird umgekehrt. */
+    r.gutschrift = /^CreditNote$/i.test(rootName) || /^(?:381|396|81|83|261|262|296|308|532)$/.test(r.typCode);
+    r.kategorien = r.kategorien.filter(Boolean).map(function (k) { return k.toUpperCase(); })
+      .filter(function (k, i, a) { return a.indexOf(k) === i; });
+    r.reverseCharge = r.kategorien.indexOf('AE') >= 0;
+    if (r.waehrung && r.waehrung.toUpperCase() !== 'EUR') {
+      return { fehler: 'Rechnungswährung ' + r.waehrung + ' wird nicht unterstützt — nur EUR-Rechnungen ' +
+        'können übernommen werden.' };
+    }
+    if (r.kategorien.some(function (k) { return /^(?:K|L|M|B)$/.test(k); })) {
+      return { fehler: 'Steuerkategorie ' + r.kategorien.join(', ') + ' (innergemeinschaftlicher Erwerb bzw. ' +
+        'Sonderregel) wird beim Import nicht unterstützt — bitte manuell buchen.' };
+    }
+    if (r.reverseCharge && (r.kategorien.length > 1 || _z(r.ust) > 0.005)) {
+      return { fehler: 'Rechnung mischt Reverse Charge (AE) mit anderen Steuerkategorien — bitte manuell ' +
+        'buchen.' };
     }
     if (!r.brutto && !r.netto) {
       return { fehler: 'Keine Rechnungsbeträge gefunden — ist das eine E-Rechnung ' +
         '(XRechnung- oder ZUGFeRD-XML)?' };
+    }
+    if (r.brutto < 0 || r.netto < 0 || r.ust < 0) {
+      return { fehler: 'Negative Rechnungsbeträge werden nicht unterstützt — eine Korrektur bitte als ' +
+        'Gutschrift (CreditNote bzw. Typcode 381) einlesen oder manuell buchen.' };
     }
     if (!r.netto && r.brutto) r.netto = Math.round((r.brutto - r.ust) * 100) / 100;
     if (!r.brutto && r.netto) r.brutto = Math.round((r.netto + r.ust) * 100) / 100;
@@ -365,6 +410,94 @@
     });
   }
 
+  function _c(x) { return Math.round(Number(x) * 100); }
+  var _VST = { 7: '1401', 19: '1406' }, _UST = { 7: '3801', 19: '3806' };
+
+  /* Buchungssätze für eine eingelesene Eingangsrechnung.
+   *   opt.konto             Aufwandskonto (Soll) für den Nettobetrag
+   *   opt.kleinunternehmer  § 19 UStG: kein Vorsteuerabzug, Steuer ist Aufwand
+   * Liefert { buchungen: [{ soll, haben, betrag, text }], hinweise } oder
+   * { fehler }. Gutschriften werden umgekehrt gebucht, Reverse Charge (AE)
+   * mit 19 % auf 1407/3837 (UStVA Kz 46/47 bzw. 84/85). */
+  function eRechnungBuchungen(r, opt) {
+    opt = opt || {};
+    var konto = String(opt.konto || '6300'), klein = !!opt.kleinunternehmer;
+    var nr = r.nummer || '', basis = 'Eingangsrechnung ' + (r.verkaeufer ? r.verkaeufer + ' ' : '') + nr;
+    if (r.gutschrift) basis = 'Gutschrift ' + (r.verkaeufer ? r.verkaeufer + ' ' : '') + nr;
+    var out = [], hinweise = [];
+    function add(soll, haben, cent, text) {
+      if (cent > 0) out.push({ soll: soll, haben: haben, betrag: cent / 100, text: text.slice(0, 90) });
+    }
+    var netto = _c(r.netto), ust = _c(r.ust), brutto = _c(r.brutto);
+    if (r.reverseCharge) {
+      var rc = Math.round(netto * 0.19);
+      hinweise.push('Reverse Charge (§ 13b UStG): 19 % Steuer ' + (rc / 100).toFixed(2).replace('.', ',') +
+        ' € auf 3837 angenommen. In der UStVA Kz 46/47 bzw. bei Drittland/Bauleistung Kz 84/85 prüfen.');
+      add(konto, '3300', netto, basis);
+      if (klein) {
+        hinweise.push('Kleinunternehmer (§ 19 UStG): Die § 13b-Steuer ist geschuldet, aber nicht als ' +
+          'Vorsteuer abziehbar — sie wird als Aufwand gebucht.');
+        add(konto, '3837', rc, 'Steuer § 13b ' + nr);
+      } else add('1407', '3837', rc, 'Steuer § 13b ' + nr);
+    } else if (klein) {
+      hinweise.push('Kleinunternehmer (§ 19 UStG): kein Vorsteuerabzug — der Bruttobetrag wird als ' +
+        'Aufwand gebucht.');
+      add(konto, '3300', brutto || netto + ust, basis);
+    } else {
+      add(konto, '3300', netto, basis);
+      if (ust > 0) {
+        /* Vorsteuer je Steuersatz; ohne Aufschlüsselung nach den Positionssätzen. */
+        var teile = (r.steuern || []).filter(function (t) { return _c(t.steuer) > 0; });
+        if (!teile.length) {
+          var saetze = (r.positionen || []).map(function (p) { return p.ustSatz; })
+            .filter(function (x) { return x > 0; });
+          var satz = saetze.length && saetze.every(function (x) { return x === saetze[0]; }) ? saetze[0] : 19;
+          teile = [{ satz: satz, steuer: r.ust }];
+        }
+        var summe = teile.reduce(function (a, t) { return a + _c(t.steuer); }, 0);
+        if (Math.abs(summe - ust) > 1) return { fehler: 'Steueraufschlüsselung (' + (summe / 100).toFixed(2) +
+          ') passt nicht zur Umsatzsteuer der Rechnung (' + (ust / 100).toFixed(2) + ').' };
+        var rest = ust;
+        for (var i = 0; i < teile.length; i++) {
+          var vk = _VST[Math.round(teile[i].satz * 100) / 100];
+          if (!vk) return { fehler: 'Steuersatz ' + teile[i].satz + ' % wird beim Import nicht unterstützt — ' +
+            'bitte manuell buchen.' };
+          var teil = i === teile.length - 1 ? rest : _c(teile[i].steuer);   // Rundungsrest auf den letzten Satz
+          rest -= teil;
+          add(vk, '3300', teil, 'Vorsteuer ' + satzText(teile[i].satz) + ' ' + nr);
+        }
+      }
+    }
+    if (r.gutschrift) {
+      hinweise.push('Gutschrift: Aufwand und Vorsteuer werden gemindert (Buchung umgekehrt).');
+      out.forEach(function (b) { var s = b.soll; b.soll = b.haben; b.haben = s; });
+    }
+    return { buchungen: out, hinweise: hinweise };
+  }
+  function satzText(satz) { return String(satz).replace('.', ',') + ' %'; }
+
+  /* Buchungssätze für einen Bankumsatz. satz (0/7/19) teilt den Betrag brutto
+   * in Netto auf dem Gegenkonto und USt (Eingang, 3801/3806) bzw. Vorsteuer
+   * (Ausgang, 1401/1406). Kleinunternehmer: kein Split. */
+  function bankBuchungen(t, opt) {
+    opt = opt || {};
+    var bank = String(opt.bankKonto || '1800'), konto = String(opt.konto || '');
+    var satz = opt.kleinunternehmer ? 0 : Number(opt.satz) || 0;
+    var text = ((t.partner ? t.partner + ' — ' : '') + (t.zweck || 'Umsatz')).slice(0, 90);
+    var brutto = _c(t.betrag), st = 0, stKonto = null;
+    if (satz) {
+      stKonto = (t.eingang ? _UST : _VST)[satz];
+      if (!stKonto) throw Error('Steuersatz ' + satz + ' % wird nicht unterstützt.');
+      st = Math.round(brutto * satz / (100 + satz));
+    }
+    function satzFuer(gegen, cent, txt) {
+      return { soll: t.eingang ? bank : gegen, haben: t.eingang ? gegen : bank, betrag: cent / 100, text: txt };
+    }
+    var out = [satzFuer(konto, brutto - st, text)];
+    if (st > 0) out.push(satzFuer(stKonto, st, ((t.eingang ? 'USt ' : 'Vorsteuer ') + satz + ' % · ' + text).slice(0, 90)));
+    return out;
+  }
+
   /* Schlägt aus dem Verwendungszweck ein SKR04-Gegenkonto vor (halbautomatisch).
    * userRegeln (optional): [{ muster, konto }] - nutzerdefinierte Regeln. Sie
    * werden VOR den eingebauten Regeln geprüft (Teilstring-Treffer, Groß-/Klein-
@@ -378,22 +511,32 @@
         if (muster && r.konto && tl.indexOf(muster) >= 0) return r.konto;
       }
     }
+    /* Spezifische Steuerarten VOR der allgemeinen Finanzamt-Regel und vor
+     * „Lohn“: „Finanzamt Körperschaftsteuer“ ist KSt-Aufwand, „Lohnsteuer“
+     * eine Verbindlichkeit und kein Gehalt. */
     var regeln = [
+      [/gewerbesteuer/i, '7610'], [/koerperschaftsteuer|körperschaftsteuer/i, '7600'],
+      [/solidaritätszuschlag|solidaritaetszuschlag|\bsoli\b/i, '7608'],
+      [/lohnsteuer|kirchensteuer|lohnst\b/i, '3730'],
       [/miete|pacht/i, '6310'], [/telekom|vodafone|\bo2\b|mobilfunk|internet|telefon|1&1/i, '6805'],
       [/hosting|server|domain|cloud|aws|hetzner/i, '6300'], [/versicherung/i, '6400'],
       [/gehalt|lohn/i, '6020'], [/sozialvers|krankenkasse|aok|tk\b/i, '6110'],
-      [/finanzamt|umsatzsteuer|ust\b/i, '3700'], [/gewerbesteuer/i, '7610'],
-      [/koerperschaftsteuer|körperschaftsteuer/i, '7600'], [/reise|hotel|bahn|flug/i, '6650'],
+      [/finanzamt|umsatzsteuer|ust\b/i, '3700'], [/reise|hotel|bahn|flug/i, '6650'],
       [/anwalt|notar|steuerberat|beratung/i, '6825'], [/zins/i, eingang ? '7100' : '7300'],
       [/büro|buero|papier/i, '6815']
     ];
     for (var i = 0; i < regeln.length; i++) if (regeln[i][0].test(t)) return regeln[i][1];
-    return eingang ? '4400' : '6300';
+    /* Unbekannter Eingang: meist die Zahlung einer Ausgangsrechnung, deren
+     * Erlös und USt schon gebucht sind → Forderung 1200 ausgleichen. Wer einen
+     * Erlös direkt bucht, wählt 4400 und den USt-Satz in der Vorschau. */
+    return eingang ? '1200' : '6300';
   }
 
   return { parseCamt: parseCamt, parseIbkrFlex: parseIbkrFlex,
            parseERechnung: parseERechnung,
            parseERechnungPdf: parseERechnungPdf,
            bankKontoVorschlag: bankKontoVorschlag,
+           eRechnungBuchungen: eRechnungBuchungen,
+           bankBuchungen: bankBuchungen,
            isoDat: isoDat };
 });

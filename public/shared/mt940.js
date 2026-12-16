@@ -4,10 +4,10 @@
  * MT940 ist das klassische deutsche Kontoauszugsformat; viele Banken bieten
  * es alternativ oder anstelle von CAMT.053 an. Zeilenbasiertes Textformat mit
  * Feld-Tags (:NN:). Relevant für den Bankimport:
- *   :61: Umsatzzeile (Wertstellung, Soll/Haben, Betrag)
+ *   :61: Umsatzzeile (Wertstellung, Buchungsdatum, Soll/Haben, Betrag)
  *   :86: Verwendungszweck / Auftraggeber (strukturiert per ?NN-Subfeldern)
  *
- * parse(text) liefert { tx: [{ datum, betrag, eingang, zweck, partner }] }
+ * parse(text) liefert { tx: [{ datum, betrag, eingang, zweck, partner }], uebersprungen }
  * oder { fehler: '…' } - dieselbe Form wie der CAMT.053-Parser, damit die
  * Import-Vorschau wiederverwendet werden kann.
  * ========================================================================= */
@@ -27,13 +27,37 @@
     return jh + yy + '-' + yymmdd.slice(2, 4) + '-' + yymmdd.slice(4, 6);
   }
 
-  /* :61: Umsatzzeile - Wertstellung, Soll/Haben-Kennzeichen und Betrag. */
+  /* Buchungsdatum MMDD zum Valutadatum (YYYY-MM-DD): Das Jahr ist das der
+   * Wertstellung; liegen beide über einen Jahreswechsel (Valuta 02.01., Buchung
+   * 31.12. oder umgekehrt), wird das Jahr angepasst - maßgeblich ist der
+   * nächstliegende Kalendertag. */
+  function buchungsdatum(valutaIso, mmdd) {
+    var j = Number(valutaIso.slice(0, 4)), best = '', abstand = Infinity;
+    [j - 1, j, j + 1].forEach(function (y) {
+      var d = y + '-' + mmdd.slice(0, 2) + '-' + mmdd.slice(2, 4);
+      var t = Date.parse(d);
+      if (!isFinite(t) || new Date(t).toISOString().slice(0, 10) !== d) return;
+      var a = Math.abs(t - Date.parse(valutaIso));
+      if (a < abstand) { abstand = a; best = d; }
+    });
+    return best;
+  }
+
+  /* :61: Umsatzzeile - Wertstellung, optionales Buchungsdatum, Soll/Haben-
+   * Kennzeichen und Betrag. Gebucht wird zum Buchungsdatum (wie bei CAMT
+   * BookgDt), ohne Buchungsdatum zur Wertstellung. */
   function parse61(inhalt) {
     var c = inhalt.split('\n')[0];
     var valuta = c.slice(0, 6);
     var rest = c.slice(6);
+    var datum = isoDatum(valuta);
+    if (!datum) return null;
     /* optionales Buchungsdatum MMDD */
-    if (/^\d{4}/.test(rest)) rest = rest.slice(4);
+    if (/^\d{4}/.test(rest)) {
+      datum = buchungsdatum(datum, rest.slice(0, 4));
+      if (!datum) return null;
+      rest = rest.slice(4);
+    }
     /* Soll/Haben-Kennzeichen: C, D, RC (Storno Gutschrift), RD (Storno Last). */
     var mk = rest.match(/^(RC|RD|C|D)/);
     if(!mk)return null;
@@ -42,10 +66,12 @@
     /* optionaler Währungs-/Funds-Code (ein Buchstabe) vor dem Betrag */
     if (/^[A-Za-z]/.test(rest)) rest = rest.slice(1);
     var am = rest.match(/^(\d+(?:,\d{0,2})?)(?=[A-Za-z]|$)/);
-    if(!am||!(Number(am[1].replace(',','.'))>0))return null;
-    var betrag = am ? parseFloat(am[1].replace(/\./g, '').replace(',', '.')) : 0;
+    if(!am)return null;
+    var betrag = parseFloat(am[1].replace(/\./g, '').replace(',', '.'));
+    /* 0,00-Umsatz: keine Buchungswirkung, wird übersprungen und gezählt. */
+    if (!(betrag > 0)) return { nullzeile: true };
     return {
-      datum: isoDatum(valuta),
+      datum: datum,
       betrag: Math.abs(betrag),
       eingang: mark === 'C' || mark === 'RD',
       zweck: '', partner: ''
@@ -75,25 +101,27 @@
       if (m) { cur = { tag: m[1].replace(/[A-Z]$/, ''), inhalt: m[2] }; bloecke.push(cur); }
       else if (cur && ln !== '-') { cur.inhalt += '\n' + ln; }
     });
-    var tx = [], offen = null, fehler=false;
+    var tx = [], offen = null, fehler=false, nullzeilen = 0;
     bloecke.forEach(function (b) {
       if((b.tag==='60'||b.tag==='62')&&/^[CD]\d{6}(?!EUR)[A-Z]{3}/i.test(b.inhalt))fehler=true;
       if (b.tag === '61') {
-        if (offen) tx.push(offen);
+        if (offen && !offen.nullzeile) tx.push(offen);
         offen = parse61(b.inhalt);
         if(!offen)fehler=true;
-      } else if (b.tag === '86' && offen) {
+        else if (offen.nullzeile) nullzeilen++;
+      } else if (b.tag === '86' && offen && !offen.nullzeile) {
         var info = parse86(b.inhalt);
         offen.zweck = info.zweck;
         offen.partner = info.partner;
       }
     });
-    if (offen) tx.push(offen);
-    if(fehler)return {fehler:'MT940 – Richtung, Betrag oder Währung prüfen. Keine Zeilen übernommen.'};
+    if (offen && !offen.nullzeile) tx.push(offen);
+    if(fehler)return {fehler:'MT940 – Datum, Richtung, Betrag oder Währung prüfen. Keine Zeilen übernommen.'};
     if (!tx.length) {
-      return { fehler: 'Keine Umsätze (:61:) gefunden — ist das eine MT940-Datei?' };
+      return { fehler: nullzeilen ? 'Der Auszug enthält nur Umsätze über 0,00 € — nichts zu buchen.'
+        : 'Keine Umsätze (:61:) gefunden — ist das eine MT940-Datei?' };
     }
-    return { tx: tx };
+    return { tx: tx, uebersprungen: nullzeilen };
   }
 
   return { parse: parse, isoDatum: isoDatum };
