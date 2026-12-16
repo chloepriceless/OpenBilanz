@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import type { Page } from 'playwright'
 import { strFromU8, unzipSync } from 'fflate'
 import { openV2 } from '../packages/database/v2.ts'
-import legacy from '../packages/accounting/legacy.cjs'
+import legacy from '../packages/fachlogik/index.cjs'
 
 export async function nativeStatements(page: Page) {
   const click = (name: string) => page.getByRole('button', { name, exact: true }).first().click()

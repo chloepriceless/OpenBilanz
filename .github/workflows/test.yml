@@ -39,6 +39,12 @@ jobs:
       - name: Abhängigkeiten installieren
         run: npm ci
 
+      # Die mit OpenBilanz 3 geteilte Fachlogik liegt in v3/packages/fachlogik/.
+      # public/shared/ erhält daraus erzeugte Kopien (nicht im Repository). Die
+      # Tests erzeugen sie auch selbst; der eigene Schritt macht Fehler sichtbar.
+      - name: Fachlogik nach public/shared spiegeln
+        run: npm run sync
+
       - name: Browser-Flows testen
         run: |
           npx playwright install --with-deps --only-shell chromium

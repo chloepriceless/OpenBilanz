@@ -22,6 +22,33 @@ tools/.devcert/
 # oeffentlich gehostete Instanzen. Vorlage: public/rechtliche-links.beispiel.json
 public/rechtliche-links.json
 
+# Gemeinsame Fachlogik: Quelle ist v3/packages/fachlogik/. Diese Kopien für
+# OpenBilanz 2 erzeugt tools/sync-fachlogik.js (läuft bei npm start/npm test).
+# Nicht bearbeiten und nicht einchecken; tests/run.js prüft diese Liste.
+public/shared/berechnung.js
+public/shared/bilanz-pdf.js
+public/shared/buchungspruefung.js
+public/shared/datev.js
+public/shared/fristen.js
+public/shared/importe.js
+public/shared/journal.js
+public/shared/kontenabschluss.js
+public/shared/mandanten-migration.js
+public/shared/mt940.js
+public/shared/obz.js
+public/shared/pdfa3.js
+public/shared/positionen.js
+public/shared/pruefkette.js
+public/shared/skr04-voll.js
+public/shared/skr04.js
+public/shared/steuer.js
+public/shared/taxonomie.js
+public/shared/ustva.js
+public/shared/version.js
+public/shared/xbrl.js
+public/shared/xrechnung-ubl.js
+public/shared/*.tmp
+
 # Sonstiges
 node_modules/
 *.log

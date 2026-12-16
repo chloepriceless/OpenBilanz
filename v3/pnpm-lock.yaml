@@ -178,6 +178,8 @@ importers:
 
   packages/documents: {}
 
+  packages/fachlogik: {}
+
   packages/invoices: {}
 
   packages/permissions: {}

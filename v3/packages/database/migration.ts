@@ -1,7 +1,7 @@
 import { decodeFile, v2Book, firmOf, type V2Record } from './v2.ts'
 import { isEncryptedBackup, decryptBackup } from './encrypted-backup.ts'
 import { z } from 'zod'
-import legacy from '../accounting/legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import { empty, check, id, schema, contact, address, vatId, type State } from '../core/schema.ts'
 import { balance, lookup } from '../accounting/index.ts'
 import { legacyAssets } from '../accounting/assets.ts'

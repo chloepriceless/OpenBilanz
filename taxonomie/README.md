@@ -36,4 +36,4 @@ node lib/validate.js pfad/zur/xbrl-instanz.xml
 
 Veroeffentlicht die Finanzverwaltung eine neue Taxonomie-Version, sind
 anzupassen: die URL in `tools/setup-taxonomie.sh` sowie `STAND`/`VERSION` und
-die Element-Namen in `public/shared/taxonomie.js`.
+die Element-Namen in `v3/packages/fachlogik/taxonomie.js`.

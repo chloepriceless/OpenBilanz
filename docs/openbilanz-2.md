@@ -40,7 +40,7 @@ node server.js
 python3 tools/serve-website.py
 ```
 
-Das Skript stellt den Ordner `public/` unter [https://localhost:8000](https://localhost:8000) bereit und erzeugt beim ersten Start ein lokales Entwicklungszertifikat. Für die statische Website genügt der Inhalt von `public/`.
+Das Skript stellt den Ordner `public/` unter [https://localhost:8000](https://localhost:8000) bereit und erzeugt beim ersten Start ein lokales Entwicklungszertifikat. Für die statische Website genügt der Inhalt von `public/`, nachdem `npm run sync` die gemeinsamen Module in `public/shared/` erzeugt hat.
 
 </details>
 
@@ -172,6 +172,8 @@ lib/validate.js               Validierung gegen die Taxonomie via Arelle (Selbst
 public/index.html, app.js     Oberfläche
 public/arbeitsbereich.js      Startseite, Monatsdiagramm und Währungsrechner
 public/ui/                    Navigation, Editor, Buchhaltung, Faktura, Ausgabe und Beispielmodus
+v3/packages/fachlogik/        Quelle der mit OpenBilanz 3 geteilten Module
+tools/sync-fachlogik.js       erzeugt daraus Kopien in public/shared/ (beim Start automatisch)
 public/shared/journal.js      Kurzinfos und Suche in Buchungen
 public/styles.css             Gestaltung inkl. Druck-Layout
 public/manifest.webmanifest   PWA-Manifest (Website-Modus)

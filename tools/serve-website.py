@@ -37,6 +37,19 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 HOST = os.environ.get('HOST', '127.0.0.1')
 
 
+def fachlogik_spiegeln():
+    """Erzeugt die Kopien der gemeinsamen Fachlogik in public/shared/.
+    Quelle ist v3/packages/fachlogik/ (siehe tools/sync-fachlogik.js)."""
+    try:
+        subprocess.check_call(['node', os.path.join(ROOT, 'tools', 'sync-fachlogik.js')])
+    except FileNotFoundError:
+        if not os.path.exists(os.path.join(PUBLIC, 'shared', 'version.js')):
+            sys.exit('Node.js fehlt: public/shared/ ist unvollstaendig. '
+                     'Einmal "node tools/sync-fachlogik.js" ausfuehren.')
+    except subprocess.CalledProcessError:
+        sys.exit(1)
+
+
 def zertifikat_sichern():
     """Erzeugt bei Bedarf ein selbstsigniertes Entwickler-Zertifikat."""
     if os.path.exists(CERT) and os.path.exists(KEY):
@@ -64,6 +77,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def main():
     if not os.path.isdir(PUBLIC):
         sys.exit('Ordner public/ nicht gefunden.')
+    fachlogik_spiegeln()
     zertifikat_sichern()
 
     # .webmanifest und .wasm korrekt ausliefern (WebAssembly braucht den MIME-Typ)

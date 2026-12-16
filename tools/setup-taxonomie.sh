@@ -8,7 +8,7 @@
 #
 # Die amtliche Veroeffentlichung erfolgt durch die Finanzverwaltung; das ZIP
 # wird hier von xbrl.de bezogen. Bei einer neuen Taxonomie-Version die URL
-# anpassen und public/shared/taxonomie.js abgleichen.
+# anpassen und v3/packages/fachlogik/taxonomie.js abgleichen.
 # ============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."

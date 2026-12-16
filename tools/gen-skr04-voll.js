@@ -1,7 +1,7 @@
 /* ===========================================================================
  * gen-skr04-voll.js  -  Generator für den vollständigen SKR04-Kontenrahmen
  * ---------------------------------------------------------------------------
- * Erzeugt public/shared/skr04-voll.js (ZUSATZ_KONTEN) aus der ERPNext-SKR04-
+ * Erzeugt v3/packages/fachlogik/skr04-voll.js (ZUSATZ_KONTEN) aus der ERPNext-SKR04-
  * Quelle. Übernommen werden NUR faktische Daten (Kontonummer, Kurzbezeichnung,
  * HGB-Zuordnung) — Fakten sind nicht urheberrechtlich geschützt.
  *
@@ -24,8 +24,11 @@ var path = require('path');
 
 var ROOT = path.resolve(__dirname, '..');
 var SRC = path.join(__dirname, 'skr04-erpnext-source.json');
-var OUT = path.join(ROOT, 'public', 'shared', 'skr04-voll.js');
-var SKR04 = require(path.join(ROOT, 'public', 'shared', 'skr04.js'));
+/* Quelle der gemeinsamen Fachlogik; public/shared/ erhält daraus nur Kopien
+ * (tools/sync-fachlogik.js). */
+var FACHLOGIK = path.join(ROOT, 'v3', 'packages', 'fachlogik');
+var OUT = path.join(FACHLOGIK, 'skr04-voll.js');
+var SKR04 = require(path.join(FACHLOGIK, 'skr04.js'));
 
 if (!fs.existsSync(SRC)) {
   console.error('FEHLT: ' + SRC + '\nDownload-URL siehe Datei-Header.');
@@ -240,4 +243,5 @@ if (!process.exitCode) {
   var temp = OUT+'.'+process.pid+'.tmp';
   fs.writeFileSync(temp,header+body,{flag:'wx'});
   fs.renameSync(temp,OUT);
+  require('./sync-fachlogik.js').sync();
 }

@@ -3,7 +3,7 @@ import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
 import type { V2Record } from '../database/v2.ts'
 import { balance, oldBooking, lookup } from './index.ts'
-import legacy from './legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 
 export function journalSource(s: State) {
   const address = s.stationery?.address

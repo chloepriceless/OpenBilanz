@@ -11,6 +11,11 @@ var http = require('http');
 var fs = require('fs');
 var path = require('path');
 
+/* Die mit OpenBilanz 3 geteilte Fachlogik liegt in v3/packages/fachlogik/.
+ * Vor dem ersten require die Kopien in public/shared/ erzeugen bzw. prüfen
+ * (siehe tools/sync-fachlogik.js). */
+require('./tools/sync-fachlogik.js').sync();
+
 var Journal = require('./public/shared/journal.js');
 var store = require('./lib/store.js');
 var xbrl = require('./public/shared/xbrl.js');

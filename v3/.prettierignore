@@ -3,3 +3,4 @@ dist
 .runtime
 pnpm-lock.yaml
 apps/web/dist
+packages/fachlogik/*.js

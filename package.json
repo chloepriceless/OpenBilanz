@@ -7,7 +7,8 @@
     "start": "node server.js",
     "test": "node tests/run.js",
     "test:browser": "node tests/browser.js",
-    "stamp": "node tools/stamp-version.js"
+    "stamp": "node tools/stamp-version.js",
+    "sync": "node tools/sync-fachlogik.js"
   },
   "keywords": [
     "gmbh",

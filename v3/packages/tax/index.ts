@@ -1,4 +1,4 @@
-import legacy from '../accounting/legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import { balance } from '../accounting/index.ts'
 import { today, type State } from '../core/schema.ts'
 export function estimate(s: State) {

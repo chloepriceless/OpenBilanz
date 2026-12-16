@@ -1,0 +1,7 @@
+{
+  "name": "@openbilanz/fachlogik",
+  "type": "commonjs",
+  "private": true,
+  "main": "index.cjs",
+  "types": "index.d.cts"
+}

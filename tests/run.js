@@ -11,6 +11,12 @@
  * ========================================================================= */
 'use strict';
 
+/* Die mit OpenBilanz 3 geteilte Fachlogik liegt in v3/packages/fachlogik/.
+ * Vor dem ersten require die Kopien in public/shared/ erzeugen bzw. prüfen
+ * (siehe tools/sync-fachlogik.js). */
+var FachlogikSync = require('../tools/sync-fachlogik.js');
+FachlogikSync.sync();
+
 var Positionen = require('../public/shared/positionen.js');
 var Berechnung = require('../public/shared/berechnung.js');
 var Taxonomie  = require('../public/shared/taxonomie.js');
@@ -5078,6 +5084,47 @@ test('Offline-Start: alle lokalen Skripte und Styles sind in der Shell enthalten
     ok(shell.includes("'./" + datei + "'"),datei + ' fehlt im Cache');
   });
   for (var m of shell.matchAll(/'\.\/([^']+)'/g)) ok(fs.existsSync(path.join(ordner,m[1])),m[1] + ' fehlt');
+});
+
+/* Die gemeinsame Fachlogik hat genau eine Quelle: v3/packages/fachlogik/.
+ * public/shared/ enthält davon nur erzeugte Kopien (tools/sync-fachlogik.js). */
+test('Fachlogik: Kopien in public/shared entsprechen der Quelle und stehen in .gitignore', function () {
+  var fs = require('node:fs'), path = require('node:path'), S = FachlogikSync;
+  if (!fs.existsSync(S.QUELLE)) return;   // Paket ohne OpenBilanz 3: nur die Kopien liegen vor
+  S.sync({check: true});
+  var ignoriert = fs.readFileSync(path.join(__dirname,'..','.gitignore'),'utf8').split(/\r?\n/);
+  S.MODULE.forEach(function (name) {
+    var quelle = fs.readFileSync(path.join(S.QUELLE,name),'utf8');
+    ok(fs.readFileSync(path.join(S.ZIEL,name),'utf8') === S.kopfzeile(name,quelle) + quelle, name + ' weicht von der Quelle ab');
+    ok(ignoriert.includes('public/shared/' + name), 'public/shared/' + name + ' fehlt in .gitignore');
+    /* Jedes per require geladene Nachbarmodul muss OpenBilanz 2 in public/shared finden. */
+    for (var m of quelle.matchAll(/require\(\s*'\.\/([^']+)'\s*\)/g)) {
+      ok(fs.existsSync(path.join(S.ZIEL, m[1].replace(/(\.js)?$/, '.js'))), name + ' lädt ' + m[1] + ', das in public/shared fehlt');
+    }
+  });
+});
+
+test('Fachlogik: von Hand geänderte Kopien werden erkannt und nicht überschrieben', function () {
+  var fs = require('node:fs'), path = require('node:path'), S = FachlogikSync;
+  if (!fs.existsSync(S.QUELLE)) return;
+  var ziel = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'openbilanz-fachlogik-'));
+  try {
+    assertNeu.throws(function () { S.sync({ziel: ziel, check: true}); }, /fehlt/);
+    eq(S.sync({ziel: ziel}).geschrieben.length, S.MODULE.length);
+    eq(S.sync({ziel: ziel, check: true}).aktuell.length, S.MODULE.length);
+    var datei = path.join(ziel, 'mt940.js'), erzeugt = fs.readFileSync(datei, 'utf8');
+    fs.writeFileSync(datei, erzeugt + '// von Hand\n');
+    assertNeu.throws(function () { S.sync({ziel: ziel}); }, /Von Hand geändert: public\/shared\/\{mt940\.js\}/);
+    eq(fs.readFileSync(datei, 'utf8'), erzeugt + '// von Hand\n');
+    fs.writeFileSync(datei, erzeugt.slice(erzeugt.indexOf('\n') + 1) + '// ohne Kopfzeile\n');
+    assertNeu.throws(function () { S.sync({ziel: ziel, check: true}); }, /Von Hand geändert/);
+    assertNeu.deepEqual(S.sync({ziel: ziel, force: true}).geschrieben, ['mt940.js']);
+    eq(fs.readFileSync(datei, 'utf8'), erzeugt);
+    /* Ohne Quelle (Paket nur mit OpenBilanz 2) bleiben vollständige Kopien gültig. */
+    ok(S.sync({ziel: ziel, quelle: path.join(ziel, 'fehlt')}).ohneQuelle);
+    fs.unlinkSync(datei);
+    assertNeu.throws(function () { S.sync({ziel: ziel, quelle: path.join(ziel, 'fehlt')}); }, /mt940\.js/);
+  } finally { fs.rmSync(ziel, {recursive: true, force: true}); }
 });
 
 test('Arelle: Prozessabbruch und leere Ausgabe ergeben kein positives Urteil', function () {

@@ -9,6 +9,9 @@ const http = require('node:http');
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+/* Gemeinsame Fachlogik aus v3/packages/fachlogik/ nach public/shared/ spiegeln,
+ * bevor public/ ausgeliefert wird (siehe tools/sync-fachlogik.js). */
+require('../tools/sync-fachlogik.js').sync();
 
 async function pruefe(browser, website, url) {
   const page = await browser.newPage({ locale: 'de-DE', viewport: { width: 1366, height: 900 } });

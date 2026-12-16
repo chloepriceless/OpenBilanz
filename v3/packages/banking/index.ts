@@ -1,5 +1,5 @@
 import { corrections } from '../accounting/seal.ts'
-import legacy from '../accounting/legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import { bankRow, check, cents, type State, type Row } from '../core/schema.ts'
 import { matches } from '../accounting/index.ts'
 // Zero-amount rows (e.g. statement notes) carry no booking. They are skipped and counted
