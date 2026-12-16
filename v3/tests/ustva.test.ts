@@ -100,6 +100,7 @@ it('ordnet § 13b-Leistungen Kz 46/47 und den Drittlandsanteil Kz 84/85 zu', () 
   expect(third.values).toEqual({ '84': 10000, '85': 1900, '67': 1900, '83': 0 })
   expect(elster(third)).toContainEqual({ kz: '84', text: '100' })
   expect(elster(third)).toContainEqual({ kz: '85', text: '19,00' })
+  expect(vatReturn(s, '2026-05', 10100).blocked.join()).toMatch(/größer als/)
 })
 
 it('meldet innergemeinschaftliche Erwerbe zu 19 % in Kz 89 und zu 7 % in Kz 93', () => {
@@ -112,7 +113,8 @@ it('meldet innergemeinschaftliche Erwerbe zu 19 % in Kz 89 und zu 7 % in Kz 93',
   expect(r.blocked).toEqual([])
   expect(r.values).toEqual({ '89': 30000, '93': 10000, '61': 1900, '83': 4500 })
   expect(r.lines.find((l) => l.line === 26)?.tax?.cents).toBe(700)
-  expect(sources(s, '2026-06', '93')).toHaveLength(2)
+  expect(sources(s, '2026-06', '93').map((e) => e.debit)).toEqual(['5430'])
+  expect(sources(s, '2026-06', '89').map((e) => e.debit)).toEqual(['1404', '5435'])
   const open = vatReturn(book([at('2026-06-02', '5400', '3809', 7)]), '2026-06')
   expect(open.blocked.join()).toMatch(/Kz 93/)
 })
@@ -238,4 +240,19 @@ it('erzeugt eine PDF-Zusammenfassung', async () => {
   await expect(
     vatPDF(s.company, vatReturn(book([at('2026-03-02', '1800', '4000', 1)]), '2026-03'), fonts)
   ).rejects.toThrow(/gesperrt/)
+})
+
+it('hält den Drittlandsanteil der § 13b-Leistungen mit der Abgabe fest', () => {
+  const s = book([at('2026-05-04', '1407', '3837', 19)])
+  const filed = run(s, {
+    type: 'fileVat',
+    period: '2026-05',
+    date: '2026-06-02',
+    drittland: 10000,
+    confirm: true,
+  })
+  expect(filed.business?.filings?.[0]).toMatchObject({
+    drittland: 10000,
+    values: { '84': 10000, '85': 1900, '67': 1900, '83': 0 },
+  })
 })

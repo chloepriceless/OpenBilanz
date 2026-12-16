@@ -459,7 +459,7 @@
   var KONTEN_JE_KZ = {
     '81': ERLOES_19, '86': ERLOES_7, '41': KZ41, '43': KZ43, '48': KZ48,
     '45': ['4338', '4339'], '46': ['3837'], '47': ['3837'], '67': ['1407'],
-    '89': ['3804', '3809'], '93': ['3809'], '61': ['1404'], '66': VORSTEUER, '62': EUST
+    '89': ['3804'].concat(ERWERB_OHNE_VST_19), '93': ERWERB_OHNE_VST_7, '61': ['1404'], '66': VORSTEUER, '62': EUST
   };
 
   return { berechne: berechne, cent: cent, KONTEN_JE_KZ: KONTEN_JE_KZ,

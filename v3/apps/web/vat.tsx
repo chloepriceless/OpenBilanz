@@ -33,17 +33,18 @@ export function Vat({
     [error, setError] = useState(''),
     [copied, copy] = useState(false),
     [filedOn, setFiledOn] = useState(today())
-  let drittland = 0
+  const filings = (s.business?.filings ?? []).filter((f) => f.period === key)
+  const last = filings.at(-1)
+  // Ohne Eingabe gilt der Drittlandsanteil der zuletzt festgehaltenen Abgabe.
+  let drittland = last?.drittland ?? 0
   let inputError = ''
   try {
-    drittland = third.trim() ? cents(third) : 0
+    if (third.trim()) drittland = /^0+(?:,0{1,2})?$/.test(third.trim()) ? 0 : cents(third)
   } catch (e) {
     inputError = (e as Error).message
   }
   const r = useMemo(() => vatReturn(s, key, drittland), [s, key, drittland])
   const o = settings(s)
-  const filings = (s.business?.filings ?? []).filter((f) => f.period === key)
-  const last = filings.at(-1)
   const changed = last && JSON.stringify(last.values) !== JSON.stringify(r.values)
   const shown = r.lines.filter((l) => l.sum || l.line === 50 || l.base?.cents || l.tax?.cents)
   const run = (a: Action) => {
@@ -198,10 +199,15 @@ export function Vat({
               ))}
             </div>
           )}
-          {(r.values['46'] || r.values['84'] || third) && (
+          {(r.values['46'] || r.values['84'] || third || last?.drittland) && (
             <label>
               Davon Bauleistungen oder Leistungen aus dem Drittland, netto in € (Kz 84/85)
-              <input inputMode="decimal" value={third} onChange={(e) => setThird(e.target.value)} />
+              <input
+                inputMode="decimal"
+                value={third}
+                placeholder={last?.drittland ? euroInput(last.drittland) : ''}
+                onChange={(e) => setThird(e.target.value)}
+              />
             </label>
           )}
           {inputError && <p role="alert">{inputError}</p>}

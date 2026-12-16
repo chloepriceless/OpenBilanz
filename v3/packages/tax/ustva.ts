@@ -142,6 +142,11 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
         'Steuersatz umbuchen, z. B. Erlöse auf 4400 (19 %) oder 4300 (7 %), Umsatzsteuer auf 3806 ' +
         'oder 3801, § 13b-Steuer auf 3837/1407, Erwerbsteuer auf 3804/1404.'
     )
+  if (Math.round(drittland * 0.19) > saldo('3837'))
+    blocked.push(
+      'Der angegebene Anteil für Bauleistungen und Drittland ist größer als die auf 3837 gebuchten ' +
+        '§ 13b-Leistungen. Eingabe prüfen.'
+    )
   const inputs = open.filter((nr) => /^14[13]/.test(nr))
   if (inputs.length)
     warnings.push(

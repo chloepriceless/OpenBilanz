@@ -523,6 +523,7 @@ const vatFiling = z.strictObject({
   date,
   values: z.record(z.string().regex(/^\d{2}$/), z.int().min(-100_000_000_000).max(100_000_000_000)),
   revision: z.int().nonnegative(),
+  drittland: planAmount.optional(),
   corrected: z.boolean().optional(),
 })
 const business = z.strictObject({

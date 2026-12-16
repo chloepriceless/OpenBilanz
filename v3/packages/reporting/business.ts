@@ -289,6 +289,7 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
         date: a.date,
         values: r.values,
         revision: s.revision,
+        ...(a.drittland ? { drittland: a.drittland } : {}),
         ...(prior ? { corrected: true } : {}),
       })
       note = 'Voranmeldung ' + r.period.label + (prior ? ' berichtigt' : ' übermittelt')
