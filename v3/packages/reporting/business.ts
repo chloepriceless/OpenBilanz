@@ -30,6 +30,7 @@ export function incomeReport(s: State, month = 0) {
   const skip = legacyCorrections(s)
   const choices = new Map(s.business?.allocations.map((x) => [x.entry, x.kind]))
   const cash = (v: string) => v === '1800' || v === '1600'
+  const byId = new Map(s.entries.map((e) => [e.id, e]))
   const rows = s.entries.flatMap((e) => {
     if (
       skip.has(e.id) ||
@@ -39,18 +40,21 @@ export function incomeReport(s: State, month = 0) {
     )
       return []
     const incoming = cash(e.debit)
-    if (!e.depreciation && incoming === cash(e.credit)) return []
-    const other = incoming ? e.credit : e.debit
+    // A depreciation reversal carries only reversalOf: classify it via its original
+    // and report the opposite amount on the same expense account.
+    const undo = !!e.reversalOf && !!byId.get(e.reversalOf)?.depreciation
+    if (!e.depreciation && !undo && incoming === cash(e.credit)) return []
+    const other = incoming || undo ? e.credit : e.debit
     const side = lookup(other)?.seite
     const auto = side === 'ERTRAG' ? 'Einnahme' : side === 'AUFWAND' ? 'Ausgabe' : 'Prüfen'
     const selected = choices.get(e.reversalOf ?? e.id)
     const kind = selected ?? auto
-    const value = incoming ? e.cents : -e.cents
+    const value = incoming || undo ? e.cents : -e.cents
     return [{ e, other, kind, selected, auto, value }]
   })
   const total = (kind: string) => sum(rows.filter((r) => r.kind === kind).map((r) => r.value))
   const income = total('Einnahme'),
-    expenses = -total('Ausgabe')
+    expenses = -total('Ausgabe') || 0
   return {
     rows,
     income,

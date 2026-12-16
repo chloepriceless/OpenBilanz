@@ -1,7 +1,9 @@
 import { it, expect } from 'vitest'
 import { preview } from '../packages/database/migration.ts'
 import { nextNumber } from '../packages/invoices/sales.ts'
-import { open } from '../packages/invoices/index.ts'
+import { open, validateInvoice } from '../packages/invoices/index.ts'
+import { prepareLetter } from '../packages/invoices/issue.ts'
+import { numberTaken } from '../packages/invoices/cancel.ts'
 import { assetRegister } from '../packages/accounting/assets.ts'
 import { nextYear, openingPlan } from '../packages/accounting/rollover.ts'
 
@@ -133,6 +135,109 @@ it('reserviert Nummern auch bei nicht abbildbarem Schema und ohne Zähler', asyn
   expect(s.log.some((l) => l.action.includes('nicht abbildbar'))).toBe(true)
 })
 
+it('übernimmt V2-Stornorechnung und storniertes Original nicht als offene Forderung', async () => {
+  const [candidate] = await preview(
+    file(
+      {},
+      {
+        buchungen: [
+          ...journal,
+          row(
+            'B-AR-3-0',
+            '2024-06-01',
+            '4400',
+            '1200',
+            500,
+            'Stornorechnung RG-2024-0003 zu RG-2024-0002'
+          ),
+        ],
+        ausgangsrechnungen: [
+          invoice('RG-2024-0001', '2024-03-01', 1190),
+          {
+            ...invoice('RG-2024-0002', '2024-05-01', 500),
+            status: 'STORNIERT',
+            stornoDurch: 'RG-2024-0003',
+          },
+          { ...invoice('RG-2024-0003', '2024-06-01', 500), art: 'STORNO', stornoVon: 'RG-2024-0002' },
+        ],
+      }
+    )
+  )
+  const s = candidate.prepare()
+  expect(s.invoices.map((i) => i.number)).toEqual(['RG-2024-0001'])
+  expect(open(s)).toHaveLength(0)
+  expect(s.log.some((l) => l.action.includes('Konto 1200 zeigt'))).toBe(false)
+  // Beide Nummern bleiben vergeben, auch für manuell erfasste Rechnungen.
+  expect(numberTaken(s, 'RG-2024-0002')).toBe(true)
+  expect(numberTaken(s, 'rg-2024-0003')).toBe(true)
+  expect(numberTaken(s, 'RG-2024-0004')).toBe(false)
+  expect(nextNumber(s, 'invoice')).toBe('RG-2024-0004')
+  expect(() =>
+    validateInvoice(s, {
+      direction: 'out',
+      number: 'RG-2024-0002',
+      customer: 'Kunde B',
+      description: 'Neue Leistung',
+      cents: 10000,
+      due: '2024-07-01',
+    })
+  ).toThrow('Rechnungsnummer bereits vergeben')
+})
+
+it('ordnet Zahlungen nur der vollständig genannten Rechnungsnummer zu', async () => {
+  const [candidate] = await preview(
+    file(
+      {},
+      {
+        buchungen: [
+          ...journal.slice(0, 2),
+          row('B-AR-1-0', '2024-03-01', '1200', '4400', 119, 'Ausgangsrechnung R-1'),
+          row('B-AR-10-0', '2024-03-01', '1200', '4400', 119, 'Ausgangsrechnung R-10'),
+          row('B-1', '2024-03-20', '1800', '1200', 119, 'Zahlung R-10'),
+          row('B-2', '2024-03-21', '1800', '1200', 119, 'Sammelzahlung R-1 und R-10'),
+        ],
+        ausgangsrechnungen: [invoice('R-1', '2024-03-01', 119), invoice('R-10', '2024-03-01', 119)],
+      }
+    )
+  )
+  const s = candidate.prepare()
+  const paid = (n: string) =>
+    s.entries.find((e) => e.id === s.invoices.find((i) => i.number === n)?.paidBy)?.legacyId
+  // R-1 steckt nicht in R-10; die Sammelzahlung nennt beide und bleibt offen zur Zuordnung.
+  expect(paid('R-10')).toBe('B-1')
+  expect(paid('R-1')).toBeUndefined()
+})
+
+it('stellt in V2 festgeschriebene Rechnungen in V3 nicht erneut aus', async () => {
+  const [candidate] = await preview(file({ anlagen: [] }))
+  const s = candidate.prepare()
+  const unpaid = s.invoices.find((i) => i.number === 'RG-2024-0002')!
+  expect(unpaid.legacy).toBe(true)
+  s.stationery = {
+    address: { street: 'Weg 2', zip: '12345', city: 'Stadt' },
+    iban: 'DE89370400440532013000',
+    tax: '12/345/67890',
+    email: 'info@example.org',
+    phone: '',
+    footer: '',
+    accent: '#123456',
+  }
+  expect(() =>
+    prepareLetter(s, {
+      type: 'issue',
+      id: unpaid.id,
+      number: 'RG-2024-0002',
+      date: '2024-05-02',
+      service: '2024-05-01',
+      address: { street: 'Weg 1', zip: '12345', city: 'Stadt' },
+      rate: 19,
+    } as Parameters<typeof prepareLetter>[1])
+  ).toThrow('bereits in V2 ausgestellt')
+  // Der Vermerk bleibt über den Jahreswechsel erhalten.
+  const n = nextYear(s, 'Owner')
+  expect(n.invoices.find((i) => i.number === 'RG-2024-0002')?.legacy).toBe(true)
+})
+
 it('trägt Anlagen mit bereits in V2 gebuchter AfA erst zum Jahreswechsel vor', async () => {
   const afa = {
     ...row('B-AfA-1-5', '2024-12-31', '6220', '0650', 1200, 'Abschreibung Büromöbel 2024'),
@@ -148,6 +253,33 @@ it('trägt Anlagen mit bereits in V2 gebuchter AfA erst zum Jahreswechsel vor', 
   expect(asset).toMatchObject({ name: 'Büromöbel', cost: 360000 })
   expect(asset.booking.cents).toBe(120000)
   expect(n.invoices.map((i) => i.number)).toEqual(['RG-2024-0002'])
+})
+
+it('übernimmt Anlagen mit in V2 stornierter AfA sofort ins Verzeichnis', async () => {
+  const afa = {
+    ...row('B-AfA-1-5', '2024-12-31', '6220', '0650', 1200, 'Abschreibung Büromöbel 2024'),
+    afaQuelle: 'AN1:2024',
+    storniert: true,
+  }
+  const storno = {
+    ...row('B-AfA-1-5-S', '2024-12-31', '0650', '6220', 1200, 'Storno Abschreibung Büromöbel 2024'),
+    afaQuelle: 'AN1:2024',
+    stornoVon: 'B-AfA-1-5',
+  }
+  const [candidate] = await preview(file({}, { buchungen: [...journal, afa, storno] }))
+  const s = candidate.prepare()
+  // Ohne wirksame V2-AfA bleibt die AfA 2024 offen und wird in V3 gebucht.
+  expect(s.assets).toHaveLength(1)
+  expect(assetRegister(s)[0].booking.cents).toBe(120000)
+  expect(openingPlan(s).issues.join(' ')).toContain('offene Abschreibungen')
+})
+
+it('sperrt eine unplausible V2-Nutzungsdauer, bevor ein AfA-Plan entsteht', async () => {
+  const started = Date.now()
+  const [candidate] = await preview(file({ anlagen: [{ ...laptop, nutzungsdauer: '50000000' }] }))
+  expect(candidate.blocked).toBe(true)
+  expect(candidate.title).toContain('Büromöbel (Nutzungsdauer über 100 Jahre)')
+  expect(Date.now() - started).toBeLessThan(1000)
 })
 
 it('sperrt abweichendes Wirtschaftsjahr, eigene Konten und nicht abbildbare Anlagen mit Begründung', async () => {

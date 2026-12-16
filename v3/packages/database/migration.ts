@@ -228,6 +228,19 @@ function invoiceSequence(firm: V2Record, year: number, numbers: string[]) {
   }
 }
 
+const separator = /[\p{L}\p{N}_/-]/u
+// Whole-word match: the number must not continue into a longer reference.
+function mentions(text: string, number: string) {
+  const haystack = text.toLowerCase(),
+    needle = number.toLowerCase()
+  for (let at = haystack.indexOf(needle); needle && at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    const before = haystack[at - 1] ?? '',
+      after = haystack[at + needle.length] ?? ''
+    if (!separator.test(before) && !separator.test(after)) return true
+  }
+  return false
+}
+
 // Kunden, ausgestellte Rechnungen samt erkennbarer Zahlung, Nummernkreis, § 19 und Anlagen.
 function carryOver(state: State, firm: V2Record, a: V2Record) {
   const year = state.year
@@ -290,10 +303,19 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
   }
   const skip = legacyCorrections(state),
     used = new Set<string>()
-  const active = issued.filter((r) => r.status !== 'STORNIERT')
+  // A V2 cancellation is a separate STORNO document with a positive amount. Together with
+  // the cancelled original it nets to zero, so neither is an open receivable; both numbers
+  // stay reserved through the preserved original (numberTaken).
+  const active = issued.filter((r) => r.status !== 'STORNIERT' && r.art !== 'STORNO')
   const amounts = new Map<number, number>()
   const cents = (r: V2Record) => Math.round(legacy.calc.num(r.brutto) * 100)
   for (const r of active) amounts.set(cents(r), (amounts.get(cents(r)) ?? 0) + 1)
+  // A payment names an invoice only by its complete number (R-1 is not part of R-10),
+  // and only if it names exactly one candidate invoice of the same amount.
+  const candidates = (e: State['entries'][number]) =>
+    active.filter(
+      (r) => cents(r) === e.cents && e.date >= String(r.datum) && mentions(e.text, String(r.nummer))
+    )
   for (const r of active) {
     const number = String(r.nummer),
       value = cents(r),
@@ -318,7 +340,10 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
         e.cents === value &&
         e.date >= date
     )
-    const named = pool.filter((e) => e.text.toLowerCase().includes(number.toLowerCase()))
+    const named = pool.filter((e) => {
+      const hits = candidates(e)
+      return hits.length === 1 && hits[0] === r
+    })
     const paid =
       named.length === 1
         ? named[0]
@@ -335,6 +360,7 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
       description,
       cents: value,
       due: due < date ? date : due,
+      legacy: true,
       ...(contactId && state.contacts.find((c) => c.id === contactId)?.name === customer
         ? { contactId }
         : {}),
@@ -350,7 +376,11 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
         ' ohne zugeordnete Zahlung. Zahlungen ggf. unter Offene Posten zuordnen.'
     )
   if (issued.length > active.length)
-    notes.push(issued.length - active.length + ' stornierte Rechnungen nur als vergebene Nummern')
+    notes.push(
+      issued.length -
+        active.length +
+        ' stornierte Rechnungen und Stornorechnungen nur als vergebene Nummern'
+    )
   if (drafts > 0) notes.push(drafts + ' Rechnungsentwürfe bleiben im V2-Original')
   const receivable = state.entries.reduce(
     (t, e) => t + (e.debit === '1200' ? e.cents : 0) - (e.credit === '1200' ? e.cents : 0),

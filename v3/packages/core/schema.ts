@@ -832,6 +832,8 @@ const snapshot = z.strictObject({
       reminded: date.optional(),
       notices: z.array(notice).max(3).optional(),
       slot: slot.optional(),
+      // Issued and finalized in V2. V3 holds no faithful letter, so it never issues it again.
+      legacy: z.literal(true).optional(),
       // Stornorechnung with its own number. The original stays issued and unchanged.
       cancelled: z
         .strictObject({

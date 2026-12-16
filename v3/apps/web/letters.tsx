@@ -310,6 +310,7 @@ export function PrintInvoice({
         {error && <p role="alert">{error}</p>}
       </div>
     )
+  if (i.legacy) return <span className="pill">In V2 ausgestellt</span>
   if (!approve || i.priorPaid || i.paidBy || i.instalments?.length || i.due < s.year + '-01-01')
     return null
   return (
