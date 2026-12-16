@@ -70,9 +70,14 @@
    *   'USt 0', 'VSt 0'    steuerfrei, nicht steuerbar, Steuerschuld beim
    *                       Leistungsempfänger (§ 13b), Dreiecksgeschäft, § 19 oder
    *                       „0 % USt“: DATEV errechnet keine Steuer
+   *                       — auch die Skontokonten dazu (4738, 4741, 4742 § 13b
+   *                       bzw. Steuerschuld des Empfängers, 4743 steuerfreie
+   *                       ig. Lieferung, UStVA Kz 41)
    *   'USt ?', 'VSt ?'    Sammelkonten („S/AM“, „S/AV“) ohne Satz in der
-   *                       Bezeichnung, z. B. 4730 Gewährte Skonti, 5730 Erhaltene
-   *                       Skonti: der Satz ist aus dem Konto nicht bestimmbar
+   *                       Bezeichnung, z. B. 4730 Gewährte Skonti, 4745 Skonti
+   *                       aus im Inland steuerpflichtigen EU-Lieferungen, 5730
+   *                       Erhaltene Skonti: der Satz ist aus dem Konto nicht
+   *                       bestimmbar
    *   'kombi'             Vorsteuer und/oder Umsatzsteuer zugleich
    *                       (innergemeinschaftlicher Erwerb, §§ 13a/13b UStG,
    *                       Dreiecksgeschäft als letzter Abnehmer), auch „ohne
@@ -89,8 +94,8 @@
     'USt 5': '3261',
     'USt 0': '3264 4100-4104 4105 4110 4120 4125 4130 4135 4139 4140 4150 4160 4165 4184 ' +
       '4290 4335 4336 4337 4338 4339 4564 4565 4701 4702 4703 4704 4705 4706 4707 ' +
-      '4719 4724 4734 4841 4842 4844 4848 4861 4866 4867 6884 6888 6932',
-    'USt ?': '4730 4738 4741 4742 4743 4745',
+      '4719 4724 4734 4738 4741 4742 4743 4841 4842 4844 4848 4861 4866 4867 6884 6888 6932',
+    'USt ?': '4730 4745',
     'VSt 19': '1186 5130-5139 5192 5400-5409 5418 5715 5720-5721 5736 5738 5755 5760-5761 ' +
       '5785 5790-5791 5906',
     'VSt 7': '1181 5110-5119 5191 5300-5309 5347 5710-5711 5714 5731 5734 5750-5751 5754 ' +

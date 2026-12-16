@@ -2034,6 +2034,29 @@ test('DATEV-Import: eigenes Konto im Automatikbereich mit Vorlage anderen Satzes
     ok(!b40.fehler, b40.fehler); eq(b40.buchungen.length, 1);
   } finally { SKR04.setEigene([]); }
 });
+test('DATEV: Skonti auf § 13b- und steuerfreie ig. Umsätze sind steuerfreie Automatikkonten', function () {
+  // 4738/4741/4742: Empfänger schuldet die Steuer; 4743: steuerfreie ig. Lieferung (UStVA Kz 41)
+  ['4738', '4741', '4742', '4743'].forEach(function (nr) {
+    eq(JSON.stringify(Datev.automatik(nr)), '{"art":"USt","satz":0}', nr + ' Satz 0');
+    var r = Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;' + nr + ';;1603;;;;"Skonto"']));
+    ok(!r.fehler, nr + ': ' + r.fehler);
+    eq(r.buchungen.length, 1, nr + ' nicht geteilt'); eq(r.buchungen[0].betrag, 20);
+    eq(r.buchungen[0].soll, nr, nr + ' im Soll');
+    var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
+      { datum: '2026-03-16', soll: nr, haben: '1200', betrag: 20, text: 'Skonto' } ] };
+    eq(Datev.splitCsv(Datev.erzeuge(a, {}).replace(/^\ufeff/, '').split('\r\n')[2])[8], '', nr + ' Export ohne BU');
+  });
+  // 4743 mindert in der UStVA die steuerfreien ig. Lieferungen
+  var u = Ustva.berechne([{ datum: '2026-03-15', soll: '1200', haben: '4125', betrag: 1000 },
+    { datum: '2026-03-16', soll: '4743', haben: '1200', betrag: 20 }], null, null);
+  eq(u.kz41, 980, 'Kz 41 nach Skonto');
+  // echte Sammelkonten ohne bestimmbaren Satz bleiben gesperrt
+  ['4730', '4745'].forEach(function (nr) {
+    eq(Datev.automatik(nr).satz, null, nr + ' ohne Satz');
+    ok(/Steuersatz/.test(Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;' + nr + ';;1603;;;;x'])).fehler || ''),
+       nr + ' ohne BU abgelehnt');
+  });
+});
 test('DATEV-Export: BU 40 auf allen Automatikkonten mit Steuer, nicht auf steuerfreien', function () {
   var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
     { datum: '2026-03-15', soll: '4730', haben: '1200', betrag: 20, text: 'Skonto' },
