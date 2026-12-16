@@ -133,16 +133,47 @@
 
   /* ---- Layout-Zeichnen ------------------------------------------------- */
 
+  var A4 = [595.28, 841.89];
+  var RAND_UNTEN = 80;   /* Platz für die Fußzeile auf jeder Seite */
+
+  function satzText(n) {
+    return String(Math.round(Number(n || 0) * 100) / 100).replace('.', ',') + ' %';
+  }
+
+  /* Zeichnet die Rechnung über so viele A4-Seiten wie nötig. Pflichtangaben
+   * nach § 14 Abs. 4 UStG auf dem sichtbaren Beleg: Steuersatz je Position
+   * und Aufschlüsselung je Satz (Nr. 8) sowie Leistungsdatum ODER
+   * Leistungszeitraum (Nr. 6). Fußzeile und Seitenzahl auf jeder Seite. */
   function zeichneRechnung(pdfDoc, page, font, fontBold, rechnung, eigene) {
     var W = page.getWidth(), H = page.getHeight();
     var marginX = 50, lineH = 14;
     var y = H - 60;
+    var seiten = [page];
     function schreibe(text, opts) {
       opts = opts || {};
       var f = opts.bold ? fontBold : font;
       var groesse = opts.size || 10;
       var x = opts.x != null ? opts.x : marginX;
       page.drawText(ascii(text || ''), { x: x, y: y, size: groesse, font: f });
+    }
+    function tabellenKopf() {
+      schreibe('Pos  Bezeichnung', { bold: true });
+      schreibe('Menge', { bold: true, x: marginX + 250 });
+      schreibe('Einzelpreis', { bold: true, x: marginX + 305 });
+      schreibe('USt', { bold: true, x: marginX + 375 });
+      schreibe('Betrag', { bold: true, x: marginX + 440 });
+      y -= 4; page.drawLine({ start: { x: marginX, y: y }, end: { x: W - marginX, y: y }, thickness: 0.5 });
+      y -= 12;
+    }
+    /* Neue Seite, wenn weniger als `bedarf` Punkte über der Fußzeile frei sind. */
+    function platz(bedarf, mitKopf) {
+      if (y - bedarf >= RAND_UNTEN) return;
+      page = pdfDoc.addPage(A4);
+      seiten.push(page);
+      y = H - 60;
+      schreibe('Rechnung ' + (rechnung.nummer || '(Entwurf)') + ' (Fortsetzung)', { size: 9 });
+      y -= 24;
+      if (mitKopf) tabellenKopf();
     }
     /* Eigene Anschrift klein oben */
     schreibe([eigene.name, eigene.strasse, (eigene.plz || '') + ' ' + (eigene.ort || '')]
@@ -155,52 +186,69 @@
     if (k.strasse) { schreibe(k.strasse); y -= lineH; }
     if (k.plz || k.ort) { schreibe((k.plz || '') + ' ' + (k.ort || '')); y -= lineH; }
     if (k.land && k.land !== 'DE') { schreibe(k.land); y -= lineH; }
+    if (k.ustId) { schreibe('USt-IdNr. ' + k.ustId, { size: 9 }); y -= lineH; }
     y -= 20;
     /* Rechnungs-Header rechts */
-    var headerY = H - 110, headerX = W - 250;
-    function rs(text, dy, opts) {
+    var headerY = H - 110, headerX = W - 250, dy = 24;
+    function rs(text, abstand, opts) {
       opts = opts || {};
-      page.drawText(ascii(text), { x: headerX, y: headerY - dy,
+      page.drawText(ascii(text), { x: headerX, y: headerY - abstand,
         size: opts.size || 10, font: opts.bold ? fontBold : font });
     }
+    function zeile(text) { rs(text, dy); dy += 14; }
     rs('Rechnung', 0, { bold: true, size: 14 });
-    rs('Nummer:        ' + (rechnung.nummer || '(Entwurf)'), 24);
-    rs('Datum:         ' + (rechnung.datum || ''),           38);
-    if (rechnung.leistungsdatum) rs('Leistungsdatum: ' + rechnung.leistungsdatum, 52);
-    if (rechnung.faelligkeit)    rs('Fällig bis:    ' + rechnung.faelligkeit,    66);
+    zeile('Nummer:        ' + (rechnung.nummer || '(Entwurf)'));
+    zeile('Datum:         ' + (rechnung.datum || ''));
+    if (rechnung.leistungszeitraumVon && rechnung.leistungszeitraumBis) {
+      zeile('Leistungszeitraum: ' + rechnung.leistungszeitraumVon + ' bis ' + rechnung.leistungszeitraumBis);
+    } else if (rechnung.leistungsdatum) {
+      zeile('Leistungsdatum: ' + rechnung.leistungsdatum);
+    }
+    if (rechnung.faelligkeit) zeile('Fällig bis:    ' + rechnung.faelligkeit);
+    /* Header rechts darf nicht in die Tabelle laufen. */
+    y = Math.min(y, headerY - dy - 10);
     /* Positionen-Tabelle */
+    var summen = UBL.summen({ besonderheit: rechnung.besonderheit, positionen: rechnung.positionen || [] });
+    var standard = summen.agg.logik.code === 'S';
     y -= 6;
-    schreibe('Pos  Bezeichnung                                Menge   Einzelpreis   Betrag', { bold: true });
-    y -= 4; page.drawLine({ start: { x: marginX, y: y }, end: { x: W - marginX, y: y }, thickness: 0.5 });
-    y -= 12;
+    tabellenKopf();
     (rechnung.positionen || []).forEach(function (p, i) {
+      platz(lineH, true);
       var name = ascii(p.bezeichnung || '');
       if (name.length > 38) name = name.slice(0, 37) + '…';
       var menge = (p.menge || 0).toString();
       var preis = geld(p.einzelpreis || 0);
       var betrag = geld(UBL.positionsNetto(p.menge || 0, p.einzelpreis || 0));
-      page.drawText((i + 1) + '.   ' + name.padEnd(40, ' '),
+      page.drawText((i + 1) + '.   ' + name,
         { x: marginX, y: y, size: 9, font: font });
-      page.drawText(menge.padStart(6, ' '),
-        { x: marginX + 282, y: y, size: 9, font: font });
-      page.drawText(preis.padStart(14, ' '),
-        { x: marginX + 322, y: y, size: 9, font: font });
-      page.drawText(betrag.padStart(14, ' '),
-        { x: marginX + 412, y: y, size: 9, font: font });
+      page.drawText(menge,
+        { x: marginX + 250, y: y, size: 9, font: font });
+      page.drawText(preis,
+        { x: marginX + 305, y: y, size: 9, font: font });
+      page.drawText(ascii(satzText(standard ? p.ustSatz : 0)),
+        { x: marginX + 375, y: y, size: 9, font: font });
+      page.drawText(betrag,
+        { x: marginX + 440, y: y, size: 9, font: font });
       y -= lineH;
     });
+    /* Summenblock zusammenhalten: Netto, je Satz eine USt-Zeile, Brutto,
+     * Steuerhinweis und Zahlungsbedingungen. */
+    var gruppen = Object.keys(summen.agg.gruppen).map(function (key) { return summen.agg.gruppen[key]; })
+      .sort(function (a, b) { return a.satz - b.satz; });
+    platz(20 + (gruppen.length + 2) * lineH + 24 + 3 * lineH, false);
     y -= 6; page.drawLine({ start: { x: marginX, y: y }, end: { x: W - marginX, y: y }, thickness: 0.5 });
     y -= 14;
-    /* Summen */
     function ssum(lbl, val) {
-      page.drawText(ascii(lbl), { x: W - marginX - 200, y: y, size: 10, font: font });
+      page.drawText(ascii(lbl), { x: W - marginX - 250, y: y, size: 10, font: font });
       page.drawText(geld(val), { x: W - marginX - 80, y: y, size: 10, font: font });
       y -= lineH;
     }
-    ssum('Netto:',  rechnung.netto || 0);
-    ssum('USt:',    rechnung.ust   || 0);
-    page.drawText('Brutto:', { x: W - marginX - 200, y: y, size: 11, font: fontBold });
-    page.drawText(geld(rechnung.brutto || 0), { x: W - marginX - 80, y: y, size: 11, font: fontBold });
+    ssum('Netto:', summen.netto);
+    gruppen.forEach(function (g) {
+      ssum('USt ' + satzText(g.satz) + (gruppen.length > 1 ? ' auf ' + geld(g.netto) : '') + ':', g.ust);
+    });
+    page.drawText('Brutto:', { x: W - marginX - 250, y: y, size: 11, font: fontBold });
+    page.drawText(geld(summen.brutto), { x: W - marginX - 80, y: y, size: 11, font: fontBold });
     y -= 24;
     /* Steuerhinweis — §-14-tauglicher Klartext aus der STEUERLOGIK
      * (s. steuerHinweisText), nicht das Roh-Enum drucken. */
@@ -213,16 +261,20 @@
       schreibe(rechnung.zahlungsbedingungen, { size: 9 });
       y -= lineH;
     }
-    /* Fußzeile */
-    var fy = 40;
-    page.drawText(ascii('Erzeugt mit OpenBilanz. Diese PDF enthält eine eingebettete XRechnung-XML ' +
-      '(factur-x.xml) gemäß EN 16931. Bei maschineller Verarbeitung gilt die XML.'),
-      { x: marginX, y: fy, size: 7, font: font });
+    /* Fußzeile mit Seitenzahl auf jeder Seite */
     var ust = (eigene.ustId || eigene.stNr) ?
       (eigene.ustId ? 'USt-IdNr. ' + eigene.ustId : 'St.-Nr. ' + eigene.stNr) : '';
     var bank = eigene.bank ? [eigene.bank.iban, eigene.bank.bic].filter(Boolean).join(' / ') : '';
-    page.drawText(ascii([eigene.name, ust, bank].filter(Boolean).join(' · ')),
-      { x: marginX, y: fy - 10, size: 7, font: font });
+    seiten.forEach(function (s, i) {
+      var fy = 40;
+      s.drawText(ascii('Erzeugt mit OpenBilanz. Diese PDF enthält eine eingebettete XRechnung-XML ' +
+        '(factur-x.xml) gemäß EN 16931. Bei maschineller Verarbeitung gilt die XML.'),
+        { x: marginX, y: fy, size: 7, font: font });
+      s.drawText(ascii([eigene.name, ust, bank].filter(Boolean).join(' · ')),
+        { x: marginX, y: fy - 10, size: 7, font: font });
+      s.drawText(ascii('Seite ' + (i + 1) + ' von ' + seiten.length),
+        { x: W - marginX - 60, y: fy - 10, size: 7, font: font });
+    });
   }
 
   /* ---- Hauptfunktion --------------------------------------------------- */
@@ -250,7 +302,7 @@
           else          p = p.then(function () { return pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold); })
                             .then(function (f) { fontBold = f; });
           return p.then(function () {
-            var page = pdfDoc.addPage([595.28, 841.89]); /* A4 portrait */
+            var page = pdfDoc.addPage(A4); /* A4 portrait */
             zeichneRechnung(pdfDoc, page, font, fontBold, rechnung, eigene);
             /* XML anhängen. AFRelationship=Alternative ist für inländische
              * BASIC/EN16931-Profile der robuste Default. */

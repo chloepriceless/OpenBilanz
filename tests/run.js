@@ -1761,6 +1761,40 @@ test('E-Rechnung: Bytes ohne PDF-Magic → klare Fehlermeldung', function () {
     var muster = Buffer.from('8,08 EUR').toString('hex').toUpperCase();
     eq(text.toUpperCase().split(muster).length-1,2,'Position und Nettosumme stimmen überein');
   });
+  /* § 14 Abs. 4 Nr. 6 und 8 UStG auf dem sichtbaren Beleg: Steuersatz je
+   * Position und je Satz, Leistungszeitraum; lange Rechnungen laufen auf
+   * Folgeseiten weiter statt über den Seitenrand hinaus. */
+  test('ZUGFeRD-PDF: Seitenumbruch, Steuersatz je Position und Satz, Leistungszeitraum', async function() {
+    var pos = [];
+    for (var n = 0; n < 70; n++) pos.push({ bezeichnung: 'Position ' + (n + 1), menge: 1, einheit: 'C62',
+      einzelpreis: 10, ustSatz: n % 2 ? 7 : 19 });
+    var r = basisRechnung({ positionen: pos, leistungsdatum: '',
+      leistungszeitraumVon: '2026-04-01', leistungszeitraumBis: '2026-04-30' });
+    Object.assign(r, XRechnungUBL.summen(r));
+    var PDFLib = require('pdf-lib');
+    var pdf = await PDFLib.PDFDocument.load(await ZP.erzeuge(r, EIGENE_TEST, XRechnungCII.render(r, EIGENE_TEST)));
+    var seiten = pdf.getPageCount();
+    ok(seiten >= 2, 'Folgeseite angelegt (' + seiten + ' Seiten)');
+    function seitenText(i) {
+      var streams = pdf.getPage(i).node.Contents(), text = '';
+      for (var j = 0; j < streams.size(); j++)
+        text += require('zlib').inflateSync(pdf.context.lookup(streams.get(j)).contents).toString('latin1');
+      return text.toUpperCase();
+    }
+    function hat(text, s) { return text.indexOf(Buffer.from(s, 'latin1').toString('hex').toUpperCase()) >= 0; }
+    var alle = '';
+    for (var i = 0; i < seiten; i++) {
+      var t = seitenText(i);
+      ok(hat(t, 'Seite ' + (i + 1) + ' von ' + seiten), 'Seitenzahl auf Seite ' + (i + 1));
+      ok(hat(t, 'Erzeugt mit OpenBilanz'), 'Fußzeile auf Seite ' + (i + 1));
+      alle += t;
+    }
+    ok(hat(seitenText(0), 'Leistungszeitraum: 2026-04-01 bis 2026-04-30'), 'Leistungszeitraum im Kopf');
+    ok(hat(alle, 'Position 70'), 'letzte Position gedruckt');
+    ok(hat(alle, '19 %') && hat(alle, '7 %'), 'Steuersatz je Position');
+    ok(hat(alle, 'USt 7 % auf 350,00 EUR:') && hat(alle, 'USt 19 % auf 350,00 EUR:'), 'Aufschlüsselung je Steuersatz');
+    ok(hat(alle, '24,50 EUR') && hat(alle, '66,50 EUR'), 'Steuerbeträge je Satz');
+  });
   test('ZUGFeRD-PDF: erzeuge() mit §13b zeigt KEIN Roh-Enum mehr im sichtbaren PDF-Content', function () {
     var zlib = require('zlib');
     var rechnung = { nummer: '2026-RC-009', datum: '2026-05-12', netto: 100, ust: 0, brutto: 100,
