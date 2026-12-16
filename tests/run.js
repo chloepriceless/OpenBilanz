@@ -1910,11 +1910,71 @@ test('DATEV-Import: BU-Umsatzsteuersatz muss zum Satz des Erlöskontos in der US
   var u = Ustva.berechne(ok19.buchungen, null, null);
   eq(u.kz81, 100, 'Kz 81'); eq(u.kz83, 19, 'Zahllast 19 %');
   // eigenes Konto folgt seiner Vorlage
-  SKR04.setEigene([{ nr: '4301', name: 'Erlöse Bücher', vorlage: '4300' }]);
+  SKR04.setEigene([{ nr: '4350', name: 'Erlöse Bücher', vorlage: '4300' }]);
   try {
-    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;2;1503;;;;x']));
+    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4350;2;1503;;;;x']));
     ok(!e.fehler, e.fehler);
   } finally { SKR04.setEigene([]); }
+});
+/* Automatikkonten nach dem amtlichen DATEV-SKR04 „Gültig für 2026“ (AM/AV), nicht nach dem Kontonamen. */
+test('DATEV: Automatikkonten nach amtlicher SKR04-2026-Liste samt Kontenbereichen', function () {
+  eq(JSON.stringify(Datev.automatik('4400')), '{"art":"USt","satz":19}', '4400 unverändert');
+  eq(JSON.stringify(Datev.automatik('4409')), '{"art":"USt","satz":19}', 'Bereich AM 4400-09');
+  eq(Datev.automatik('4450'), null, 'außerhalb des Bereichs');
+  eq(JSON.stringify(Datev.automatik('4125')), '{"art":"USt","satz":0}', 'steuerfreie ig. Lieferung');
+  eq(JSON.stringify(Datev.automatik('4730')), '{"art":"USt","satz":null}', 'Sammelkonto ohne Satz');
+  eq(JSON.stringify(Datev.automatik('5730')), '{"art":"VSt","satz":null}', 'Sammelkonto ohne Satz');
+  ['5166', '5167', '5435', '5940', '5943', '5945', '5425'].forEach(function (nr) {
+    eq(Datev.automatik(nr) && Datev.automatik(nr).art, 'kombi', nr + ' Kombikonto');
+  });
+  // Reservierte Altkonten (R) mit Steuersatz im Namen sind 2026 keine Automatikkonten.
+  ['4566', '5726', '3271'].forEach(function (nr) { eq(Datev.automatik(nr), null, nr + ' reserviert'); });
+  eq(Datev.automatik('6300'), null, 'kein Automatikkonto');
+});
+test('DATEV-Import: Kombikonten, Sammelkonten und steuerfreie Automatikkonten', function () {
+  // ig. Erwerb ohne Vorsteuer und 19 % USt: die Erwerbsteuer darf nicht still verloren gehen
+  var k = Datev.parse(datevStapel(['100,00;H;EUR;;;;1800;5167;;1603;;;;"ig. Erwerb"']));
+  ok(k.fehler && /5167/.test(k.fehler) && /nicht unterstützt/.test(k.fehler) && /BU-Schlüssel 40/.test(k.fehler),
+     '5167 abgelehnt: ' + k.fehler);
+  ['5435', '5945'].forEach(function (nr) {
+    ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10,00;H;EUR;;;;1800;' + nr + ';;1603;;;;x'])).fehler), nr);
+  });
+  // Sammelkonto ohne Satz: nur mit BU 40
+  var s = Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;4730;;1603;;;;"Skonto"']));
+  ok(s.fehler && /4730/.test(s.fehler) && /Steuersatz/.test(s.fehler), '4730 ohne BU abgelehnt: ' + s.fehler);
+  ok(/5730/.test(Datev.parse(datevStapel(['20,00;S;EUR;;;;3300;5730;;1603;;;;x'])).fehler), '5730 ohne BU abgelehnt');
+  var s40 = Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;4730;40;1603;;;;"Skonto"']));
+  ok(!s40.fehler, s40.fehler); eq(s40.buchungen.length, 1, '4730 mit BU 40');
+  // steuerfreie Erlöse: Automatikkonto ohne Steuer -> nicht geteilt
+  var f = Datev.parse(datevStapel(['1000,00;S;EUR;;;;1200;4100;;1503;;;;"Miete steuerfrei"']));
+  ok(!f.fehler, f.fehler); eq(f.buchungen.length, 1, '4100 nicht geteilt'); eq(f.buchungen[0].betrag, 1000);
+  eq(f.buchungen[0].haben, '4100');
+  // eigenes Konto im amtlichen Bereich AM 4300-09 ist ein Automatikkonto
+  SKR04.setEigene([{ nr: '4301', name: 'Erlöse Bücher', vorlage: '4300' }]);
+  try {
+    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;;1503;;;;x']));
+    ok(!e.fehler, e.fehler); eq(e.buchungen.length, 2); eq(e.buchungen[1].haben, '3801'); eq(e.buchungen[1].betrag, 7);
+    ok(/Automatikkonto 4301/.test(Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;2;1503;;;;x'])).fehler),
+       'BU 2 auf Automatikkonto 4301 abgelehnt');
+  } finally { SKR04.setEigene([]); }
+  // 4400 bleibt wie bisher
+  eq(Datev.parse(datevStapel(['1190,00;S;EUR;;;;1800;4400;;1503;;;;x'])).buchungen.length, 2, '4400 geteilt');
+});
+test('DATEV-Export: BU 40 auf allen Automatikkonten mit Steuer, nicht auf steuerfreien', function () {
+  var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
+    { datum: '2026-03-15', soll: '4730', haben: '1200', betrag: 20, text: 'Skonto' },
+    { datum: '2026-03-15', soll: '3300', haben: '5730', betrag: 10, text: 'Skonto' },
+    { datum: '2026-03-15', soll: '5167', haben: '3300', betrag: 100, text: 'ig. Erwerb' },
+    { datum: '2026-03-15', soll: '1200', haben: '4125', betrag: 500, text: 'ig. Lieferung' },
+    { datum: '2026-03-15', soll: '1200', haben: '4400', betrag: 100, text: 'Erlös' } ] };
+  var zeilen = Datev.erzeuge(a, {}).replace(/^﻿/, '').split('\r\n');
+  eq(Datev.splitCsv(zeilen[2])[8], '40', '4730 mit BU 40');
+  eq(Datev.splitCsv(zeilen[3])[8], '40', '5730 mit BU 40');
+  eq(Datev.splitCsv(zeilen[4])[8], '40', '5167 mit BU 40');
+  eq(Datev.splitCsv(zeilen[5])[8], '', '4125 steuerfrei ohne BU');
+  eq(Datev.splitCsv(zeilen[6])[8], '40', '4400 mit BU 40');
+  var r = Datev.parse(Datev.erzeuge(a, {}));
+  ok(!r.fehler, r.fehler); eq(r.buchungen.length, 5, 'Rückimport ohne zusätzliche Steuerbuchungen');
 });
 test('DATEV-Import: Debitoren/Kreditoren auf 1200/3300 mit Hinweis, führende Nullen ergänzt', function () {
   var r = Datev.parse(datevStapel(['1190,00;S;EUR;;;;10000;4400;40;1503;;;;"AR 1"',
