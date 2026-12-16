@@ -57,6 +57,32 @@
     return new Date(ziel.getFullYear(), ziel.getMonth(),
       Math.min(d.getDate(), letzterTag));
   }
+  /* Ostersonntag (gregorianisch, Anonymer Algorithmus nach Meeus/Jones/Butcher). */
+  function ostersonntag(j) {
+    var a = j % 19, b = Math.floor(j / 100), c = j % 100, d = Math.floor(b / 4), e = b % 4;
+    var f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    var hh = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+    var l = (32 + 2 * e + 2 * i - hh - k) % 7, m = Math.floor((a + 11 * hh + 22 * l) / 451);
+    var monat = Math.floor((hh + l - 7 * m + 114) / 31), tag = ((hh + l - 7 * m + 114) % 31) + 1;
+    return new Date(j, monat - 1, tag);
+  }
+  /* Bundeseinheitliche gesetzliche Feiertage. Landesfeiertage (z. B.
+   * Fronleichnam, Reformationstag) sind NICHT berücksichtigt. */
+  function bundesfeiertag(d) {
+    var j = d.getFullYear(), md = (d.getMonth() + 1) * 100 + d.getDate();
+    if ([101, 501, 1003, 1225, 1226].indexOf(md) >= 0) return true;
+    var o = ostersonntag(j), diff = tagsZwischen(d, o);
+    return [-2, 1, 39, 50].indexOf(diff) >= 0;   // Karfreitag, Ostermontag, Himmelfahrt, Pfingstmontag
+  }
+  /* § 108 Abs. 3 AO: Fällt das Fristende auf einen Sonnabend, Sonntag oder
+   * gesetzlichen Feiertag, endet die Frist mit dem nächsten Werktag. */
+  function naechsterWerktag(d) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    while (x.getDay() === 0 || x.getDay() === 6 || bundesfeiertag(x)) {
+      x = new Date(x.getFullYear(), x.getMonth(), x.getDate() + 1);
+    }
+    return x;
+  }
   function addJahre(d, j) {
     return addMonate(d, j * 12);
   }
@@ -195,28 +221,31 @@
     // bebucht: diese Steuern schuldet auch der Kleinunternehmer, die
     // Voranmeldung ist insoweit abzugeben (§ 18 Abs. 4a UStG; § 19 Abs. 1
     // laesst das unberuehrt).
-    var jahr = h.getFullYear(), monat = h.getMonth(), tag = h.getDate();
-    // Wenn der 10. dieses Monats noch nicht erreicht ist, ist er der naechste Termin;
-    // sonst der 10. des Folgemonats.
-    var ustVa = (tag <= 10)
-      ? new Date(jahr, monat, 10)
-      : new Date(jahr, monat + 1, 10);
+    var jahr = h.getFullYear(), monat = h.getMonth();
+    // Termin ist der 10. des Folgemonats, verschoben auf den naechsten Werktag
+    // (§ 108 Abs. 3 AO). Ist der Termin dieses Monats noch nicht verstrichen,
+    // ist er der naechste; sonst der des Folgemonats.
+    var ustVa = naechsterWerktag(new Date(jahr, monat, 10));
+    var dieserMonat = tagsZwischen(ustVa, h) >= 0;
+    if (!dieserMonat) ustVa = naechsterWerktag(new Date(jahr, monat + 1, 10));
+    var verschoben = ustVa.getDate() !== 10;
     var klein = !!(unternehmen && (unternehmen.kleinunternehmer === true ||
       unternehmen.kleinunternehmer === 'ja'));
     // Monat, den die naechste Voranmeldung abdeckt (als 'JJJJ-MM').
-    var periode = iso((tag <= 10) ? new Date(jahr, monat - 1, 1)
+    var periode = iso(dieserMonat ? new Date(jahr, monat - 1, 1)
                                   : new Date(jahr, monat, 1)).slice(0, 7);
     var hat13bImZeitraum = klein && (abschluesse || []).some(function (a) {
       return (a.ustSonderMonate || Journal.kurzinfo(a).ustSonderMonate).indexOf(periode) >= 0;
     });
     if (!klein || hat13bImZeitraum) {
       liste.push({
-        titel: 'UStVA für ' + monatsname(monat, tag <= 10) +
+        titel: 'UStVA für ' + monatsname(monat, dieserMonat) +
                (klein ? ' (§ 13b-/Erwerbsteuer trotz Kleinunternehmerregelung)' : ''),
         frist: iso(ustVa),
         restTage: tagsZwischen(ustVa, h),
         ampel: ampel(tagsZwischen(ustVa, h)),
-        paragraph: klein ? '§ 18 Abs. 4a UStG' : '§ 18 UStG',
+        paragraph: (klein ? '§ 18 Abs. 4a UStG' : '§ 18 UStG') +
+          (verschoben ? ' · § 108 Abs. 3 AO (Wochenende/Feiertag)' : ''),
         art: 'ustva',
         sprung: null
       });

@@ -2979,6 +2979,19 @@ test('Fristen: UStVA wird gelistet, Kleinunternehmer skip', function () {
   var rk = Fristen.naechsteFristen({ kleinunternehmer: true }, [], '2026-05-20');
   ok(!rk.some(function (x) { return x.art === 'ustva'; }), 'Kleinunternehmer: keine UStVA');
 });
+test('Fristen: UStVA-Termin am Wochenende/Feiertag verschiebt sich auf den nächsten Werktag (§ 108 Abs. 3 AO)', function () {
+  function ust(heute) { return Fristen.naechsteFristen({}, [], heute).find(function (x) { return x.art === 'ustva'; }); }
+  var okt = ust('2026-10-01');                       // 10.10.2026 = Samstag
+  eq(okt.frist, '2026-10-12', 'Samstag -> Montag');
+  ok(/108 Abs\. 3 AO/.test(okt.paragraph), 'Verschiebung begründet');
+  var so = ust('2026-10-11');                        // Sonntag nach dem 10.: Termin 12.10. noch offen
+  eq(so.frist, '2026-10-12', 'verschobener Termin bleibt der nächste');
+  ok(/September/.test(so.titel), 'deckt weiterhin den Vormonat ab');
+  eq(ust('2020-04-01').frist, '2020-04-14', 'Karfreitag 10.04.2020 + Ostermontag -> Dienstag');
+  var normal = ust('2026-05-20');                    // 10.06.2026 = Mittwoch
+  eq(normal.frist, '2026-06-10', 'Werktag bleibt');
+  ok(!/108/.test(normal.paragraph), 'ohne Verschiebung kein Zusatz');
+});
 test('Fristen: Kleinunternehmer mit § 13b-Buchung im Meldezeitraum bekommt UStVA-Frist', function () {
   var ab = [{ stichtag: '2026-12-31', art: 'JAHRESABSCHLUSS', buchungen: [
     { datum: '2026-04-15', soll: '1407', haben: '3837', betrag: 190 }

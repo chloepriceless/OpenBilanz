@@ -6,10 +6,13 @@ export function estimate(s: State) {
   const { closing, guv } = balance(s)
   return legacy.tax.berechne(closing, guv)
 }
-export function deadlines(s: State) {
+export function deadlines(s: State, day = today()) {
   if (s.profile === 'solo') return []
+  const firm = s.original?.firm || {}
+  // Die v3-Einstellung (§ 19 UStG) hat Vorrang vor den übernommenen v2-Stammdaten.
+  const small = s.business ? s.business.small : firm.kleinunternehmer
   return legacy.dates.naechsteFristen(
-    s.original?.firm || {},
+    { ...firm, kleinunternehmer: small === true || small === 'ja' },
     [
       {
         ...balance(s).closing,
@@ -18,6 +21,6 @@ export function deadlines(s: State) {
         buchungen: s.entries.map((e) => ({ datum: e.date, soll: e.debit, haben: e.credit })),
       },
     ],
-    today()
+    day
   )
 }
