@@ -16,7 +16,7 @@
     "intake": "tsx apps/intake/index.ts",
     "test": "vitest run",
     "desktop": "pnpm --filter @openbilanz/desktop exec electron main.cjs",
-    "browser": "tsx tests/browser.ts",
+    "browser": "tsx tests/browser.ts && tsx tests/year-files-browser.ts",
     "bundle": "pnpm run build && node apps/server/bundle.mjs",
     "manage": "tsx apps/server/manage.ts",
     "check": "tsc --noEmit",

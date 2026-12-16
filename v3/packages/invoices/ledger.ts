@@ -1,3 +1,5 @@
+import { bankAccount } from '../accounting/split.ts'
+import { gross } from '../accounting/split.ts'
 import {
   tripCost,
   discountedCents,
@@ -168,6 +170,19 @@ export function totals(lines: Line[]) {
   }
   return net + tax <= 100_000_000_000 ? { net, tax, gross: net + tax } : null
 }
+const separator = /[\p{L}\p{N}_/-]/u
+// Whole-word match: the number must not continue into a longer reference.
+export function mentions(text: string, number: string) {
+  const haystack = text.toLowerCase(),
+    needle = number.toLowerCase()
+  for (let at = haystack.indexOf(needle); needle && at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    const before = haystack[at - 1] ?? '',
+      after = haystack[at + needle.length] ?? ''
+    if (!separator.test(before) && !separator.test(after)) return true
+  }
+  return false
+}
+
 export const reference = (i: Pick<Invoice, 'number' | 'customer' | 'direction'>) =>
   i.number
     ? JSON.stringify([
@@ -340,15 +355,17 @@ export function consistent(s: State) {
       const e = entries.get(key)
       if (
         !e ||
+        e.taxOf ||
+        (i.journal && e.credit !== '1200') ||
         e.debit === '9000' ||
         e.credit === '9000' ||
         ignore.has(key) ||
         seen.has(key) ||
-        (i.direction === 'out' ? e.debit : e.credit) !== '1800'
+        !bankAccount(i.direction === 'out' ? e.debit : e.credit)
       )
         return false
       seen.add(key)
-      paid += e.cents
+      paid += gross(e)
       if (paid > i.cents) return false
     }
     if (i.allowance) {
@@ -379,7 +396,7 @@ export function remaining(s: State, i: Invoice) {
   return (
     i.cents -
     (i.priorPaid ?? 0) -
-    (i.instalments || []).reduce((total, key) => total + s.entries.find((e) => e.id === key)!.cents, 0)
+    (i.instalments || []).reduce((total, key) => total + gross(s.entries.find((e) => e.id === key)!), 0)
   )
 }
 export const paymentFilters = [

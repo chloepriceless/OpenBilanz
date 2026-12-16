@@ -44,15 +44,21 @@
   var ERLOES_19 = ['4000', '4400', '4186', '4315', '4569', '4579', '4640', '4645',
     '4646', '4660', '4680', '4686', '4720', '4726', '4736', '4748', '4760', '4790',
     '4836', '4845', '4862', '4945', '4947', '4948'];
+  var ERLOES_0 = ['4290', '4719', '4734']; // § 12 Abs. 3 UStG, USt 1 A Zeile 15
   var ERLOES_7  = ['4300', '4310', '4566', '4576', '4630', '4650', '4670', '4710',
     '4725', '4731', '4746', '4750', '4780', '4941'];
+  /* SKR04 2026, DATEV 11175: AM 4300–09, 4400–09 und 4410–19. Eine
+   * eigene Vorlage hat in konto() und traegtBei() weiterhin Vorrang. */
+  for (var n19 = 4401; n19 <= 4419; n19++) ERLOES_19.push(String(n19));
+  for (var n7 = 4301; n7 <= 4309; n7++) ERLOES_7.push(String(n7));
   /* Steuerfreie Umsätze nach Vordruckzeile (Erlöse und ihre Schmälerungen). */
   var KZ41 = ['4125', '4724', '4743', '4848'];                 // § 4 Nr. 1b
   var KZ43 = ['4150', '4120', '4705', '4565', '4575', '4842', '4844']; // § 4 Nr. 1a, 2-7
   var KZ48 = ['4100', '4105', '4160', '4564', '4574', '4841', '4861']; // § 4 Nr. 8-29
   /* Erlöskonten ohne eindeutige Vordruckzeile bzw. mit einem hier nicht
    * abgebildeten Steuersatz: nicht automatisch übernehmen, aber melden. */
-  var OHNE_ZUORDNUNG = ['4130', '4135', '4136', '4180', '4200', '4330', '4340',
+  var OHNE_ZUORDNUNG = ['4110', '4138', '4139', '4140', '4320', '4727', '4745',
+    '4510', '4520', '4130', '4135', '4136', '4180', '4200', '4330', '4340',
     '4560', '4570', '4600', '4700', '4723', '4729', '4730', '4769', '4770', '4834',
     '4849', '4860', '4940', '4946'];
   /* Abziehbare Vorsteuer aus Rechnungen (Kz 66), Einfuhrumsatzsteuer (Kz 62). */
@@ -97,7 +103,7 @@
   var ERWERB_OHNE_VST_19 = ['5167', '5435'];
 
   function istErloeskonto(nr) {
-    return ERLOES_19.indexOf(nr) >= 0 || ERLOES_7.indexOf(nr) >= 0;
+    return ERLOES_19.indexOf(nr) >= 0 || ERLOES_7.indexOf(nr) >= 0 || ERLOES_0.indexOf(nr) >= 0;
   }
   /* Eigene Konten (Unternehmensdaten.eigeneKonten: { nr, vorlage }) folgen der
    * steuerlichen Zuordnung ihres Vorlage-Kontos. */
@@ -174,6 +180,7 @@
     function bebucht(liste) { return liste.filter(function (nr) { return hs(nr) !== 0; }); }
 
     var kz81 = summeHs(ERLOES_19);              // Umsätze 19 % (netto)
+    var kz87 = summeHs(ERLOES_0);
     var kz86 = summeHs(ERLOES_7);               // Umsätze 7 % (netto)
     var ust19 = cent(kz81 * 0.19);
     var ust7  = cent(kz86 * 0.07);
@@ -283,10 +290,11 @@
       /* Umsätze mit Steuerschuldnerschaft des Kunden (Kz 60) setzen einen
        * steuerpflichtigen Umsatz voraus (§ 13b Abs. 2, Abs. 5 UStG); beim
        * Kleinunternehmer sind sie nach § 19 Abs. 1 UStG steuerfrei - ebenfalls Kz 48. */
-      kz48 = cent(kz48 + kz81 + kz86 + sfKleinRoh + kleinErloese + kz60);
+      kz48 = cent(kz48 + kz81 + kz86 + kz87 + sfKleinRoh + kleinErloese + kz60);
       kz60 = 0;
       kz81 = 0;
       kz86 = 0;
+      kz87 = 0;
       ust19 = 0;
       ust7 = 0;
       ustBerechnet = 0;
@@ -497,7 +505,7 @@
         'erscheint derselbe Umsatz doppelt in Kz 43.');
     }
     return {
-      kz81: kz81, kz86: kz86, ust19: ust19, ust7: ust7,
+      kz81: kz81, kz86: kz86, kz87: kz87, ust19: ust19, ust7: ust7,
       kz45: kz45, kz46: kz46, kz47: kz47, kz21: kz21, kz60: kz60, kz65: kz65, kz69: kz69,
       kz84: kz84, kz85: kz85, kz41: kz41, kz43: kz43, kz48: kz48,
       kz89: kz89, kz93: kz93, kz61: kz61, kz62: kz62,
@@ -516,7 +524,7 @@
   /* Konten je Kennzahl - nur zum Nachvollziehen der Beträge (Buchungsliste).
    * Die Berechnung selbst steht in berechne(). */
   var KONTEN_JE_KZ = {
-    '81': ERLOES_19, '86': ERLOES_7, '41': KZ41, '43': KZ43, '48': KZ48,
+    '81': ERLOES_19, '86': ERLOES_7, '87': ERLOES_0, '41': KZ41, '43': KZ43, '48': KZ48,
     '45': ['4338', '4339'], '46': ['3837'], '47': ['3837'], '84': ['3837'], '85': ['3837'],
     '67': ['1407'], '21': KZ21, '60': KZ60, '65': ['3832'], '69': ['3852'],
     '89': ['3804'].concat(ERWERB_OHNE_VST_19), '93': ERWERB_OHNE_VST_7, '61': ['1404'], '66': VORSTEUER, '62': EUST
@@ -539,7 +547,7 @@
     if (kz === '93') return paar(ERWERB_OHNE_VST_7);
     if (kz === '89') return seite(['3804']) || paar(ERWERB_OHNE_VST_19);
     if (kz === '48' && opt.kleinunternehmer) {
-      return seite([].concat(ERLOES_19, ERLOES_7, KZ41, KZ43, KZ48, KLEIN, KZ60));
+      return seite([].concat(ERLOES_19, ERLOES_7, ERLOES_0, KZ41, KZ43, KZ48, KLEIN, KZ60));
     }
     return seite(KONTEN_JE_KZ[kz] || []);
   }

@@ -1,3 +1,4 @@
+import { yearFiles, validationFiles } from './year-files/build.ts'
 import { createHash } from 'node:crypto'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -6,7 +7,13 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { buildSync } from 'esbuild'
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
+const validator = validationFiles()
 const assets = {
+  'stadt.svg': '../../../public/assets/stadt.svg',
+  'pyodide-worker.js': './year-files/pyodide-worker.js',
+  'vendor/pdf-lib.min.js': '../../node_modules/pdf-lib/dist/pdf-lib.min.js',
+  'vendor/LiberationSans-Regular.ttf': './fonts/LiberationSans-Regular.ttf',
+  'vendor/LiberationSans-Bold.ttf': './fonts/LiberationSans-Bold.ttf',
   'fonts/regular.ttf': './fonts/LiberationSans-Regular.ttf',
   'fonts/bold.ttf': './fonts/LiberationSans-Bold.ttf',
   'fonts/LICENSE.txt': './fonts/LiberationSans-LICENSE.txt',
@@ -40,6 +47,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    yearFiles(!!validator['taxonomie/taxonomie.zip']),
     react(),
     tailwindcss(),
     {
@@ -61,21 +69,27 @@ export default defineConfig({
       },
       configureServer(server) {
         server.middlewares.use((req, res, next) => {
-          const entry = Object.entries(assets).find(([name]) => req.url === '/' + name)
+          const entry = Object.entries({ ...assets, ...validator }).find(
+            ([name]) => req.url === '/' + name
+          )
           if (!entry) return next()
           res.setHeader(
             'Content-Type',
-            entry[0].endsWith('js')
-              ? 'text/javascript'
-              : entry[0].endsWith('png')
-                ? 'image/png'
-                : 'application/octet-stream'
+            entry[0].endsWith('.wasm')
+              ? 'application/wasm'
+              : entry[0].endsWith('.svg')
+                ? 'image/svg+xml'
+                : entry[0].endsWith('js')
+                  ? 'text/javascript'
+                  : entry[0].endsWith('png')
+                    ? 'image/png'
+                    : 'application/octet-stream'
           )
           res.end(readFileSync(path(entry[1])))
         })
       },
       generateBundle(_, bundle) {
-        for (const [fileName, relative] of Object.entries(assets))
+        for (const [fileName, relative] of Object.entries({ ...assets, ...validator }))
           this.emitFile({ type: 'asset', fileName, source: readFileSync(path(relative)) })
         const files = [
           './',
@@ -84,7 +98,11 @@ export default defineConfig({
           ...Object.keys(bundle).filter((f) => f.startsWith('assets/')),
           ...Object.keys(assets),
         ]
-        const cache = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16)
+        const cache = createHash('sha256')
+          .update(JSON.stringify(files))
+          .update(readFileSync(path('./year-files/pyodide-worker.js')))
+          .digest('hex')
+          .slice(0, 16)
         this.emitFile({
           type: 'asset',
           fileName: 'sw.js',

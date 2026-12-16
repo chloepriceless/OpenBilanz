@@ -67,11 +67,15 @@ OB_DEMO=1 docker compose -p openbilanz-next -f docker/compose.yaml up -d --build
 
 Öffne [127.0.0.1:13330](http://127.0.0.1:13330/?server). Der Dienst bindet nur an die lokale Adresse. Bei einem SSH-Tunnel verwende denselben lokalen Port. SQLite liegt im Volume `next-data`. Für PostgreSQL setze `DATABASE_URL`. Der Wechsel zwischen beiden Speichern kopiert keine Daten. Die Alpha ist für privaten Testbetrieb vorgesehen.
 
+## Lokale Taxonomieprüfung
+
+Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyodide.sh` aus. Das Skript richtet Pyodide, Arelle und das Taxonomiepaket 6.9 ein. Baue anschließend in `v3/` mit `pnpm run bundle`. Der Build übernimmt die lokalen Dateien. Unter **Jahresakten → E-Bilanz** kann der Browser die Struktur damit lokal prüfen. Ohne das Paket bleibt die Konsistenzprüfung verfügbar. Mit installiertem Paket prüft `ARELLE=1 pnpm run browser` zusätzlich den tatsächlichen Validierungslauf.
+
 ## Sicherung und Migration
 
 [Direkt öffnen](https://openbilanz.de/app/?open=v2) genügt zum Ansehen, Bearbeiten von Direkteingaben und Exportieren eines V2-Abschlusses. **V2-Daten aus diesem Browser lesen** setzt dasselbe Browserprofil und dieselbe Herkunft voraus. Die ursprüngliche Datenbank bleibt unverändert. Änderungen vor dem Schließen über **Als verschlüsselte OBZ sichern** herunterladen. Die Sicherung enthält alle Mandanten der geöffneten Datei.
 
-Zum Weiterbuchen oder Wechsel in den Tresor übernimmst du das gewünschte Firmenjahr als Kopie. Ein reiner Positionsabschluss erzeugt keine Buchungen. Sein gespeicherter Stand ist nach der Übernahme unter **Abschluss → E-Bilanz → Datenquelle** zugänglich.
+Über **Als V3-Jahresakten übernehmen** kannst du den vollständigen Bestand mit allen Mandanten und Zeiträumen lokal weiterführen. Über **Sicherung einlesen** oder im Tresor kannst du alternativ ein einzelnes Firmenjahr wählen. Die Unterschiede erklärt das [Handbuch](HANDBUCH.md#jahresakten). Ein reiner Positionsabschluss erzeugt keine Buchungen. Sein gespeicherter Stand ist nach der Übernahme unter **Abschluss → E-Bilanz → Datenquelle** zugänglich.
 
 ### Im Browser
 
@@ -80,11 +84,11 @@ Zum Weiterbuchen oder Wechsel in den Tresor übernimmst du das gewünschte Firme
 3. **Vergleichen.** Wähle Firma und Jahr. Vergleiche Bilanzsummen und Jahresergebnis. Prüfe Abweichungen vor der Übernahme.
 4. **Kopie anlegen.** Klicke auf **Als separate Kopie importieren**. Die ursprüngliche Datei bleibt erhalten.
 
-> **Vertrauliche Daten.** Ein V3-Arbeitsbereich enthält eine Firma und ein Kalenderjahr. Import und Wiederherstellung erzeugen eine neue Kopie. Bestehende Mandanten werden nicht überschrieben. Die Verschlüsselung der OB3-Datei schützt ausschließlich die exportierte Kopie. Der Browser, die Desktop-Datenbank und der private Server arbeiten weiterhin mit lesbaren Daten. Der optionale JSON-Export enthält alle Belege und Daten im Klartext. Die frühere OBZ-Datei einschließlich Passwort geschützt behalten.
+> **Vertrauliche Daten.** Der Einzelimport umfasst eine Firma und ein Kalenderjahr. Ein vollständiger Jahresaktenbestand enthält alle übernommenen Mandanten. Gib diesen Arbeitsbereich nur Personen frei, die auf sämtliche enthaltenen Daten zugreifen dürfen. Import und Wiederherstellung erzeugen eine neue Kopie. Bestehende Mandanten werden nicht überschrieben. Die Verschlüsselung der OB3-Datei schützt ausschließlich die exportierte Kopie. Der Browser, die Desktop-Datenbank und der private Server arbeiten weiterhin mit lesbaren Daten. Der optionale JSON-Export enthält alle Belege und Daten im Klartext. Die frühere OBZ-Datei einschließlich Passwort geschützt behalten.
 
 ### Auf dem Server
 
-`inspect` zeigt die verfügbaren Abschlüsse. Ersetze die `0` beim Wiederherstellen durch den passenden Index und wähle eine freie Mandantenkennung. `backup` schreibt in eine neue Datei.
+`inspect` zeigt die verfügbaren Abschlüsse. Bei einer OBZ steht der Gesamtbestand als **Jahresakten** hinter den einzelnen Abschlüssen. Ersetze die `0` beim Wiederherstellen durch den passenden Index und wähle eine freie Mandantenkennung. `backup` schreibt in eine neue Datei.
 
 ```sh
 pnpm run manage inspect pruefung /pfad/sicherung.obz
@@ -93,7 +97,7 @@ pnpm run manage backup kopie-2026 /pfad/gesichert.json
 pnpm run manage create firma-2027 "Meine GmbH" 2027
 ```
 
-Bei ungültigen Kalendertagen zeigt die Browser-Vorschau die betroffenen Zeilen an. Nur für offene Buchungen kann ein Ersatzdatum in der Kopie gewählt werden. Jede Korrektur erscheint im Protokoll. Die CLI sperrt den betroffenen Abschluss. Gültige Abschlüsse derselben Datei bleiben unabhängig verfügbar.
+Bei ungültigen Kalendertagen zeigt die Browser-Vorschau die betroffenen Zeilen an. Nur für offene Buchungen kann ein Ersatzdatum in der Kopie gewählt werden. Jede Korrektur erscheint im Protokoll. Die CLI sperrt den betroffenen Abschluss und die vollständige Übernahme mit ungültigen Buchungsdaten. Gültige Abschlüsse derselben Datei bleiben unabhängig verfügbar.
 
 Falls die Datenprüfung eine reguläre Sicherung blockiert, schreibt `pnpm run manage rescue mandant /sicherer/pfad/roh.json` den ungeprüften Datenbankinhalt in eine neue Klartextdatei. Den Befehl nur für den gewählten privaten Servermandanten verwenden. Die Datei ausschließlich auf einem verschlüsselten Datenträger sichern und vor einer Übernahme separat prüfen. Der Befehl verändert keine Buchungen.
 

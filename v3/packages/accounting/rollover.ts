@@ -1,6 +1,7 @@
 import { carryBusiness } from '../reporting/business.ts'
 import { completed, billState } from '../invoices/jobs.ts'
-import { balance, lookup } from './index.ts'
+import { fileView, independent } from './year-files.ts'
+import { balance, finder, fileFirm } from './index.ts'
 import { assetRegister, legacyAssets } from './assets.ts'
 import { check, empty, id, schema, sum, type State, type Booking } from '../core/schema.ts'
 import { remaining } from '../invoices/index.ts'
@@ -8,10 +9,12 @@ import { accountReport } from '../invoices/time-account.ts'
 import { comparison } from '../database/migration.ts'
 
 export function openingPlan(s: State) {
+  const lookup = finder(s)
   const { totals, bilanz, guv, unknown } = balance(s)
   const year = s.year + 1
   const issues: string[] = [],
     warnings: string[] = []
+  if (independent(s)) issues.push('Das Folgejahr in den Jahresakten anlegen.')
   const rows: Booking[] = []
   const result = Math.round(guv.jahresergebnis * 100)
   function post(account: string, net: number, text: string) {
@@ -226,6 +229,13 @@ export function nextYear(s: State, by: string) {
       ref: '9000',
       revision: ++n.revision,
     })
+  const firm = fileFirm(s)
+  if (firm) {
+    const files = fileView(n)
+    files.abschluesse[0].buchungen = []
+    files.unternehmen[0] = { ...structuredClone(firm), ...files.unternehmen[0] }
+    n.yearFiles = files
+  }
   const b = balance(n),
     before = balance(s)
   check(

@@ -1,3 +1,6 @@
+import { TaxChoice, chosenRate } from './booking-tax.tsx'
+import { settings } from '../../packages/tax/ustva.ts'
+import { gross } from '../../packages/accounting/split.ts'
 import { Recurring } from './series.tsx'
 import { Rules, Route } from './rules.tsx'
 import { AutoBank } from './auto-bank.tsx'
@@ -58,7 +61,7 @@ export function Work({
         const b = s.entries.find((x) => x.id === id)!
         return (
           <option value={id} key={id}>
-            {day(b.date)} · {b.text} · {money(b.cents)}
+            {day(b.date)} · {b.text} · {money(gross(b))}
           </option>
         )
       })}
@@ -95,6 +98,9 @@ export function Work({
                     {day(v.payload.date)} · Soll {v.payload.debit} an Haben {v.payload.credit}
                     {v.payload.bank && ' · Bankumsatz'}
                   </p>
+                  {v.payload.taxRate !== undefined && !settings(s).small && (
+                    <TaxChoice {...v.payload} price={v.payload.cents} fixed={v.payload.taxRate} />
+                  )}
                   {v.payload.document && <DocumentButton s={s} id={v.payload.document} />}
                 </>
               )}
@@ -128,11 +134,11 @@ export function Work({
                       .map((r) => (
                         <div key={r.id}>
                           <small>Bisher</small>
-                          <Route r={r} />
+                          <Route s={s} r={r} />
                           <small>Vorgeschlagen</small>
                         </div>
                       ))}
-                  <Route r={v.payload} />
+                  <Route s={s} r={v.payload} />
                 </div>
               )}
               {v.type === 'bank' && (
@@ -152,12 +158,24 @@ export function Work({
               )}
               {warning && <p className="note">{warning}</p>}
               {approve && (
-                <div className="tools">
-                  <Button className="primary" onClick={() => doIt({ type: 'approve', id: d.id })}>
-                    Freigeben
-                  </Button>
-                  <Button onClick={() => doIt({ type: 'reject', id: d.id })}>Ablehnen</Button>
-                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    const taxRate = chosenRate(e.currentTarget)
+                    doIt({ type: 'approve', id: d.id, ...(taxRate ? { taxRate } : {}) })
+                  }}
+                >
+                  {v.type === 'booking' &&
+                    v.payload.bank &&
+                    v.payload.taxRate === undefined &&
+                    !settings(s).small && <TaxChoice {...v.payload} price={v.payload.cents} />}
+                  <div className="tools">
+                    <Button className="primary" type="submit">
+                      Freigeben
+                    </Button>
+                    <Button onClick={() => doIt({ type: 'reject', id: d.id })}>Ablehnen</Button>
+                  </div>
+                </form>
               )}
             </div>
           )

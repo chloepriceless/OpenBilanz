@@ -1,3 +1,4 @@
+import { gross } from '../../packages/accounting/split.ts'
 import { useState } from 'react'
 import { Undo2 } from 'lucide-react'
 import { today, type Entry, type State, type Action } from '../../packages/core/schema.ts'
@@ -20,6 +21,11 @@ export function EntryDetails({
   save: (a: Action) => Promise<void>
 }) {
   const paired = s.entries.find((e) => e.id === entry.reversalOf || e.reversalOf === entry.id)
+  const related = entry.split
+    ? s.entries.find((e) => e.taxOf === entry.id)
+    : entry.taxOf
+      ? s.entries.find((e) => e.id === entry.taxOf)
+      : undefined
   const month = monthOf(entry.date)
   const sealed = s.seals.some((x) => x.month === month)
   const available = Array.from({ length: 12 }, (_, i) => i + 1).find(
@@ -51,12 +57,18 @@ export function EntryDetails({
               ? 'Gesperrter Eintrag'
               : 'Gebucht'}
       </small>
+      {related && (
+        <Button onClick={() => inspect(related)}>
+          {entry.split ? 'Steueranteil' : 'Nettobuchung'} · {money(related.cents)} · Gesamt{' '}
+          {money(gross(entry.split ? entry : related))}
+        </Button>
+      )}
       {paired && (
         <Button onClick={() => inspect(paired)}>
           {entry.reversalOf ? 'Original' : 'Gegenbuchung'} · {day(paired.date)} · {paired.text}
         </Button>
       )}
-      {!entry.reversalOf && (
+      {!entry.reversalOf && !entry.taxOf && (
         <>
           <p>
             {entry.proof || s.documents.find((d) => d.id === entry.document)?.name || 'Beleg fehlt'}
@@ -73,8 +85,11 @@ export function EntryDetails({
             <summary>Buchung stornieren</summary>
             <div className="stack">
               <p>
-                Das Original bleibt erhalten. Die Gegenbuchung über {money(entry.cents)} tauscht Soll
-                und Haben.
+                Das Original bleibt erhalten.{' '}
+                {entry.split
+                  ? 'Netto und Steuer werden gemeinsam storniert.'
+                  : 'Die Gegenbuchung tauscht Soll und Haben.'}{' '}
+                Gesamtbetrag {money(gross(entry))}.
               </p>
               <label>
                 Stornodatum

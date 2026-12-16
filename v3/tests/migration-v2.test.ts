@@ -1,3 +1,11 @@
+import legacy from '../packages/fachlogik/index.cjs'
+import { balance } from '../packages/accounting/index.ts'
+import { change } from '../packages/core/index.ts'
+import { empty, schema, type Action, type State } from '../packages/core/schema.ts'
+import { reconciliation } from '../packages/banking/index.ts'
+import { vatReturn } from '../packages/tax/ustva.ts'
+import { applies } from '../packages/automation/rules.ts'
+import { suggest } from '../packages/automation/index.ts'
 import { it, expect } from 'vitest'
 import { preview } from '../packages/database/migration.ts'
 import { nextNumber } from '../packages/invoices/sales.ts'
@@ -312,4 +320,146 @@ it('sperrt den Jahreswechsel nach Abweichung zum V2-Abschluss nicht dauerhaft', 
   expect(plan.warnings).toContain(plan.deviation)
   const n = nextYear(s, 'Owner')
   expect(n.log.some((l) => l.action.startsWith('Bestätigt · Abweichung'))).toBe(true)
+})
+
+it('übernimmt V2-Kontierungsregeln in Reihenfolge und beschränkt sie auf Bankumsätze', async () => {
+  const kontierungsregeln = [
+    { muster: ' Verlag ', konto: '6815' },
+    { muster: 'Verlag West', konto: '6300' },
+  ]
+  const [candidate] = await preview(file({ kontierungsregeln }))
+  const s = candidate.prepare()
+  expect(s.rules.map((r) => r.account)).toEqual(['6815', '6300'])
+  const row = {
+    id: 'bank',
+    date: '2024-06-07',
+    cents: 100_000_000_000,
+    text: 'VERLAG WEST',
+    incoming: false,
+  }
+  expect(suggest(s, row).account).toBe('6815')
+  expect(suggest(s, { ...row, incoming: true }).account).toBe('6815')
+  expect(applies(s.rules[0], row.text)).toBe(false)
+  const [bad] = await preview(
+    file({ kontierungsregeln: [{ muster: 'West', konto: '99999' }, ...kontierungsregeln] })
+  )
+  expect(bad.notes?.join()).toContain('Regelnummern 1')
+  const paused = bad.prepare()
+  expect(paused.rules.every((r) => r.paused)).toBe(true)
+  expect(paused.log.some((l) => l.action.includes('Regelnummern 1'))).toBe(true)
+})
+
+it('erkennt die zusammengehörigen Zeilen der V2-Bankvorschau ohne den Abschluss zu verändern', async () => {
+  const importFp = 'bank|2024-06-07|11900|C|sommer'
+  const buchungen = [
+    { ...row('B-CAMT-1234-0', '2024-06-07', '1800', '4400', 100, 'Sommer'), importFp },
+    { ...row('B-CAMT-1234-0-1', '2024-06-07', '1800', '3806', 19, 'USt 19 % · Sommer'), importFp },
+  ]
+  const load = async (rows: Row[]) => {
+    const [c] = await preview(file({ anlagen: [] }, { buchungen: rows, ausgangsrechnungen: [] }))
+    return c.prepare()
+  }
+  const s = await load(buchungen)
+  expect(s.entries[1].taxOf).toBe(s.entries[0].id)
+  expect(s.entries.map((e) => e.cents)).toEqual([10000, 1900])
+  expect(s.original?.closing.buchungen).toEqual(buchungen)
+  s.bank.push({ id: 'b', date: '2024-06-07', incoming: true, cents: 11900, text: 'Sommer' })
+  expect(reconciliation(s)[0].entry).toBe(s.entries[0].id)
+  expect(vatReturn(s, '2024-06').values).toEqual({ '81': 10000, '83': 1900 })
+  for (const change of [
+    { importFp: 'andere Buchung' },
+    { betrag: 18 },
+    { storniert: true },
+    { haben: '3801' },
+  ]) {
+    const other = await load([buchungen[0], { ...buchungen[1], ...change }])
+    expect(other.entries[0].split).toBeUndefined()
+    expect(other.entries[1].taxOf).toBeUndefined()
+  }
+})
+
+it('gleiche Rechnung in V2 und V3 ergibt dieselben Kontensalden, GuV und Voranmeldung bis zum Ausgleich', async () => {
+  const datum = '2024-03-04'
+  const original = {
+    ...invoice('R-111', datum, 226),
+    positionen: [
+      { bezeichnung: 'Service', menge: 1, einzelpreis: 100, ustSatz: 19 },
+      { bezeichnung: 'Buch', menge: 1, einzelpreis: 100, ustSatz: 7 },
+    ],
+  }
+  const buchungen = legacy.invoices.buchungenAusRechnung(original, '1')
+  const [candidate] = await preview(
+    file({ anlagen: [] }, { buchungen, ausgangsrechnungen: [original] })
+  )
+  const imported = candidate.prepare()
+  const run = (s: State, a: Action) =>
+    schema.parse(change(s, a, { tenant: 'test', name: 'Ada', role: 'owner' }))
+  const address = { street: 'Weg 2', zip: '12345', city: 'Stadt' }
+  const base = empty('Alt GmbH', 2024)
+  base.stationery = {
+    address,
+    iban: 'DE89370400440532013000',
+    tax: '123',
+    email: 'info@example.org',
+    phone: '',
+    footer: '',
+    accent: '#123456',
+  }
+  base.invoices.push({
+    id: 'new',
+    customer: 'Kunde A',
+    description: 'Rechnung',
+    cents: 22600,
+    due: '2024-03-28',
+    direction: 'out',
+    lines: original.positionen.map((p) => ({
+      text: p.bezeichnung,
+      quantity: p.menge,
+      unitCents: p.einzelpreis * 100,
+      rate: p.ustSatz,
+    })),
+  })
+  const issued = run(base, {
+    type: 'issue',
+    id: 'new',
+    number: original.nummer,
+    date: datum,
+    service: datum,
+    address,
+  })
+  function pay(s: State) {
+    const row = { id: 'bank', text: 'Zahlung R-111', date: '2024-03-11', cents: 22600, incoming: true }
+    expect(suggest(s, row).credit).toBe('1200')
+    const draft = run(s, {
+      type: 'booking',
+      payload: { date: row.date, text: row.text, cents: row.cents, debit: '1800', credit: '1200' },
+    })
+    const posted = run(draft, { type: 'approve', id: draft.drafts.at(-1)!.id })
+    return run(posted, { type: 'payment', id: s.invoices[0].id, entry: posted.entries.at(-1)!.id })
+  }
+  for (const [a, b] of [
+    [imported, issued],
+    [pay(imported), pay(issued)],
+  ]) {
+    expect(balance(a).totals).toEqual(balance(b).totals)
+    expect(balance(a).closing.werte.guv).toEqual(balance(b).closing.werte.guv)
+    expect(open(a).map((i) => i.outstanding)).toEqual(open(b).map((i) => i.outstanding))
+    expect(vatReturn(a, '2024-03').values).toEqual(vatReturn(b, '2024-03').values)
+    expect(vatReturn(b, '2024-03').due).toBe(2600)
+  }
+  const storno = { ...original, art: 'STORNO', nummer: 'S-1', datum: '2024-04-04' }
+  const expected = legacy.invoices.buchungenAusRechnung(storno, '2')
+  const done = run(issued, {
+    type: 'cancelInvoice',
+    id: 'new',
+    number: storno.nummer,
+    date: storno.datum,
+    reason: 'Fehler',
+  })
+  expect(
+    done.entries
+      .slice(buchungen.length)
+      .map((e) => [e.debit, e.credit, e.cents])
+      .sort()
+  ).toEqual(expected.map((b) => [b.soll, b.haben, Math.round(b.betrag * 100)]).sort())
 })

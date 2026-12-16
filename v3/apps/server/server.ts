@@ -29,6 +29,35 @@ const tenantHeader = {
   schema: { type: 'string' },
 }
 const body = z.strictObject({ revision: z.int().nonnegative(), action, tenant: key.optional() })
+export async function checkVies(input: unknown, send = fetch) {
+  const { ustid } = z.strictObject({ ustid: z.string().max(40), confirm: z.literal(true) }).parse(input)
+  const raw = ustid.toUpperCase().replace(/[\s.\-/]+/g, '')
+  check(/^[A-Z]{2}[A-Z0-9]{2,16}$/.test(raw), 'Format der USt-IdNr. prüfen.')
+  const land = raw.slice(0, 2)
+  const response = await send(
+    'https://ec.europa.eu/taxation_customs/vies/rest-api/ms/' + land + '/vat/' + raw.slice(2),
+    { redirect: 'error', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) }
+  )
+  check(response.ok, 'VIES ist nicht erreichbar.')
+  const d = z
+    .object({
+      isValid: z.boolean(),
+      name: z.string().nullish(),
+      address: z.string().nullish(),
+      requestDate: z.string().nullish(),
+    })
+    .parse(await response.json())
+  return {
+    gueltig: d.isValid,
+    land,
+    ustid: raw,
+    name: d.name || '',
+    adresse: d.address || '',
+    quelle: 'VIES',
+    antwortAm: new Date().toISOString(),
+    requestDate: d.requestDate || '',
+  }
+}
 export async function createServer(
   db: Store & { directory?: Directory; links?: Links },
   accounts: Users,
@@ -272,6 +301,14 @@ export async function createServer(
       const actor = tenant === undefined ? access[0] : access.find((a) => a.tenant === tenant)
       if (!actor) return reply.code(403).send({ error: 'Zugang verweigert' })
       const { route } = req.params as { route: string }
+      if (route === 'vies' && req.method === 'POST') {
+        if (actor.role !== 'owner') return reply.code(403).send({ error: 'Nur für Inhaber der Firma' })
+        try {
+          return await checkVies(req.body)
+        } catch {
+          return reply.code(400).send({ error: 'Nummer prüfen oder VIES später erneut aufrufen.' })
+        }
+      }
       if (route === 'services' && req.method === 'POST') {
         const data = serviceInput.parse(req.body)
         if (actor.role !== 'owner' || data.tenant !== actor.tenant)
@@ -433,6 +470,12 @@ export async function createServer(
       '.css': 'text/css',
       '.js': 'text/javascript',
       '.png': 'image/png',
+      '.svg': 'image/svg+xml',
+      '.wasm': 'application/wasm',
+      '.zip': 'application/zip',
+      '.whl': 'application/octet-stream',
+      '.metadata': 'application/octet-stream',
+      '.json': 'application/json',
       '.ttf': 'font/ttf',
       '.gz': 'application/gzip',
       '.txt': 'text/plain; charset=utf-8',

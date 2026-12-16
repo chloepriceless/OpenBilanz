@@ -1,6 +1,18 @@
+import { gross, splitBooking } from './split.ts'
+import { settings } from '../tax/ustva.ts'
 import legacy from '../fachlogik/index.cjs'
 import { check, type State, type Booking, type Entry } from '../core/schema.ts'
-export const accounts = legacy.accounts.KONTEN
+export const accounts = legacy.accounts.alleKonten().sort((a, b) => a.nr.localeCompare(b.nr))
+export function fileFirm(s: State) {
+  const book = s.yearFiles
+  const id = book?.abschluesse.find((a) => a.id === book.connected)?.mandantId
+  return book?.unternehmen.find((u) => u.mandantId === id) ?? s.original?.firm
+}
+export function ownAccounts(s: State) {
+  const own = fileFirm(s)?.eigeneKonten
+  return Array.isArray(own) ? own : []
+}
+export const finder = (s: State) => legacy.accounts.kontoFinderMit(ownAccounts(s))
 export const lookup = legacy.accounts.kontoFinden
 export const oldBooking = (b: Booking) => ({
   datum: b.date,
@@ -16,6 +28,7 @@ export function valid(s: State, b: Booking) {
   )
   const result = legacy.validate.pruefe(oldBooking(b))
   check(!result.fehler.length, result.fehler.join(' · '))
+  const lookup = finder(s)
   check(lookup(b.debit) && lookup(b.credit), 'Konto unbekannt')
   check(b.date.startsWith(s.year + '-'), 'Datum außerhalb des Geschäftsjahres')
   check(!s.closed.includes(Number(b.date.slice(5, 7))), 'Monat bereits abgeschlossen')
@@ -29,6 +42,7 @@ export function valid(s: State, b: Booking) {
       s.bank.some((x) => x.id === b.bank && !x.entry && matches(x, b)),
       'Bankumsatz passt nicht oder ist bereits zugeordnet'
     )
+  if (b.taxRate) splitBooking(b, settings(s).small)
   return result.warnungen
 }
 // Gemeinsames Prädikat für Bankabgleich und Bankbuchung: gleicher Tag, Betrag und Richtung.
@@ -38,11 +52,13 @@ export function matches(row: { incoming: boolean; cents: number; date: string },
     b.debit !== '9000' &&
     b.credit !== '9000' &&
     row.date === b.date &&
-    row.cents === b.cents &&
+    !('taxOf' in b && b.taxOf) &&
+    row.cents === gross(b) &&
     (row.incoming ? b.debit : b.credit) === '1800'
   )
 }
 export function balance(s: State) {
+  const lookup = finder(s)
   const totals: Record<string, { soll: number; haben: number }> = {}
   for (const b of s.entries) {
     const debit = (totals[b.debit] ??= { soll: 0, haben: 0 })
@@ -55,7 +71,7 @@ export function balance(s: State) {
     Object.entries(totals).map(([k, v]) => [k, { soll: v.soll / 100, haben: v.haben / 100 }])
   )
   const { aktiva, passiva, guv, kapitalGezeichnet, kapitalNichtEingefordert } =
-    legacy.transfer.salden2werte(salden, { guvVerfahren: 'GKV' })
+    legacy.transfer.salden2werte(salden, { guvVerfahren: 'GKV', eigeneKonten: ownAccounts(s) })
   const capital = kapitalGezeichnet ?? 0
   const closing = {
     art: 'JAHRESABSCHLUSS',
@@ -80,4 +96,4 @@ export function balance(s: State) {
     unknown: Object.keys(totals).filter((k) => !lookup(k)),
   }
 }
-export const missing = (e: Entry) => !e.reversalOf && !e.proof && !e.document
+export const missing = (e: Entry) => !e.reversalOf && !e.taxOf && !e.proof && !e.document

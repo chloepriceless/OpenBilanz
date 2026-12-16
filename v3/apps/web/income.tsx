@@ -4,7 +4,7 @@ import { Button, day, money } from '../../packages/ui/index.tsx'
 import { incomeReport } from '../../packages/reporting/business.ts'
 import type { Action } from '../../packages/core/schema.ts'
 import { months } from './months.ts'
-import { lookup } from '../../packages/accounting/index.ts'
+import { finder } from '../../packages/accounting/index.ts'
 import { amount, csv, euro, Form, Stats, type View } from './business-ui.tsx'
 export function Income({ s, save, edit, actor }: View) {
   const [m, period] = useState(0),
@@ -125,7 +125,7 @@ export function Income({ s, save, edit, actor }: View) {
             <div>
               <b>{x.e.text}</b>
               <small>
-                {day(x.e.date)} · {x.other} {lookup(x.other)?.name}
+                {day(x.e.date)} · {x.other} {finder(s)(x.other)?.name}
               </small>
             </div>
             <b>{money(x.value)}</b>

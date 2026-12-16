@@ -1,3 +1,4 @@
+import { gross } from '../accounting/split.ts'
 import { corrections } from '../accounting/seal.ts'
 import legacy from '../fachlogik/index.cjs'
 import { bankRow, check, cents, type State, type Row } from '../core/schema.ts'
@@ -97,13 +98,14 @@ export function reconciliation(s: State) {
   }
   for (const e of s.entries) {
     if (
+      e.taxOf ||
       ignore.has(e.id) ||
       e.debit === '9000' ||
       e.credit === '9000' ||
       (e.debit !== '1800' && e.credit !== '1800')
     )
       continue
-    const k = key(e.date, e.cents, e.debit === '1800')
+    const k = key(e.date, gross(e), e.debit === '1800')
     const rows = available.get(k) ?? []
     rows.push(e)
     available.set(k, rows)

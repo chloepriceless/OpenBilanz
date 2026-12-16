@@ -178,16 +178,16 @@ const saldo = (s: State, k: string) => {
 it('P1: Skonto auf eine gebuchte Forderung bucht die Erlösschmälerung mit anteiliger USt', () => {
   const base = ready([consulting])
   let s = run(base, issueOf(base))
-  // Forderung wie in V2 bei Ausstellung gebucht, Zahlung gegen die Forderung.
-  s = booked(s, { id: 'ar', date: '2026-01-03', debit: '1200', credit: '4400', cents: 11900 })
+  expect(saldo(s, '1200')).toBe(11900)
   s = booked(s, { id: 'pay', debit: '1800', credit: '1200', cents: 11662 })
   const id = s.invoices[0].id
   const settled = run(s, { type: 'settlePayment', id, entry: 'pay', reason: 'Skonto' })
   const i = settled.invoices[0]
   expect(i.allowance?.split).toEqual([{ rate: 19, net: 200, tax: 38 }])
-  expect(i.allowance?.entries).toHaveLength(1)
+  expect(i.allowance?.entries).toHaveLength(2)
   const post = settled.entries.find((e) => e.id === i.allowance!.entries![0])!
-  expect(post).toMatchObject({ debit: '4736', credit: '1200', cents: 238, date: '2026-01-20' })
+  expect(post).toMatchObject({ debit: '4736', credit: '1200', cents: 200, date: '2026-01-20' })
+  expect(saldo(settled, '3806')).toBe(-1862)
   expect(saldo(settled, '1200')).toBe(0)
   // Die Ausgleichsbuchung lässt sich nicht einzeln stornieren.
   expect(() =>
@@ -197,7 +197,7 @@ it('P1: Skonto auf eine gebuchte Forderung bucht die Erlösschmälerung mit ante
   expect(() =>
     schema.parse({
       ...settled,
-      invoices: [{ ...i, allowance: { ...i.allowance!, entries: ['ar'] } }],
+      invoices: [{ ...i, allowance: { ...i.allowance!, entries: [s.entries[0].id] } }],
     })
   ).toThrow()
   // Zahlung lösen storniert die Ausgleichsbuchung, die Forderung ist wieder offen.
@@ -212,7 +212,7 @@ it('P1: Skonto auf eine gebuchte Forderung bucht die Erlösschmälerung mit ante
 
 it('P1: Zahlung direkt auf Erlöse braucht keine Ausgleichsbuchung, andere Konten werden abgelehnt', () => {
   const base = ready([consulting])
-  const s = run(base, issueOf(base))
+  const s = run(base, issueOf(base, { manual: true }))
   const id = s.invoices[0].id
   const direct = run(booked(s, { id: 'pay', credit: '4400', cents: 11662 }), {
     type: 'settlePayment',
@@ -280,7 +280,7 @@ it('P2: Reverse Charge behält den Pflichttext auch mit eigenem Hinweis', () => 
     'Steuerfrei nach § 4 Nr. 14 UStG'
   )
   const base = ready([rc], { vatId: 'DE123456789' })
-  const xml = run(base, issueOf(base, { einvoice: true })).letters[0].einvoice!
+  const xml = run(base, issueOf(base, { einvoice: true, revenue: { AE: '4337' } })).letters[0].einvoice!
   expect(xml).toContain(
     '<cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG). Bauleistung'
   )
@@ -403,6 +403,11 @@ it('P2: XRechnung nutzt das echte Kunden- und Lieferland', async () => {
   ).toThrow(/anderen EU-Staat/)
   const eu = run(own, issueOf(own, { einvoice: true, address: { ...address, country: 'at' } }))
   expect(eu.letters[0].address.country).toBe('AT')
+  const later = run(
+    own,
+    issueOf(own, { date: '2026-03-15', terms: 14, address: { ...address, country: 'AT' } })
+  )
+  expect(later.entries).toMatchObject([{ credit: '4125', date: '2026-02-28', cents: 100000 }])
   expect(eu.letters[0].einvoice).toMatch(
     /<cac:DeliveryLocation>.*<cbc:IdentificationCode>AT<\/cbc:IdentificationCode>/
   )

@@ -1,3 +1,4 @@
+import { gross } from '../../packages/accounting/split.ts'
 import { IncomingInvoice, ReceiptInbox } from './intake.tsx'
 import { Preview } from './preview.tsx'
 import { ProofReview, ReceiptHint } from './pair-review.tsx'
@@ -44,7 +45,7 @@ function Receipt({
   const hint = suggestion(s, d, index)
   const match = s.entries.find((e) => e.id === hint.entry)
   const [selection, choose] = useState('')
-  const available = s.entries.filter((e) => missing(e) && (!d.cents || d.cents === e.cents))
+  const available = s.entries.filter((e) => missing(e) && (!d.cents || d.cents === gross(e)))
   return (
     <section className="stack receipt">
       <div>
@@ -96,7 +97,7 @@ function Receipt({
           <span>
             {e.text}
             <small>
-              {day(e.date)} · {money(e.cents)}
+              {day(e.date)} · {money(gross(e))}
             </small>
           </span>
           <ChevronRight />
@@ -105,10 +106,10 @@ function Receipt({
       {target && approve && (
         <div className="note">
           <b>
-            {target.text} · {day(target.date)} · {money(target.cents)}
+            {target.text} · {day(target.date)} · {money(gross(target))}
           </b>
           {hint.used && <p>Dieser Beleg ist bereits in Verwendung. Wähle einen offenen Beleg aus.</p>}
-          {hint.amount && hint.amount !== target.cents && (
+          {hint.amount && hint.amount !== gross(target) && (
             <p>Der Belegbetrag weicht von der Buchung ab. Bitte prüfen.</p>
           )}
           <Button
@@ -123,7 +124,7 @@ function Receipt({
         <div className="note">
           <b>Treffer nach Datum und Betrag</b>
           <p>
-            {match.text} · {day(match.date)} · {money(match.cents)}
+            {match.text} · {day(match.date)} · {money(gross(match))}
           </p>
           <Button
             onClick={() => doIt({ type: 'linkProofs', rows: [{ document: d.id, entry: match.id }] })}
@@ -150,7 +151,7 @@ function Receipt({
               <option value="">Buchung auswählen</option>
               {available.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {day(e.date)} · {e.text} · {money(e.cents)}
+                  {day(e.date)} · {e.text} · {money(gross(e))}
                 </option>
               ))}
             </select>
@@ -216,7 +217,7 @@ export function Archive(props: Props) {
             <span>
               Beleg auswählen für{' '}
               <b>
-                {props.target.text} · {money(props.target.cents)}
+                {props.target.text} · {money(gross(props.target))}
               </b>
             </span>
             <Button onClick={props.cancel}>Auswahl aufheben</Button>

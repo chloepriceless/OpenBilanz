@@ -1,12 +1,15 @@
 import { suggestion } from '../../packages/documents/suggestions.ts'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { accounts } from '../../packages/accounting/index.ts'
+import { accounts, ownAccounts } from '../../packages/accounting/index.ts'
+import { AccountHelp, chosenRate, TaxChoice } from './booking-tax.tsx'
+import { settings } from '../../packages/tax/ustva.ts'
 import { suggest } from '../../packages/automation/index.ts'
 import { parseBank } from '../../packages/banking/index.ts'
 import { scan } from '../../packages/documents/index.ts'
 import { check, cents, today, type State, type Row, type Action } from '../../packages/core/schema.ts'
 import { Button } from '../../packages/ui/index.tsx'
+
 export type Save = (a: Action) => Promise<void>
 export const kinds = ['Buchung', 'Rechnung', 'Bankimport', 'Beleg', 'Regel', 'Position']
 export function Form({
@@ -56,7 +59,7 @@ export function Form({
       </select>
     </label>
   )
-  const options = accounts.map((a) => [a.nr, a.nr + ' · ' + a.name])
+
   const date = () =>
     input(
       'date',
@@ -69,14 +72,27 @@ export function Form({
   const suggested = row?.cents ?? hint?.amount
   const price = () =>
     input('price', 'Betrag in EUR', suggested ? (suggested / 100).toFixed(2).replace('.', ',') : '')
+  const options = [...accounts, ...ownAccounts(s)]
+    .filter((a) => a?.nr && a.nr !== '9000')
+    .map((a) => [a.nr, a.nr + ' · ' + a.name])
+  const counters = options.filter(([n]) => n !== '1800')
+  const small = settings(s).small
+  const sales = small ? (s.year >= 2026 ? '4184' : '4185') : '4000'
   const account = initial
     ? income
       ? initial.credit
       : initial.debit
     : income
-      ? '4000'
+      ? sales
       : (hint?.account ?? '6815')
-  async function send(f: Record<string, string>) {
+  const counter = watch('counter') || account
+  const debit = expert
+    ? watch('debit') || initial?.debit || hint?.account || '6815'
+    : income
+      ? '1800'
+      : counter
+  const credit = expert ? watch('credit') || initial?.credit || '1800' : income ? counter : '1800'
+  async function send(f: Record<string, string>, event?: React.BaseSyntheticEvent) {
     setBusy(true)
     setError('')
     try {
@@ -91,6 +107,7 @@ export function Form({
               debit: expert ? f.debit : income ? '1800' : f.counter,
               credit: expert ? f.credit : income ? f.counter : '1800',
               bank: row?.id,
+              taxRate: event && chosenRate(event.target),
               document: f.document || undefined,
             },
           })
@@ -158,6 +175,12 @@ export function Form({
               Soll / Haben
             </Button>
           </div>
+          {initial?.invoice && (
+            <p className="note">
+              Offene Rechnung {initial.invoice} · Zahlung auf 1200 prüfen und nach Freigabe der Rechnung
+              zuordnen.
+            </p>
+          )}
           {initial?.history && (
             <p className="note">
               Konto {initial.account} aus {initial.history} früheren Buchungen mit gleichem
@@ -180,7 +203,7 @@ export function Form({
                 aria-pressed={income}
                 onClick={() => {
                   setIncome(true)
-                  setValue('counter', '4000')
+                  setValue('counter', sales)
                 }}
               >
                 Einnahme
@@ -214,14 +237,25 @@ export function Form({
             </>
           ) : (
             <div key={String(income)}>
-              {select(
-                'counter',
-                'Gegenkonto zu Bank 1800',
-                options.filter(([n]) => n !== '1800'),
-                account
-              )}
+              {select('counter', 'Gegenkonto zu Bank 1800', counters, account)}
             </div>
           )}
+          {!expert && income && !small && (
+            <div className="tools">
+              <Button onClick={() => setValue('counter', '4400')}>4400 · 19 %</Button>
+              <Button onClick={() => setValue('counter', '4300')}>4300 · 7 %</Button>
+              <Button onClick={() => setValue('counter', '1200')}>1200 · Forderung</Button>
+            </div>
+          )}
+          {!small && (
+            <TaxChoice
+              key={debit + credit}
+              debit={debit}
+              credit={credit}
+              price={watch('price') ?? ''}
+            />
+          )}
+          <AccountHelp expert={expert} choose={setValue} />
           {select(
             'document',
             'Beleg',

@@ -1,9 +1,12 @@
-import { decodeFile, v2Book, firmOf, type V2Record } from './v2.ts'
+import { archiveWorkspace, independent } from '../accounting/year-files.ts'
+import { mentions } from '../invoices/ledger.ts'
+import { bankAccount, rates, splitBooking } from '../accounting/split.ts'
+import { fileCount, decodeFile, v2Book, firmOf, type V2Record } from './v2.ts'
 import { isEncryptedBackup, decryptBackup } from './encrypted-backup.ts'
 import { z } from 'zod'
 import legacy from '../fachlogik/index.cjs'
-import { empty, check, id, schema, contact, address, vatId, type State } from '../core/schema.ts'
-import { balance, lookup } from '../accounting/index.ts'
+import { empty, check, id, schema, rule, contact, address, vatId, type State } from '../core/schema.ts'
+import { balance, finder, lookup } from '../accounting/index.ts'
 import { legacyAssets } from '../accounting/assets.ts'
 import { legacyCorrections } from '../accounting/seal.ts'
 import { defaultRules } from '../invoices/sales.ts'
@@ -21,13 +24,22 @@ const legacyRow = z.object({
 })
 type Issue = { row: number; reference: string; date: string; locked: boolean }
 export type Candidate = {
+  archive?: boolean
   blocked?: boolean
   title: string
   details?: { year: number; entries: number; documents: number; invoices: number }
+  notes?: string[]
   issues: Issue[]
   prepare: (dates?: Record<number, string>) => State
 }
 function ready(state: State): Candidate {
+  if (independent(state))
+    return {
+      archive: true,
+      title: 'Jahresakten · ' + state.company + ' · ' + fileCount(state.yearFiles!),
+      issues: [],
+      prepare: () => state,
+    }
   return {
     title: state.company,
     issues: [],
@@ -43,7 +55,11 @@ function ready(state: State): Candidate {
 export async function inspect(bytes: Uint8Array, password = '') {
   return (await preview(bytes, password)).map((c) => c.prepare())
 }
-export async function preview(bytes: Uint8Array, password = ''): Promise<Candidate[]> {
+export async function preview(
+  bytes: Uint8Array,
+  password = '',
+  includeArchive: boolean | 'last' = false
+): Promise<Candidate[]> {
   if (isEncryptedBackup(bytes)) {
     const state = await decryptBackup(bytes, password)
     return [ready(state)]
@@ -51,7 +67,7 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
   const input = z.record(z.string(), z.unknown()).parse(await decodeFile(bytes, password))
   if (input.version === 3) return [ready(schema.parse(input))]
   const source = v2Book(input)
-  return source.abschluesse.map((a, index): Candidate => {
+  const choices = source.abschluesse.map((a, index): Candidate => {
     try {
       const m = String(a.mandantId)
       const firm = firmOf(source, a)
@@ -125,7 +141,11 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
           return schema.parse(state)
         },
       }
-      if (!issues.length) candidate.prepare()
+      if (!issues.length) {
+        const sample = candidate.prepare()
+        candidate.notes = migrationNotes(sample)
+        candidate.details = ready(sample).details
+      }
       return candidate
     } catch (error) {
       const reason =
@@ -140,9 +160,34 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
       }
     }
   })
+  if (includeArchive) {
+    const insert = (candidate: Candidate) =>
+      includeArchive === 'last' ? choices.push(candidate) : choices.unshift(candidate)
+    try {
+      const full = ready(archiveWorkspace(source))
+      full.notes = [
+        'Alle Mandanten und Zeiträume in einem Arbeitsbereich. Für die Übernahme nur eines Kalenderjahres wähle den einzelnen Abschluss.',
+      ]
+      insert(full)
+    } catch (error) {
+      insert({
+        archive: true,
+        blocked: true,
+        title:
+          'Jahresakten · ' +
+          (error instanceof Error && error.name === 'Error'
+            ? error.message
+            : 'Kennungen und Prüfkette prüfen'),
+        issues: [],
+        prepare() {
+          throw error
+        },
+      })
+    }
+  }
+  return choices
 }
-// Was V3 (noch) nicht abbilden kann, sperrt die Übernahme mit einer klaren Liste,
-// statt Daten still zu verlieren oder falsch zu rechnen.
+// Beim Einzelimport nur Daten zulassen, die sich im Kalenderjahr abbilden lassen.
 function unsupported(firm: V2Record, a: V2Record, year: number, entries: V2Record[]) {
   const problems: string[] = []
   if (a.art !== 'EROEFFNUNGSBILANZ') {
@@ -154,7 +199,7 @@ function unsupported(firm: V2Record, a: V2Record, year: number, entries: V2Recor
           begin +
           ' bis ' +
           end +
-          '. V3 führt Geschäftsjahre nur als Kalenderjahr.'
+          '. Für abweichende Zeiträume den gesamten Bestand als V3-Jahresakten übernehmen.'
       )
   }
   const own = new Map(
@@ -163,9 +208,23 @@ function unsupported(firm: V2Record, a: V2Record, year: number, entries: V2Recor
       String(k?.name ?? ''),
     ])
   )
+  const validOwn = new Set(
+    (Array.isArray(firm.eigeneKonten) ? firm.eigeneKonten : [])
+      .filter((k) => {
+        const ref = lookup(k?.vorlage)
+        return (
+          ref &&
+          /^\d{4}$/.test(k.nr) &&
+          k.seite === ref.seite &&
+          (k.kat ?? null) === (ref.kat ?? null) &&
+          (k.pos ?? null) === (ref.pos ?? null)
+        )
+      })
+      .map((k) => k.nr)
+  )
   const unknown = [
     ...new Set(entries.flatMap((e) => [String(e.soll ?? ''), String(e.haben ?? '')])),
-  ].filter((k) => k && !lookup(k))
+  ].filter((k) => k && !lookup(k) && !validOwn.has(k))
   if (unknown.length)
     problems.push(
       'Konten ohne V3-Entsprechung: ' +
@@ -173,7 +232,7 @@ function unsupported(firm: V2Record, a: V2Record, year: number, entries: V2Recor
           .sort()
           .map((k) => (own.has(k) ? k + ' (eigenes Konto ' + (own.get(k) || 'ohne Namen') + ')' : k))
           .join(', ') +
-        '. Eigene Konten werden noch nicht übernommen. In V2 auf SKR04-Konten umbuchen und neu sichern.'
+        '. Vorlage prüfen oder den gesamten Bestand als V3-Jahresakten übernehmen.'
     )
   const invoices = Array.isArray(a.ausgangsrechnungen) ? (a.ausgangsrechnungen as V2Record[]) : []
   for (const r of invoices)
@@ -228,23 +287,61 @@ function invoiceSequence(firm: V2Record, year: number, numbers: string[]) {
   }
 }
 
-const separator = /[\p{L}\p{N}_/-]/u
-// Whole-word match: the number must not continue into a longer reference.
-function mentions(text: string, number: string) {
-  const haystack = text.toLowerCase(),
-    needle = number.toLowerCase()
-  for (let at = haystack.indexOf(needle); needle && at >= 0; at = haystack.indexOf(needle, at + 1)) {
-    const before = haystack[at - 1] ?? '',
-      after = haystack[at + needle.length] ?? ''
-    if (!separator.test(before) && !separator.test(after)) return true
+// V2 gab einer aufgeteilten Bankzeile dieselbe importFp und der Steuerzeile
+// die ID der Nettozeile mit Suffix -1. Nur eindeutige, unveränderte Beträge
+// zusammenfassen. Alle Originalzeilen und ihre Prüfwerte bleiben erhalten.
+function bankPairs(state: State, rows: V2Record[]) {
+  const index = new Map<string, number>()
+  for (const [i, e] of state.entries.entries()) {
+    if (e.legacyId) index.set(e.legacyId, index.has(e.legacyId) ? -1 : i)
   }
-  return false
+  let count = 0
+  for (const [i, e] of state.entries.entries()) {
+    const key = e.legacyId
+    if (!key || !/^B-(CAMT|IBKR|MT940)-\d+-\d+$/.test(key) || index.get(key) !== i) continue
+    const j = index.get(key + '-1')
+    if (j === undefined || j < 0) continue
+    const t = state.entries[j]
+    const fp = rows[i].importFp
+    const cents = e.cents + t.cents
+    const incoming = bankAccount(e.debit)
+    if (
+      typeof fp !== 'string' ||
+      fp !== rows[j].importFp ||
+      !fp.startsWith(['bank', e.date, cents, incoming ? 'C' : 'D', ''].join('|')) ||
+      t.date !== e.date ||
+      t.locked !== e.locked ||
+      cents > 100_000_000_000 ||
+      rows[i].storniert ||
+      rows[j].storniert ||
+      rows[i].stornoVon ||
+      rows[j].stornoVon
+    )
+      continue
+    for (const rate of rates(e)) {
+      const expected = splitBooking({ ...e, cents, taxRate: rate }, false).tax
+      if (
+        expected &&
+        expected.debit === t.debit &&
+        expected.credit === t.credit &&
+        expected.cents === t.cents
+      ) {
+        e.split = { rate, tax: t.cents }
+        t.taxOf = e.id
+        count++
+        break
+      }
+    }
+  }
+  return count
 }
 
 // Kunden, ausgestellte Rechnungen samt erkennbarer Zahlung, Nummernkreis, § 19 und Anlagen.
 function carryOver(state: State, firm: V2Record, a: V2Record) {
   const year = state.year
   const notes: string[] = []
+  const pairs = bankPairs(state, (a.buchungen ?? []) as V2Record[])
+  if (pairs) notes.push('Bankumsätze aus V2 mit zugehöriger Steuerbuchung verknüpft · ' + pairs)
   if (firm.kleinunternehmer === true || firm.kleinunternehmer === 'ja') {
     state.business = {
       small: true,
@@ -255,6 +352,38 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
       ignored: [],
     }
     notes.push('Kleinunternehmer § 19 UStG aus V2 übernommen')
+  }
+  // V2 suchte nur in Bankumsätzen, in Listenreihenfolge und ohne Betragsgrenze.
+  // Eine nicht übernehmbare Regel darf keine nachrangige Regel aktivieren.
+  if (Array.isArray(firm.kontierungsregeln)) {
+    const rules = firm.kontierungsregeln
+    const invalid: number[] = []
+    for (const [i, r] of rules.entries()) {
+      const parsed = rule.safeParse({
+        contains: r?.muster,
+        account: String(r?.konto ?? ''),
+        bankOnly: true,
+        maxCents: 100_000_000_000,
+      })
+      if (
+        !parsed.success ||
+        !finder(state)(parsed.data.account) ||
+        ['1800', '9000'].includes(parsed.data.account)
+      ) {
+        invalid.push(i + 1)
+        continue
+      }
+      state.rules.push({ ...parsed.data, id: id() })
+    }
+    if (invalid.length) {
+      for (const r of state.rules) r.paused = true
+      notes.push(
+        'Bankregeln aus V2 prüfen · Regelnummern ' +
+          invalid.join(', ') +
+          ' bleiben im Original. Übernommene Regeln sind bis zur Prüfung pausiert.'
+      )
+    } else if (rules.length)
+      notes.push(rules.length + ' Kontierungsregeln aus V2 für Bankumsätze übernommen')
   }
   const people = new Map<string, string>()
   for (const k of Array.isArray(firm.kunden) ? (firm.kunden as V2Record[]) : []) {
@@ -335,7 +464,7 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
       (e) =>
         !used.has(e.id) &&
         !skip.has(e.id) &&
-        e.debit === '1800' &&
+        bankAccount(e.debit) &&
         e.credit === '1200' &&
         e.cents === value &&
         e.date >= date
@@ -381,7 +510,10 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
         active.length +
         ' stornierte Rechnungen und Stornorechnungen nur als vergebene Nummern'
     )
-  if (drafts > 0) notes.push(drafts + ' Rechnungsentwürfe bleiben im V2-Original')
+  if (drafts > 0)
+    notes.push(
+      drafts + ' Rechnungsentwürfe bleiben im V2-Original und sind unter Jahresakten bearbeitbar'
+    )
   const receivable = state.entries.reduce(
     (t, e) => t + (e.debit === '1200' ? e.cents : 0) - (e.credit === '1200' ? e.cents : 0),
     0
@@ -419,6 +551,9 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
       ref: 'V2',
       revision: ++state.revision,
     })
+}
+export function migrationNotes(s: State) {
+  return s.log.filter((l) => l.ref === 'V2' && l.by === 'Import').map((l) => l.action)
 }
 export function comparison(s: State) {
   const source = s.original?.closing

@@ -77,7 +77,12 @@ it('Ausstellung fixiert Briefpapier und Anschriften, berücksichtigt Centbeträg
     recipient: 'Nordlicht',
     stationery: paper,
   })
-  expect(changed.entries).toEqual(ready.entries)
+  expect(ready.entries).toEqual([])
+  expect(issued.entries).toMatchObject([
+    { invoice: issue.id, debit: '1200', credit: '4400', cents: 10000, date: issue.date },
+    { invoice: issue.id, debit: '1200', credit: '3806', cents: 1900, date: issue.date },
+  ])
+  expect(changed.entries).toEqual(issued.entries)
   expect(() => change(changed, issue, owner)).toThrow()
   expect(() =>
     change(

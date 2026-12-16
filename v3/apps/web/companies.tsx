@@ -116,7 +116,7 @@ export function Companies({
                 </Button>
               </div>
               <h2>{r.company}</h2>
-              <small>Bank · 1800</small>
+              <small>Bankkonten · 1800 bis 1850</small>
               <strong>{money(r.cash)}</strong>
               <p>
                 {r.drafts} Entwürfe · {r.unmatched} Bankumsätze offen · {r.open} offene Posten

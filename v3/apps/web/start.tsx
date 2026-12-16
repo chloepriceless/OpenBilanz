@@ -2,7 +2,12 @@ import { Backup } from './backup.tsx'
 import { SupportReport } from './support.tsx'
 import { useState } from 'react'
 import { Button, download, money } from '../../packages/ui/index.tsx'
-import { preview, type Candidate, comparison } from '../../packages/database/migration.ts'
+import {
+  preview,
+  type Candidate,
+  comparison,
+  migrationNotes,
+} from '../../packages/database/migration.ts'
 import { empty, id, type State } from '../../packages/core/schema.ts'
 export function Workspace({
   openNative,
@@ -179,7 +184,7 @@ export function Workspace({
             if (file)
               run(async () => {
                 try {
-                  setChoices(await preview(new Uint8Array(await file.arrayBuffer()), password))
+                  setChoices(await preview(new Uint8Array(await file.arrayBuffer()), password, true))
                 } finally {
                   setPassword('')
                 }
@@ -226,6 +231,9 @@ function ImportChoice({
     return (
       <div className="note">
         <b>{candidate.title}</b>
+        {candidate.notes?.map((t, i) => (
+          <p key={i}>{t}</p>
+        ))}
         {candidate.issues.map((issue) => (
           <label key={issue.row}>
             {issue.reference} · ungültiges Datum {issue.date}
@@ -261,7 +269,7 @@ function ImportChoice({
             }
           }}
         >
-          Übernahme prüfen
+          {candidate.archive ? 'Jahresakten prüfen' : 'Übernahme prüfen'}
         </Button>
       </div>
     )
@@ -272,7 +280,14 @@ function ImportChoice({
         {c.company} · {c.year}
       </b>
       <p>
-        {c.entries.length} Buchungen · {c.documents.length} Belege · {c.invoices.length} Rechnungen.{' '}
+        {c.yearFiles && !c.yearFiles.connected
+          ? candidate.title
+          : c.entries.length +
+            ' Buchungen · ' +
+            c.documents.length +
+            ' Belege · ' +
+            c.invoices.length +
+            ' Rechnungen. '}
         {diff &&
           'Aktiva zuvor ' +
             money(diff.previous * 100) +
@@ -283,6 +298,9 @@ function ImportChoice({
               ? 'Summen und Ergebnis stimmen überein.'
               : 'Abweichung prüfen. V3 zeigt nur das Journal.')}
       </p>
+      {migrationNotes(c).map((text, i) => (
+        <p key={i}>{text}</p>
+      ))}
       {candidate.issues.length > 0 && (
         <>
           <p>{candidate.issues.length} Korrektur(en) im Protokoll der Kopie</p>

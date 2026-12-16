@@ -1,5 +1,7 @@
 // Business logic shared by OpenBilanz 2 and 3. v2 gets generated copies in public/shared (tools/sync-fachlogik.js).
 module.exports = {
+  fileJournal: require('./journal.js'),
+  invoices: require('./ausgangsrechnung.js'),
   datev: require('./datev.js'),
   ubl: require('./xrechnung-ubl.js'),
   statements: require('./bilanz-pdf.js'),
@@ -7,6 +9,8 @@ module.exports = {
   taxonomy: require('./taxonomie.js'),
   xbrl: require('./xbrl.js'),
   calc: require('./berechnung.js'),
+  fx: require('./fx.js'),
+  glossary: require('./skr04-glossar.js'),
   accounts: require('./skr04.js'),
   transfer: require('./kontenabschluss.js'),
   validate: require('./buchungspruefung.js'),

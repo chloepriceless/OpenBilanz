@@ -1,3 +1,5 @@
+import { intactFiles } from '../accounting/year-files.ts'
+import { intactInvoices } from '../invoices/postings.ts'
 import { accountsIntact } from '../invoices/time-account.ts'
 import { businessIntact } from '../reporting/business.ts'
 import { salesIntact } from '../invoices/sales.ts'
@@ -12,7 +14,8 @@ export const date = z.iso.date()
 export const amount = z.int().min(1).max(100_000_000_000)
 export const account = z.string().regex(/^\d{4}$/)
 export const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/)
-export const booking = z.strictObject({
+const taxRate = z.union([z.literal(7), z.literal(19)])
+const posting = z.strictObject({
   date,
   text: label,
   cents: amount,
@@ -21,6 +24,8 @@ export const booking = z.strictObject({
   document: key.optional(),
   bank: key.optional(),
 })
+// Entwürfe enthalten den Bruttobetrag. Im Journal stehen zwei verknüpfte Einzelbeträge.
+export const booking = posting.extend({ taxRate: z.union([z.literal(0), taxRate]).optional() })
 export const measure = z.enum([
   'C62',
   'HUR',
@@ -146,6 +151,12 @@ export const stationery = z.strictObject({
     .max(160000)
     .regex(/^iVBOR[A-Za-z0-9+/]+=*$/)
     .optional(),
+})
+// Kontenwahl für Steuerkategorien, bei denen der Rechnungstext allein nicht genügt.
+const revenueAccounts = z.strictObject({
+  E: z.enum(['4100', '4150']).optional(),
+  O: z.enum(['4338', '4339']).optional(),
+  AE: z.enum(['4336', '4337']).optional(),
 })
 const letter = z.strictObject({
   small: z.boolean().optional(),
@@ -329,6 +340,7 @@ export const rule = z
     maxCents: amount,
     minCents: amount.optional(),
     incoming: z.boolean().optional(),
+    bankOnly: z.literal(true).optional(),
   })
   .refine((r) => !r.minCents || r.minCents <= r.maxCents, 'Betragsgrenzen prüfen')
 export const bankRow = z.strictObject({
@@ -437,7 +449,7 @@ const cadence = z.strictObject({
   interval: z.union([z.literal(1), z.literal(3), z.literal(12)]),
 })
 const plan = cadence.extend({ terms: z.int().min(0).max(120), name: label.max(100) })
-export const series = booking
+export const series = posting
   .omit({ document: true, bank: true })
   .extend(cadence.shape)
   .refine((r) => !r.end || r.end >= r.date, 'Ende liegt vor Beginn')
@@ -588,7 +600,23 @@ const timeBook = z.strictObject({
   accounts: z.array(timeAccount.extend({ id: key })).max(500),
   events: z.array(z.strictObject({ id: key, value: timeEvent })).max(20000),
 })
+const source = z.record(z.string(), z.unknown())
+const yearFiles = z.strictObject({
+  mandanten: z.array(source),
+  unternehmen: z.array(source),
+  abschluesse: z.array(source),
+  connected: z.string().optional(),
+  exported: z.strictObject({ at: z.iso.datetime(), revision: z.int().nonnegative() }).optional(),
+})
 export const action = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('yearFile'),
+    mandant: label,
+    op: z.enum(['company', 'invoice', 'save', 'create', 'remove', 'clear', 'export']),
+    firm: source.optional(),
+    closing: source.optional(),
+    name: label.optional(),
+  }),
   z.strictObject({ type: z.literal('timeAccount'), id: key.optional(), payload: timeAccount }),
   z.strictObject({ type: z.literal('timeEvent'), payload: timeEvent }),
   z.strictObject({ type: z.literal('removeTimeEvent'), id: key }),
@@ -725,6 +753,8 @@ export const action = z.discriminatedUnion('type', [
     })
     .extend({
       type: z.literal('issue'),
+      revenue: revenueAccounts.optional(),
+      manual: z.literal(true).optional(),
       id: key,
       terms: z.int().min(0).max(120).optional(),
       einvoice: z.boolean().optional(),
@@ -786,7 +816,7 @@ export const action = z.discriminatedUnion('type', [
     month: z.int().min(1).max(12),
     confirm: z.literal(true),
   }),
-  z.strictObject({ type: z.literal('approve'), id: key }),
+  z.strictObject({ type: z.literal('approve'), id: key, taxRate: taxRate.optional() }),
   z.strictObject({ type: z.literal('reject'), id: key }),
   z.strictObject({ type: z.literal('documents'), payload: z.array(attachment).min(1).max(10) }),
   z.strictObject({ type: z.literal('document'), payload: attachment }),
@@ -798,7 +828,7 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('closeMonth'), month: z.int().min(1).max(12) }),
   z.strictObject({ type: z.literal('reopenMonth'), month: z.int().min(1).max(12) }),
 ])
-const source = z.record(z.string(), z.unknown())
+
 const record = { id: key }
 const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
@@ -873,7 +903,11 @@ const snapshot = z.strictObject({
   year: z.int().min(1900).max(2200),
   revision: z.int().nonnegative(),
   entries: z.array(
-    booking.extend({
+    posting.extend({
+      split: z.strictObject({ rate: taxRate, tax: amount }).optional(),
+      taxOf: key.optional(),
+      fileRow: source.optional(),
+      invoice: key.optional(),
       ...record,
       locked: z.boolean(),
       series: key.optional(),
@@ -890,6 +924,8 @@ const snapshot = z.strictObject({
   invoices: z.array(
     invoice.extend({
       ...record,
+      // Nur bei automatisch gebuchten Forderungen, auch im Folgejahr.
+      journal: revenueAccounts.optional(),
       priorPaid: z.int().nonnegative().optional(),
       instalments: z.array(key).optional(),
       paidBy: key.optional(),
@@ -946,11 +982,14 @@ const snapshot = z.strictObject({
       revision: z.int(),
     })
   ),
+  yearFiles: yearFiles.optional(),
   original: z.strictObject({ firm: source, closing: source }).optional(),
 })
 export type State = z.infer<typeof snapshot>
 export const schema = snapshot
+  .refine((s) => intactFiles(s), 'Jahresakten und Prüfkette prüfen')
   .refine(intact, 'Prüfkette oder Stornobezug im Journal ist ungültig')
+  .refine((s) => intactInvoices(s), 'Journalbuchungen der Ausgangsrechnungen prüfen')
   .refine(consistent, 'Rechnungen und Zahlungszuordnungen prüfen')
   .refine(salesIntact, 'Nummern, Angebotsstatus und Auftragsdokumente prüfen')
   .refine(businessIntact, 'Bestand, Fahrten, Steuerstatus oder Zuordnungen prüfen')

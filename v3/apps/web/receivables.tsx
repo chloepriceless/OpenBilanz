@@ -1,3 +1,4 @@
+import { gross } from '../../packages/accounting/split.ts'
 import { DocumentButton } from './preview.tsx'
 import { jobForInvoice } from '../../packages/invoices/jobs.ts'
 import { PricingSettings } from './pricing.tsx'
@@ -34,12 +35,12 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
   const due = remaining(s, i),
     late = !!due && i.due < today()
   const options = availablePayments(s)
-    .filter((e) => directionFits(e, i) && e.cents <= due)
-    .sort((a, b) => Number(b.cents === due) - Number(a.cents === due) || b.date.localeCompare(a.date))
+    .filter((e) => directionFits(e, i) && gross(e) <= due)
+    .sort((a, b) => Number(gross(b) === due) - Number(gross(a) === due) || b.date.localeCompare(a.date))
   const selected = options.find((e) => e.id === entry)
-  const partial = selected && selected.cents < due
+  const partial = selected && gross(selected) < due
   const status = i.cancelled ? 'Storniert' : !due ? 'Bezahlt' : due < i.cents ? 'Teilbezahlt' : 'Offen'
-  const gap = selected ? due - selected.cents : 0
+  const gap = selected ? due - gross(selected) : 0
   // Items without lines or issued letter (e.g. taken over from V2) need the rate for the VAT share.
   const needsRate =
     !i.lines &&
@@ -66,6 +67,20 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
         {i.direction === 'out' ? 'Forderung' : 'Verbindlichkeit'} · Fällig am {day(i.due)}
         {due < i.cents && ' · Gesamt ' + money(i.cents)}
       </p>
+      {i.journal && (
+        <small>
+          {i.cancelled
+            ? 'Gegenbuchungen zur Stornorechnung erfasst.'
+            : due
+              ? 'Forderung auf 1200 gebucht. Zahlung vom Bankkonto an 1200 ohne erneute Umsatzsteuer buchen.'
+              : 'Forderung auf 1200 ausgeglichen.'}
+        </small>
+      )}
+      {!i.journal && (i.legacy || s.letters.some((l) => l.invoice === i.id)) && (
+        <small>
+          Journal vor dem Zahlungsausgleich prüfen. Bereits gebuchte Forderungen über 1200 ausgleichen.
+        </small>
+      )}
       {i.receipt && <DocumentButton s={s} id={i.receipt} />}
       {i.slot && <small>Serientermin {day(i.slot.date)}</small>}
       {i.lines && <LineSummary lines={i.lines} />}
@@ -82,7 +97,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
         const e = s.entries.find((x) => x.id === key)!
         return (
           <small key={key}>
-            Zahlung · {day(e.date)} · {e.text} · {money(e.cents)}
+            Zahlung · {day(e.date)} · {e.text} · {money(gross(e))}
           </small>
         )
       })}
@@ -111,7 +126,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
                   <option value="">Journalbuchung auswählen</option>
                   {options.map((e) => (
                     <option key={e.id} value={e.id}>
-                      {money(e.cents)} · {day(e.date)} · {e.text}
+                      {money(gross(e))} · {day(e.date)} · {e.text}
                     </option>
                   ))}
                 </select>
@@ -124,7 +139,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
                   {partial ? 'Teilzahlung übernehmen' : 'Vollständig ausgleichen'}
                 </Button>
               </div>
-              {selected && <p>Danach offen · {money(due - selected.cents)}</p>}
+              {selected && <p>Danach offen · {money(due - gross(selected))}</p>}
               {partial && gap * 10 <= i.cents && (
                 <div className="tools">
                   <small>

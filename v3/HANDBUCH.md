@@ -8,7 +8,7 @@
 | Verkaufen | [Angebot und Rechnung](#vom-angebot-zur-rechnung) · [Warenkorb](#warenkorb-importieren) · [Zahlungen](#zahlungen-und-mahnwesen) |
 | Kalkulieren | [Material](#materialpreise) · [Arbeitszeit und Anfahrt](#arbeitszeit-und-anfahrt) |
 | Betrieb | [Aufträge](#aufträge) · [Einkauf und Lager](#einkauf-und-lager) · [Planung und EÜR](#planung-und-eür) |
-| Buchhaltung | [Bank und Belege](#bank-und-belege) · [Monatsabschluss](#monatsabschluss) · [Kanzlei und Jahreswechsel](#kanzlei-und-jahreswechsel) · [GoBD-Prüfungsexport](#gobd-prüfungsexport) |
+| Buchhaltung | [Jahresakten](#jahresakten) · [Bank und Belege](#bank-und-belege) · [Monatsabschluss](#monatsabschluss) · [Kanzlei und Jahreswechsel](#kanzlei-und-jahreswechsel) · [GoBD-Prüfungsexport](#gobd-prüfungsexport) |
 | Hilfe | [Finanzfragen](#finanzfragen) · [Sicherung](BETRIEB.md#sicherung-und-migration) · [Fehlerbericht](#fehlerbericht) · [Funktionsgrenzen](#funktionsgrenzen) |
 
 ## Eigene Firma
@@ -51,10 +51,25 @@ Für wiederkehrende Leistungen lassen sich Vorlagen mit Platzhaltern wie `Montag
 
 - **Rechnungen → Angebote → Status und Wiedervorlage** dokumentiert Versand, Annahme oder Ablehnung mit Datum und interner Notiz. Fällige Wiedervorlagen erscheinen in der Übersicht und unter Aufgaben. Der Eintrag führt zur gefilterten Angebotsliste. Vor der Weiterverarbeitung abgelehnte Angebote wieder öffnen. Die Annahme wird manuell erfasst, es gibt kein öffentliches Kundenportal.
 
-- **Rechnungen → Briefpapier** speichert Firmendaten, Logo und Akzentfarbe. Bei einer freigegebenen, unbezahlten Forderung öffnet **Rechnungs-PDF erstellen** die Eingabe für Nummer, Anschrift und Leistungsdatum. Bei einem Pauschalbetrag ist der Steuersatz erforderlich. Prüfe die Vorschau vor **Ausstellen und PDF laden**. Die Ausstellung fixiert die Rechnungsdaten. Bei erneutem Download wird das PDF aus diesen Angaben neu erzeugt. Bewahre die ausgegebene Datei separat auf. Der Vorgang verschickt keine E-Mail und löst keine Buchung aus. Der UBL-Export bleibt ein separat zu prüfender Entwurf.
+- **Rechnungen → Briefpapier** speichert Firmendaten, Logo und Akzentfarbe. Bei einer freigegebenen, unbezahlten Forderung öffnet **Rechnungs-PDF erstellen** die Eingabe für Nummer, Anschrift und Leistungsdatum. Bei einem Pauschalbetrag ist der Steuersatz erforderlich. Prüfe die Vorschau vor **Ausstellen und PDF laden**. Die Ausstellung fixiert die Rechnungsdaten. Bei erneutem Download wird das PDF aus diesen Angaben neu erzeugt. Bewahre die ausgegebene Datei separat auf. Die Vorschau zeigt auch die geplante Journalbuchung. Die Ausstellung verschickt keine E-Mail. Der UBL-Export bleibt ein separat zu prüfender Entwurf.
 
 - **E-Mail vorbereiten** erzeugt zu einem Angebot, einer Auftragsbestätigung, einem Lieferschein oder einer ausgestellten Rechnung eine EML-Datei mit PDF-Anhang. Die Übernahme als editierbarer Entwurf hängt vom Mailprogramm ab. Der Download verschickt keine Nachricht und ändert den Angebotsstatus nicht.
 - **Rechnungs-PDF erstellen → Überweisungs-QR-Code** hinterlegt optional die Überweisungsdaten mit einer deutschen IBAN im [EPC-Format](https://www.europeanpaymentscouncil.eu/document-library/guidance-documents/quick-response-code-guidelines-enable-data-capture-initiation?documents_id=607). Die Software prüft Format und Prüfsumme, nicht die Kontoinhaberschaft. Vor Freigabe Name, IBAN, Betrag und Verwendungszweck abgleichen. Der Code enthält den ursprünglichen Gesamtbetrag und bleibt nach Teilzahlungen unverändert. Bei einem offenen Restbetrag deshalb die Zahlungsdaten separat prüfen. Es gibt keine automatische Abbuchung.
+
+### Ausgangsrechnung ins Journal übernehmen
+
+Bei Kapitalgesellschaften mit Sollversteuerung bucht **Ausstellen und PDF laden** die Forderung auf 1200. Entwurf, Freigabe des offenen Postens, Vorschau und spätere Downloads verändern das Journal nicht.
+
+1. Prüfe in der PDF-Vorschau Datum, Soll, Haben und Betrag jeder Zeile. Eine Rechnung über 119 € mit 19 % ergibt 100 € von 1200 an 4400 und 19 € von 1200 an 3806. Für 7 % gelten 4300 und 3801. Die Steuer wird je Satz einmal gerundet.
+2. Buche den Zahlungseingang von **1800 an 1200** und ordne ihn der Rechnung zu. Bei eindeutiger Rechnungsnummer im Verwendungszweck und passendem Betrag schlägt die Bankmaske 1200 vor. Auch Teilzahlungen verringern die Forderung. Eine erneute Erlösbuchung würde den Umsatz verdoppeln.
+3. Bei Skonto bis 10 % der Rechnung mindert der Ausgleich die Forderung um den Restbetrag. Bei 19 % oder 7 % werden Erlösschmälerung und Steuer getrennt korrigiert. Beim Lösen der Zahlung entstehen Gegenbuchungen für diese Korrektur. Die Bankbuchung bleibt bestehen. Bei mehreren Erlöskonten für 0 % muss die Aufteilung gesondert geprüft werden.
+4. Über **Rechnung stornieren** erzeugst du für eine unbezahlte Rechnung die Gegenbuchungen zum Stornodatum. Löse zuvor etwaige Zahlungszuordnungen und prüfe eine Erstattung separat. Die Originalbuchungen bleiben stehen. Einzelne Rechnungszeilen lassen sich im Journal nicht stornieren.
+
+**Datum und Steuerart.** Bei Leistung und Rechnung im selben Monat gilt das Rechnungsdatum. Bei späterer Ausstellung im selben Jahr gilt grundsätzlich das Leistungsdatum gemäß [§ 13 UStG](https://www.gesetze-im-internet.de/ustg_1980/__13.html). Für innergemeinschaftliche Lieferungen zählt das Rechnungsdatum, spätestens das Ende des Folgemonats der Lieferung. Gesperrte Buchungsmonate verhindern die automatische Buchung. Prüfe bei rückwirkender Erfassung bereits abgegebene Voranmeldungen.
+
+**Sonderfälle.** Bei Steuerbefreiung, Reverse Charge und nicht im Inland steuerbaren Leistungen wählst du das Erlöskonto in der Maske. Der Nullsteuersatz nach § 12 Abs. 3 läuft über 4290 und Kennzahl 87. Für Kleinunternehmer verwendet die automatische Buchung ab 2026 Konto 4184. Die bisherige Zuordnung von 4185 bleibt für Altbestände erhalten. Grundlage sind der [DATEV-Kontenrahmen SKR04](https://www.datev.de/web/de/shop/produkt-details/kontenrahmen-datev-skr-04-11175) und die [Vordrucke zur Voranmeldung 2026](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/2025-12-29-vordruckmuster-USt-voranmeldung-2026.pdf?__blob=publicationFile&v=7).
+
+**Ohne Journalbuchung ausstellen** ist für bereits manuell gebuchte Rechnungen und Fälle wie Vorausrechnungen, jahresübergreifende Leistungen oder abweichende Steuersätze vorgesehen. Im Einzelprofil mit EÜR und bei Istversteuerung außerhalb der Kleinunternehmerregelung erfolgt die Ausstellung automatisch ohne Journalbuchung. Prüfe die Buchung separat. Bei diesen Rechnungen erzeugt auch das Storno keine Journalzeilen.
 
 ## Entwurf fortsetzen
 
@@ -202,13 +217,38 @@ Im Beispiel ergeben Material für 87,30 €, Arbeitszeit für 150 € und Anfahr
 ## Zahlungen und Mahnwesen
 
 - **Rechnungen** zeigt Forderungen, Verbindlichkeiten und Fälligkeiten. Filter helfen bei der Suche nach Nummern, Geschäftspartnern und Zahlungsstatus. Bei der Erfassung stehen der Gesamtbetrag oder bis zu 100 Positionen zur Wahl. Mengen und Prozentangaben sind ganzzahlig. Nettopreise werden in Cent gespeichert. Die Summe wird je Steuersatz gerundet. Vergebene Ausgangsnummern und doppelte Eingangsnummern beim selben Geschäftspartner werden abgewiesen.
-- **Zahlung zuordnen** verbraucht eine freie Journalbuchung auf dem Bankkonto 1800 vollständig. Kleinere Beträge verringern den offenen Posten. Die letzte Zuordnung kann wieder gelöst werden. Vorschau, Erinnerungen und Liquiditätsplanung verwenden den Restbetrag. Der UBL-Entwurf steht bei unbezahlten Ausgangsrechnungen zur Verfügung. Er enthält die volle Rechnungssumme. Das XML wurde mit Beispieldaten getestet, eine externe Formatprüfung steht aus.
+- **Zahlung zuordnen** verbraucht eine freie Journalbuchung auf einem der Bankkonten 1800, 1810, 1820, 1830, 1840 oder 1850 vollständig. Kleinere Beträge verringern den offenen Posten. Die letzte Zuordnung kann wieder gelöst werden. Vorschau, Erinnerungen und Liquiditätsplanung verwenden den Restbetrag. Der UBL-Entwurf steht bei unbezahlten Ausgangsrechnungen zur Verfügung. Er enthält die volle Rechnungssumme. Das XML wurde mit Beispieldaten getestet, eine externe Formatprüfung steht aus.
 
 - **Rechnungsserien** übernehmen eine freigegebene Forderung als Vorlage für monatliche, vierteljährliche oder jährliche Entwürfe. Du wählst die Termine und gibst die Entwürfe einzeln frei. Serien lassen sich pausieren.
 - **Mahnwesen** zeigt Restbeträge, Zahlungserinnerung, zwei Mahnstufen und Wiedervorlage. Den Versand nach dem tatsächlichen Versenden manuell vermerken. Mahnungen werden nicht automatisch versendet.
 - **Kontakte** zeigt offene und überfällige Beträge mit direktem Sprung zum Posten. **Automationen** verbindet Textbedingungen mit UND oder ODER. Ausschlüsse gelten in beiden Fällen.
 
 ## Bank und Belege
+
+### Bruttozahlung aufteilen
+
+1. Öffne unter **Bank** einen Umsatz mit **Buchung vorschlagen** oder wähle **Neu → Buchung**. Gib den vollen Zahlbetrag ein. Die einfache Eingabe und der automatische Kontoauszugsabgleich verwenden Bank 1800. In der Soll/Haben-Ansicht und in den Jahresakten kannst du weitere Bankkonten wählen. Die Übersicht summiert Bank 1800, 1810, 1820, 1830, 1840 und 1850. Transfers zwischen diesen Konten ändern den Gesamtbestand nicht.
+2. Prüfe, ob die Rechnung bereits im Journal steht. Eine Zahlung auf eine bestehende Forderung oder Verbindlichkeit gleicht den offenen Betrag aus. Auf 1200 und 3300 wird keine zweite Steuer gebucht.
+3. Bei direkten Erlösen wähle **4400 · 19 %** oder **4300 · 7 %**. Bei Konto 4000 fragt die Maske nach der Behandlung. OpenBilanz ordnet das Konto wie bisher in der Voranmeldung den Umsätzen mit 19 % zu. Bei Ausgaben wähle die abziehbare Vorsteuer ausdrücklich und prüfe sie am Beleg. Für Kleinunternehmer entfällt die Aufteilung. Eine Zahlung mit mehreren Steuersätzen lässt sich hier nicht automatisch aufteilen.
+4. Vergleiche Netto und Steuer mit dem Beleg. Bei einem Bankentwurf aus einer Regel oder einem Lernvorschlag ist die Auswahl im **Posteingang** möglich. Dort gibst du die Buchung frei.
+
+Beispiel mit 119 € Eingang auf 4400 und 19 % Umsatzsteuer. Im Journal stehen 100 € von 1800 an 4400 und 19 € von 1800 an 3806. Bankabgleich, Belegsuche und Zahlungsausgleich verwenden zusammen 119 €. Zum Stornieren öffne die Nettozeile. Beide Zeilen werden gemeinsam gegengebucht. Frühere Bruttobuchungen bleiben unverändert.
+
+Unter **SKR04-Konten und Buchungshilfe** kannst du nach Kontonummer, Name oder Erklärtext suchen und das Konto direkt übernehmen. Die fest zugeordneten Steuersätze und Steuerkonten orientieren sich am [DATEV-SKR04 2026](https://www.datev.de/dnlexom/v2/content/files/st63581360395_de.pdf). Prüfe die Voraussetzungen für den [Vorsteuerabzug](https://www.gesetze-im-internet.de/ustg_1980/__15.html) im Einzelfall.
+
+### Beim Wechsel aus V2
+
+**Den gesamten Bestand weiterführen.** Wähle **V2-Datei öffnen → Datei öffnen → Als V3-Jahresakten übernehmen**. Du kannst im ursprünglichen Browserprofil auch **V2-Daten aus diesem Browser lesen** wählen. V3 legt eine eigene lokale Kopie an. In einem Tresor wählst du beim Einlesen der Sicherung den Eintrag **Jahresakten**. Alle Mandanten im selben Bestand haben denselben Zugriffskreis. Übernimm sie nur gemeinsam, wenn dieser Zugriff gewünscht ist.
+
+Öffne **Alle Jahresakten** und vergleiche Mandanten, Zeiträume, Kontensalden, Rechnungsnummern und Anlagen mit der Quelle. Prüfe bei festgeschriebenen Buchungen auch die Prüfkette. Sichere den neuen Arbeitsbereich als OB3 und bewahre die ursprüngliche Datei auf. Die Kopien werden unabhängig voneinander fortgeführt.
+
+**Ein Kalenderjahr ins V3-Journal übernehmen.** Wähle unter **Arbeitsbereich → Sicherung einlesen** den einzelnen Abschluss. Damit stehen auch Aufträge, Bankabgleich und Freigabe zur Verfügung. Benötigst du die früheren Abschlussmasken, öffne **Jahresakten** im neu angelegten Arbeitsbereich.
+
+**Ausgangsrechnungen im Journal prüfen.** Bei der Übernahme aus V2 und beim Öffnen früherer V3-Bestände erfolgen keine nachträglichen Rechnungsbuchungen. V2 hat beim Festschreiben bereits Forderung, Erlös und gegebenenfalls Umsatzsteuer gebucht. Prüfe das ursprüngliche Journal und gleiche die übernommene Forderung über 1200 aus. Das V2-Original bleibt maßgeblich. Eine frühere V3-Rechnung kann auch ohne Journalbuchung vorliegen.
+
+Bei einer neuen Übernahme bleiben Kontierungsregeln in ihrer bisherigen Reihenfolge auf Bankumsätze beschränkt. Kann eine Regel nicht übernommen werden, nennt die Vorschau ihre Nummer. Die übrigen Regeln starten dann pausiert. Prüfe sie unter **Automationen**. Eindeutige V2-Buchungspaare aus CAMT, MT940 und IBKR für diese Bankkonten werden für den Bruttoabgleich verknüpft. Die Beträge und das Original bleiben erhalten. Bereits vorhandene V3-Arbeitsbereiche werden dadurch nicht nachträglich geändert.
+
+### Import und Abgleich
 
 - Journal mit Filtern, Sortierung, konfigurierbaren Spalten und CSV-Export. Einfache Eingabe für Bankbewegungen und Eingabe per Soll/Haben.
 - Bankimport in EUR als CSV, CAMT.053, MT940 oder IBKR Flex. Gleiche Referenzen oder identische Zeilen ohne Referenz werden beim Import zusammengefasst. Echte Mehrfachumsätze benötigen unterschiedliche Referenzen. Eine Kontierungsregel schlägt ein Konto vor.
@@ -230,8 +270,10 @@ Im Beispiel ergeben Material für 87,30 €, Arbeitszeit für 150 € und Anfahr
 
 ## Planung und EÜR
 
+Unter **Verzeichnis → Währungsrechner** kannst du eine Forderung oder Verbindlichkeit zum Stichtag prüfen. Gib den Fremdwährungsbetrag, den Kurs in Euro je Einheit, den Buchwert in Euro und die Restlaufzeit ein. Die Vorschau zeigt Stichtagswert, Wertänderung und GuV-Wirkung. Sie erzeugt keine Buchung. Die vereinfachte Berechnung nach [§ 256a HGB](https://www.gesetze-im-internet.de/hgb/__256a.html) berücksichtigt keine früheren Wertänderungen.
+
 - **Überblick** zeigt den Bankbestand, die rechnerische Liquidität nach Ausgleich aller offenen Posten, GuV und Umsatzrendite. Der Auftragsbestand umfasst angenommene Angebote ohne Folgeauftrag und aktive Aufträge. Pro Auftrag zählt der höhere Betrag aus Budget und erfassten abrechenbaren Leistungen abzüglich freigegebener Rechnungen, mindestens null. Fehlende Kosten werden markiert. MCP liefert die Kennzahlen über `get_dashboard` unter `indicators` in Cent bzw. Prozent.
-- **EÜR** ist eine Arbeitsübersicht für [§ 4 Abs. 3 EStG](https://www.gesetze-im-internet.de/estg/__4.html). Sie nutzt Buchungen gegen Bank 1800 und Kasse 1600 sowie gebuchte AfA. Transfers, Eröffnung und Stornos bleiben außen vor. Gegenkonten ohne eindeutige Zuordnung stehen auf „Prüfen“. Die Auswahl Einnahme, Ausgabe oder Neutral betrifft nur diese Auswertung. Der CSV-Export enthält den ganzen gewählten Zeitraum mit vorzeichenbehafteten Beträgen. Sonderfälle wie Jahreswechsel, private Anteile und Umsatzsteuer sind zu prüfen. Keine amtliche Anlage EÜR oder ELSTER-Übermittlung.
+- **EÜR** ist eine Arbeitsübersicht für [§ 4 Abs. 3 EStG](https://www.gesetze-im-internet.de/estg/__4.html). Sie nutzt Buchungen gegen die sechs Bankkonten und Kasse 1600 sowie gebuchte AfA. Transfers, Eröffnung und Stornos bleiben außen vor. Gegenkonten ohne eindeutige Zuordnung stehen auf „Prüfen“. Die Auswahl Einnahme, Ausgabe oder Neutral betrifft nur diese Auswertung. Der CSV-Export enthält den ganzen gewählten Zeitraum mit vorzeichenbehafteten Beträgen. Sonderfälle wie Jahreswechsel, private Anteile und Umsatzsteuer sind zu prüfen. Keine amtliche Anlage EÜR oder ELSTER-Übermittlung.
 - **Kleinunternehmer** unter EÜR ist eine ausdrückliche Einstellung des Inhabers. Die Umsatzwerte werden manuell erfasst, die Hinweise orientieren sich am Regelfall nach [§ 19 UStG](https://www.gesetze-im-internet.de/ustg_1980/__19.html). Gründungsjahr, maßgeblichen Gesamtumsatz und Anwendbarkeit gesondert klären. Der Status ist unabhängig vom Firmenprofil. Neue Ausgangspositionen werden ohne Umsatzsteuer erstellt. Der PDF-Beleg hält den Status und den Befreiungshinweis fest, siehe [§ 34a UStDV](https://www.gesetze-im-internet.de/ustdv_1980/__34a.html). Vorhandene Positionen und Serien mit abweichenden Sätzen vor Verwendung prüfen. Der allgemeine UBL-Entwurf ist für diese Rechnungen gesperrt.
 
 - **Fahrtenbuch** erfasst Person, Fahrzeug, Kilometerstände, Strecke, Zweck, Auftrag und Beleg. Für geschäftliche Fahrten werden der selbst gewählte Kilometersatz und Auslagen addiert. Die Liste zeigt Kilometerlücken, verhindert Überschneidungen und bewahrt Stornogründe auf. CSV pro Fahrzeug oder für das Jahr. Interne Aufzeichnung ohne automatische steuerliche Anerkennung oder Übernahme in die EÜR.
@@ -317,6 +359,26 @@ Unter **Arbeitsbereich** kannst du den [lokalen Tresor](https://openbilanz.de/ap
 
 Öffne **Arbeitsbereich → Fehlerbericht erstellen**. Wähle Bereich, Aktion und Fehlerbild. Wenn möglich, wiederhole den Vorgang in der Beispielfirma mit fiktiven Daten. Die Vorschau zeigt die vollständige Textdatei. Prüfe sie, lade sie herunter und teile sie bei Bedarf selbst. Veröffentliche keine echten Belege, Zugangsschlüssel, Bildschirmfotos oder Sicherungen in einem GitHub-Issue.
 
+## Jahresakten
+
+Im Profil für Kapitalgesellschaften öffnest du als Inhaberin oder Inhaber **Jahresakten**. **Alle Jahresakten** zeigt die Übersicht. Oben in der Seitenleiste wählst du Mandant und Abschluss. Über das Plus kannst du weitere Mandanten, Eröffnungsbilanzen und Jahresabschlüsse anlegen. Ein abweichendes Wirtschaftsjahr führst du in einer eigenen Akte.
+
+| Aufgabe | Wo du sie findest |
+| --- | --- |
+| Buchen und korrigieren | **Buchhaltung** mit Journal, Umbuchungen, Salden, Konten und Vorlagen. Offene Zeilen lassen sich bearbeiten. Festgeschriebene Zeilen lassen sich über Stornos korrigieren. |
+| Daten übernehmen | **Buchhaltung → Import** mit DATEV-Vorschau, Prüfung auf Duplikate, CAMT, MT940, IBKR und Eingangsrechnungen. Prüfe Zielbankkonto, Gegenkonto, Richtung und Steueraufteilung. |
+| Rechnungen schreiben | **Kunden** für Adressen und Nummernkreis. **Ausgangsrechnungen** für Entwürfe, Festschreibung, Stornorechnungen, UBL, CII und ZUGFeRD. |
+| Abschließen | **Bilanz und GuV** für Direkteingabe und Vorjahresvergleich, **Anlagenverzeichnis** für AfA, Abgang und Teilwert. Übernimm aktuelle Salden vor dem Export. |
+| Auswerten | **BWA**, **Steuern**, **Umsatzsteuer**, **Kapitalertragsteuer** sowie **Fristen und Pflichten**. Manuelle Ergänzungen in der UStVA dienen der Berechnung in dieser Ansicht. |
+| Ausgeben | **E-Bilanz**, **Offenlegung** und **Druckansicht** mit ausfüllbarem Abschluss-PDF und Steuerberaterpaket. Unter **Buchhaltung → Export** findest du Journal und GDPdU. |
+| Dokumentieren und nachschlagen | **Verfahrensdokumentation**, **Gesellschafterbeschlüsse**, **Buchungshilfe**, **Glossar** und **Währungsrechner**. |
+
+**So hängen die Daten zusammen.** In einem regulären Firmenjahr verwendet der verbundene Abschluss dasselbe Journal wie die V3-Buchhaltung. Jede bestätigte Buchung in den Jahresakten wirkt direkt im Journal. Erfasse sie nur einmal. Geschlossene Monate und Verknüpfungen bleiben geschützt. Korrigiere einen verknüpften Vorgang dort, wo du ihn erfasst hast. Dasselbe gilt für Rechnungsentwürfe und Stornos. Weitere Abschlüsse führen jeweils eigene Buchungen.
+
+Bei einer vollständigen Übernahme bleibt der Bestand mit allen Firmen und Jahren zusammen. In diesem Arbeitsbereich stehen **Jahresakten** und **Protokoll** zur Verfügung. Lege Folgejahre direkt in den Jahresakten an. Für den Wechsel zum separaten V3-Kalenderjahr exportiere eine OBZ und importiere den gewünschten Abschluss als neue Kopie. Wähle vor dem Weiterbuchen, welche Kopie du künftig führst.
+
+**Sicherung.** Eine OBZ enthält die Jahresakten einschließlich der dort gespeicherten Belegverweise. Originalbelege musst du aufbewahren. Für den gesamten Arbeitsbereich einschließlich der im V3-Belegarchiv abgelegten Dateien nutze die verschlüsselte OB3-Sicherung. [Sicherung und Migration](BETRIEB.md#sicherung-und-migration)
+
 ## Jahresabschluss und E-Bilanz
 
 Für GmbH und UG öffnest du **Abschluss → E-Bilanz**. Bei einer übernommenen Sicherung wählst du zwischen dem Originalabschluss und dem aktuellen V3-Journal. Das V3-Journal verwendet das Kalenderjahr und das Gesamtkostenverfahren. Prüfe Größenklasse, Firma, Rechtsform, Adresse und Anhang. Deine Exportangaben gelten nur für diese Ansicht.
@@ -331,7 +393,7 @@ Für GmbH und UG öffnest du **Abschluss → E-Bilanz**. Bei einer übernommenen
 
 ## Funktionsgrenzen
 
-V3 deckt noch nicht alle bisherigen Funktionen ab. Grenzen bestehen beim Weiterbuchen abweichender Geschäftsjahre, bei steuerlichen Sonderfällen, DATEV-Import, integrierter Arelle-Prüfung und Anlagenabgängen. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
+Die lokale Arelle-Prüfung in den Jahresakten benötigt das [optionale Paket](BETRIEB.md#lokale-taxonomieprüfung). Die VIES-Abfrage für Kunden setzt eine Verbindung mit dem privaten Server und eine Bestätigung pro Abfrage voraus. Die eingebettete XML der Hybrid-PDF lässt sich wieder einlesen. Die vollständige PDF/A-3-Konformität ist extern ungeprüft. Im Verzeichnis gibt es noch keine Depot-Losrechnung oder automatische Bewertung. Die gespeicherten Zustände werden als Ganzes mit Versionsvergleich geschrieben. Das ist für kleine Testdatenbestände ausgelegt.
 
 Bankabruf und Versand erfordern einen [eigens konfigurierten Server](BETRIEB.md#bank-und-e-mail). Der Qonto-Abruf erfolgt auf Anforderung. Der [Rechnungseingang](RECHNUNGSEINGANG.md) unterstützt auch manuelle Importe direkt im Browser sowie einen lokalen Abrufdienst für gehostete Tresore.
 

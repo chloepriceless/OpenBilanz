@@ -10,6 +10,7 @@ type BankResult = {
   fehler?: string
   uebersprungen?: number
 }
+type FxValues = { fwBetrag: number; kursStichtag: number; buchwertEur: number }
 type Account = { nr: string; name: string; seite: string; kat?: string; pos?: string }
 type Position = {
   id: string
@@ -27,7 +28,40 @@ type Options = {
   balances: { nr: string; name: string; tag: string; amount: number }[]
 }
 declare const legacy: {
+  invoices: {
+    pruefeVergabe(old: unknown, next: unknown, all: unknown[], current?: boolean): void
+    buchungenAusRechnung(
+      invoice: {
+        nummer: string
+        datum: string
+        art: string
+        positionen: { menge: number; einzelpreis: number; ustSatz: number }[]
+      },
+      stamp: string
+    ): { id: string; datum: string; text: string; soll: string; haben: string; betrag: number }[]
+    konten(
+      kind: 'NORMAL' | 'INNERGEM_LIEFERUNG' | 'REVERSE_CHARGE_13b' | 'INNERGEM_LEISTUNG',
+      rate: number
+    ): { erlos: string; ust: string | null }
+  }
+  fx: {
+    eingabe(amount: string, rate: string, book: string): FxValues | null
+    stichtagsbewertung(
+      input: FxValues & { art: 'vermoegen' | 'schulden'; restlaufzeitMonate: number }
+    ): {
+      stichtagswertEur: number
+      delta: number
+      guvWirkung: number
+      begruendung: string
+    }
+  }
+  glossary: {
+    erklaerung(nr: string): string | null
+    nummern(): string[]
+    suche(accounts: Account[], query: string, limit?: number): { treffer: Account[]; gesamt: number }
+  }
   datev: {
+    automatik(nr: string): { art: 'USt' | 'VSt' | 'kombi'; satz: number | null } | null
     erzeuge(a: unknown, u: unknown): string
     parse(text: string): {
       buchungen?: { datum: string; betrag: number; soll: string; haben: string; text: string }[]
@@ -68,8 +102,10 @@ declare const legacy: {
   }
   accounts: {
     KAT_GUV: Record<string, Record<string, string>>
+    kontoFinderMit(own: unknown[]): (n: string) => Account | undefined
     kontoFinden(n: string): Account | undefined
     KONTEN: Account[]
+    alleKonten(): Account[]
   }
   transfer: {
     ausweis(
@@ -77,7 +113,7 @@ declare const legacy: {
       saldo: number,
       ustSaldo?: number
     ): { seite: string; pos: string; umgegliedert: boolean } | null
-    ustNetto(s: Record<string, { soll?: number; haben?: number }>): number
+    ustNetto(s: Record<string, { soll?: number; haben?: number }>, own?: unknown[]): number
     ustVerrechnung(konto: Account | undefined): boolean
     salden2werte(
       s: unknown,
@@ -102,6 +138,7 @@ declare const legacy: {
       hinweise: string[]
     }
   }
+  fileJournal: { kurzinfo(a: unknown): Record<string, unknown> }
   dates: {
     naechsteFristen(
       u: unknown,
@@ -127,17 +164,33 @@ declare const legacy: {
       hinweise: string[]
     }
     KONTEN_JE_KZ: Record<string, string[]>
-    traegtBei(kz: string, debit: string, credit: string, o?: { kleinunternehmer?: boolean }): boolean
+    traegtBei(
+      kz: string,
+      debit: string,
+      credit: string,
+      o?: { kleinunternehmer?: boolean; eigeneKonten?: unknown[] }
+    ): boolean
     ERLOES_19: string[]
     ERLOES_7: string[]
   }
   audit: {
+    firma(old: unknown, next: unknown, mandant: string): void
+    fortschreiben(rows: unknown[]): string
+    pruefeStand(old: unknown, next: unknown, mandant: string): void
     pruefeImport(book: unknown): number
     sha256(s: string): string
     pruefe(b: unknown[]): { ok: boolean; bruchId: string | null; ohneHash: number }
   }
   mt940: { parse(s: string): BankResult }
-  files: { parseCamt(s: string): BankResult; parseIbkrFlex(s: string): BankResult }
+  files: {
+    bankSteuerFehler(account: string, incoming: boolean, rate: number): string
+    bankBuchungen(
+      row: { eingang: boolean; betrag: number; zweck: string },
+      options: { bankKonto?: string; konto: string; satz: number }
+    ): { soll: string; haben: string; betrag: number; text: string }[]
+    parseCamt(s: string): BankResult
+    parseIbkrFlex(s: string): BankResult
+  }
   backup: {
     ITERATIONEN: number
     packen(s: unknown, password: string): Promise<Uint8Array>

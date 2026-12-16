@@ -1,3 +1,4 @@
+import { bankAccount } from '../../packages/accounting/split.ts'
 import { planning } from '../../packages/reporting/plan.ts'
 import { today, sum } from '../../packages/core/schema.ts'
 import { open } from '../../packages/invoices/index.ts'
@@ -46,7 +47,13 @@ export function Dashboard({
   const outstanding = (direction: 'in' | 'out') =>
     sum(unpaid.filter((r) => r.direction === direction).map((r) => r.outstanding))
   const cards = [
-    { label: 'Bankguthaben', hint: 'Bank · 1800', amount: k.cash, icon: Landmark, page: 'Bank' },
+    {
+      label: 'Bankguthaben',
+      hint: 'Bankkonten · 1800 bis 1850',
+      amount: k.cash,
+      icon: Landmark,
+      page: 'Bank',
+    },
     {
       label: 'Umsatzerlöse',
       hint: 'Geschäftsjahr ' + s.year,
@@ -164,8 +171,8 @@ export function Dashboard({
               </div>
               {recent.map((e) => (
                 <button key={e.id} className="listline" onClick={() => details(e)}>
-                  <span className={'ico ' + (e.debit === '1800' ? 'green' : 'blue')}>
-                    {e.debit === '1800' ? <ArrowDownLeft /> : <ArrowUpRight />}
+                  <span className={'ico ' + (bankAccount(e.debit) ? 'green' : 'blue')}>
+                    {bankAccount(e.debit) ? <ArrowDownLeft /> : <ArrowUpRight />}
                   </span>
                   <span>
                     <b>{e.text}</b>

@@ -204,7 +204,7 @@
    *
    * Rückgabe: Array von Buchungs-Objekten (id, datum, soll, haben, betrag,
    * text), die der Aufrufer direkt in a.buchungen pushen kann. */
-  function buchungenAusRechnung(r, idStamp) {
+  function buchungenAusRechnung(r, idStamp, aktuell) {
     var stamp = String(idStamp || Date.now());
     var out = [];
     var bes = r.besonderheit || 'NORMAL';
@@ -232,6 +232,8 @@
     Object.keys(perSatz).forEach(function (k) {
       var g = perSatz[k];
       var kk = konten(bes, g.satz);
+      if (aktuell && bes === 'KLEINUNTERNEHMER_19' && r.art !== 'STORNO' && r.datum >= '2026-01-01') kk.erlos = '4184';
+      if (aktuell && bes === 'KLEINUNTERNEHMER_19' && r.art === 'STORNO' && aktuell === '4184') kk.erlos = '4184';
       var ust = g.ust;
       var textBase = (storno ? 'Stornorechnung ' + (r.nummer || '') + ' zu ' + (r.stornoVon || '')
                              : 'Ausgangsrechnung ' + (r.nummer || '')) +
@@ -332,7 +334,12 @@
     if (!neu || neu.status !== 'STORNIERT' || neu.stornoDurch !== s.nummer)
       throw Error('Originalrechnung muss als storniert markiert sein.');
   }
-  function pruefeVergabe(alt, a, abschluesse) {
+  function stornoKonto(alt,r) {
+    var orig = (alt.ausgangsrechnungen||[]).find(function(o){return o.fest && o.nummer===r.stornoVon;});
+    var row = orig && (alt.buchungen||[]).find(function(b){return b.id===orig.buchungId;});
+    return row && row.haben;
+  }
+  function pruefeVergabe(alt, a, abschluesse, aktuell) {
     var vorher = (alt.ausgangsrechnungen || []).filter(function(r){return r.fest;});
     var neu = (a.ausgangsrechnungen || []).filter(function(r){return r.fest;});
     var hinzu = neu.filter(function(r){return !vorher.some(function(v){return v.nummer===r.nummer;});});
@@ -345,7 +352,8 @@
     pruefeRechnung(r, alt);
     var stamp = /^B-AR-(.+)-0$/.exec(r.buchungId);
     if (!stamp) throw Error('Buchungsverweis fehlt.');
-    buchungenAusRechnung(r, stamp[1]).forEach(function(b){
+    if (aktuell && r.art === 'STORNO') aktuell = stornoKonto(alt,r);
+    buchungenAusRechnung(r, stamp[1], aktuell).forEach(function(b){
       var found = (a.buchungen||[]).find(function(n){return n.id===b.id;});
       if (!found || !found.fest || (alt.buchungen||[]).some(function(n){return n.id===b.id;}) ||
           Object.keys(b).some(function(k){return found[k] !== b[k];})) throw Error('Rechnungsbuchung stimmt nicht überein.');
@@ -353,8 +361,8 @@
   }
 
   return {
-    pruefeRechnung: pruefeRechnung, pruefeVergabe: pruefeVergabe,
-    KONTEN: KTO,
+    pruefeRechnung: pruefeRechnung, pruefeVergabe: pruefeVergabe, stornoKonto: stornoKonto,
+    KONTEN: KTO, konten: konten,
     defaults: defaults,
     eigeneAusUnternehmen: eigeneAusUnternehmen,
     istKleinunternehmer: istKleinunternehmer,

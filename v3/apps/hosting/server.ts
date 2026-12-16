@@ -549,6 +549,12 @@ export async function hosting({
       '.png': 'image/png',
       '.gz': 'application/gzip',
       '.webmanifest': 'application/manifest+json',
+      '.svg': 'image/svg+xml',
+      '.wasm': 'application/wasm',
+      '.zip': 'application/zip',
+      '.whl': 'application/octet-stream',
+      '.metadata': 'application/octet-stream',
+      '.json': 'application/json',
       '.ttf': 'font/ttf',
       '.txt': 'text/plain; charset=utf-8',
     }

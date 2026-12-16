@@ -695,7 +695,7 @@ export function Hub({
                           )
                             return
                           try {
-                            options(await preview(new Uint8Array(await file.arrayBuffer()), pass))
+                            options(await preview(new Uint8Array(await file.arrayBuffer()), pass, true))
                           } catch {
                             throw Error(
                               'Sicherung konnte nicht geöffnet werden. Prüfe Dateipasswort und Dateiformat.'
@@ -724,6 +724,9 @@ export function Hub({
                           bisherigen Daten bleiben erhalten und werden nicht synchronisiert.
                         </p>
                       )}
+                      {s.notes?.map((text, i) => (
+                        <p key={i}>{text}</p>
+                      ))}
                       {s.issues.length > 0 && (
                         <p>
                           Korrigiere fehlende Datumsangaben zuerst in der lokalen App und exportiere die

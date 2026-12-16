@@ -1,10 +1,12 @@
+import { gross } from '../accounting/split.ts'
 import { check, id, today, type State, type Booking } from '../core/schema.ts'
-import { lookup, valid } from '../accounting/index.ts'
+import { finder, valid } from '../accounting/index.ts'
 import { calendar } from './calendar.ts'
 import { monthOf, corrections } from '../accounting/seal.ts'
 
 type Series = State['series'][number]
 export function validateSeries(s: State, r: Omit<Series, 'id' | 'paused'>) {
+  const lookup = finder(s)
   check(r.date.startsWith(s.year + '-'), 'Startdatum im laufenden Geschäftsjahr wählen')
   check(
     lookup(r.debit) &&
@@ -33,7 +35,7 @@ export function occurrences(s: State, r: Series, asOf = today()) {
     const month = monthOf(date)
     const booking: Booking = { date, text: r.text, debit: r.debit, credit: r.credit, cents: r.cents }
     const same = (b: Booking) =>
-      date === b.date && r.cents === b.cents && r.debit === b.debit && r.credit === b.credit
+      date === b.date && r.cents === gross(b) && r.debit === b.debit && r.credit === b.credit
     const similar = s.entries.filter((e) => !ignored.has(e.id) && same(e))
     const proposed = s.drafts.filter((d) => d.value.type === 'booking' && same(d.value.payload))
     const posted = similar.some((e) => e.series === r.id || e.text === r.text)

@@ -8,7 +8,7 @@ process.umask(0o077)
 const [cmd, tenantInput, arg, option, profileInput] = process.argv.slice(2)
 const tenant = key.parse(tenantInput)
 if (cmd === 'inspect' || cmd === 'restore') {
-  const candidates = await preview(await readFile(arg), process.env.OB_PASSWORD)
+  const candidates = await preview(await readFile(arg), process.env.OB_PASSWORD, 'last')
   const states = candidates.map((c, index) => {
     if (c.blocked) {
       console.warn('Index', index, c.title)
@@ -29,7 +29,7 @@ if (cmd === 'inspect' || cmd === 'restore') {
             index,
             company: s.company,
             year: s.year,
-            rows: s.entries.length,
+            rows: candidates[index].archive ? candidates[index].title : s.entries.length,
             ...comparison(s),
           }
     )

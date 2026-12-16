@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowRight, Plus, Calculator } from 'lucide-react'
 import { acquisitions, assetRegister, schedule } from '../../packages/accounting/assets.ts'
-import { lookup } from '../../packages/accounting/index.ts'
+import { finder } from '../../packages/accounting/index.ts'
 import { sum, type State, type Entry, type Action } from '../../packages/core/schema.ts'
 import { Button, day, money } from '../../packages/ui/index.tsx'
 type Props = {
@@ -11,7 +11,7 @@ type Props = {
   approve: boolean
   show: (p: string) => void
 }
-function Setup({ e, doIt }: { e: Entry; doIt: Props['doIt'] }) {
+function Setup({ s, e, doIt }: { s: State; e: Entry; doIt: Props['doIt'] }) {
   const [life, set] = useState(''),
     [name, rename] = useState(e.text.slice(0, 120))
   const valid = Number.isInteger(+life) && +life > 0 && +life <= 1200
@@ -22,7 +22,7 @@ function Setup({ e, doIt }: { e: Entry; doIt: Props['doIt'] }) {
         <b>{money(e.cents)}</b>
       </div>
       <small>
-        {day(e.date)} · {e.debit} · {lookup(e.debit)?.name}
+        {day(e.date)} · {e.debit} · {finder(s)(e.debit)?.name}
       </small>
       <details>
         <summary>Als Anlage erfassen</summary>
@@ -146,7 +146,7 @@ export function Assets({ canDraft, s, approve, show, doIt }: Props) {
           <p>Zugänge im Soll auf 0100, 0135, 0400, 0440, 0500, 0520, 0540 und 0650.</p>
           {available.map((e) =>
             approve ? (
-              <Setup key={e.id} e={e} doIt={doIt} />
+              <Setup s={s} key={e.id} e={e} doIt={doIt} />
             ) : (
               <p key={e.id}>
                 {e.text} · {money(e.cents)}

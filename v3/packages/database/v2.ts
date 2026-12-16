@@ -7,15 +7,31 @@ const wire = z.object({
   version: z.literal(2).or(z.literal(1)).optional(),
   schemaVersion: z.literal(1).optional(),
   unternehmen: z.union([raw, z.array(raw)]).nullish(),
-  abschluesse: z.array(raw).min(1),
+  abschluesse: z.array(raw),
   mandanten: z.array(raw).optional(),
 })
 export type V2Book = ReturnType<typeof legacy.migrate.migriere>
 export type V2Record = Record<string, unknown>
+export function fileCount(book: V2Book) {
+  const firms = book.mandanten.length
+  const years = book.abschluesse.length
+  return (
+    (firms === 1 ? '1 Mandant' : firms + ' Mandanten') +
+    ' · ' +
+    (years === 1 ? '1 Abschluss' : years + ' Abschlüsse')
+  )
+}
 export function v2Book(value: unknown) {
   const one = raw.parse(value)
   const data = one.art && !one.abschluesse ? { unternehmen: null, abschluesse: [one] } : one
-  const book = legacy.migrate.migriere(wire.parse(data))
+  const parsed = wire.parse(data)
+  check(
+    parsed.abschluesse.length ||
+      (Array.isArray(parsed.unternehmen) ? parsed.unternehmen.length : parsed.unternehmen) ||
+      parsed.mandanten?.length,
+    'Bestand ist leer.'
+  )
+  const book = legacy.migrate.migriere(parsed)
   for (const item of [...book.unternehmen, ...book.abschluesse]) {
     check(typeof item.mandantId === 'string' && !!item.mandantId.trim(), 'Mandantenkennung prüfen.')
   }
@@ -92,7 +108,7 @@ export async function browserV2(factory: IDBFactory = indexedDB) {
       tx.onabort = () => reject(Error('Lesen der V2-Daten abgebrochen.'))
       tx.oncomplete = () => resolve(result)
     })
-    check(Array.isArray(data.abschluesse) && data.abschluesse.length, missing)
+    check(Array.isArray(data.abschluesse), missing)
     return nativeBook(v2Book(data))
   } finally {
     db.close()

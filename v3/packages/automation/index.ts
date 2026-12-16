@@ -1,5 +1,7 @@
+import { mentions, remaining } from '../invoices/ledger.ts'
+import { settings } from '../tax/ustva.ts'
 import { applies, inRange } from './rules.ts'
-import { lookup } from '../accounting/index.ts'
+import { finder } from '../accounting/index.ts'
 import { corrections } from '../accounting/seal.ts'
 import { reconciliation } from '../banking/index.ts'
 import type { State, Row } from '../core/schema.ts'
@@ -22,10 +24,16 @@ function fingerprint(text: string) {
   return specific ? words.join(' ') : ''
 }
 export function suggestions(s: State) {
+  const lookup = finder(s)
+  const open = s.invoices.filter(
+    (i) => (i.journal || i.legacy) && !i.cancelled && !i.paidBy && i.number
+  )
+  const sales = settings(s).small ? (s.year >= 2026 ? '4184' : '4185') : '4000'
   const ignored = corrections(s)
   const linked = new Map(s.bank.filter((r) => r.entry).map((r) => [r.entry, r.text]))
   const history = new Map<string, { date: string; account: string }[]>()
   for (const e of s.entries) {
+    if (e.taxOf) continue
     const incoming = e.debit === '1800'
     if ((!incoming && e.credit !== '1800') || ignored.has(e.id) || !e.date.startsWith(s.year + '-'))
       continue
@@ -39,6 +47,10 @@ export function suggestions(s: State) {
     history.set(key, list)
   }
   return (r: Row) => {
+    // Nur ein eindeutiger Rechnungsbezug darf einen Erlösvorschlag verdrängen.
+    const named = r.incoming ? open.filter((i) => mentions(r.text, i.number!)) : []
+    const invoice =
+      named.length === 1 && r.cents <= remaining(s, named[0]) ? named[0].number : undefined
     const candidates = s.rules.filter((q) => applies(q, r.text, r.incoming))
     const rule = candidates.find((q) => inRange(q, r.cents))
     // Never circumvent a user's rule limit with a historical suggestion.
@@ -50,7 +62,7 @@ export function suggestions(s: State) {
       days.size >= 2 && prior.every((e) => e.account === prior[0].account)
         ? prior[0].account
         : undefined
-    const other = rule?.account ?? learned ?? (r.incoming ? '4000' : '6815')
+    const other = invoice ? '1200' : (rule?.account ?? learned ?? (r.incoming ? sales : '6815'))
     return {
       date: r.date,
       text: r.text,
@@ -58,8 +70,9 @@ export function suggestions(s: State) {
       debit: r.incoming ? '1800' : other,
       credit: r.incoming ? other : '1800',
       bank: r.id,
-      rule: rule?.contains,
-      history: learned ? prior.length : undefined,
+      invoice,
+      rule: invoice ? undefined : rule?.contains,
+      history: learned && !invoice ? prior.length : undefined,
       account: other,
     }
   }

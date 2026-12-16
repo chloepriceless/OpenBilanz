@@ -5,6 +5,7 @@ import type { Actor } from '../permissions/index.ts'
 import type { WorkspaceSummary } from '../reporting/index.ts'
 import type { Request, Result } from './services.ts'
 export interface Client {
+  vies?(ustid: string): Promise<unknown>
   service?(tenant: string, revision: number, request: Request): Promise<Result>
   load(): Promise<{ actor: Actor; state: State; model?: string; routing?: boolean }>
   route?: RequestRoute
@@ -40,6 +41,7 @@ export const api = (token: string, base = '/api', tenant?: string): Client => {
     return result
   }
   return {
+    vies: (ustid) => request('/vies', { ustid, confirm: true }),
     service: (tenant, revision, input) => request('/services', { tenant, revision, request: input }),
     route: (from, to) => request('/route', { from, to, tenant, confirm: true }),
     async explain(question, month, revision, preview, model) {

@@ -11,6 +11,25 @@ nachvollziehbar, welcher Programmstand einen Abschluss erzeugt hat.
 
 ## [Unreleased]
 
+### OpenBilanz 3 – Jahresakten
+
+- Die bisherigen 20 Arbeitsbereiche sind unter **Jahresakten** verfügbar. Dazu gehören die Direkteingabe, DATEV-Import, zusätzliche Bankkonten, Eingangsrechnungen und Gutschriften, Anlagenabgänge, Steuerauswertungen, Offenlegung, Beschlüsse und Verfahrensdokumentation.
+- Die vollständige Übernahme erhält Mandanten, abweichende Geschäftsjahre, Entwürfe, Verweise und Prüfketten. Im regulären Firmenjahr arbeitet die zugehörige Akte mit dem V3-Journal. Eigene Konten werden beim Jahresvortrag berücksichtigt.
+- Hybrid-PDF, CII, Steuerberaterpaket und die optionale lokale Arelle-Prüfung sind in der V3-Anwendung erreichbar. [Hinweise zum Wechsel](v3/HANDBUCH.md#jahresakten)
+
+### OpenBilanz 3 – Ausgangsrechnungen
+
+- Bei Sollversteuerung zeigt die Vorschau die geplanten Journalzeilen. Die Ausstellung bucht Forderung, Erlöse und Steuer gemeinsam. Teilzahlungen und Skonto gleichen die Forderung aus. Ein Storno erzeugt die zugehörigen Gegenbuchungen.
+- Bei Istversteuerung und im Einzelprofil bleibt die Buchung separat. Bereits ausgestellte Rechnungen werden nicht nachgebucht.
+- Die Voranmeldung berücksichtigt Umsätze zum Nullsteuersatz in Kennzahl 87. Für neue Kleinunternehmerumsätze ab 2026 ist Konto 4184 voreingestellt.
+
+### OpenBilanz 3 – Bankbuchungen und Wechsel aus Version 2
+
+- Bruttozahlungen auf Bank 1800 können bei der Freigabe als Netto und Umsatzsteuer oder Vorsteuer mit 7 % oder 19 % ins Journal übernommen werden. Bankabgleich, Belegsuche, offene Posten und Storno behandeln die Teile gemeinsam.
+- Die Buchungsmaske durchsucht den erweiterten SKR04 und das Kontenglossar. Der Währungsrechner ist im Verzeichnis verfügbar.
+- Neue V2-Importe übernehmen Bankregeln und erkennen eindeutige Steuerpaare aus CAMT, MT940 und IBKR. Vor der Übernahme werden Hinweise zu möglichen Einschränkungen angezeigt.
+- Die Voranmeldung erfasst auch die Erlösbereiche 4301–4309 und 4401–4419. Weitere nicht zuordenbare Erlöskonten und für 2026 reservierte Provisionskonten sperren in V3 die Aufbereitung.
+
 ### Arbeitsstand 2.23.0-dev.3 – Korrekturen aus dem Code-Review vom 16.12.2026
 
 Umsatzsteuer und Fristen

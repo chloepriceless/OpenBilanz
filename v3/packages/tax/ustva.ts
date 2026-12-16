@@ -1,6 +1,7 @@
 // Umsatzsteuer-Voranmeldung aus dem V3-Journal. Die Kennzahlen rechnet die gemeinsame
 // Fachlogik (fachlogik/ustva.js); hier stehen Zeitraum, Einstellungen, Frist und die
 // Prüfungen, die das V3-Journal braucht. Kein ELSTER-Versand.
+import { fileFirm, ownAccounts } from '../accounting/index.ts'
 import legacy from '../fachlogik/index.cjs'
 import { check, type State, type Entry } from '../core/schema.ts'
 
@@ -56,7 +57,7 @@ const euro = (c: number) =>
   new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c / 100)
 
 export function settings(s: State): Settings {
-  const firm = (s.original?.firm ?? {}) as Record<string, unknown>
+  const firm = (fileFirm(s) ?? {}) as Record<string, unknown>
   const v = s.business?.vat
   const small = s.business
     ? s.business.small
@@ -129,6 +130,7 @@ const settled = /^(?:Skonto|Zahlungsdifferenz) zu Rechnung /
 function generated(s: State) {
   const rate = new Map<string, number>()
   for (const i of s.invoices) {
+    if (i.journal) continue // Ausgleich bereits getrennt nach Netto und Steuer gebucht.
     const groups = (i.allowance?.split ?? []).filter((g) => g.net + g.tax)
     i.allowance?.entries?.forEach((key, k) => groups[k] && rate.set(key, groups[k].rate))
   }
@@ -168,7 +170,7 @@ export function journal(s: State): Entry[] {
 const bookings = (rows: Entry[]) =>
   rows.map((e) => ({ datum: e.date, soll: e.debit, haben: e.credit, betrag: e.cents / 100 }))
 // Bemessungsgrundlagen trägt ELSTER in vollen Euro ein (Anleitung USt 1 A), Steuer mit Cent.
-const bases = new Set(['81', '86', '41', '43', '48', '89', '93', '46', '84', '60', '21', '45'])
+const bases = new Set(['81', '86', '87', '41', '43', '48', '89', '93', '46', '84', '60', '21', '45'])
 const entered = (values: Record<string, number>) =>
   Object.fromEntries(
     Object.entries(values)
@@ -219,6 +221,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   check(Number.isSafeInteger(drittland), 'Drittlandsanteil prüfen')
   const rows = journal(s)
   const u = engine.berechne(bookings(rows), p.from, p.to, {
+    eigeneKonten: ownAccounts(s),
     versteuerungsart: o.cash ? 'ist' : 'soll',
     kleinunternehmer: o.small,
     gebucht13b: { drittlandNetto: drittland / 100 },
@@ -227,11 +230,27 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   const warnings: string[] = []
   if (u.gesperrt) blocked.push(u.sperrgrund)
   const inPeriod = rows.filter((e) => e.date >= p.from && e.date <= p.to)
-  const sides = (e: Entry) => [e.debit, e.credit]
+  const templates = new Map(
+    ownAccounts(s)
+      .filter((k) => k?.vorlage)
+      .map((k) => [k.nr, k.vorlage])
+  )
+  const template = (nr: string): string => templates.get(nr) ?? nr
+  const sides = (e: Entry) => [template(e.debit), template(e.credit)]
   const saldo = (nr: string) =>
-    inPeriod.reduce((t, e) => t + (e.credit === nr ? e.cents : 0) - (e.debit === nr ? e.cents : 0), 0)
+    inPeriod.reduce(
+      (t, e) =>
+        t + (template(e.credit) === nr ? e.cents : 0) - (template(e.debit) === nr ? e.cents : 0),
+      0
+    )
   // Beträge, die in keiner Kennzahl stehen. Steuerwirksame sperren, nachrichtliche melden.
   const open = [...u.nichtZugeordnet, ...(saldo('3800') ? ['3800'] : [])]
+  // Im SKR04 2026 reservierte frühere Provisionskonten. Ältere Abschlüsse bleiben lesbar.
+  if (s.year >= 2026) {
+    const reserved = ['4566', '4574', '4576', '4579'].filter((nr) => saldo(nr))
+    if (reserved.length)
+      blocked.push('Im SKR04 2026 reservierte Konten prüfen · ' + reserved.join(', '))
+  }
   const taxRelevant = open.filter((nr) => !/^14[13]/.test(nr))
   if (taxRelevant.length)
     blocked.push(
@@ -259,8 +278,8 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
         inputs.join(', ') +
         ' ist nicht in Kz 66 enthalten (aufzuteilende oder gesondert zu meldende Vorsteuer).'
     )
-  // Das V3-Journal kennt keine Steuerautomatik: Umsatzsteuer steht nur auf 3806/3801, wenn
-  // sie eigens gebucht wurde. Weicht sie von der Steuer auf die Netto-Erlöse ab, sind die
+  // Altbestände, manuelle Buchungen und neue aufgeteilte Zahlungen gemeinsam prüfen.
+  // Weicht die gebuchte Steuer von der Steuer auf die Netto-Erlöse ab, sind die
   // Erlöse vermutlich brutto gebucht und Kz 81/86 wären zu hoch.
   if (!o.small)
     for (const [rate, account, list, computed] of [
@@ -292,6 +311,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   for (const k of [
     '81',
     '86',
+    '87',
     '41',
     '43',
     '48',
@@ -329,6 +349,11 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
       label: 'Steuerpflichtige Umsätze zum Steuersatz von 7 %',
       base: { kz: '86', cents: v('86') },
       tax: { cents: cents(u.ust7) },
+    },
+    {
+      line: 15,
+      label: 'Steuerpflichtige Umsätze zum Steuersatz von 0 %',
+      base: { kz: '87', cents: v('87') },
     },
     {
       line: 19,
@@ -483,7 +508,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
 // Buchungen des Zeitraums, aus denen eine Kennzahl stammt (nach den Regeln der Berechnung).
 export function sources(s: State, key: string, kz: string) {
   const p = period(s.year, key)
-  const o = { kleinunternehmer: settings(s).small }
+  const o = { kleinunternehmer: settings(s).small, eigeneKonten: ownAccounts(s) }
   const ids = new Set(
     journal(s)
       .filter((e) => e.date >= p.from && e.date <= p.to && engine.traegtBei(kz, e.debit, e.credit, o))
@@ -498,6 +523,7 @@ export function elster(r: VatReturn) {
   const order = [
     '81',
     '86',
+    '87',
     '41',
     '43',
     '48',

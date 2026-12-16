@@ -159,7 +159,7 @@ it('F1: 0 % braucht Steuerkategorie und Grund, Reverse Charge die USt-IdNr.', as
   // Inland § 13b: USt-IdNr. des Kunden genügt, die eigene Steuernummer bleibt.
   const domestic = ready([{ ...zero, category: 'AE' }], { vatId: 'de 123 456 789' })
   expect(domestic.contacts[0].vatId).toBe('DE123456789')
-  const issued = run(domestic, issueOf(domestic))
+  const issued = run(domestic, issueOf(domestic, { revenue: { AE: '4337' } }))
   expect(issued.letters[0].buyerVat).toBe('DE123456789')
   // Innergemeinschaftliche Lieferung verlangt beide USt-IdNrn.
   const eu = ready([{ ...zero, category: 'K' }], { vatId: 'ATU12345678' })
@@ -182,7 +182,12 @@ it('F1: 0 % braucht Steuerkategorie und Grund, Reverse Charge die USt-IdNr.', as
   expect(() => run(plain, issueOf(plain, { rate: 0 }))).toThrow(/Steuerkategorie/)
   const healed = run(
     plain,
-    issueOf(plain, { rate: 0, category: 'E', exemption: 'Steuerfrei nach § 4 Nr. 14 UStG' })
+    issueOf(plain, {
+      rate: 0,
+      revenue: { E: '4100' },
+      category: 'E',
+      exemption: 'Steuerfrei nach § 4 Nr. 14 UStG',
+    })
   )
   expect(healed.letters[0]).toMatchObject({
     category: 'E',
@@ -255,7 +260,7 @@ function pay(s: State, cents: number, type: 'payment' | 'partialPayment' = 'paym
     date: '2026-01-20',
     locked: false,
     debit: '1800',
-    credit: '4000',
+    credit: s.invoices[0].journal ? '1200' : '4000',
     text: 'Zahlung',
     cents,
   }
@@ -267,7 +272,7 @@ function bank(s: State, cents: number) {
     date: '2026-01-20',
     locked: false,
     debit: '1800',
-    credit: '4000',
+    credit: s.invoices[0].journal ? '1200' : '4000',
     text: 'Zahlung',
     cents,
   }
@@ -289,6 +294,7 @@ it('F4: Skonto gleicht die Rechnung mit anteiliger Umsatzsteuer aus', () => {
   expect(i.paidBy).toBe('pay' + s.revision)
   expect(remaining(settled, i)).toBe(0)
   expect(i.allowance).toEqual({
+    entries: settled.entries.slice(-4).map((e) => e.id),
     cents: 678,
     reason: 'Skonto',
     split: [
@@ -349,7 +355,7 @@ it('F5: Ausstellen erzeugt und speichert die XRechnung, Storno als Gutschrift', 
     vatId: 'ATU12345678',
   })
   const eu = run(rc, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
-  const reverse = run(eu, issueOf(eu, { einvoice: true })).letters[0].einvoice!
+  const reverse = run(eu, issueOf(eu, { einvoice: true, revenue: { AE: '4336' } })).letters[0].einvoice!
   expect(reverse).toContain(
     '<cac:TaxCategory><cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent><cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG).</cbc:TaxExemptionReason>'
   )

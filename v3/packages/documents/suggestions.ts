@@ -1,3 +1,4 @@
+import { gross } from '../accounting/split.ts'
 import { applies, inRange } from '../automation/rules.ts'
 import { cents, date, type State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -81,7 +82,7 @@ export function documentMatches(s: State, extra?: Doc) {
   const reserved = new Set<string>()
   for (const e of s.entries) {
     if (e.document) taken.add(e.document)
-    if (!ignore.has(e.id)) add(journal, receiptKey(e.date, e.cents), e)
+    if (!e.taxOf && !ignore.has(e.id)) add(journal, receiptKey(e.date, gross(e)), e)
   }
   for (const { value } of s.drafts)
     if (value.type === 'booking') {
@@ -117,7 +118,7 @@ export function documentMatches(s: State, extra?: Doc) {
       entries[0].credit !== '9000'
     ) {
       const e = entries[0]
-      proofs.push({ entry: e.id, document: group[0].document, date: e.date, cents: e.cents })
+      proofs.push({ entry: e.id, document: group[0].document, date: e.date, cents: gross(e) })
     }
     if (!entries.length) available.push(...group)
   }

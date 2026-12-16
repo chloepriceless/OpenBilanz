@@ -18,6 +18,7 @@ export function needed(a: Action): Role {
     case 'bank':
     case 'rule':
       return 'draft'
+    case 'yearFile':
     case 'mailTemplate':
     case 'smallBusiness':
     case 'vatSettings':

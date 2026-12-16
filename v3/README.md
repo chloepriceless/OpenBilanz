@@ -23,6 +23,7 @@ Beim Wechsel zu einer anderen Seite bleibt deine Eingabe erhalten. Klicke links 
 | Preise kalkulieren | [Warenkorb und PDF](HANDBUCH.md#warenkorb-importieren) · [Lieferantenvergleich](EINKAUF.md) · [Marge und Rabatt](HANDBUCH.md#materialpreise) · [Anfahrt](HANDBUCH.md#arbeitszeit-und-anfahrt) |
 | Auftrag abwickeln | [Zeiten und Abschläge](HANDBUCH.md#aufträge) · [Einkauf und Lager](HANDBUCH.md#einkauf-und-lager) · [Zahlungen](HANDBUCH.md#zahlungen-und-mahnwesen) |
 | Rechnungseingang | [E-Mail importieren, IMAP einrichten und optional Paperless-ngx verbinden](RECHNUNGSEINGANG.md) |
+| Bisherige Bestände weiterführen | [Jahresakten und Wechsel aus V2](HANDBUCH.md#jahresakten) · [Datensicherung](BETRIEB.md#sicherung-und-migration) |
 | Buchhaltung vorbereiten | [Bank und Belege](HANDBUCH.md#bank-und-belege) · [Monatsabschluss](HANDBUCH.md#monatsabschluss) · [Kanzlei](HANDBUCH.md#kanzlei-und-jahreswechsel) · [Prüfungsexport mit PDFs](HANDBUCH.md#gobd-prüfungsexport) |
 | Verschlüsselt arbeiten | [Lokaler Tresor](https://openbilanz.de/app/?tresor) · [Hosting und Desktop im Pilotbetrieb](HOSTING.md) |
 | Technik einrichten | [Server](BETRIEB.md#lokaler-server) · [Docker](BETRIEB.md#docker) · [MCP und API](BETRIEB.md#mcp-und-api) · [Zugänge](BETRIEB.md#zugänge-und-rollen) |

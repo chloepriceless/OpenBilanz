@@ -1,0 +1,235 @@
+import { it, expect, vi } from 'vitest'
+import { change } from '../packages/core/index.ts'
+import { empty, schema, type State } from '../packages/core/schema.ts'
+import { archiveWorkspace, fileView, type FileAction } from '../packages/accounting/year-files.ts'
+import { balance, lookup } from '../packages/accounting/index.ts'
+import { journalSource, statement } from '../packages/accounting/statements.ts'
+import { nextYear } from '../packages/accounting/rollover.ts'
+import { settings, vatReturn } from '../packages/tax/ustva.ts'
+import { inspect } from '../packages/database/migration.ts'
+import { encryptBackup } from '../packages/database/encrypted-backup.ts'
+import { openV2, v2Book, saveV2, type V2Record } from '../packages/database/v2.ts'
+import { checkVies } from '../apps/server/server.ts'
+import legacy from '../packages/fachlogik/index.cjs'
+
+const owner = { name: 'Nina', role: 'owner', tenant: 'file' } as const
+const start = () => empty('Test GmbH', 2026)
+const run = (s: State, input: Omit<FileAction, 'type' | 'mandant'>, mandant = 'standard') =>
+  change(s, { type: 'yearFile', mandant, ...input }, owner)
+const closing = (s: State) => fileView(s).abschluesse[0]
+const company = (s: State) => fileView(s).unternehmen[0]
+const row = {
+  id: 'B-0',
+  datum: '2026-01-02',
+  soll: '6310',
+  haben: '1810',
+  betrag: 12.34,
+  text: 'Miete',
+}
+const save = (s: State, ...buchungen: V2Record[]) =>
+  run(s, { op: 'save', closing: { ...closing(s), buchungen } })
+const password = 'Bestand-im-Test-2026'
+
+it('erhält mehrere Mandanten, abweichende Jahre, Anlagen, Belege und Entwürfe über OBZ und OB3', async () => {
+  const alt = {
+    ...closing(start()),
+    gjVon: '2025-02-01',
+    gjBis: '2026-01-31',
+    stichtag: '2026-01-31',
+    anlagen: [{ sonderAfa: 30, abgang: '2025-11-02' }],
+    buchungen: [{ ...row, beleg: { name: 'Miete.pdf', daten: 'YWJj' } }],
+    ausgangsrechnungen: [{ status: 'ENTWURF', positionen: [{ menge: 2 }] }],
+  }
+  const book = v2Book({
+    version: 2,
+    unternehmen: [company(start()), { mandantId: 'b', name: 'B GmbH' }],
+    abschluesse: [alt, { ...alt, id: 'B', mandantId: 'b', erfassungsmodus: 'DIREKT' }],
+  })
+  const s = archiveWorkspace(await openV2(await saveV2(book, password), password))
+  expect(fileView(s).abschluesse).toEqual(book.abschluesse)
+  expect(() => run(s, { op: 'save', closing: book.abschluesse[1] })).toThrow(/Mandanten/)
+  expect(() => change(s, { type: 'smallBusiness', enabled: true }, owner)).toThrow(/Jahresakten/)
+  const edited = run(
+    s,
+    { op: 'save', closing: { ...book.abschluesse[1], anhang: { text: 'ergänzt' } } },
+    'b'
+  )
+  const [copy] = await inspect(await encryptBackup(edited, password), password)
+  expect(fileView(copy)).toEqual(fileView(edited))
+  expect(closing(copy)).toEqual(alt)
+  expect(copy.entries).toEqual([])
+})
+
+it('erhält leere Firmen und trennt ihre Daten und Benutzerrechte', async () => {
+  const s = archiveWorkspace(
+    await openV2(
+      new TextEncoder().encode(JSON.stringify({ unternehmen: { name: 'Erste GmbH' }, abschluesse: [] }))
+    )
+  )
+  const n = run(s, { op: 'create', name: 'Zweite GmbH' }, 'b')
+  const a = { type: 'yearFile', op: 'company', firm: { name: 'Zwei' }, mandant: 'b' } as const
+  expect(() => change(n, a, { ...owner, role: 'approve' })).toThrow(/Berechtigung/)
+  const next = change(n, a, owner)
+  expect(company(next).name).toBe('Erste GmbH')
+  expect(() => change(next, a, owner)).toThrow(/Stand|stand/)
+  expect(fileView(run(next, { op: 'clear' }, 'b')).unternehmen).toHaveLength(1)
+})
+it('nutzt ein gemeinsames Journal und schützt festgeschriebene Buchungen und Stornos', () => {
+  const first = start()
+  const b = { ...row, fest: true }
+  legacy.audit.fortschreiben([b])
+  const s = save(first, b)
+  expect(s.entries[0]).toMatchObject({ locked: true, cents: 1234 })
+  expect(s.yearFiles?.abschluesse[0].buchungen).toEqual([])
+  expect(() => save(s)).toThrow(/Festgeschriebene/)
+  expect(() => save(s, { ...b, betrag: 2 })).toThrow(/Prüfkette/)
+  expect(() => run(s, { op: 'save', closing: closing(first) })).toThrow(/Stand/)
+  expect(() => run(s, { op: 'remove', closing: closing(s) })).toThrow()
+  const reverse = {
+    ...row,
+    id: 'R',
+    datum: '2026-02-01',
+    stornoVon: b.id,
+    soll: b.haben,
+    haben: b.soll,
+    fest: true,
+  }
+  legacy.audit.fortschreiben([b, reverse])
+  const n = save(s, b, reverse)
+  expect(n.entries[1].reversalOf).toBe(n.entries[0].id)
+  expect(balance(n).guv.jahresergebnis).toBe(0)
+  expect(() => save(n, b, reverse, { ...reverse, id: 'fake', fest: false })).toThrow()
+  const forged = structuredClone(n)
+  forged.entries[0].cents++
+  expect(schema.safeParse(forged).success).toBe(false)
+})
+it('prüft den ganzen Stapel, verknüpfte Zeilen und geschlossene Monate vor der Freigabe', () => {
+  const s = start()
+  s.entries.push({
+    id: 'm',
+    date: row.datum,
+    debit: row.soll,
+    credit: '1800',
+    cents: 1234,
+    text: row.text,
+    locked: false,
+  })
+  const booked = (closing(s).buchungen as V2Record[])[0]
+  expect(() => save(s, booked, row, { ...row, id: 'falsch', betrag: 0 })).toThrow()
+  expect(s.entries).toHaveLength(1)
+  const closed = change(s, { type: 'closeMonth', month: 1 }, owner)
+  expect(() => save(closed, { ...booked, betrag: 100 })).toThrow()
+  expect(() => save(closed, booked, row)).toThrow()
+  expect(() => save(closed)).toThrow()
+  const month = save(closed, booked, { ...row, datum: '2026-02-01' })
+  expect(month.entries[0]).toEqual(closed.entries[0])
+  expect(month.entries[1].cents).toBe(1234)
+})
+it('ordnet eigene Konten in Journal, Abschluss, UStVA, Jahreswechsel und Einzelimport gleich zu', async () => {
+  const own = (nr: string, vorlage: string) => ({
+    ...lookup(vorlage),
+    nr,
+    vorlage,
+    name: 'Firma ' + nr,
+  })
+  const erste = start()
+  const firm = {
+    ...company(erste),
+    eigeneKonten: [own('9991', '4400'), own('9992', '3806'), own('9993', '1800')],
+  }
+  const s = run(erste, { op: 'company', firm })
+  const n = save(
+    s,
+    { ...row, soll: '9993', haben: '9991', betrag: 100 },
+    { ...row, id: 'tax', soll: '9993', haben: '9992', betrag: 19 }
+  )
+  expect(balance(n).unknown).toEqual([])
+  expect(balance(n).guv.jahresergebnis).toBe(100)
+  const vat = vatReturn(n, '2026-01')
+  expect(vat.blocked).toEqual([])
+  expect(vat.values).toMatchObject({ '81': 10000, '83': 1900 })
+  const j = journalSource(n)
+  expect(statement(j.firm, j.closing).balances.map((b) => b.nr)).toEqual(['9991', '9992', '9993'])
+  expect(balance(nextYear(n, owner.name)).unknown).toEqual([])
+  expect(() => run(n, { op: 'company', firm: { ...company(n), eigeneKonten: [] } })).toThrow(/Konto/)
+  const [single] = await inspect(
+    new TextEncoder().encode(JSON.stringify({ unternehmen: firm, abschluesse: [closing(n)] }))
+  )
+  expect(balance(single).totals).toEqual(balance(n).totals)
+  expect(lookup('9991')).toBeFalsy()
+})
+it('gleicht Steueroptionen in beiden Bearbeitungsrichtungen ab', () => {
+  const s = change(start(), { type: 'smallBusiness', enabled: true }, owner)
+  expect(company(s).kleinunternehmer).toBe('ja')
+  const n = run(s, {
+    op: 'company',
+    firm: { ...company(s), versteuerungsart: 'ist', kleinunternehmer: 'nein' },
+  })
+  expect(settings(n)).toMatchObject({ cash: true, small: false })
+  const next = change(
+    n,
+    { type: 'vatSettings', payload: { period: 'month', extension: false, cash: false } },
+    owner
+  )
+  expect(company(next).versteuerungsart).toBe('soll')
+})
+it('fragt VIES nur nach Bestätigung mit der angegebenen Nummer ab', async () => {
+  const send = vi.fn(async () => Response.json({ isValid: true, name: 'Muster' }))
+  await expect(checkVies({ ustid: 'DE123456789' }, send)).rejects.toThrow()
+  expect(send).not.toHaveBeenCalled()
+  expect(await checkVies({ ustid: 'de 123456789', confirm: true }, send)).toMatchObject({
+    gueltig: true,
+    land: 'DE',
+    name: 'Muster',
+  })
+  expect(send).toHaveBeenCalledWith(
+    'https://ec.europa.eu/taxation_customs/vies/rest-api/ms/DE/vat/123456789',
+    expect.anything()
+  )
+})
+
+it('behält beim Serverimport den Index des Einzeljahres und bietet daneben die vollständige Übernahme an', async () => {
+  const { preview } = await import('../packages/database/migration.ts')
+  const data = (book: V2Record) =>
+    new TextEncoder().encode(
+      JSON.stringify({
+        version: 2,
+        mandanten: [{ id: 'standard', name: 'Test GmbH', angelegtAm: '2026-01-01T10:00:00.000Z' }],
+        unternehmen: [company(start())],
+        abschluesse: [book],
+      })
+    )
+  const s = closing(start())
+  const cli = await preview(data(s), '', 'last')
+  const web = await preview(data(s), '', true)
+  expect(cli).toHaveLength(2)
+  expect(cli[0].prepare().original?.closing.id).toBe(s.id)
+  expect(cli[1].prepare().yearFiles).toEqual(web[0].prepare().yearFiles)
+  expect(web[0].archive).toBe(true)
+  const invalid = await preview(data({ ...s, buchungen: [{ ...row, datum: '2026-02-30' }] }), '', true)
+  expect(invalid[0].blocked).toBe(true)
+  expect(invalid[1].issues).toHaveLength(1)
+  expect(invalid[1].prepare({ 0: '2026-02-28' }).entries[0].date).toBe('2026-02-28')
+})
+it('führt einen versiegelten Monat bei neuen Buchungen und einer OBZ-Sicherung unverändert fort', () => {
+  const s = start()
+  s.entries.push({
+    id: 'm',
+    date: row.datum,
+    debit: row.soll,
+    credit: '1800',
+    cents: 1234,
+    text: row.text,
+    locked: false,
+  })
+  const sealed = change(s, { type: 'finalizeMonth', month: 1, confirm: true }, owner)
+  const rows = closing(sealed).buchungen as V2Record[]
+  expect(rows[0].fest).toBe(true)
+  rows.push({ ...row, datum: '2026-03-01', fest: true })
+  legacy.audit.fortschreiben(rows)
+  const n = save(sealed, ...rows)
+  expect(n.seals).toEqual(sealed.seals)
+  const copy = run(n, { op: 'export' })
+  expect(copy.yearFiles?.exported?.revision).toBe(copy.revision)
+  expect(schema.parse(copy).seals).toEqual(sealed.seals)
+})

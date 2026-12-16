@@ -25,11 +25,29 @@ public/rechtliche-links.json
 # Gemeinsame Fachlogik: Quelle ist v3/packages/fachlogik/. Diese Kopien für
 # OpenBilanz 2 erzeugt tools/sync-fachlogik.js (läuft bei npm start/npm test).
 # Nicht bearbeiten und nicht einchecken; tests/run.js prüft diese Liste.
+public/shared/autocomplete.js
+public/shared/belege.js
+public/shared/closing.js
+public/shared/fileio.js
+public/shared/gdpdu.js
+public/shared/healthcheck.js
+public/shared/import-protokoll.js
+public/shared/journalexport.js
+public/shared/palette.js
+public/shared/stbpaket.js
+public/shared/umbuchung.js
+public/shared/ustid.js
+public/shared/validate-browser.js
+public/shared/vorlagen.js
+public/shared/xrechnung-cii.js
+public/shared/zugferd-pdf.js
+public/shared/ausgangsrechnung.js
 public/shared/berechnung.js
 public/shared/bilanz-pdf.js
 public/shared/buchungspruefung.js
 public/shared/datev.js
 public/shared/fristen.js
+public/shared/fx.js
 public/shared/importe.js
 public/shared/journal.js
 public/shared/kontenabschluss.js
@@ -39,6 +57,7 @@ public/shared/obz.js
 public/shared/pdfa3.js
 public/shared/positionen.js
 public/shared/pruefkette.js
+public/shared/skr04-glossar.js
 public/shared/skr04-voll.js
 public/shared/skr04.js
 public/shared/steuer.js

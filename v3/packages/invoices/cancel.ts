@@ -1,3 +1,5 @@
+import { postCancellation, invoiceGroups } from './postings.ts'
+import { gross } from '../accounting/split.ts'
 import { check, id, today, type Action, type State, type Entry } from '../core/schema.ts'
 import { lookup, valid } from '../accounting/index.ts'
 import { monthOf } from '../accounting/seal.ts'
@@ -11,17 +13,21 @@ type Settle = Extract<Action, { type: 'settlePayment' }>
 
 // Every outgoing number in use, including the numbers of Stornorechnungen and every
 // invoice finalized in V2 (also cancelled ones, which V3 does not carry as receivables).
+export function fileNumbers(s: State): string[] {
+  const book = s.yearFiles
+  const tenant = book?.abschluesse.find((c) => c.id === book.connected)?.mandantId
+  const closings = book ? book.abschluesse.filter((c) => c.mandantId === tenant) : [s.original?.closing]
+  return closings.flatMap((c) =>
+    Array.isArray(c?.ausgangsrechnungen)
+      ? c.ausgangsrechnungen.filter((r) => r?.fest && r.nummer).map((r) => String(r.nummer))
+      : []
+  )
+}
 export function numberTaken(s: State, number: string, except?: string) {
   const ref = reference({ number, customer: '', direction: 'out' })
-  const v2 = s.original?.closing.ausgangsrechnungen
+  const v2 = fileNumbers(s)
   return (
-    (Array.isArray(v2) &&
-      v2.some(
-        (r) =>
-          r?.fest &&
-          r.nummer &&
-          reference({ number: String(r.nummer), customer: '', direction: 'out' }) === ref
-      )) ||
+    v2.some((number) => reference({ number, customer: '', direction: 'out' }) === ref) ||
     s.invoices.some(
       (x) =>
         (x.id !== except && reference(x) === ref) ||
@@ -54,6 +60,9 @@ export function cancelInvoice(s: State, i: Invoice, a: Cancel) {
         einvoice: xrechnung(i, letter, { email: letter.buyerEmail, cancel: cancelled }),
       }
     : cancelled
+  // Nach dem Vortrag einer unbezahlten Rechnung steht hier noch eine explizite Null.
+  if (i.priorPaid === 0) delete i.priorPaid
+  postCancellation(s, i, letter)
   return 'Stornorechnung ' + a.number + ' zu ' + letter.number
 }
 
@@ -82,7 +91,7 @@ export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: numbe
   const total = gross.reduce((n, g) => n + g.gross, 0)
   let left = cents
   return gross.map((g, k) => {
-    const share = k === gross.length - 1 ? left : Math.round((cents * g.gross) / total)
+    const share = k === gross.length - 1 ? left : Math.min(left, Math.round((cents * g.gross) / total))
     left -= share
     const net = Math.round((share * 100) / (100 + g.rate))
     return { rate: g.rate, net, tax: share - net }
@@ -126,7 +135,7 @@ export function settlementKind(i: Invoice, e: Entry) {
 export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
   check(!i.cancelled, 'Rechnung ist storniert.')
   const open = i.cents - (i.priorPaid ?? 0) - sumOf(s, i.instalments ?? [])
-  const cents = open - e.cents
+  const cents = open - gross(e)
   check(
     !i.paidBy && availablePayments(s).includes(e) && directionFits(e, i) && cents > 0,
     'Zahlung nicht zuordenbar'
@@ -144,22 +153,40 @@ export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
       const share = g.net + g.tax
       if (!share) continue
       const other = accountFor(i.direction, g.rate)
-      const booking = {
-        date: e.date,
-        text: [a.reason, i.number ?? i.description, g.rate + ' %'].join(' · ').slice(0, 400),
-        cents: share,
-        debit: i.direction === 'out' ? other : counter,
-        credit: i.direction === 'out' ? counter : other,
+      const parts: { account: string; cents: number }[] = [{ account: other, cents: share }]
+      if (i.journal) {
+        // Die Forderung wurde netto und mit separater Steuer gebucht (§ 17 UStG).
+        const letter = s.letters.find((l) => l.invoice === i.id)!
+        const groups = [...invoiceGroups(i, letter, i.journal)].filter(([, v]) => v.rate === g.rate)
+        check(groups.length === 1, 'Skonto auf mehrere steuerfreie Erlöskonten bitte einzeln prüfen.')
+        const [revenue, { ust }] = groups[0]
+        parts[0] = { account: g.rate ? other : revenue, cents: g.net }
+        if (ust && g.tax) parts.push({ account: ust, cents: g.tax })
       }
-      valid(s, booking)
-      const key = id()
-      s.entries.push({
-        ...booking,
-        id: key,
-        locked: false,
-        proof: (a.reason + ' zu Rechnung ' + (i.number ?? i.description)).slice(0, 400),
-      })
-      entries.push(key)
+      for (const part of parts) {
+        if (!part.cents) continue
+        const booking = {
+          date: e.date,
+          text: [a.reason, i.number ?? i.description, g.rate + ' %'].join(' · ').slice(0, 400),
+          cents: part.cents,
+          debit: i.direction === 'out' ? part.account : counter,
+          credit: i.direction === 'out' ? counter : part.account,
+        }
+        valid(s, booking)
+        const key = id()
+        s.entries.push({
+          ...booking,
+          id: key,
+          locked: false,
+          proof: (
+            (i.journal ? 'Nettoausgleich · ' : '') +
+            a.reason +
+            ' zu Rechnung ' +
+            (i.number ?? i.description)
+          ).slice(0, 400),
+        })
+        entries.push(key)
+      }
     }
   i.paidBy = e.id
   i.allowance = { cents, reason: a.reason, split, ...(entries.length ? { entries } : {}) }
@@ -199,4 +226,4 @@ export function undoAllowance(s: State, i: Invoice) {
   delete i.allowance
 }
 const sumOf = (s: State, keys: string[]) =>
-  keys.reduce((n, k) => n + s.entries.find((e) => e.id === k)!.cents, 0)
+  keys.reduce((n, k) => n + gross(s.entries.find((e) => e.id === k)!), 0)

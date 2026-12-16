@@ -1,7 +1,7 @@
 import { strToU8, strFromU8, zipSync, unzipSync } from 'fflate'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
-import { balance, lookup } from '../accounting/index.ts'
+import { balance, finder } from '../accounting/index.ts'
 import { assetRegister } from '../accounting/assets.ts'
 import { evidence, intact, period } from '../accounting/seal.ts'
 import { payments, remaining, lineNet, lineUnit, unitEUR } from '../invoices/ledger.ts'
@@ -97,6 +97,7 @@ export async function auditZip(
     paths.set(d.id, path)
   }
   const copies = await invoiceCopies(s, files, fonts)
+  const lookup = finder(s)
   const entries = new Map(s.entries.map((e) => [e.id, e]))
   const { totals } = balance(s)
   table(

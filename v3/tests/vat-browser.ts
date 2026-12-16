@@ -14,6 +14,7 @@ export function vatState(): State {
   add('ust7', '2026-03-05', '1800', '3801', 14)
   add('vst', '2026-03-09', '1406', '1800', 38)
   add('rc', '2026-05-04', '1407', '3837', 19)
+  s.bank.push({ id: 'sale', date: '2026-07-12', incoming: true, text: 'Sommerverkauf', cents: 11900 })
   return s
 }
 
@@ -102,4 +103,51 @@ export async function vat(page: Page, db: Store) {
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
     'Umsatzsteuer überläuft'
   )
+
+  await nav('Bank')
+  await page
+    .locator('.block')
+    .filter({ hasText: 'Sommerverkauf' })
+    .getByText('Buchung vorschlagen')
+    .click()
+  await click('Einfach')
+  const tax = page.getByLabel('Steuer im Bruttobetrag')
+  assert.equal(await tax.inputValue(), '')
+  await click('1200 · Forderung')
+  assert.equal(await tax.count(), 0)
+  await click('4300 · 7 %')
+  assert.equal(await tax.inputValue(), '7')
+  await page.getByText('SKR04-Konten und Buchungshilfe').click()
+  await page.getByLabel('Konto oder Stichwort').fill('4400')
+  const hit = page.locator('.panel .block').filter({ hasText: '4400 · Erlöse 19 % USt' })
+  await hit.getByText(/Standard-Erlöskonto/).waitFor()
+  await hit.getByText('Als Gegenkonto').click()
+  assert.equal(await tax.inputValue(), '19')
+  await page.getByText(/Netto 100,00.*USt 19 %.*19,00.*3806/).waitFor()
+  await click('Zur Prüfung vorlegen')
+  const draft = page.locator('.block').filter({ hasText: 'Sommerverkauf' })
+  await draft.getByText(/Netto 100,00.*3806/).waitFor()
+  await draft.getByText('Freigeben').click()
+  await draft.waitFor({ state: 'hidden' })
+  await nav('Umsatzsteuer')
+  await period.selectOption('2026-Q3')
+  await page.getByText('Kennzahlen · 3. Quartal 2026').waitFor()
+  assert.equal(await value('81'), '100')
+  assert.equal(await value('83'), '19,00')
+  const state = (await db.read('ust'))!
+  assert.equal(state.bank[0].entry, state.entries.at(-2)?.id)
+  assert.equal(state.entries.at(-1)?.taxOf, state.bank[0].entry)
+
+  await nav('Verzeichnis')
+  await page.getByText('Währungsrechner · Stichtagsbewertung').click()
+  await page.getByLabel('Betrag in Fremdwährung').fill('1.000,00')
+  await page.getByLabel('Kurs in EUR je Einheit am Stichtag').fill('0.925')
+  await page.getByLabel('Buchwert in EUR').fill('900')
+  const impact = page.locator('.listline').filter({ hasText: 'GuV-Wirkung' }).locator('b')
+  assert.match(await impact.innerText(), /^25,00/)
+  await page.getByLabel('Restlaufzeit').selectOption('13')
+  assert.match(await impact.innerText(), /^0,00/)
+  await page.getByRole('combobox', { name: 'Posten', exact: true }).selectOption('schulden')
+  assert.match(await impact.innerText(), /^-25,00/)
+  assert.equal((await db.read('ust'))?.revision, state.revision)
 }

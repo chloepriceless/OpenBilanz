@@ -1,3 +1,5 @@
+import { bankAccount } from '../accounting/split.ts'
+import { gross } from '../accounting/split.ts'
 import { noticeStatus } from './notices.ts'
 import { checkTax } from './tax.ts'
 import { numberTaken } from './cancel.ts'
@@ -50,21 +52,23 @@ export function availablePayments(s: State) {
   for (const i of s.invoices) for (const id of payments(i)) ignore.add(id)
   return s.entries.filter(
     (e) =>
+      !e.taxOf &&
       !ignore.has(e.id) &&
       e.debit !== '9000' &&
       e.credit !== '9000' &&
-      (e.credit === '1800' || e.debit === '1800')
+      bankAccount(e.credit) !== bankAccount(e.debit)
   )
 }
 
 export const directionFits = (e: Entry, i: Invoice) =>
-  (i.direction === 'out' ? e.debit : e.credit) === '1800'
+  bankAccount(i.direction === 'out' ? e.debit : e.credit) &&
+  (!(i.journal || i.legacy) || e.credit === '1200')
 export function applyPayment(s: State, i: Invoice, e: Entry, partial: boolean) {
   const due = remaining(s, i)
   check(
     availablePayments(s).includes(e) &&
       directionFits(e, i) &&
-      (partial ? e.cents < due : e.cents === due),
+      (partial ? gross(e) < due : gross(e) === due),
     'Zahlung nicht zuordenbar'
   )
   if (partial) (i.instalments ??= []).push(e.id)
@@ -85,7 +89,7 @@ export function open(s: State) {
         outstanding,
         overdue: i.due < today(),
         candidates: available
-          .filter((e) => directionFits(e, i) && e.cents === outstanding)
+          .filter((e) => directionFits(e, i) && gross(e) === outstanding)
           .map((e) => e.id),
       }
     })

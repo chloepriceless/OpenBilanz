@@ -332,6 +332,8 @@
       'unter die B2B-Grundregel fallen (sonst Konto 4336) — z. B. grundstücksbezogene ' +
       'Leistungen (§ 3a Abs. 3 Nr. 1 UStG). Erscheint in der UStVA-Karte in Kz 45; werden ' +
       'solche Umsätze über das OSS-Verfahren erklärt, gehören sie nicht in die Voranmeldung.',
+    '4184': 'Steuerfreie Erlöse nach § 19 Abs. 1 UStG. Konto für Kleinunternehmer im SKR04 2026. Voranmeldung Kz 48.',
+    '4290': 'Umsätze zum Nullsteuersatz nach § 12 Abs. 3 UStG. Die Bemessungsgrundlage gehört in Kz 87.',
     '4185': 'Erlöse ohne Umsatzsteuer-Ausweis als Kleinunternehmer (§ 19 UStG, Grenzen ab 2025: ' +
       '25.000 € Vorjahr / 100.000 € laufendes Jahr). Achtung: kein Vorsteuerabzug.',
     '4800': 'Bestandsveränderungen unfertiger und fertiger Erzeugnisse. Das Konto sorgt dafür, ' +

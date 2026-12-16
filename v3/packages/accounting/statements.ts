@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
 import type { V2Record } from '../database/v2.ts'
-import { balance, oldBooking, lookup } from './index.ts'
+import { balance, oldBooking, ownAccounts } from './index.ts'
 import legacy from '../fachlogik/index.cjs'
 
 export function journalSource(s: State) {
@@ -10,6 +10,7 @@ export function journalSource(s: State) {
   return {
     firm: {
       name: s.company,
+      eigeneKonten: ownAccounts(s),
       strasse: address?.street,
       plz: address?.zip,
       ort: address?.city,
@@ -80,7 +81,8 @@ export function company(firm: V2Record) {
   }
 }
 
-function ledger(a: Closing, errors: string[]) {
+function ledger(a: Closing, errors: string[], own: unknown[]) {
+  const lookup = legacy.accounts.kontoFinderMit(own)
   const totals = new Map<string, number>()
   const audit = legacy.audit.pruefe(a.buchungen)
   if (audit.bruchId) errors.push('Die Prüfkette des Journals ist unterbrochen.')
@@ -114,7 +116,8 @@ function ledger(a: Closing, errors: string[]) {
   const vat = legacy.transfer.ustNetto(
     Object.fromEntries(
       [...totals].map(([nr, c]) => [nr, { soll: Math.max(c, 0) / 100, haben: Math.max(-c, 0) / 100 }])
-    )
+    ),
+    own
   )
   for (const [nr, cents] of [...totals].sort(([x], [y]) => x.localeCompare(y))) {
     const k = lookup(nr)
@@ -141,7 +144,7 @@ function ledger(a: Closing, errors: string[]) {
     balances.push({ nr, name: k.name, tag, amount: cents / 100 })
   }
   const { aktiva, passiva, guv, kapitalGezeichnet, kapitalNichtEingefordert } =
-    legacy.transfer.salden2werte(salden, a)
+    legacy.transfer.salden2werte(salden, { ...a, eigeneKonten: own })
   const capital = kapitalGezeichnet ?? 0
   const calculated = {
     werte: { aktiva, passiva, guv },
@@ -187,7 +190,9 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   )
     errors.push('Firmendaten prüfen.')
   const direct = (a.erfassungsmodus ?? (a.buchungen.length ? 'BUCHHALTUNG' : 'DIREKT')) === 'DIREKT'
-  const journal = direct ? null : ledger(a, errors)
+  const journal = direct
+    ? null
+    : ledger(a, errors, Array.isArray(firm.eigeneKonten) ? firm.eigeneKonten : [])
   if (journal?.unverified) warnings.push('Festgeschriebene Buchungen ohne Prüfwert vorhanden.')
   if (journal && !raw.werte && !raw.kapital) Object.assign(a, journal.calculated)
   const closing = { ...a, rechtsform: u.rechtsform, entwurf: true }

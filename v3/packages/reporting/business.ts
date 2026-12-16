@@ -1,6 +1,7 @@
+import { bankAccount } from '../accounting/split.ts'
 import { purchaseChange, purchases, validatePurchases, carryOrders } from './purchases.ts'
 import { check, today, id, sum, type State, type Action } from '../core/schema.ts'
-import { lookup, valid } from '../accounting/index.ts'
+import { finder, valid } from '../accounting/index.ts'
 import { legacyCorrections, monthOf } from '../accounting/seal.ts'
 import { review } from '../automation/review.ts'
 import { sameFiling, settings, vatReturn } from '../tax/ustva.ts'
@@ -32,7 +33,8 @@ type Change = Extract<
 export function incomeReport(s: State, month = 0) {
   const skip = legacyCorrections(s)
   const choices = new Map(s.business?.allocations.map((x) => [x.entry, x.kind]))
-  const cash = (v: string) => v === '1800' || v === '1600'
+  const lookup = finder(s)
+  const cash = (v: string) => bankAccount(v) || v === '1600'
   const byId = new Map(s.entries.map((e) => [e.id, e]))
   const rows = s.entries.flatMap((e) => {
     if (
@@ -257,7 +259,7 @@ export function carryBusiness(s: State, n: State) {
 }
 export function businessChange(s: State, a: Change, by: string, ref: string) {
   const b: Settings = (s.business ??= {
-    small: false,
+    small: settings(s).small,
     minimum: [],
     moves: [],
     drives: [],

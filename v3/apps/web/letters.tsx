@@ -1,3 +1,4 @@
+import { choices, paymentBasis, previewPosting } from '../../packages/invoices/postings.ts'
 import { MailDraft } from './mail.tsx'
 import { nextNumber } from '../../packages/invoices/sales.ts'
 import { jobForInvoice } from '../../packages/invoices/jobs.ts'
@@ -278,9 +279,18 @@ export function PrintInvoice({
     [busy, wait] = useState(false),
     [error, warn] = useState(''),
     [rendered, ready] = useState(false),
-    [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>(),
+    [preview, set] = useState<{
+      data: Uint8Array
+      issue: Issue
+      revision: number
+      posting: ReturnType<typeof previewPosting>
+    }>(),
     [rateText, setRate] = useState(''),
     [tax, setTax] = useState<{ category?: Line['category']; exemption?: string }>({})
+  const basis = paymentBasis(s)
+  const codes = (Object.keys(choices) as (keyof typeof choices)[]).filter((code) =>
+    i.lines ? i.lines.some((l) => l.category === code) : rateText === '0' && tax.category === code
+  )
   // Series keep their due date. Otherwise the payment term starts on the invoice date.
   const end = s.year + '-12-31'
   const latest = i.slot && i.due < end ? i.due : end
@@ -338,7 +348,7 @@ export function PrintInvoice({
         {error && <p role="alert">{error}</p>}
       </div>
     )
-  if (i.legacy) return <span className="pill">In V2 ausgestellt</span>
+  if (i.legacy) return <span className="pill">Original in den Jahresakten</span>
   if (!approve || i.priorPaid || i.paidBy || i.instalments?.length || i.due < s.year + '-01-01')
     return null
   return (
@@ -374,6 +384,11 @@ export function PrintInvoice({
               try {
                 const issue = action.parse({
                   type: 'issue',
+                  manual: form.manual === 'on' || undefined,
+                  revenue:
+                    codes.length && !form.manual && !basis
+                      ? Object.fromEntries(codes.map((code) => [code, form[code] || undefined]))
+                      : undefined,
                   giro: giro === 'on' || undefined,
                   einvoice: einvoice === 'on' || undefined,
                   id: i.id,
@@ -388,10 +403,11 @@ export function PrintInvoice({
                   exemption: free ? tax.exemption?.trim() || undefined : undefined,
                 }) as Issue
                 const letter = prepareLetter(s, issue)
+                const posting = previewPosting(s, i, letter, issue)
                 const data = await (
                   await import('../../packages/invoices/pdf.ts')
                 ).makePDF({ ...i, due: dueDate(i, issue) }, letter)
-                set({ data, issue, revision: s.revision })
+                set({ data, issue, posting, revision: s.revision })
               } catch (e) {
                 warn(errorText(e))
               } finally {
@@ -450,6 +466,27 @@ export function PrintInvoice({
             {!i.lines && !s.business?.small && rateText === '0' && (
               <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />
             )}
+            {!basis && (
+              <>
+                {codes.map((code) => (
+                  <label key={code}>
+                    Erlöskonto für {code}
+                    <select name={code} defaultValue="">
+                      <option value="">Bitte auswählen</option>
+                      {Object.entries(choices[code]).map(([nr, label]) => (
+                        <option key={nr} value={nr}>
+                          {nr} · {label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <label className="check">
+                  <input type="checkbox" name="manual" />
+                  Ohne Journalbuchung ausstellen (bereits gebucht oder manuelle Buchung)
+                </label>
+              </>
+            )}
             <label className="check">
               <input
                 type="checkbox"
@@ -503,6 +540,26 @@ export function PrintInvoice({
           {preview && (
             <>
               <PDFPreview data={preview.data} ready={ready} />
+              {preview.posting.reason ? (
+                <p className="note">
+                  {preview.posting.reason} · Die Ausstellung erzeugt keine Journalbuchung. Bitte Buchung
+                  und Zahlung separat prüfen.
+                </p>
+              ) : (
+                <div className="block">
+                  <b>Journal beim Ausstellen</b>
+                  {preview.posting.bookings.map((b) => (
+                    <div key={b.credit} className="row">
+                      <span>{day(b.date)}</span>
+                      <span>
+                        {b.debit} an {b.credit}
+                      </span>
+                      <b>{money(b.cents)}</b>
+                    </div>
+                  ))}
+                  <small>Forderung {money(i.cents)} · Zahlung später vom Bankkonto an 1200 buchen.</small>
+                </div>
+              )}
               <small>
                 Entwurf · Prüfe Anschrift, Positionen, Beträge und Zahlungsdaten. Die Ausstellung
                 speichert die Angaben im aktuellen Arbeitsbereich. Es wird keine E-Mail versendet.
@@ -588,6 +645,9 @@ export function CancelInvoice({ s, i, save, approve }: Props & { i: Invoice; app
       <p>
         Die Stornorechnung erhält eine eigene Nummer, verweist auf {letter.number} und hebt den gesamten
         Betrag auf. Die ausgestellte Rechnung bleibt unverändert erhalten.
+        {i.journal
+          ? ' Das Journal erhält die Gegenbuchungen am Stornodatum.'
+          : ' Bitte das Journal separat prüfen. Es erfolgt keine automatische Gegenbuchung.'}
       </p>
       <form
         onSubmit={async (e) => {

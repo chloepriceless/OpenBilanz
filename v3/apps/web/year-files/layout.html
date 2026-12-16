@@ -1,0 +1,40 @@
+
+<a class="skip-link" href="#main">Zum Inhalt springen</a>
+
+<div id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <img class="brand-img" src="./marke.png"
+           width="1440" height="320" alt="OpenBilanz">
+    </div>
+    <button id="zu" aria-label="Menü schließen">×</button>
+    <nav id="nav" aria-label="Hauptnavigation"></nav>
+    <div class="sidebar-foot">
+      <div id="firmaName">&ndash;</div>
+      <div class="sidebar-foot-sub" id="datenHinweis"></div>
+      <div id="backupLeiste" hidden></div>
+      <div id="rechtlicheLinks"></div>
+      <div class="sidebar-foot-sub" id="appVersion"></div>
+    </div>
+  </aside>
+
+  <div id="schleier" hidden></div>
+  <div id="inhalt">
+  <header class="leiste no-print">
+    <button id="menue" aria-label="Menü öffnen" aria-expanded="false" aria-controls="sidebar"></button>
+    <button id="suche" aria-keyshortcuts="Control+k Meta+k"></button>
+    <button id="leave" class="btn">Zurück zu OpenBilanz 3</button><span id="modus"></span>
+    <button id="tour"></button>
+  </header>
+  <div id="beispielHinweis" hidden>Beispielmodus · Änderungen gehen beim Neuladen verloren.
+    <button id="beenden">Beispiel beenden</button></div>
+  <button class="btn no-print" id="ungespeichert" hidden>Änderungen nicht gespeichert · Erneut speichern</button>
+  <main class="main" id="main" tabindex="-1">
+    <div class="lade">Lade &hellip;</div>
+  </main>
+  </div>
+</div>
+
+<div id="dialog" class="dialog-bg" hidden>
+  <div class="dialog" id="dialogBox"></div>
+</div>

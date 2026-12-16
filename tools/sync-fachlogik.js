@@ -43,12 +43,17 @@ var QUELLE_REL = 'v3/packages/fachlogik/';
  * Liste ist mit OpenBilanz 2 eingefroren. Module, die nur OpenBilanz 2 nutzt,
  * liegen weiter als normale, versionierte Dateien in public/shared/. */
 var MODULE = [
-  'berechnung.js', 'bilanz-pdf.js', 'buchungspruefung.js', 'datev.js',
-  'fristen.js', 'importe.js', 'journal.js', 'kontenabschluss.js',
-  'mandanten-migration.js', 'mt940.js', 'obz.js', 'pdfa3.js',
-  'positionen.js', 'pruefkette.js', 'skr04-voll.js', 'skr04.js',
-  'steuer.js', 'taxonomie.js', 'ustva.js', 'version.js',
-  'xbrl.js', 'xrechnung-ubl.js'
+  'ausgangsrechnung.js', 'autocomplete.js', 'belege.js',
+  'berechnung.js', 'bilanz-pdf.js', 'buchungspruefung.js', 'closing.js',
+  'datev.js', 'fileio.js', 'fristen.js', 'fx.js',
+  'gdpdu.js', 'healthcheck.js', 'import-protokoll.js', 'importe.js',
+  'journal.js', 'journalexport.js', 'kontenabschluss.js', 'mandanten-migration.js',
+  'mt940.js', 'obz.js', 'palette.js', 'pdfa3.js',
+  'positionen.js', 'pruefkette.js', 'skr04-glossar.js', 'skr04-voll.js',
+  'skr04.js', 'stbpaket.js', 'steuer.js', 'taxonomie.js',
+  'umbuchung.js', 'ustid.js', 'ustva.js',
+  'validate-browser.js', 'version.js', 'vorlagen.js', 'xbrl.js',
+  'xrechnung-cii.js', 'xrechnung-ubl.js', 'zugferd-pdf.js'
 ];
 
 var KOPF = /^\/\* GENERIERT - NICHT BEARBEITEN\. Quelle: (\S+) \| neu erzeugen: node tools\/sync-fachlogik\.js \| sha256:([0-9a-f]{64}) \*\/\n/;

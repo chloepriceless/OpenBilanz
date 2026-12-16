@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Trash2, ArrowUp, ArrowDown, Plus, ChevronRight, Pause, Play } from 'lucide-react'
 import { type State, type Action, cents, rule } from '../../packages/core/schema.ts'
-import { accounts, lookup } from '../../packages/accounting/index.ts'
+import { accounts, ownAccounts, finder } from '../../packages/accounting/index.ts'
 import { type Rule, testRule } from '../../packages/automation/rules.ts'
 import { Button, day, money, Panel } from '../../packages/ui/index.tsx'
 import type { Save } from './forms.tsx'
@@ -14,13 +14,20 @@ const operators = {
 }
 type Condition = NonNullable<Rule['conditions']>[number]
 const euros = (n?: number) => (n ? (n / 100).toFixed(2).replace('.', ',') : '')
-const direction = (incoming?: boolean) =>
-  incoming === undefined ? 'Beide Richtungen' : incoming ? 'Eingang' : 'Ausgang'
-export function Route({ r }: { r: Rule }) {
+const bankOnly = 'Beide Richtungen (nur Bank)'
+const direction = (incoming?: boolean, bank?: boolean) =>
+  bank && incoming === undefined
+    ? bankOnly
+    : incoming === undefined
+      ? 'Beide Richtungen'
+      : incoming
+        ? 'Eingang'
+        : 'Ausgang'
+export function Route({ s, r }: { s: State; r: Rule }) {
   return (
     <div className="rule-path">
       <span>
-        <small>{direction(r.incoming)}</small>
+        <small>{direction(r.incoming, r.bankOnly)}</small>
         <b>{r.contains}</b>
         {r.conditions?.map((c, j) => (
           <small key={j}>
@@ -38,7 +45,7 @@ export function Route({ r }: { r: Rule }) {
       <ChevronRight />
       <span>
         <small>Gegenkonto</small>
-        {r.account} · {lookup(r.account)?.name}
+        {r.account} · {finder(s)(r.account)?.name}
       </span>
     </div>
   )
@@ -50,7 +57,7 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
     setConditions(conditions.map((c, j) => (i === j ? { ...c, ...value } : c)))
   }
   const [text, change] = useState(original?.contains ?? ''),
-    [side, setSide] = useState(direction(original?.incoming)),
+    [side, setSide] = useState(direction(original?.incoming, original?.bankOnly)),
     [min, lower] = useState(euros(original?.minCents)),
     [max, upper] = useState(euros(original?.maxCents)),
     [account, choose] = useState(original?.account ?? '6805')
@@ -61,7 +68,8 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
       return rule.parse({
         contains: text,
         ...(conditions.length ? { conditions, mode: any ? 'any' : 'all' } : {}),
-        incoming: side === 'Beide Richtungen' ? undefined : side === 'Eingang',
+        incoming: side === 'Beide Richtungen' || side === bankOnly ? undefined : side === 'Eingang',
+        ...(side === bankOnly ? { bankOnly: true } : {}),
         minCents: min.trim() ? cents(min) : undefined,
         maxCents: cents(max),
         account,
@@ -95,6 +103,7 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
           <label>
             Zahlungsrichtung
             <select value={side} onChange={(e) => setSide(e.target.value)}>
+              <option>{bankOnly}</option>
               {[undefined, true, false].map((d) => (
                 <option key={direction(d)}>{direction(d)}</option>
               ))}
@@ -180,8 +189,8 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
           <label>
             Gegenkonto
             <select value={account} onChange={(e) => choose(e.target.value)}>
-              {accounts
-                .filter((x) => x.nr !== '1800')
+              {[...accounts, ...ownAccounts(s)]
+                .filter((x) => x.nr !== '1800' && x.nr !== '9000')
                 .map((x) => (
                   <option key={x.nr} value={x.nr}>
                     {x.nr} · {x.name}
@@ -192,11 +201,13 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
           <small>
             {side === 'Beide Richtungen'
               ? 'Auch für Belege mit erkanntem Betrag.'
-              : 'Gilt nur für Bankumsätze dieser Richtung.'}
+              : side === bankOnly
+                ? 'Nur für Bankumsätze, unabhängig von der Richtung.'
+                : 'Gilt nur für Bankumsätze dieser Richtung.'}
           </small>
         </div>
       </div>
-      {value && <Route r={value} />}
+      {value && <Route s={s} r={value} />}
       <div className="note">
         <b>Probelauf · {results.length} Treffer</b>
         {!value ? (
@@ -266,7 +277,7 @@ export function Rules({
                 {pending ? ' · Änderung in Prüfung' : ''}
               </span>
             </div>
-            <Route r={r} />
+            <Route s={s} r={r} />
             <div className="tools">
               {canDraft && (
                 <Button disabled={pending} onClick={() => edit(r)}>

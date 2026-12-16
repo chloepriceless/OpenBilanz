@@ -1,0 +1,405 @@
+import { unzipSync } from 'fflate'
+import { PDFDocument, PDFName, PDFDict } from 'pdf-lib'
+import { openV2 } from '../packages/database/v2.ts'
+import { readFile } from 'node:fs/promises'
+import legacy from '../packages/fachlogik/index.cjs'
+import { fileView } from '../packages/accounting/year-files.ts'
+import { chromium } from 'playwright'
+import { strict as assert } from 'node:assert'
+import { randomBytes } from 'node:crypto'
+import { createServer } from '../apps/server/server.ts'
+import { sqlite } from '../packages/database/server.ts'
+import { empty } from '../packages/core/schema.ts'
+const db = sqlite(':memory:')
+const token = randomBytes(32).toString('hex')
+const first = empty('Muster GmbH', 2026)
+first.yearFiles = fileView(first)
+Object.assign(first.yearFiles.unternehmen[0], {
+  kunden: [
+    {
+      id: 'k1',
+      name: 'Testkunde',
+      strasse: 'Weg 1',
+      plz: '12345',
+      ort: 'Testort',
+      email: 'kunde@example.org',
+      land: 'DE',
+    },
+  ],
+  rechnungsAngaben: {
+    name: 'Testbetrieb',
+    strasse: 'Weg 2',
+    plz: '12345',
+    ort: 'Testort',
+    stNr: '123',
+    land: 'DE',
+    ansprechpartner: 'Ada',
+    telefon: '030123',
+    email: 'test@example.org',
+    hrNummer: 'HRB 123',
+    ustId: 'DE298765432',
+    bank: { iban: 'DE89370400440532013000' },
+  },
+})
+await db.save('files', null, first)
+const app = await createServer(db, [{ name: 'Ada', role: 'owner', tenant: 'files', token }])
+const base = await app.listen({ host: '127.0.0.1', port: 0 })
+const browser = await chromium.launch()
+const page = await browser.newPage({ locale: 'de-DE' })
+page.setDefaultTimeout(6500)
+await page.clock.install({ time: new Date('2026-12-16T12:00Z') })
+await page.addInitScript(() => {
+  Reflect.deleteProperty(window, 'showSaveFilePicker')
+})
+const errors: string[] = []
+page.on('pageerror', (e) => {
+  errors.push(e.message)
+  console.error(e.stack?.slice(0, 320))
+})
+page.on('console', (e) => {
+  if (e.type() === 'error') console.error(e.text().slice(0, 200))
+})
+page.on('dialog', async (d) => {
+  if (d.type() === 'confirm') await d.accept()
+  else await d.dismiss()
+})
+page.on('response', (r) => {
+  if (r.status() >= 400) errors.push(String(r.status()) + ' ' + new URL(r.url()).pathname)
+})
+const click = async (name: string) => page.getByRole('button', { name, exact: true }).first().click()
+const nav = async (key: string) =>
+  page.locator('#nav [data-sub="' + key + '"],#nav [data-view="' + key + '"]').click()
+try {
+  await page.goto(base + '/?server#token=' + token)
+  await page.getByText('Muster GmbH', { exact: false }).first().waitFor()
+  await click('Jahresakten')
+  await click('Alle Jahresakten')
+  await page.locator('#main h1').first().waitFor()
+  const buttons = page.locator('#nav .nav-item')
+  assert.equal(await buttons.count(), 20)
+  for (const b of await buttons.all()) {
+    const key = (await b.getAttribute('data-sub')) ?? (await b.getAttribute('data-view'))
+    await nav(key!)
+    await page
+      .locator(
+        '#nav [aria-current=page][data-sub="' +
+          key +
+          '"],#nav [aria-current=page][data-view="' +
+          key +
+          '"]'
+      )
+      .waitFor()
+    assert.ok((await page.locator('#main').innerText()).length > 25, key!)
+  }
+  await nav('buchhaltung')
+  const field = (id: string) => page.locator('#' + id)
+  const press = async (id: string) => field(id).click()
+  const tab = async (k: string) => page.locator('[data-bereich=' + k + ']').click()
+  const state = async () => (await db.read('files'))!
+  const saved = async () => {
+    const r = await page.waitForResponse((r) => r.url().endsWith('/actions'))
+    assert.ok(r.ok(), await r.text().then((x) => x.slice(0, 160)))
+  }
+  const write = async (id: string) => {
+    await Promise.all([saved(), press(id)])
+  }
+  await field('buBetrag').fill('125,50')
+  await field('buText').fill('Miete')
+  for (const [id, nr] of [
+    ['buSoll', '6310'],
+    ['buHaben', '1800'],
+  ]) {
+    await field(id).focus()
+    await field(id).selectOption(nr)
+  }
+  await write('buAdd')
+  assert.equal((await state()).entries[0].cents, 12550)
+  await page.locator('[data-bu-edit]').first().click()
+  await field('bueBetrag').fill('129,50')
+  await write('bueOk')
+  assert.equal((await state()).entries[0].cents, 12950)
+  await tab('konten')
+  await field('ekNr').fill('9991')
+  await field('ekName').fill('Eigenes Konto')
+  await field('ekVorlage').selectOption('6310')
+  await write('ekAdd')
+  await tab('import')
+  const batch = legacy.datev.erzeuge(
+    {
+      gjVon: '2026-01-01',
+      gjBis: '2026-12-31',
+      bezeichnung: 'Test',
+      buchungen: [
+        { datum: '2026-01-03', soll: '9991', haben: '1800', betrag: 5, text: 'DATEV-Beispiel' },
+      ],
+    },
+    { datevBeraterNr: '12345', datevMandantNr: '123' }
+  )
+  const file = { name: 'test.csv', mimeType: 'text/csv', buffer: Buffer.from(batch, 'latin1') }
+  await field('datevImpDatei').setInputFiles(file)
+  await write('dtvImpUebernehmen')
+  assert.equal((await state()).entries.at(-1)?.debit, '9991')
+  await tab('import')
+  await field('datevImpDatei').setInputFiles(file)
+  await page.getByText('bereits im Journal', { exact: true }).first().waitFor()
+  await field('mt940Datei').setInputFiles({
+    name: 'bank.sta',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      ':60F:C260301EUR200,00\n:61:2603030303D119,00NTRFNONREF\n:86:?20Buero\n:62F:C260331EUR81,00'
+    ),
+  })
+  const bank = field('impBankkonto')
+  const second = await bank.locator('option:not([value="1800"])').first().getAttribute('value')
+  assert.ok(second)
+  await bank.selectOption(second)
+  await page.locator('.camtKonto').first().selectOption('6815')
+  await page.locator('.camtSatz').first().selectOption('19')
+  await write('camtUebernehmen')
+  assert.deepEqual(
+    (await state()).entries.slice(-2).map((e) => [e.debit, e.credit, e.cents]),
+    [
+      ['6815', second, 10000],
+      ['1406', second, 1900],
+    ]
+  )
+  await nav('rechnungen')
+  await press('arNeu')
+  await page.locator('[data-r=kundeId]').selectOption('k1')
+  for (const k of ['datum', 'leistungsdatum'])
+    await page.locator('[data-r=' + k + ']').fill('2026-12-01')
+  await page.locator('[data-pf=bezeichnung]').fill('Montage')
+  await page.locator('[data-pf=einheit]').selectOption('HUR')
+  await page.locator('[data-pf=menge]').fill('1.125')
+  await page.locator('[data-pf=einzelpreis]').fill('80')
+  await page.locator('[data-pf=ustSatz]').fill('19')
+  await write('arSenden')
+  await page.locator('[data-ar-edit]').first().click()
+  const download = async (id: string) => {
+    const [d] = await Promise.all([page.waitForEvent('download'), press(id)])
+    return readFile(await d.path())
+  }
+  assert.match((await download('arXmlCii')).toString(), /CrossIndustryInvoice/)
+  const hybrid = await download('arPdf')
+  const pdf = await PDFDocument.load(hybrid)
+  assert.ok(pdf.catalog.lookup(PDFName.of('Names'), PDFDict).has(PDFName.of('EmbeddedFiles')))
+  assert.equal((await state()).invoices[0].cents, 10710)
+  const issued = fileView(await state())
+  await write('arStorno')
+  assert.equal((await state()).invoices.length, 0)
+  assert.equal((await state()).entries.at(-1)?.debit, '3806')
+  await page.locator('[data-ar-edit]').first().click()
+  const credit = await download('arXmlCii')
+  assert.match(credit.toString(), />381</)
+  await nav('buchhaltung')
+  for (const [name, buffer, expected] of [
+    [
+      'eingang.pdf',
+      hybrid,
+      [
+        ['6300', '3300', 9000],
+        ['1406', '3300', 1710],
+      ],
+    ],
+    [
+      'storno.xml',
+      credit,
+      [
+        ['3300', '6300', 9000],
+        ['3300', '1406', 1710],
+      ],
+    ],
+  ] as const) {
+    await tab('import')
+    await field('erDatei').setInputFiles({
+      name,
+      buffer,
+      mimeType: name.endsWith('pdf') ? 'application/pdf' : 'text/xml',
+    })
+    await write('erUebernehmen')
+    assert.deepEqual(
+      (await state()).entries.slice(-2).map((e) => [e.debit, e.credit, e.cents]),
+      expected
+    )
+  }
+  await nav('kapst')
+  await field('ksBrutto').fill('1000')
+  await field('ksDatum').fill('2026-03-16')
+  assert.match(await field('ksErgebnis').innerText(), /736,25/)
+  await Promise.all([saved(), nav('ustva')])
+  await field('ustVon').fill('2026-01-01')
+  await field('ustBis').fill('2026-12-31')
+  await field('ustSfMit').fill('321')
+  assert.match(await field('ustvaErgebnis').innerText(), /321,00/)
+  await nav('bwa')
+  await field('bwaKommentar').fill('Entwicklung im Geschäftsjahr')
+  await write('bwaKomSpeichern')
+  await nav('anlagen')
+  await field('anBez').fill('Büro')
+  await field('anDatum').fill('2026-02-01')
+  await field('anAK').fill('1200')
+  await write('anAdd')
+  await page.locator('[data-ansond]').first().click()
+  await field('asAbDatum').fill('2026-08-03')
+  await field('asAbErloes').fill('199')
+  await write('asOk')
+  const record = fileView(await state())
+  assert.equal((record.unternehmen[0].anlagen as { abgangErloes: number }[])[0].abgangErloes, 199)
+  assert.equal(record.abschluesse[0].bwaKommentar, 'Entwicklung im Geschäftsjahr')
+  await nav('verfahrensdoku')
+  await page.locator('[data-vd=verantwortlich]').fill('Testperson')
+  await write('vdSpeichern')
+  await page
+    .locator('#main .dok')
+    .getByText(/Testperson/)
+    .first()
+    .waitFor()
+  await nav('beschluesse')
+  await field('bsTyp').selectOption('freitext')
+  await field('bsFtTitel').fill('Testbeschluss')
+  await field('bsFtText').fill('Beispiel für den Ausdruck.')
+  await press('bsErzeugen')
+  assert.match(await field('bsDok').innerText(), /Testbeschluss/)
+  await nav('ebilanz')
+  assert.match((await download('dlInstanz')).toString(), /xbrli:xbrl/)
+  if (process.env.ARELLE) {
+    await press('valArelleBtn')
+    await page
+      .locator('#valErgebnis .arelle-log, #valErgebnis .m-fehler')
+      .first()
+      .waitFor({ timeout: 90000 })
+    assert.match(await field('valErgebnis').innerText(), /Strukturell gültig/)
+  }
+  await nav('druck')
+  const report = await PDFDocument.load(await download('btnVollPdf'))
+  assert.ok(report.getForm().getFields().length >= 2)
+  const zip = unzipSync(await download('btnStbPaket'))
+  assert.match(new TextDecoder().decode(zip['journal.csv']), /Miete/)
+  assert.ok(zip['datev-extf.csv'].length > 80)
+  await nav('offenlegung')
+  assert.match((await download('ofXbrl')).toString(), /xbrli:xbrl/)
+  await nav('buchhaltung')
+  await write('buFest')
+  await press('buPruef')
+  await page.locator('#pruefErgebnis .box-gut').waitFor()
+  await tab('export')
+  assert.match((await download('journalCsv')).toString(), /Miete/)
+  assert.deepEqual(errors, [])
+  await click('Zurück zu OpenBilanz 3')
+  await page.getByRole('heading', { name: 'Jahresakten', exact: true }).waitFor()
+  await page.goto(base + '/')
+  await click('V2-Datei öffnen')
+  const pass = 'Test-Sicherung-2026'
+  const source = fileView(await state())
+  const alt = {
+    ...source.abschluesse[0],
+    id: 'alt',
+    bezeichnung: 'Abweichendes Jahr',
+    gjVon: '2024-07-01',
+    gjBis: '2025-06-30',
+    stichtag: '2025-06-30',
+    buchungen: [],
+    ausgangsrechnungen: [],
+  }
+  const snapshot = {
+    version: 2,
+    mandanten: [...source.mandanten, { id: 'zwei', name: 'Zweite GmbH' }],
+    unternehmen: [...source.unternehmen, { mandantId: 'zwei', name: 'Zweite GmbH' }],
+    abschluesse: [...source.abschluesse, alt, { ...alt, mandantId: 'zwei', id: 'zweite' }],
+  }
+  const bytes = await legacy.backup.packen(snapshot, pass)
+  await page.getByLabel('V2-Datei (OBZ oder JSON)').setInputFiles({
+    name: 'alt.obz',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(bytes),
+  })
+  await page.getByLabel('Passwort der Datei').fill(pass)
+  await click('Datei öffnen')
+  await click('Als V3-Jahresakten übernehmen')
+  await click('Alle Jahresakten')
+  await field('abschlussWahl').selectOption('alt')
+  await page.getByText('Abweichendes Jahr', { exact: false }).last().waitFor({ state: 'attached' })
+  await field('mandantWahl').selectOption('zwei')
+  await field('abschlussWahl').locator('option[value=zweite]').waitFor({ state: 'attached' })
+  await nav('buchhaltung')
+  await field('buBetrag').fill('55,55')
+  await field('buDatum').fill('2025-05-01')
+  await field('buText').fill('Im Altbestand ergänzt')
+  for (const [id, nr] of [
+    ['buSoll', '6310'],
+    ['buHaben', '1800'],
+  ]) {
+    await field(id).focus()
+    await field(id).selectOption(nr)
+  }
+  await press('buAdd')
+  await page.getByText('Im Altbestand ergänzt', { exact: true }).first().waitFor()
+  await page.reload()
+  await click('Alle Jahresakten')
+  await press('btnSichern')
+  await field('bpPw').fill(pass)
+  const copy = await openV2(await download('bpOk'), pass)
+  assert.deepEqual(copy.abschluesse.slice(0, 2), snapshot.abschluesse.slice(0, 2))
+  assert.equal((copy.abschluesse[2].buchungen as { text: string }[])[0].text, 'Im Altbestand ergänzt')
+  assert.deepEqual(copy.unternehmen, snapshot.unternehmen)
+  // Reopen a complete, already issued document as a V2 file. No V3 letter exists.
+  await page.goto(base + '/?open=v2')
+  await page.getByLabel('V2-Datei (OBZ oder JSON)').setInputFiles({
+    name: 'rechnung.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        version: 2,
+        unternehmen: issued.unternehmen,
+        mandanten: issued.mandanten,
+        abschluesse: issued.abschluesse,
+      })
+    ),
+  })
+  await click('Datei öffnen')
+  await click('Als V3-Jahresakten übernehmen')
+  await click('Rechnungen und ZUGFeRD')
+  await page.locator('[data-ar-edit]').first().click()
+  await press('arStorno')
+  await page.locator('[data-ar-edit]').nth(1).waitFor()
+  await press('btnSichern')
+  const reversed = await openV2(await download('bpOk'))
+  const documents = reversed.abschluesse[0].ausgangsrechnungen as {
+    nummer: string
+    status: string
+    art: string
+    stornoVon: string
+  }[]
+  assert.equal(documents[0].status, 'STORNIERT')
+  assert.equal(documents[1].art, 'STORNO')
+  assert.equal(documents[1].stornoVon, documents[0].nummer)
+  assert.notEqual(documents[0].nummer, documents[1].nummer)
+  const journal = reversed.abschluesse[0].buchungen as { soll: string; haben: string; betrag: number }[]
+  assert.equal(journal.length, (issued.abschluesse[0].buchungen as unknown[]).length + 2)
+  assert.deepEqual(
+    journal.slice(-2).map((b) => [b.soll, b.haben, b.betrag]),
+    [
+      ['4400', '1200', 90],
+      ['3806', '1200', 17.1],
+    ]
+  )
+  assert.equal(legacy.audit.pruefe(journal).bruchId, null)
+  assert.deepEqual(errors, [])
+  console.log('Jahresakten · 20 Ansichten, DATEV, MT940, ZUGFeRD, Storno, E-Bilanz und OBZ geprüft')
+} catch (e) {
+  console.log(
+    (
+      await page
+        .locator('#main')
+        .first()
+        .innerText({ timeout: 500 })
+        .catch(() => page.locator('body').innerText())
+    ).slice(-420),
+    await page.getByRole('alert').allTextContents()
+  )
+  throw e
+} finally {
+  await browser.close()
+  await app.close()
+  await db.close()
+}

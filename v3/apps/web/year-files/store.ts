@@ -1,0 +1,104 @@
+import { numberTaken } from '../../../packages/invoices/cancel.ts'
+import { fileView, protectedRows, type FileAction } from '../../../packages/accounting/year-files.ts'
+import type { State } from '../../../packages/core/schema.ts'
+import legacy from '../../../packages/fachlogik/index.cjs'
+import type { V2Record } from '../../../packages/database/v2.ts'
+
+// This adapter never accesses the old IndexedDB or the V2 server. Every mutation
+// passes through the active V3 store with the expected revision and actor.
+export function fileStore(s: State, label: string, commit: (a: FileAction) => Promise<State>) {
+  let current = s
+  let book = fileView(s)
+  let locked = protectedRows(current)
+  let active = String(
+    book.abschluesse.find((c) => c.id === book.connected)?.mandantId ??
+      book.mandanten[0]?.id ??
+      'standard'
+  )
+  let busy = false
+  const company = () => book.unternehmen.find((u) => u.mandantId === active)
+  const closings = () => book.abschluesse.filter((a) => a.mandantId === active)
+  const get = (id: unknown) => closings().find((a) => a.id === id)
+  async function save(op: FileAction['op'], data: Partial<FileAction> = {}) {
+    if (busy) throw Error('Speicherung läuft. Bitte erneut versuchen.')
+    busy = true
+    try {
+      const next = await commit({ type: 'yearFile', op, mandant: active, ...data })
+      current = next
+      book = fileView(next)
+      locked = protectedRows(current)
+    } finally {
+      busy = false
+    }
+  }
+  return {
+    fontkit: async () => (await import('@pdf-lib/fontkit')).default,
+    connected: book.connected,
+    modus: 'website',
+    label,
+    unterstuetztExport: true,
+    saving: () => busy,
+    protectedRow: (closing: string, key: string) => closing === book.connected && locked.has(key),
+    reserved: (value: string) => book.connected && get(book.connected) && numberTaken(current, value),
+    backupStatus: async () => ({
+      exportiertAm: book.exported?.at,
+      aenderungen: current.revision - (book.exported?.revision ?? 0),
+    }),
+    getMandant: () => active,
+    setMandant: (m: string) => {
+      if (!busy) active = m
+    },
+    async mandantAnlegen(name: string) {
+      const mandant = name.replace(/[^A-Za-z0-9_.-]/g, '_')
+      if (book.mandanten.some((m) => m.id === mandant)) return { ok: false }
+      await save('create', { mandant, name })
+      return { ok: true, id: mandant }
+    },
+    async ladeState() {
+      return structuredClone({
+        unternehmen: company(),
+        mandanten: book.mandanten,
+        aktiverMandant: active,
+        abschluesse: closings().map(legacy.fileJournal.kurzinfo),
+      })
+    },
+    async ladeAbschluss(id: string) {
+      return structuredClone(get(id))
+    },
+    async speichereAbschluss(closing: V2Record) {
+      await save('save', { closing })
+      return structuredClone(get(closing.id))
+    },
+    async speichereUnternehmen(firm: V2Record) {
+      await save('company', { firm })
+      return structuredClone(company())
+    },
+    async speichereRechnung(firm: V2Record, closing: V2Record) {
+      await save('invoice', { closing, firm })
+      return structuredClone({ unternehmen: company(), abschluss: get(closing.id) })
+    },
+    async loescheAbschluss(id: string) {
+      await save('remove', { closing: { id } })
+      return true
+    },
+    async leereMandant() {
+      await save('clear')
+      return true
+    },
+    async leseSnapshot() {
+      const { mandanten, unternehmen, abschluesse } = book
+      return structuredClone({
+        version: 2,
+        mandanten,
+        unternehmen,
+        abschluesse,
+        stand: current.revision,
+      })
+    },
+    async markiereExport(stand: number) {
+      if (stand !== current.revision || busy) return false
+      await save('export')
+      return true
+    },
+  }
+}

@@ -1,7 +1,7 @@
 import { payments } from '../invoices/ledger.ts'
 import { assetRegister } from './assets.ts'
 import { check, today, sum, type State, type Entry, type Row } from '../core/schema.ts'
-import { lookup, missing } from './index.ts'
+import { finder, missing } from './index.ts'
 import { monthOf, corrections, period } from './seal.ts'
 
 export function pending(s: State, month: number) {
@@ -19,6 +19,7 @@ export function monthStatus(s: State, month: number) {
   const { rows, drafts: proposals } = pending(s, month)
   const unmatched = rows.length,
     drafts = proposals.length
+  const lookup=finder(s)
   const invalid = entries.filter(
     (e) =>
       !e.date.startsWith(s.year + '-') || !lookup(e.debit) || !lookup(e.credit) || e.debit === e.credit
@@ -53,6 +54,9 @@ export function validateBank(s: State, rows: Omit<Row, 'id'>[]) {
   }
 }
 export function reversalBlock(s: State, e: Entry) {
+  if (e.fileRow) return 'Diese Buchung in den Jahresakten stornieren.'
+  if (e.invoice) return 'Rechnungsbuchungen nur gemeinsam über die Stornorechnung aufheben.'
+  if (e.taxOf) return 'Steuer und Nettobetrag gemeinsam über die Nettobuchung stornieren.'
   if (e.debit === '9000' || e.credit === '9000') return 'Eröffnungsbuchungen im Vorjahr prüfen.'
   if (corrections(s).has(e.id)) return 'Diese Buchung gehört bereits zu einem Storno.'
   if (s.assets.some((a) => a.entry === e.id))

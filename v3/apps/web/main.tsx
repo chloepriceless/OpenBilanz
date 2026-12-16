@@ -1,3 +1,5 @@
+import { fileCount } from '../../packages/database/v2.ts'
+import { archiveWorkspace, independent } from '../../packages/accounting/year-files.ts'
 import { ClockLink } from './job-clock.tsx'
 import { version } from '../../packages/core/version.ts'
 import { Business } from './business.tsx'
@@ -82,6 +84,10 @@ import { Form, kinds } from './forms.tsx'
 import { ByokProvider } from './byok.tsx'
 import './style.css'
 
+const Files = React.lazy(() => import('./year-files/index.tsx').then((m) => ({ default: m.Files })))
+const FileLauncher = React.lazy(() =>
+  import('./year-files/index.tsx').then((m) => ({ default: m.FileLauncher }))
+)
 const Billing = React.lazy(() => import('./vault/billing.tsx'))
 const pages = [
   ['Übersicht', LayoutDashboard, ''],
@@ -101,6 +107,7 @@ const pages = [
   ['Umsatzsteuer', Percent, ''],
   ['Finanzplanung', ChartNoAxesCombined, ''],
   ['Abschluss', PanelsTopLeft, ''],
+  ['Jahresakten', FileArchive, ''],
   ['Kanzlei', FileArchive, ''],
   ['Firmen', Building2, 'Verwaltung'],
   ['Benutzer', UsersRound, ''],
@@ -127,6 +134,12 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
   const [s, set] = useState<State>(vault?.initial ?? demo),
     [actor, setActor] = useState(vault?.actor ?? personal),
     [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [fileView, openFiles] = useState('')
+  const archived = independent(s)
+  const canOpenFiles = actor.role === 'owner' && s.profile === 'capital'
+  const navigation = pages.filter(([name]) =>
+    archived ? ['Jahresakten', 'Protokoll'].includes(name) : name !== 'Jahresakten' || canOpenFiles
+  )
   const [native, setNative] = useState(
     !vault && new URLSearchParams(location.search).get('open') === 'v2'
   )
@@ -258,7 +271,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     setModel(undefined)
     set(current)
     setActor({ ...personal, tenant: key })
-    go('Übersicht')
+    go(independent(current) ? 'Jahresakten' : 'Übersicht')
   }
   const transfer: Transfer = {
     mode: vault ? 'vault' : remote ? 'server' : isDemo ? 'demo' : 'local',
@@ -302,7 +315,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     setModel(response.model)
     enableRouting(!!response.routing)
     setRemote(client.select(response.actor.tenant))
-    go('Übersicht')
+    go(independent(response.state) ? 'Jahresakten' : 'Übersicht')
   }
   async function refresh() {
     if (isDemo || saving.current) return
@@ -346,6 +359,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
         open(key).catch(() => setError('Lokaler Arbeitsbereich nicht verfügbar. Beispiel geöffnet.'))
     }
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-year-files]')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         if (!document.querySelector('.v2-workspace')) show('Suche')
@@ -420,7 +434,29 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     save(a).catch((e) => setError(e.message))
   }
   const available = kinds.filter((k) => approve || !['Position', 'Beleg'].includes(k))
-  const links = pages.map(([name, Icon, group]) => (
+  if (fileView && canOpenFiles)
+    return (
+      <React.Suspense fallback={<p>Jahresakten werden geöffnet …</p>}>
+        <Files
+          vies={remote?.vies}
+          key={scope}
+          s={s}
+          initial={fileView}
+          label={
+            isDemo
+              ? 'Beispiel · flüchtig'
+              : vault
+                ? 'V3 · Tresor'
+                : remote
+                  ? 'V3 · Server'
+                  : 'V3 · lokal'
+          }
+          save={save}
+          exit={() => openFiles('')}
+        />
+      </React.Suspense>
+    )
+  const links = navigation.map(([name, Icon, group]) => (
     <React.Fragment key={name}>
       {group && <div className="group">{group}</div>}
       {name === 'Rechnungen' &&
@@ -463,7 +499,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
         <button className="backdrop" aria-label="Menü schließen" onClick={() => menu(false)} />
       )}
       <aside>
-        <button className="brand" onClick={() => go('Übersicht')}>
+        <button className="brand" onClick={() => go(archived ? 'Jahresakten' : 'Übersicht')}>
           <img alt="OpenBilanz" src={collapsed && !mobile ? './favicon.png' : './marke.png'} />
         </button>
         <button
@@ -550,7 +586,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             <Button aria-label="Darstellung" className="plain" onClick={() => show('Darstellung')}>
               <SlidersHorizontal />
             </Button>
-            {actor.role !== 'read' && (
+            {!archived && actor.role !== 'read' && (
               <Button className="primary" onClick={() => show('Neu')}>
                 <Plus />
                 Neu
@@ -582,10 +618,16 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             <div>
               <small>
                 {(remote || vault) && actor.role === 'read' ? 'Lesezugriff · ' : ''}
-                {s.company} &nbsp; / &nbsp; {s.year}
+                {archived ? fileCount(s.yearFiles!) : s.company + ' / ' + s.year}
               </small>
               <h1>
-                {editing ? titles[editing.kind] : page === 'Übersicht' ? 'Finanzübersicht' : page}
+                {archived && page !== 'Protokoll'
+                  ? 'Jahresakten'
+                  : editing
+                    ? titles[editing.kind]
+                    : page === 'Übersicht'
+                      ? 'Finanzübersicht'
+                      : page}
               </h1>
             </div>
             {approve && !editing && page !== 'Aufträge' && page !== 'Abrechnung' && (
@@ -677,6 +719,14 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             <React.Suspense fallback={<p role="status">Abrechnung wird geladen …</p>}>
               <Billing call={vault.billing} />
             </React.Suspense>
+          ) : page === 'Jahresakten' || (archived && page !== 'Protokoll') ? (
+            canOpenFiles ? (
+              <React.Suspense fallback={<p>Jahresakten laden …</p>}>
+                <FileLauncher s={s} open={openFiles} />
+              </React.Suspense>
+            ) : (
+              <p>Jahresakten können durch die Inhaberin oder den Inhaber geöffnet werden.</p>
+            )
           ) : page === 'Übersicht' ? (
             <Dashboard s={s} choose={pickMonth} go={go} details={inspect} layout={config.layout} />
           ) : page === 'Betrieb' ? (
@@ -842,6 +892,20 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
       </div>
       {native && !vault && (
         <V2Workspace
+          archive={async (book) => {
+            if (
+              remote &&
+              !confirm(
+                'Serveransicht verlassen und alle Jahresakten lokal in diesem Browser speichern?'
+              )
+            )
+              return
+            const next = archiveWorkspace(book)
+            await open('Jahresakten · ' + next.company + ' · ' + crypto.randomUUID(), next)
+            setNative(false)
+            if (new URLSearchParams(location.search).get('open') === 'v2')
+              history.replaceState(null, '', location.pathname)
+          }}
           close={() => {
             setNative(false)
             if (new URLSearchParams(location.search).get('open') === 'v2')
@@ -855,7 +919,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
           {!vault && panel === 'Arbeitsbereich' && (
             <Workspace
               openNative={openNative}
-              changeProfile={actor.role === 'owner' && !isDemo ? save : undefined}
+              changeProfile={!archived && actor.role === 'owner' && !isDemo ? save : undefined}
               s={isDemo ? undefined : s}
               accounts={accounts}
               rescue={db.rescue}
@@ -915,7 +979,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
                 value={search}
                 onChange={(e) => query(e.target.value)}
               />
-              {pages
+              {navigation
                 .filter(([p]) => p.toLowerCase().includes(search.toLowerCase()))
                 .map(([p, Icon]) => (
                   <Button key={p} onClick={() => go(p)}>

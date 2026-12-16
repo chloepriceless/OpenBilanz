@@ -1,3 +1,4 @@
+import { postInvoice } from './postings.ts'
 import { accountNumber } from './giro.ts'
 import { plusDays } from '../automation/calendar.ts'
 import { giroText } from './giro.ts'
@@ -42,7 +43,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
   )
   check(
     !i.legacy,
-    'Diese Rechnung wurde bereits in V2 ausgestellt. Das Original bleibt maßgeblich und wird nicht neu ausgestellt.'
+    'Diese Rechnung wurde bereits in V2 ausgestellt oder in den Jahresakten festgeschrieben. Das Original bleibt maßgeblich und wird nicht neu ausgestellt.'
   )
   check(
     !i.paidBy && !i.priorPaid && !i.instalments?.length,
@@ -98,7 +99,9 @@ export function prepareLetter(s: State, a: Issue): Letter {
 export function issue(s: State, a: Issue) {
   const item = prepareLetter(s, a)
   const i = s.invoices.find((i) => i.id === a.id)!
+  const result = postInvoice(s, i, item, a)
   i.number = item.number
   i.due = dueDate(i, a)
   s.letters.push(item)
+  return result
 }

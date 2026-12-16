@@ -1,3 +1,6 @@
+import { independent, updateFiles } from '../accounting/year-files.ts'
+import { splitBooking } from '../accounting/split.ts'
+import { settings } from '../tax/ustva.ts'
 import { updateAccount } from '../invoices/time-account.ts'
 import { accountNumber } from '../invoices/giro.ts'
 import { businessChange, businessIntact } from '../reporting/business.ts'
@@ -16,7 +19,7 @@ import { applyPayment, validateInvoice } from '../invoices/index.ts'
 import { monthStatus, reversalBlock, validateBank } from '../accounting/closing.ts'
 import { digest, monthOf, corrections } from '../accounting/seal.ts'
 import { action, check, id, proposal, type State, type Action } from './schema.ts'
-import { valid, lookup, matches } from '../accounting/index.ts'
+import { valid, finder, matches } from '../accounting/index.ts'
 import { authorize, needed, type Actor } from '../permissions/index.ts'
 import { fingerprint, reconcile } from '../banking/index.ts'
 function get<T extends { id: string }>(xs: T[], key: string) {
@@ -28,6 +31,7 @@ function get<T extends { id: string }>(xs: T[], key: string) {
 export function change(state: State, input: Action, actor: Actor) {
   const a = action.parse(input)
   authorize(actor, needed(a))
+  check(!independent(state) || a.type === 'yearFile', 'Diesen Bestand unter Jahresakten bearbeiten.')
   const s = structuredClone(state)
   const at = new Date().toISOString()
   const ref = ('id' in a ? a.id : undefined) ?? id()
@@ -54,7 +58,7 @@ export function change(state: State, input: Action, actor: Actor) {
       )
     }
     if (value.type === 'rule')
-      check(lookup(value.payload.account) && value.payload.account !== '1800', 'Gegenkonto prüfen')
+      check(finder(s)(value.payload.account) && value.payload.account !== '1800', 'Gegenkonto prüfen')
     check(
       !s.drafts.some((d) => JSON.stringify(d.value) === JSON.stringify(value)),
       'Identischer Entwurf bereits vorhanden'
@@ -62,6 +66,9 @@ export function change(state: State, input: Action, actor: Actor) {
     s.drafts.push({ id: ref, by: actor.name, value })
   } else
     switch (a.type) {
+      case 'yearFile':
+        description = updateFiles(s, a)
+        break
       case 'approve':
       case 'reject': {
         const { value: v, depreciation, series, slot: invoiceSlot } = get(s.drafts, a.id)
@@ -73,9 +80,17 @@ export function change(state: State, input: Action, actor: Actor) {
           for (const j of s.jobs) j.bills = j.bills.filter((b) => b.invoice !== a.id)
           break
         }
+        if (a.taxRate) {
+          check(
+            v.type === 'booking' && v.payload.bank && v.payload.taxRate === undefined,
+            'Steuersatz nur für Bankentwürfe ohne Aufteilung ergänzen.'
+          )
+          v.payload.taxRate = a.taxRate
+        }
         switch (v.type) {
-          case 'booking':
+          case 'booking': {
             valid(s, v.payload)
+            const { base, tax } = splitBooking(v.payload, settings(s).small)
             if (series) {
               const slot = occurrences(s, get(s.series, series)).find((x) => x.date === v.payload.date)
               check(
@@ -85,15 +100,27 @@ export function change(state: State, input: Action, actor: Actor) {
             }
             if (v.payload.bank) get(s.bank, v.payload.bank).entry = ref
             s.entries.push({
-              ...v.payload,
+              ...base,
               id: ref,
               locked: false,
               ...(depreciation ? { depreciation } : {}),
               ...(series ? { series } : {}),
             })
+            if (tax) {
+              valid(s, tax)
+              s.entries.push({
+                ...tax,
+                id: id(),
+                locked: false,
+                taxOf: ref,
+                proof: 'Steueranteil zu ' + ref,
+              })
+              description += ' · ' + v.payload.taxRate + ' %'
+            }
             break
+          }
           case 'rule':
-            check(lookup(v.payload.account) && v.payload.account !== '1800', 'Gegenkonto prüfen')
+            check(finder(s)(v.payload.account) && v.payload.account !== '1800', 'Gegenkonto prüfen')
             if (v.replace) {
               const prior = get(s.rules, v.replace)
               s.rules[s.rules.indexOf(prior)] = { id: ref, ...v.payload, paused: prior.paused }
@@ -271,8 +298,7 @@ export function change(state: State, input: Action, actor: Actor) {
         description = 'Briefpapier aktualisiert'
         break
       case 'issue':
-        issue(s, a)
-        description = 'Rechnung ausgestellt · ' + a.number
+        description = 'Rechnung ausgestellt · ' + a.number + ' · ' + issue(s, a)
         break
       case 'scenario':
         if (a.id) Object.assign(get(s.scenarios, a.id), a.payload)
@@ -461,7 +487,7 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'link': {
         const entry = get(s.entries, a.id)
         get(s.documents, a.document)
-        check(!entry.reversalOf, 'Beleg beim Original ergänzen')
+        check(!entry.reversalOf && !entry.taxOf, 'Beleg beim Original ergänzen')
         check(!entry.document && !entry.proof, 'Bereits verknüpft')
         entry.document = a.document
         break
@@ -481,6 +507,20 @@ export function change(state: State, input: Action, actor: Actor) {
         valid(s, opposite)
         if (base.bank) delete get(s.bank, base.bank).entry
         s.entries.push({ ...opposite, locked: false, id: id(), reversalOf: base.id })
+        if (base.split) {
+          const tax = s.entries.find((e) => e.taxOf === base.id)
+          check(tax, 'Steuerbuchung fehlt')
+          s.entries.push({
+            ...opposite,
+            text: ('Storno · ' + tax.text).slice(0, 400),
+            cents: tax.cents,
+            debit: tax.credit,
+            credit: tax.debit,
+            locked: false,
+            id: id(),
+            reversalOf: tax.id,
+          })
+        }
         description = 'Storno · ' + a.reason
         break
       }

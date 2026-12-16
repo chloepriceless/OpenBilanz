@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   browserV2,
+  fileCount,
   firmOf,
   openV2,
   saveV2,
@@ -159,12 +160,18 @@ function Journal({ entries }: { entries: V2Record[] }) {
         </div>
       ))}
       {matches.length > limit && <Button onClick={() => more(limit + 40)}>Weitere Buchungen</Button>}
-      <p>Zum Weiterbuchen unter Arbeitsbereich die Sicherung als eigene V3-Kopie importieren.</p>
+      <p>Zum Weiterbuchen alle Jahresakten in V3 übernehmen.</p>
     </details>
   )
 }
 
-export function V2Workspace({ close }: { close: () => void }) {
+export function V2Workspace({
+  close,
+  archive,
+}: {
+  close: () => void
+  archive: (book: V2Book) => Promise<void>
+}) {
   const [book, set] = useState<V2Book>(),
     [index, choose] = useState(0),
     [file, select] = useState<File>()
@@ -211,7 +218,16 @@ export function V2Workspace({ close }: { close: () => void }) {
       }}
     >
       <div className="v2-workspace statement stack">
-        {!book || !a ? (
+        {book && !a ? (
+          <div className="block">
+            <p>
+              Dieser Bestand enthält noch keinen Abschluss. Du kannst einen in den Jahresakten anlegen.
+            </p>
+            <Button disabled={busy} onClick={() => run(() => archive(book))}>
+              Als V3-Jahresakten übernehmen
+            </Button>
+          </div>
+        ) : !book || !a ? (
           <>
             <p>
               Öffne eine Sicherung direkt auf diesem Gerät. Das Original und dein V3-Arbeitsbereich
@@ -352,6 +368,28 @@ export function V2Workspace({ close }: { close: () => void }) {
                 ))}
               </select>
             </label>
+            {!editing && (
+              <div className="block">
+                <b>Vollständig in V3 weiterarbeiten</b>
+                <p>
+                  {fileCount(book)}. V3 legt eine lokale Kopie im Browser an. Geschäftsjahre, eigene
+                  Konten, Rechnungen und Belegverweise bleiben zusammen. Die Quelldaten bleiben
+                  unverändert.
+                </p>
+                <Button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(async () => {
+                      await archive(book)
+                      change(false)
+                    })
+                  }
+                >
+                  Als V3-Jahresakten übernehmen
+                </Button>
+              </div>
+            )}
             {editing ? (
               <Direct
                 firm={firm}

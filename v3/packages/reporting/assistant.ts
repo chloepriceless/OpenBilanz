@@ -1,7 +1,7 @@
 import { monthReview } from './month-review.ts'
 import { z } from 'zod'
 import { sum, today, type State } from '../core/schema.ts'
-import { lookup, missing } from '../accounting/index.ts'
+import { finder, missing } from '../accounting/index.ts'
 import { monthStatus } from '../accounting/closing.ts'
 import { period } from '../accounting/seal.ts'
 import { open } from '../invoices/index.ts'
@@ -256,6 +256,7 @@ export function answer(s: State, question: string, chosen?: number) {
         const k = dashboard({ ...s, entries, invoices: [] })
         const metric = metrics.revenue ? 'Umsatz' : metrics.profit ? 'Ergebnis' : 'Bankbestand'
         const value = metrics.revenue ? k.revenue : metrics.profit ? k.profit : k.cash
+        const lookup = finder(s)
         const hasRevenue = entries.some((e) =>
           [e.credit, e.debit].some((n) => lookup(n)?.kat === 'umsatz')
         )
@@ -273,7 +274,7 @@ export function answer(s: State, question: string, chosen?: number) {
           metrics.revenue
             ? 'Journal · Umsatzkonten'
             : metrics.cash
-              ? 'Journal · Konto 1800'
+              ? 'Journal · Bankkonten'
               : 'Journal · GuV',
           monthly ? 'Journal' : 'Auswertungen',
           [amount(metric, value)]
@@ -291,7 +292,7 @@ export function answer(s: State, question: string, chosen?: number) {
         return result(
           'Finanzlage',
           'Bankbestand bis Monatsende sowie Umsatz und vorläufiges Ergebnis im gewählten Monat.',
-          'Journal · Konto 1800 und GuV',
+          'Journal · Bankkonten und GuV',
           'Journal',
           [
             amount('Bank zum Monatsende', cash),
@@ -304,7 +305,7 @@ export function answer(s: State, question: string, chosen?: number) {
       return result(
         'Finanzlage',
         'Der Bankbestand und das vorläufige Ergebnis beziehen sich auf alle gebuchten Vorgänge im Geschäftsjahr.',
-        'Journal · Konto 1800 und GuV',
+        'Journal · Bankkonten und GuV',
         'Auswertungen',
         [amount('Bankbestand', k.cash), amount('Umsatz', k.revenue), amount('Ergebnis', k.profit)]
       )
@@ -316,7 +317,7 @@ export function answer(s: State, question: string, chosen?: number) {
         r.incoming < r.outgoing
           ? 'Die Ausgänge übersteigen die Eingänge.'
           : 'Die Eingänge decken die Ausgänge.',
-        'Bankkonto 1800 ohne Eröffnung und Stornopaare',
+        'Bankkonten ohne Eröffnung und Stornopaare',
         'Journal',
         [
           amount('Eingänge', r.incoming),

@@ -288,9 +288,10 @@
 
   /* ---- Hauptfunktion --------------------------------------------------- */
 
-  function erzeuge(rechnung, eigene, ciiXml /*, options */) {
+  function erzeuge(rechnung, eigene, ciiXml, fontkit) {
     return ladePdfLib().then(function (PDFLib) {
       return PDFLib.PDFDocument.create().then(function (pdfDoc) {
+        if (fontkit) pdfDoc.registerFontkit(fontkit);
         pdfDoc.setTitle(belegTitel(rechnung) + ' ' + (rechnung.nummer || ''));
         pdfDoc.setSubject('Ausgangsrechnung — Factur-X / ZUGFeRD');
         pdfDoc.setProducer('OpenBilanz');
@@ -302,11 +303,11 @@
         ]).then(function (fonts) {
           var p = Promise.resolve();
           var font, fontBold;
-          if (fonts[0]) p = p.then(function () { return pdfDoc.embedFont(fonts[0]); })
+          if (fontkit && fonts[0]) p = p.then(function () { return pdfDoc.embedFont(fonts[0]); })
                             .then(function (f) { font = f; });
           else          p = p.then(function () { return pdfDoc.embedFont(PDFLib.StandardFonts.Helvetica); })
                             .then(function (f) { font = f; });
-          if (fonts[1]) p = p.then(function () { return pdfDoc.embedFont(fonts[1]); })
+          if (fontkit && fonts[1]) p = p.then(function () { return pdfDoc.embedFont(fonts[1]); })
                             .then(function (f) { fontBold = f; });
           else          p = p.then(function () { return pdfDoc.embedFont(PDFLib.StandardFonts.HelveticaBold); })
                             .then(function (f) { fontBold = f; });
@@ -316,14 +317,13 @@
             /* XML anhängen. AFRelationship=Alternative ist für inländische
              * BASIC/EN16931-Profile der robuste Default. */
             var xmlBytes = utf8(ciiXml);
-            pdfDoc.attach(xmlBytes, 'factur-x.xml', {
+            return pdfDoc.attach(xmlBytes, 'factur-x.xml', {
               mimeType: 'application/xml',
               description: 'Factur-X invoice (EN 16931)',
               creationDate: new Date(),
               modificationDate: new Date(),
               afRelationship: PDFLib.AFRelationship.Alternative
-            });
-            return pdfDoc.save();
+            }).then(function () { return pdfDoc.save(); });
           });
         });
       });

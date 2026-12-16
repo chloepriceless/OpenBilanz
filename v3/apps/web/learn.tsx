@@ -3,7 +3,7 @@ import { Button, day, money } from '../../packages/ui/index.tsx'
 
 import { cents } from '../../packages/core/schema.ts'
 import { review } from '../../packages/automation/review.ts'
-import { lookup } from '../../packages/accounting/index.ts'
+import { finder } from '../../packages/accounting/index.ts'
 import { euro, Form, type View } from './business-ui.tsx'
 export function Learn({ s, run, edit, save, go }: View) {
   const [selected, pick] = useState<string[]>([]),
@@ -68,7 +68,7 @@ export function Learn({ s, run, edit, save, go }: View) {
             </div>
             <div className="row">
               <span>
-                {r.p.account} · {lookup(r.p.account)?.name}
+                {r.p.account} · {finder(s)(r.p.account)?.name}
                 <small>
                   {r.p.history ? r.p.history + ' frühere Buchungen' : 'Regel · ' + r.p.rule}
                   {r.receipt?.reference ? ' · Beleg ' + r.receipt.reference : ' · ohne Beleg'}

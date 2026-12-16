@@ -40,7 +40,7 @@ export function MonthAnalysis({
           )}
         </div>
         <div>
-          <small>Nettozahlungsfluss · Bank 1800</small>
+          <small>Nettozahlungsfluss · Bankkonten</small>
           <strong>{money(change)}</strong>
           <small>
             {prior === undefined

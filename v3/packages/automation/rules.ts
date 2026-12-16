@@ -1,7 +1,12 @@
 import type { State, Row } from '../core/schema.ts'
 export type Rule = Omit<State['rules'][number], 'id'>
 export function applies(r: Rule, text: string, incoming?: boolean) {
-  if (r.paused || (r.incoming !== undefined && r.incoming !== incoming)) return false
+  if (
+    r.paused ||
+    (r.bankOnly && incoming === undefined) ||
+    (r.incoming !== undefined && r.incoming !== incoming)
+  )
+    return false
   const source = text.toLowerCase()
   const matches = [source.includes(r.contains.toLowerCase())]
   for (const c of r.conditions ?? []) {

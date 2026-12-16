@@ -124,6 +124,8 @@
     { nr: '4000', name: 'Umsatzerlöse', seite: 'ERTRAG', kat: 'umsatz' },
     { nr: '4300', name: 'Erlöse 7 % USt', seite: 'ERTRAG', kat: 'umsatz' },
     { nr: '4400', name: 'Erlöse 19 % USt', seite: 'ERTRAG', kat: 'umsatz' },
+    { nr: '4184', name: 'Steuerfreie Erlöse Kleinunternehmer nach § 19 Abs. 1 UStG', seite: 'ERTRAG', kat: 'umsatz' },
+    { nr: '4290', name: 'Erlöse 0 % USt', seite: 'ERTRAG', kat: 'umsatz' },
     { nr: '4185', name: 'Erlöse als Kleinunternehmer (steuerfrei)', seite: 'ERTRAG', kat: 'umsatz' },
     { nr: '4860', name: 'Grundstückserlöse (Vermietung und Verpachtung)', seite: 'ERTRAG', kat: 'umsatz', vv: true },
     { nr: '4800', name: 'Bestandsveränderungen', seite: 'ERTRAG', kat: 'bestand' },
