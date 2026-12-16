@@ -1761,7 +1761,7 @@ var FIXTURE_UBL = [
   '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"',
   ' xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"',
   ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">',
-  '<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_3.0</cbc:CustomizationID>',
+  '<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>',
   '<cbc:ID>RE-2026-0815</cbc:ID>',
   '<cbc:IssueDate>2026-05-12</cbc:IssueDate>',
   '<cac:AccountingSupplierParty><cac:Party>',
@@ -2041,6 +2041,51 @@ test('E-Rechnung: Bytes ohne PDF-Magic → klare Fehlermeldung', function () {
     var muster = Buffer.from('8,08 EUR').toString('hex').toUpperCase();
     eq(text.toUpperCase().split(muster).length-1,2,'Position und Nettosumme stimmen überein');
   });
+  /* § 14 Abs. 4 Nr. 6 und 8 UStG auf dem sichtbaren Beleg: Steuersatz je
+   * Position und je Satz, Leistungszeitraum; lange Rechnungen laufen auf
+   * Folgeseiten weiter statt über den Seitenrand hinaus. */
+  test('ZUGFeRD-PDF: Seitenumbruch, Steuersatz je Position und Satz, Leistungszeitraum', async function() {
+    var pos = [];
+    for (var n = 0; n < 70; n++) pos.push({ bezeichnung: 'Position ' + (n + 1), menge: 1, einheit: 'C62',
+      einzelpreis: 10, ustSatz: n % 2 ? 7 : 19 });
+    var r = basisRechnung({ positionen: pos, leistungsdatum: '',
+      leistungszeitraumVon: '2026-04-01', leistungszeitraumBis: '2026-04-30' });
+    Object.assign(r, XRechnungUBL.summen(r));
+    var PDFLib = require('pdf-lib');
+    var pdf = await PDFLib.PDFDocument.load(await ZP.erzeuge(r, EIGENE_TEST, XRechnungCII.render(r, EIGENE_TEST)));
+    var seiten = pdf.getPageCount();
+    ok(seiten >= 2, 'Folgeseite angelegt (' + seiten + ' Seiten)');
+    function seitenText(i) {
+      var streams = pdf.getPage(i).node.Contents(), text = '';
+      for (var j = 0; j < streams.size(); j++)
+        text += require('zlib').inflateSync(pdf.context.lookup(streams.get(j)).contents).toString('latin1');
+      return text.toUpperCase();
+    }
+    function hat(text, s) { return text.indexOf(Buffer.from(s, 'latin1').toString('hex').toUpperCase()) >= 0; }
+    var alle = '';
+    for (var i = 0; i < seiten; i++) {
+      var t = seitenText(i);
+      ok(hat(t, 'Seite ' + (i + 1) + ' von ' + seiten), 'Seitenzahl auf Seite ' + (i + 1));
+      ok(hat(t, 'Erzeugt mit OpenBilanz'), 'Fußzeile auf Seite ' + (i + 1));
+      alle += t;
+    }
+    ok(hat(seitenText(0), 'Leistungszeitraum: 2026-04-01 bis 2026-04-30'), 'Leistungszeitraum im Kopf');
+    ok(hat(alle, 'Position 70'), 'letzte Position gedruckt');
+    ok(hat(alle, '19 %') && hat(alle, '7 %'), 'Steuersatz je Position');
+    ok(hat(alle, 'USt 7 % auf 350,00 EUR:') && hat(alle, 'USt 19 % auf 350,00 EUR:'), 'Aufschlüsselung je Steuersatz');
+    ok(hat(alle, '24,50 EUR') && hat(alle, '66,50 EUR'), 'Steuerbeträge je Satz');
+  });
+  test('ZUGFeRD-PDF: Stornorechnung mit Titel und Bezug auf das Original', async function() {
+    var s = stornoAnwenden(stornoAusgang(), 'RE-2026-0002').s;
+    var pdf = await require('pdf-lib').PDFDocument.load(await ZP.erzeuge(s, EIGENE_TEST, XRechnungCII.render(s, EIGENE_TEST)));
+    var streams = pdf.getPage(0).node.Contents(), text = '';
+    for (var j = 0; j < streams.size(); j++)
+      text += require('zlib').inflateSync(pdf.context.lookup(streams.get(j)).contents).toString('latin1');
+    function hat(t) { return text.toUpperCase().indexOf(Buffer.from(t, 'latin1').toString('hex').toUpperCase()) >= 0; }
+    ok(hat('Stornorechnung'), 'Titel Stornorechnung');
+    ok(hat('Rechnung RE-2026-0001 vom 2026-05-20'), 'Bezug auf das Original');
+    eq(pdf.getTitle(), 'Stornorechnung RE-2026-0002', 'PDF-Titel');
+  });
   test('ZUGFeRD-PDF: erzeuge() mit §13b zeigt KEIN Roh-Enum mehr im sichtbaren PDF-Content', function () {
     var zlib = require('zlib');
     var rechnung = { nummer: '2026-RC-009', datum: '2026-05-12', netto: 100, ust: 0, brutto: 100,
@@ -2106,6 +2151,26 @@ test('Rechnungsprüfung: identische Rundung, gültiger Zeitraum, Beträge und St
   r.fest=true;
   assert.throws(function(){Ausgangsrechnung.pruefeVergabe(a,{ausgangsrechnungen:[r]},[{id:'anderer',ausgangsrechnungen:[r]}]);},/vergeben/);
 });
+/* § 19 / § 14c UStG: Steuerlogik gegen die Stammdaten sperren. Der Schalter
+ * reist im ausstellerSnapshot mit, damit auch pruefeVergabe (Speicherpfad)
+ * einen USt-Ausweis eines Kleinunternehmers ablehnt. */
+test('Rechnungsprüfung: Kleinunternehmer kann keine USt ausweisen (§ 14c UStG)', function(){
+  var assert=require('node:assert/strict');
+  ok(/§ 14c/.test(Ausgangsrechnung.steuerfallFehler('NORMAL', true)), 'NORMAL bei § 19 gesperrt');
+  ok(Ausgangsrechnung.steuerfallFehler('KLEINUNTERNEHMER_19', false), '§ 19 ohne Stammdaten gesperrt');
+  eq(Ausgangsrechnung.steuerfallFehler('KLEINUNTERNEHMER_19', true), '', '§ 19 bei Kleinunternehmer ok');
+  eq(Ausgangsrechnung.steuerfallFehler('NORMAL', false), '', 'Regelfall ok');
+  eq(Ausgangsrechnung.eigeneAusUnternehmen({kleinunternehmer:'ja'}).kleinunternehmer, true, 'Schalter im Snapshot');
+  eq(Ausgangsrechnung.eigeneAusUnternehmen({kleinunternehmer:'nein'}).kleinunternehmer, false, 'Regelbesteuerung im Snapshot');
+  var a={gjVon:'2026-01-01',gjBis:'2026-12-31'};
+  var r=basisRechnung({positionen:[{menge:1,einzelpreis:100,ustSatz:19}],netto:100,ust:19,brutto:119,
+    ausstellerSnapshot:{kleinunternehmer:true}});
+  assert.throws(function(){Ausgangsrechnung.pruefeRechnung(r,a);},/14c/);
+  r.ausstellerSnapshot={kleinunternehmer:false};
+  Ausgangsrechnung.pruefeRechnung(r,a);
+  delete r.ausstellerSnapshot;
+  Ausgangsrechnung.pruefeRechnung(r,a);
+});
 test('XRechnung: elektronische Adressen von Verkäufer und Käufer',function(){
   var r=basisRechnung(), e=Object.assign({},EIGENE_TEST,{email:'a@example.org',ansprechpartner:'Kontakt Test',telefon:'030 123456'});
   r.kundeSnapshot.email='b@example.org';
@@ -2145,6 +2210,31 @@ test('XRechnung-UBL: Pflichtcheck verlangt USt-ID des Kunden bei §13b', functio
      'fordert Empfänger-USt-ID');
 });
 
+/* § 14a Abs. 1/3 UStG, BR-IC-02/-12: innergemeinschaftliche Umsätze brauchen
+ * die eigene USt-IdNr.; die Lieferung zusätzlich das Lieferland BT-80. */
+test('XRechnung: innergemeinschaftlich — eigene USt-IdNr. Pflicht, Lieferland BT-80 ausgegeben', function () {
+  var nurStNr = Object.assign({}, EIGENE_TEST, { ustId: '', stNr: '231/123/12345' });
+  var kundeFR = { name: 'Dupont SARL', strasse: 'Rue 1', plz: '75001', ort: 'Paris', land: 'FR', ustId: 'FR12345678901' };
+  ['INNERGEM_LIEFERUNG', 'INNERGEM_LEISTUNG'].forEach(function (bes) {
+    var p = XRechnungUBL.pruefe(basisRechnung({ besonderheit: bes, kundeSnapshot: kundeFR }), nurStNr);
+    ok(!p.ok && p.fehler.some(function (f) { return /Eigene USt-IdNr/.test(f); }), bes + ': eigene USt-IdNr. erzwungen');
+    ok(XRechnungUBL.pruefe(basisRechnung({ besonderheit: bes, kundeSnapshot: kundeFR }), EIGENE_TEST).ok, bes + ': mit USt-IdNr. ok');
+  });
+  ok(XRechnungUBL.pruefe(basisRechnung({ besonderheit: 'REVERSE_CHARGE_13b' }), nurStNr).ok, '§ 13b Inland: Steuernummer genügt');
+  var inland = XRechnungUBL.pruefe(basisRechnung({ besonderheit: 'INNERGEM_LIEFERUNG' }), EIGENE_TEST);
+  ok(!inland.ok && inland.fehler.some(function (f) { return /BT-80/.test(f); }), 'Lieferland DE abgelehnt');
+  var r = basisRechnung({ besonderheit: 'INNERGEM_LIEFERUNG', kundeSnapshot: Object.assign({}, kundeFR, { land: 'fr' }) });
+  var ubl = XRechnungUBL.render(r, EIGENE_TEST);
+  ok(/<\/cac:AccountingCustomerParty><cac:Delivery><cac:DeliveryLocation><cac:Address><cac:Country><cbc:IdentificationCode>FR<\/cbc:IdentificationCode>/.test(ubl),
+     'UBL: Delivery mit Lieferland vor PaymentMeans');
+  ok(ubl.indexOf('<cac:Delivery>') < ubl.indexOf('<cac:PaymentMeans>'), 'UBL-Reihenfolge');
+  var cii = XRechnungCII.render(r, EIGENE_TEST);
+  ok(/<ram:ApplicableHeaderTradeDelivery><ram:ShipToTradeParty><ram:PostalTradeAddress><ram:CountryID>FR<\/ram:CountryID><\/ram:PostalTradeAddress><\/ram:ShipToTradeParty><ram:ActualDeliverySupplyChainEvent>/.test(cii),
+     'CII: ShipToTradeParty vor ActualDeliverySupplyChainEvent');
+  ok(!/<cac:Delivery>/.test(XRechnungUBL.render(basisRechnung(), EIGENE_TEST)), 'Regelfall ohne Delivery-Block');
+  ok(!/ShipToTradeParty/.test(XRechnungCII.render(basisRechnung(), EIGENE_TEST)), 'Regelfall ohne ShipToTradeParty');
+});
+
 test('XRechnung-UBL: Pflichtcheck verlangt eigene St-Nr ODER USt-ID', function () {
   var e = Object.assign({}, EIGENE_TEST, { ustId: '', stNr: '' });
   var p = XRechnungUBL.pruefe(basisRechnung(), e);
@@ -2180,6 +2270,22 @@ test('XRechnung-UBL: rendert valides UBL und Roundtrip via parseERechnung stimmt
   eq(rt.warnungen.length, 0, 'keine Plausi-Warnungen');
 });
 
+/* BT-24 laut XRechnung 3.0.2 (xeinkauf.de): in UBL und CII dieselbe Kennung,
+ * '#compliant#' und Namensraum xeinkauf.de. Die alte xoev-de-Kennung und
+ * '#conformant#' (nur für die Extension) dürfen nicht mehr erscheinen. */
+test('XRechnung: Spezifikationskennung BT-24 in UBL und CII nach XRechnung 3.0.2', function () {
+  var soll = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
+  eq(XRechnungUBL.CUSTOMIZATION_ID, soll, 'UBL-Konstante');
+  eq(XRechnungCII.GUIDELINE_ID, soll, 'CII-Konstante');
+  var ubl = XRechnungUBL.render(basisRechnung(), EIGENE_TEST);
+  var cii = XRechnungCII.render(basisRechnung(), EIGENE_TEST);
+  ok(ubl.indexOf('<cbc:CustomizationID>' + soll + '</cbc:CustomizationID>') >= 0, 'UBL-CustomizationID');
+  ok(cii.indexOf('<ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>' + soll + '</ram:ID>') >= 0, 'CII-Guideline-ID');
+  [ubl, cii].forEach(function (xml) {
+    ok(!/xoev-de|#conformant#/.test(xml), 'keine veraltete Kennung');
+  });
+});
+
 test('XRechnung-UBL: Reverse-Charge-Hinweis als TaxExemptionReason im XML', function () {
   var r = basisRechnung(); r.besonderheit = 'REVERSE_CHARGE_13b';
   var xml = XRechnungUBL.render(r, EIGENE_TEST);
@@ -2192,6 +2298,19 @@ test('XRechnung-UBL: SEPA-PaymentMeans wenn IBAN angegeben', function () {
   var xml = XRechnungUBL.render(basisRechnung(), EIGENE_TEST);
   ok(/<cbc:PaymentMeansCode>58<\/cbc:PaymentMeansCode>/.test(xml), 'SEPA-Code 58');
   ok(/DE89370400440532013000/.test(xml), 'IBAN ohne Leerzeichen im XML');
+});
+
+/* BR-DE-1: Ohne IBAN fehlten die Zahlungsanweisungen (BG-16) im XML ganz.
+ * Pflichtcheck weist darauf hin, der Export in faktura.js sperrt. */
+test('XRechnung: ohne IBAN Hinweis und Exportsperre (BG-16, BR-DE-1)', function () {
+  var e = Object.assign({}, EIGENE_TEST, { bank: {} });
+  ok(!/PaymentMeans/.test(XRechnungUBL.render(basisRechnung(), e)), 'Ausgangslage: kein BG-16 ohne IBAN');
+  var p = XRechnungUBL.pruefe(basisRechnung(), e);
+  ok(p.ok, 'Rechnung selbst bleibt gültig');
+  ok(p.hinweise.some(function (h) { return /BR-DE-1/.test(h); }), 'Hinweis im Pflichtcheck');
+  ok(XRechnungUBL.exportLuecken(basisRechnung(), e).some(function (h) { return /IBAN/.test(h); }), 'Exportsperre');
+  ok(XRechnungUBL.exportLuecken(basisRechnung(), Object.assign({}, e, { bank: { iban: '   ' } })).length === 1, 'Leerzeichen zählen nicht');
+  eq(XRechnungUBL.exportLuecken(basisRechnung(), EIGENE_TEST).length, 0, 'mit IBAN keine Lücke');
 });
 
 /* Seller-Steuer-IDs: USt-IdNr (BT-31, TaxScheme/ID=VAT bzw. schemeID=VA) und
@@ -2230,6 +2349,29 @@ test('XRechnung-CII: Seller mit USt-IdNr UND Steuernummer gibt beide aus (VA + F
   var seller = ciiSellerBlock(XRechnungCII.render(basisRechnung(), e));
   ok(/schemeID="VA">DE298765432</.test(seller), 'USt-IdNr als VA');
   ok(/schemeID="FC">231\/123\/12345</.test(seller), 'Steuernummer als FC');
+});
+
+/* BR-CO-26: Ohne USt-IdNr. muss die Handelsregisternummer (BT-30) als
+ * Verkäuferkennung im XML stehen, im CII fehlte sie ganz. */
+test('XRechnung-CII: Handelsregisternummer als BT-30 (SpecifiedLegalOrganization)', function () {
+  var e = Object.assign({}, EIGENE_TEST, { ustId: '', stNr: '231/123/12345', hrNummer: 'HRB 38120' });
+  var seller = ciiSellerBlock(XRechnungCII.render(basisRechnung(), e));
+  ok(/^<ram:Name>[^<]*<\/ram:Name><ram:SpecifiedLegalOrganization><ram:ID>HRB 38120<\/ram:ID><\/ram:SpecifiedLegalOrganization>/.test(seller),
+     'BT-30 direkt nach dem Namen (XSD-Reihenfolge)');
+  ok(/<cbc:CompanyID>HRB 38120<\/cbc:CompanyID>/.test(ublSellerBlock(XRechnungUBL.render(basisRechnung(), e))), 'UBL unverändert mit BT-30');
+  eq(XRechnungUBL.exportLuecken(basisRechnung(), e).length, 0, 'HR-Nummer genügt für BR-CO-26');
+  var buyer = XRechnungCII.render(basisRechnung({ kundeSnapshot: Object.assign({}, basisRechnung().kundeSnapshot, { hrNummer: 'HRB 1' }) }), e)
+    .match(/<ram:BuyerTradeParty>[\s\S]*?<\/ram:BuyerTradeParty>/)[0];
+  ok(!/SpecifiedLegalOrganization/.test(buyer), 'nur beim Verkäufer');
+});
+
+test('XRechnung: ohne USt-IdNr. und HR-Nummer Hinweis und Exportsperre (BR-CO-26)', function () {
+  var e = Object.assign({}, EIGENE_TEST, { ustId: '', hrNummer: '', stNr: '231/123/12345' });
+  var p = XRechnungUBL.pruefe(basisRechnung(), e);
+  ok(p.ok, 'Rechnung nach § 14 UStG weiter gültig (nur StNr)');
+  ok(p.hinweise.some(function (h) { return /BR-CO-26/.test(h); }), 'Hinweis im Pflichtcheck');
+  ok(/BR-CO-26/.test(XRechnungUBL.exportLuecken(basisRechnung(), e)[0] || ''), 'Exportsperre');
+  eq(XRechnungUBL.exportLuecken(basisRechnung(), EIGENE_TEST).length, 0, 'mit USt-IdNr. keine Lücke');
 });
 
 /* ---- Ausgangsrechnung: Nummernkreis + Buchungsautomat ---------------- */
@@ -2319,6 +2461,15 @@ test('Ausgangsrechnung: eigeneAusUnternehmen — rechnungsAngaben überschreibt 
   eq(e.stNr, '111/111/11111', 'Steuernummer-Fallback');
 });
 
+test('Ausgangsrechnung: Wirtschafts-IdNr. wird nicht als USt-IdNr. ausgegeben', function () {
+  var u = { name: 'Haupt-GmbH', steuernummer: '111/111/11111', wirtschaftsidnr: 'DE123456789-00001' };
+  var e = Ausgangsrechnung.eigeneAusUnternehmen(u);
+  eq(e.ustId, '', 'keine USt-IdNr. aus der W-IdNr.');
+  ok(!/DE123456789-00001/.test(XRechnungUBL.render(basisRechnung(), e)), 'W-IdNr. nicht im XML');
+  u.rechnungsAngaben = { ustId: 'DE298765432' };
+  eq(Ausgangsrechnung.eigeneAusUnternehmen(u).ustId, 'DE298765432', 'USt-IdNr. aus den Rechnungs-Angaben');
+});
+
 test('Ausgangsrechnung: defaults — kunden und rechnungsnummern werden angelegt', function () {
   var u = { name: 'X' };
   var d = Ausgangsrechnung.defaults(u);
@@ -2395,12 +2546,119 @@ test('Ausgangsrechnung: Buchungssatz Mix 19/7 — getrennte Buchungen pro Satz',
   eq(konten[3], '4400', 'Erlös 19%');
 });
 
+/* ---- Ausgangsrechnung: Stornorechnung ------------------------------- */
+/* Festgeschriebene Rechnung + Buchungen als Ausgangslage für die Storno-Tests. */
+function stornoAusgang() {
+  var r = basisRechnung({ id: 'AR-1', art: 'RECHNUNG', fest: true, status: 'VERSENDET',
+    ausstellerSnapshot: JSON.parse(JSON.stringify(EIGENE_TEST)), faelligkeit: '2026-06-03' });
+  Object.assign(r, XRechnungUBL.summen(r));
+  delete r.agg;
+  var bu = Ausgangsrechnung.buchungenAusRechnung(r, 'O');
+  bu.forEach(function (b) { b.fest = true; });
+  r.buchungId = bu[0].id;
+  return { gjVon: '2026-01-01', gjBis: '2026-12-31', ausgangsrechnungen: [r], buchungen: bu };
+}
+/* Wendet eine Stornorechnung so an wie faktura.js (Nummer, Buchungen,
+ * Original auf STORNIERT) und liefert den neuen Abschluss-Stand. */
+function stornoAnwenden(alt, nummer) {
+  var a = JSON.parse(JSON.stringify(alt));
+  var orig = a.ausgangsrechnungen[0];
+  var s = Ausgangsrechnung.erzeugeStorno(orig, '2026-07-01', EIGENE_TEST, 'AR-2');
+  Object.assign(s, { nummer: nummer, status: 'VERSENDET', fest: true });
+  var bu = Ausgangsrechnung.buchungenAusRechnung(s, 'S');
+  bu.forEach(function (b) { b.fest = true; });
+  s.buchungId = bu[0].id;
+  a.buchungen = a.buchungen.concat(bu);
+  orig.status = 'STORNIERT'; orig.stornoDurch = nummer;
+  a.ausgangsrechnungen.push(s);
+  return { a: a, s: s };
+}
+
+test('Stornorechnung: eigener Beleg mit Bezug, umgekehrte Buchungen, Original STORNIERT', function () {
+  var assert = require('node:assert/strict');
+  var alt = stornoAusgang(), orig = alt.ausgangsrechnungen[0];
+  eq(Ausgangsrechnung.stornierbar(orig), '', 'festgeschriebene Rechnung ist stornierbar');
+  ok(Ausgangsrechnung.stornierbar(Object.assign({}, orig, { fest: false })), 'Entwurf nicht');
+  ok(Ausgangsrechnung.stornierbar(Object.assign({}, orig, { art: 'STORNO' })), 'Storno nicht erneut');
+  assert.throws(function () { Ausgangsrechnung.erzeugeStorno(orig, '2026-05-01', EIGENE_TEST); }, /vor der Originalrechnung/);
+  var x = stornoAnwenden(alt, 'RE-2026-0002'), s = x.s;
+  eq(s.art, 'STORNO'); eq(s.stornoVon, 'RE-2026-0001'); eq(s.stornoVonDatum, '2026-05-20');
+  eq(s.datum, '2026-07-01', 'eigenes Datum');
+  eq(s.brutto, orig.brutto, 'Beträge wie im Original');
+  eq(s.faelligkeit, '', 'keine Fälligkeit');
+  assertNeu.deepEqual(s.positionen, orig.positionen);
+  var su = Ausgangsrechnung.buchungenAusRechnung(s, 'S'), ou = Ausgangsrechnung.buchungenAusRechnung(orig, 'O');
+  eq(su.length, ou.length, 'gleiche Anzahl Sätze');
+  su.forEach(function (b, i) {
+    eq(b.soll, ou[i].haben, 'Soll/Haben vertauscht'); eq(b.haben, ou[i].soll);
+    eq(b.betrag, ou[i].betrag); eq(b.datum, '2026-07-01', 'Datum der Stornorechnung');
+    ok(/^Stornorechnung RE-2026-0002 zu RE-2026-0001/.test(b.text), 'Buchungstext');
+    ok(!b.stornoVon, 'kein Journal-Einzelstorno');
+  });
+  var saldo = {};
+  x.a.buchungen.forEach(function (b) {
+    saldo[b.soll] = (saldo[b.soll] || 0) + Math.round(100 * b.betrag);
+    saldo[b.haben] = (saldo[b.haben] || 0) - Math.round(100 * b.betrag);
+  });
+  Object.keys(saldo).forEach(function (k) { eq(saldo[k], 0, 'Konto ' + k + ' ausgeglichen'); });
+  Ausgangsrechnung.pruefeRechnung(s, alt);
+  Ausgangsrechnung.pruefeVergabe(alt, x.a, []);
+  /* Manipulationen lehnt der Speicherpfad ab. */
+  var ohneMarke = JSON.parse(JSON.stringify(x.a));
+  ohneMarke.ausgangsrechnungen[0].status = 'VERSENDET';
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(alt, ohneMarke, []); }, /storniert markiert/);
+  var anders = JSON.parse(JSON.stringify(x.a));
+  anders.ausgangsrechnungen[1].positionen[0].einzelpreis = 1;
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(alt, anders, []); }, /Originalrechnung entsprechen/);
+  assert.throws(function () { Ausgangsrechnung.erzeugeStorno(x.a.ausgangsrechnungen[0], '2026-07-02'); }, /bereits storniert/);
+  /* Zweite Stornorechnung zum selben Original (am UI vorbei) */
+  var zweimal = JSON.parse(JSON.stringify(x.a));
+  var s2 = Object.assign(JSON.parse(JSON.stringify(s)), { nummer: 'RE-2026-0003' });
+  var bu2 = Ausgangsrechnung.buchungenAusRechnung(s2, 'S2');
+  bu2.forEach(function (b) { b.fest = true; });
+  s2.buchungId = bu2[0].id;
+  zweimal.buchungen = zweimal.buchungen.concat(bu2);
+  zweimal.ausgangsrechnungen.push(s2);
+  zweimal.ausgangsrechnungen[0].stornoDurch = 'RE-2026-0003';
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(x.a, zweimal, []); }, /bereits storniert/);
+});
+
+test('Stornorechnung: XRechnung als CreditNote 381 mit Bezug BT-25/BT-26 in UBL und CII', function () {
+  var s = stornoAnwenden(stornoAusgang(), 'RE-2026-0002').s;
+  var p = XRechnungUBL.pruefe(s, EIGENE_TEST);
+  ok(p.ok, 'Pflichtcheck: ' + p.fehler.join(' '));
+  ok(!XRechnungUBL.pruefe(Object.assign({}, s, { stornoVon: '' }), EIGENE_TEST).ok, 'ohne Bezug Fehler');
+  eq(XRechnungUBL.exportLuecken(s, Object.assign({}, EIGENE_TEST, { bank: {} })).length, 0, 'Storno braucht keine IBAN');
+  var ubl = XRechnungUBL.render(s, EIGENE_TEST);
+  ok(/^<\?xml[^>]*>\n<CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"/.test(ubl), 'UBL-Root CreditNote');
+  ok(/<\/CreditNote>$/.test(ubl), 'Root geschlossen');
+  ok(/<cbc:CreditNoteTypeCode>381<\/cbc:CreditNoteTypeCode>/.test(ubl), 'Typ 381');
+  ok(!/InvoiceTypeCode|<cbc:DueDate>|cac:InvoiceLine|InvoicedQuantity/.test(ubl), 'keine Invoice-Elemente');
+  ok(/<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>RE-2026-0001<\/cbc:ID><cbc:IssueDate>2026-05-20<\/cbc:IssueDate><\/cac:InvoiceDocumentReference><\/cac:BillingReference><cac:AccountingSupplierParty>/.test(ubl),
+     'BillingReference vor AccountingSupplierParty');
+  ok(/<cac:CreditNoteLine><cbc:ID>1<\/cbc:ID><cbc:CreditedQuantity/.test(ubl), 'CreditNoteLine');
+  ok(/<cac:PaymentMeans><cbc:PaymentMeansCode>97<\/cbc:PaymentMeansCode><\/cac:PaymentMeans>/.test(ubl), 'Verrechnung statt Überweisung');
+  ok(/Stornorechnung zu Rechnung RE-2026-0001 vom 2026-05-20/.test(ubl), 'Hinweis im Note');
+  var rt = Importe.parseERechnung(ubl).rechnung;
+  eq(rt.nummer, 'RE-2026-0002', 'Roundtrip Nummer');
+  eq(rt.brutto, s.brutto, 'Roundtrip Brutto');
+  eq(rt.positionen.length, 2, 'Roundtrip Positionen');
+  var cii = XRechnungCII.render(s, EIGENE_TEST);
+  ok(/<ram:TypeCode>381<\/ram:TypeCode>/.test(cii), 'CII-Typ 381');
+  ok(/xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100"/.test(cii), 'qdt-Namensraum');
+  ok(/<\/ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:InvoiceReferencedDocument><ram:IssuerAssignedID>RE-2026-0001<\/ram:IssuerAssignedID><ram:FormattedIssueDateTime><qdt:DateTimeString format="102">20260520<\/qdt:DateTimeString><\/ram:FormattedIssueDateTime><\/ram:InvoiceReferencedDocument><\/ram:ApplicableHeaderTradeSettlement>/.test(cii),
+     'InvoiceReferencedDocument nach der Summenzeile');
+  ok(/<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>97<\/ram:TypeCode><\/ram:SpecifiedTradeSettlementPaymentMeans>/.test(cii), 'CII Verrechnung');
+  eq(Importe.parseERechnung(cii).rechnung.nummer, 'RE-2026-0002', 'CII-Roundtrip');
+  ok(/<InvoiceTypeCode|<Invoice /.test(XRechnungUBL.render(basisRechnung(), EIGENE_TEST).replace(/cbc:/g, '')), 'Rechnung bleibt Invoice');
+});
+
 /* ---- XRechnung-CII (zweite Syntax: UN/CEFACT) ------------------------ */
 test('XRechnung-CII: rendert CrossIndustryInvoice mit Guideline-ID', function () {
   var xml = XRechnungCII.render(basisRechnung(), EIGENE_TEST);
   ok(/<rsm:CrossIndustryInvoice/.test(xml), 'Root-Element');
-  ok(/<ram:ID>urn:cen\.eu:en16931:2017#conformant#urn:xoev-de:kosit:standard:xrechnung_3\.0<\/ram:ID>/.test(xml),
-     'Guideline-ID auf XRechnung 3.0');
+  ok(/<ram:ID>urn:cen\.eu:en16931:2017#compliant#urn:xeinkauf\.de:kosit:xrechnung_3\.0<\/ram:ID>/.test(xml),
+     'Guideline-ID auf XRechnung 3.0 (xeinkauf.de, compliant)');
   ok(/<ram:TypeCode>380<\/ram:TypeCode>/.test(xml), 'TypeCode 380');
 });
 
@@ -3875,6 +4133,26 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
     await assertNeu.rejects(StoreIDB.speichereRechnung(pair.unternehmen,a,'standard'));
     assertNeu.deepEqual(await StoreIDB.ladeAbschluss('alt','standard'),pair.abschluss);
     assertNeu.deepEqual(await StoreIDB.ladeUnternehmen('standard'),pair.unternehmen);
+  });
+  /* Stornorechnung durch den echten Speicherpfad: pruefeVergabe und die
+   * Prüfkette (festgeschriebene Rechnung bleibt unverändert, nur Status). */
+  test('IDB: Stornorechnung wird mit Original-Status STORNIERT gespeichert', async function(){
+    var aus = stornoAusgang();
+    await frischeIDB({unternehmen:{name:'Beispiel'},abschluesse:[{id:'alt',gjVon:'2026-01-01',gjBis:'2026-12-31',stichtag:'2026-12-31',buchungen:[]}]});
+    var u=await StoreIDB.ladeUnternehmen('standard'),a=await StoreIDB.ladeAbschluss('alt','standard');
+    a.ausgangsrechnungen = aus.ausgangsrechnungen; a.buchungen = aus.buchungen;
+    Pruefkette.fortschreiben(a.buchungen);
+    var pair=await StoreIDB.speichereRechnung(u,a,'standard');
+    var x = stornoAnwenden(pair.abschluss, 'RE-2026-0002');
+    Pruefkette.fortschreiben(x.a.buchungen);
+    var gespeichert = await StoreIDB.speichereRechnung(pair.unternehmen, x.a, 'standard');
+    var geladen = await StoreIDB.ladeAbschluss('alt','standard');
+    eq(geladen.ausgangsrechnungen[0].status, 'STORNIERT', 'Original storniert');
+    eq(geladen.ausgangsrechnungen[1].art, 'STORNO', 'Stornorechnung gespeichert');
+    eq(geladen.buchungen.length, 4, 'Original- und Gegenbuchungen');
+    var verfaelscht = JSON.parse(JSON.stringify(geladen));
+    verfaelscht.ausgangsrechnungen[0].brutto = 1;
+    await assertNeu.rejects(StoreIDB.speichereRechnung(gespeichert.unternehmen, verfaelscht, 'standard'));
   });
   test('IDB: ungültige Sicherung und doppelte IDs lassen den Bestand unverändert', async function () {
     await frischeIDB({unternehmen:{name:'Unverändert'},abschluesse:[{id:'original'}]});

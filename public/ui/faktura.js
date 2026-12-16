@@ -79,7 +79,7 @@ function renderKunden(m) {
           ev('plz',             'PLZ') +
           ev('ort',             'Ort') + '</div>';
   html += ev('stNr',            'Steuernummer',           'wird ausgewiesen, wenn keine USt-IdNr. vorhanden');
-  html += ev('ustId',           'USt-IdNr.',              'z. B. DE298765432 — Pflicht bei §13b/innergem.');
+  html += ev('ustId',           'USt-IdNr.',              'z. B. DE298765432 — Pflicht bei innergem. Umsätzen; nicht die Wirtschafts-IdNr.');
   html += ev('registergericht', 'Registergericht');
   html += ev('hrNummer',        'HR-Nummer',              'z. B. HRB 38120');
   html += ev('ansprechpartner', 'Ansprechpartner',        'erscheint im Kontaktblock');
@@ -389,11 +389,13 @@ function renderRechnungen(m) {
     a.ausgangsrechnungen.slice().reverse().forEach(function (r) {
       var idx = a.ausgangsrechnungen.indexOf(r);
       var kname = (r.kundeSnapshot && r.kundeSnapshot.name) || '—';
+      var storno = r.art === 'STORNO';
       html += '<tr><td class="mono">' + esc(r.nummer || '(Entwurf)') + '</td>' +
               '<td class="mono">' + datumDe(r.datum) + '</td>' +
-              '<td>' + esc(kname) + '</td>' +
-              '<td class="rechts mono">' + geld(r.brutto || 0) + '</td>' +
-              '<td>' + esc(r.status || 'ENTWURF') + (r.fest ? ' 🔒' : '') + '</td>' +
+              '<td>' + esc(kname) + (storno ? '<br><span class="sub">Storno zu <span class="mono">' + esc(r.stornoVon) + '</span></span>' : '') +
+              (r.stornoDurch ? '<br><span class="sub">storniert durch <span class="mono">' + esc(r.stornoDurch) + '</span></span>' : '') + '</td>' +
+              '<td class="rechts mono">' + (storno ? '−' : '') + geld(r.brutto || 0) + '</td>' +
+              '<td>' + esc(storno ? 'STORNORECHNUNG' : (r.status || 'ENTWURF')) + (r.fest ? ' 🔒' : '') + '</td>' +
               '<td class="rechts">' +
               '<button class="btn-mini" data-ar-edit="' + idx + '">' +
               (r.fest ? 'ansehen' : 'bearbeiten') + '</button> ' +
@@ -448,6 +450,8 @@ function exportProblem(r, eigene) {
       !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email)) {
     return 'Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.';
   }
+  var luecken = XRechnungUBL.exportLuecken(r, eigene);
+  if (luecken.length) return luecken[0];
   return '';
 }
 function exportErlaubt(r, eigene) {
@@ -475,9 +479,13 @@ function arEditor(m, idx) {
                esc(k.name) + (k.ort ? ' · ' + esc(k.ort) : '') + '</option>';
       }).join('');
   }
+  /* Steuerlogik gegen die Stammdaten sperren (§ 19 / § 14c UStG). */
+  var klein = Ausgangsrechnung.istKleinunternehmer(S.unternehmen);
   function fall(v, lab) {
+    var gesperrt = !fest && r.besonderheit !== v && Ausgangsrechnung.steuerfallFehler(v, klein);
     return '<option value="' + esc(v) + '"' +
-           (r.besonderheit === v ? ' selected' : '') + '>' + esc(lab) + '</option>';
+           (r.besonderheit === v ? ' selected' : '') + (gesperrt ? ' disabled' : '') + '>' +
+           esc(lab) + (gesperrt ? ' (laut Stammdaten gesperrt)' : '') + '</option>';
   }
   function einheitOpt(sel) {
     return AR_EINHEITEN.map(function (e) {
@@ -515,9 +523,18 @@ function arEditor(m, idx) {
 
   var box = m.querySelector('#arEditor');
   var html = '<div class="karte" style="margin-top:10px">';
-  html += '<h3>' + (fest ? 'Rechnung ansehen ' : (idx >= 0 ? 'Rechnung bearbeiten' : 'Neue Rechnung')) +
+  html += '<h3>' + (fest ? (r.art === 'STORNO' ? 'Stornorechnung ansehen ' : 'Rechnung ansehen ') :
+            (idx >= 0 ? 'Rechnung bearbeiten' : 'Neue Rechnung')) +
           (r.nummer ? ' — <span class="mono">' + esc(r.nummer) + '</span>' : '') +
           (fest ? ' 🔒' : '') + '</h3>';
+  if (r.art === 'STORNO') {
+    html += '<div class="box box-info" style="margin-bottom:10px">Stornorechnung zu Rechnung <span class="mono">' +
+            esc(r.stornoVon) + '</span> vom ' + datumDe(r.stornoVonDatum) + '. Die Buchungen der Originalrechnung ' +
+            'sind mit dem Datum dieser Stornorechnung umgekehrt.</div>';
+  } else if (r.stornoDurch) {
+    html += '<div class="box box-info" style="margin-bottom:10px">Storniert durch Stornorechnung <span class="mono">' +
+            esc(r.stornoDurch) + '</span>.</div>';
+  }
   if (!u.kunden.length) {
     html += '<div class="box box-info" style="margin-bottom:10px">' +
             'Noch keine Kunden angelegt. ' +
@@ -558,6 +575,7 @@ function arEditor(m, idx) {
       '<button class="btn btn-pri" id="arXml">XRechnung-UBL herunterladen</button> ' +
       '<button class="btn" id="arXmlCii">XRechnung-CII herunterladen</button> ' +
       '<button class="btn" id="arPdf" hidden>ZUGFeRD-PDF herunterladen</button> ' +
+      (Ausgangsrechnung.stornierbar(r) ? '' : '<button class="btn btn-warn" id="arStorno">Stornorechnung erstellen</button> ') +
       '<button class="btn" id="arClose">Schließen</button>' +
       '</div>';
   } else {
@@ -607,6 +625,8 @@ function arEditor(m, idx) {
     lese();
     var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
     var pr = XRechnungUBL.pruefe(Object.assign({}, r, {nummer:r.nummer||Ausgangsrechnung.naechsteNummer(u,r.datum)}), eigene);
+    var sf = fest ? '' : Ausgangsrechnung.steuerfallFehler(r.besonderheit, klein);
+    if (sf) { pr.fehler.unshift(sf); pr.ok = false; }
     var v = box.querySelector('#arVorschau');
     var vp = '<div class="gitter g2" style="gap:14px">';
     vp += '<div><b>Summen</b><br>' +
@@ -683,6 +703,8 @@ function arEditor(m, idx) {
     lese();
     var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
     var pr = XRechnungUBL.pruefe(Object.assign({}, r, {nummer:r.nummer||Ausgangsrechnung.naechsteNummer(u,r.datum)}), eigene);
+    var sf = Ausgangsrechnung.steuerfallFehler(r.besonderheit, klein);
+    if (sf) { alert(sf); return; }
     if (!pr.ok) {
       alert('Pflichtcheck fehlgeschlagen:\n\n' + pr.fehler.join('\n'));
       return;
@@ -724,6 +746,14 @@ function arEditor(m, idx) {
     if (idx >= 0) copy.ausgangsrechnungen[idx] = invoice;
     else copy.ausgangsrechnungen.push(invoice);
 
+    await festSpeichern(copy, un, 'Rechnung '+neueNr+' festgeschrieben und verbucht.');
+    }catch(error){fehlerToast(error);}
+    finally{speicherungLaeuft=false;app.inert=false;sendBtn.disabled=false;}
+  };
+
+  /* Speichert Rechnung, Buchungen und Nummernkreis gemeinsam (Store prüft
+   * die Vergabe über Ausgangsrechnung.pruefeVergabe). */
+  async function festSpeichern(copy, un, meldung) {
     Pruefkette.fortschreiben(copy.buchungen);
     var result=await Store.speichereRechnung(un,copy);
     if(!result||!result.abschluss||result.abschluss.id!==a.id)throw Error('Speicherung nicht bestätigt.');
@@ -731,11 +761,60 @@ function arEditor(m, idx) {
     Object.assign(a,result.abschluss);
     S.abschluesse=S.abschluesse.map(function(x){return x.id===a.id?Journal.kurzinfo(a):x;});
     abschlussGeaendert=false;
-    hinweisToast('Rechnung '+neueNr+' festgeschrieben und verbucht.');
+    hinweisToast(meldung);
     renderNav();renderRechnungen(m);
     nachSpeichern().catch(fehlerToast);
-    }catch(error){fehlerToast(error);}
-    finally{speicherungLaeuft=false;app.inert=false;sendBtn.disabled=false;}
+  }
+
+  /* Stornorechnung: eigener Beleg mit neuer Nummer und Bezug auf das
+   * Original, umgekehrte Buchungen mit heutigem Datum, Original auf
+   * STORNIERT. Nur im Geschäftsjahr dieses Abschlusses. */
+  var stornoBtn = box.querySelector('#arStorno');
+  if (stornoBtn) stornoBtn.onclick = async function () {
+    var grund = Ausgangsrechnung.stornierbar(bestehend);
+    if (grund) { alert(grund); return; }
+    var jetzt = new Date();
+    var heute = new Date(jetzt.getTime() - jetzt.getTimezoneOffset()*60000).toISOString().slice(0,10);
+    var bis = a.gjBis || a.stichtag, von = a.gjVon || String(bis).slice(0,4)+'-01-01';
+    if (!bis || heute < von || heute > bis) {
+      alert('Die Stornorechnung wird mit heutigem Datum im Geschäftsjahr dieses Abschlusses erstellt. ' +
+            'Heute liegt außerhalb davon. Eine Rechnung aus einem abgelaufenen Geschäftsjahr bitte im ' +
+            'neuen Geschäftsjahr korrigieren; eine automatische Stornorechnung ist dafür nicht vorgesehen.');
+      return;
+    }
+    if (!confirm('Stornorechnung zu Rechnung ' + bestehend.nummer + ' erstellen?\n' +
+                 'Es wird eine neue Rechnungsnummer vergeben, die Buchungen werden mit Datum ' + datumDe(heute) +
+                 ' umgekehrt und die Rechnung als storniert markiert. Alles wird festgeschrieben.')) return;
+    if (stornoBtn.disabled || speicherungLaeuft || mandantLaedt) return;
+    stornoBtn.disabled = speicherungLaeuft = true;
+    var app = document.getElementById('app');
+    app.inert = true;
+    try {
+      var copy = JSON.parse(JSON.stringify(a));
+      var orig = copy.ausgangsrechnungen[idx];
+      var storno = Ausgangsrechnung.erzeugeStorno(orig, heute, Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen));
+      var un = JSON.parse(JSON.stringify(Ausgangsrechnung.defaults(S.unternehmen)));
+      var neueNr = Ausgangsrechnung.vergebeNummer(un, storno.datum);
+      if (copy.ausgangsrechnungen.some(function(x){return x.fest&&x.nummer===neueNr;})) throw Error('Rechnungsnummer bereits vergeben.');
+      storno.nummer = neueNr;
+      storno.status = 'VERSENDET';
+      storno.fest = true;
+      storno.versandAm = new Date().toISOString();
+      storno.protokoll = [{ zeit: storno.versandAm, was: 'Stornorechnung zu ' + orig.nummer + ' — Nummer ' + neueNr + ' vergeben.' }];
+      Ausgangsrechnung.pruefeRechnung(storno, copy);
+      var neueBu = Ausgangsrechnung.buchungenAusRechnung(storno, String(Date.now()));
+      neueBu.forEach(function (b) { b.fest = true; });
+      copy.buchungen = copy.buchungen || [];
+      copy.buchungen.push.apply(copy.buchungen, neueBu);
+      storno.buchungId = neueBu[0].id;
+      orig.status = 'STORNIERT';
+      orig.stornoDurch = neueNr;
+      orig.protokoll = orig.protokoll || [];
+      orig.protokoll.push({ zeit: storno.versandAm, was: 'Storniert durch Stornorechnung ' + neueNr + '.' });
+      copy.ausgangsrechnungen.push(storno);
+      await festSpeichern(copy, un, 'Stornorechnung ' + neueNr + ' zu ' + orig.nummer + ' festgeschrieben und verbucht.');
+    } catch (error) { fehlerToast(error); }
+    finally { speicherungLaeuft = false; app.inert = false; stornoBtn.disabled = false; }
   };
 
   function downloadXml(syntax) {

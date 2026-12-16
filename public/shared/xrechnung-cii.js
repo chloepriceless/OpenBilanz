@@ -23,10 +23,13 @@
 })(typeof self !== 'undefined' ? self : this, function (UBL) {
   'use strict';
 
-  /* CII-Customization für XRechnung 3.x: dieselbe Conformance wie UBL,
-   * üblicherweise mit 'conformant' (statt 'compliant'). Mustang akzeptiert
-   * beides; die KoSIT-Testsuite zeigt 'conformant' für CII-Beispiele. */
-  var GUIDELINE_ID = 'urn:cen.eu:en16931:2017#conformant#urn:xoev-de:kosit:standard:xrechnung_3.0';
+  /* BT-24 (GuidelineSpecifiedDocumentContextParameter) ist für CII dieselbe
+   * Kennung wie die UBL-CustomizationID: XRechnung 3.0.2 schreibt
+   * '#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0' für beide Syntaxen vor.
+   * '#conformant#' wäre nur für die XRechnung-Extension richtig. Die PDF aus
+   * zugferd-pdf.js bettet genau diese XML ein und setzt keine eigene
+   * Profilkennung, also ist sie ein ZUGFeRD-Hybrid im Profil XRECHNUNG. */
+  var GUIDELINE_ID = UBL.CUSTOMIZATION_ID;
   var INVOICE_TYPE = '380';
   var CREDIT_TYPE  = '381';
   var CURRENCY     = 'EUR';
@@ -69,6 +72,12 @@
     var name = p.name || '';
     var body = '';
     body += tag('ram:Name', esc(name));
+    /* BT-30 Handelsregisternummer (SpecifiedLegalOrganization steht laut XSD
+     * zwischen Name und DefinedTradeContact). Ohne USt-IdNr ist sie die
+     * Kennung, die BR-CO-26 verlangt; im UBL steht sie in PartyLegalEntity. */
+    if (isSeller && p.hrNummer) {
+      body += tag('ram:SpecifiedLegalOrganization', tag('ram:ID', esc(p.hrNummer)));
+    }
     if (isSeller) {
       var kontakt = '';
       if (p.ansprechpartner) kontakt += tag('ram:PersonName', esc(p.ansprechpartner));
@@ -149,6 +158,10 @@
   }
 
   function renderPayment(rechnung, eigene) {
+    /* Stornorechnung: Verrechnung (97) statt Überweisung an den Aussteller. */
+    if (rechnung.art === 'STORNO') {
+      return tag('ram:SpecifiedTradeSettlementPaymentMeans', tag('ram:TypeCode', '97'));
+    }
     var b = (eigene && eigene.bank) || {};
     if (!b.iban) return '';
     var inner = '';
@@ -168,12 +181,13 @@
     if (!eigene)   throw new Error('Eigene Angaben fehlen.');
     var k = rechnung.kundeSnapshot || {};
     var s = UBL.summen(rechnung);
-    var typeCode = rechnung.art === 'GUTSCHRIFT' ? CREDIT_TYPE : INVOICE_TYPE;
+    var typeCode = (rechnung.art === 'GUTSCHRIFT' || rechnung.art === 'STORNO') ? CREDIT_TYPE : INVOICE_TYPE;
 
     var head = '<?xml version="1.0" encoding="UTF-8"?>\n';
     head += '<rsm:CrossIndustryInvoice' +
       ' xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"' +
       ' xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"' +
+      ' xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100"' +
       ' xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">';
 
     /* Kontext */
@@ -211,6 +225,11 @@
     sct += tag('ram:ApplicableHeaderTradeAgreement', agr);
     /* HeaderTradeDelivery: Leistungsdatum oder -zeitraum */
     var deliv = '';
+    /* BT-80 Lieferland (BR-IC-12), laut XSD vor ActualDeliverySupplyChainEvent. */
+    if (rechnung.besonderheit === 'INNERGEM_LIEFERUNG') {
+      deliv += tag('ram:ShipToTradeParty', tag('ram:PostalTradeAddress',
+        tag('ram:CountryID', esc(UBL.lieferland(rechnung)))));
+    }
     if (rechnung.leistungsdatum) {
       deliv += tag('ram:ActualDeliverySupplyChainEvent',
         tag('ram:OccurrenceDateTime', dtTag(rechnung.leistungsdatum)));
@@ -247,6 +266,14 @@
       tag('ram:TaxTotalAmount', f2(s.ust), { currencyID: CURRENCY }) +
       tag('ram:GrandTotalAmount', f2(s.brutto)) +
       tag('ram:DuePayableAmount', f2(s.brutto)));
+    /* BT-25/BT-26 Bezug auf die stornierte Rechnung, laut XSD direkt nach
+     * der Summenzeile. */
+    if (rechnung.stornoVon) {
+      sett += tag('ram:InvoiceReferencedDocument',
+        tag('ram:IssuerAssignedID', esc(rechnung.stornoVon)) +
+        (rechnung.stornoVonDatum ? tag('ram:FormattedIssueDateTime',
+          tag('qdt:DateTimeString', esc(dt102(rechnung.stornoVonDatum)), { format: '102' })) : ''));
+    }
     sct += tag('ram:ApplicableHeaderTradeSettlement', sett);
 
     head += tag('rsm:SupplyChainTradeTransaction', sct);

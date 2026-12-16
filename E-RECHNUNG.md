@@ -212,9 +212,11 @@ Buchungen**, damit die Aufteilung im Buchungsjournal sichtbar bleibt.
 Im Rechnungs-Editor stehen zwei Download-Knöpfe:
 
 - **XRechnung-UBL** — UBL-Syntax (häufiger im DE-Markt). Customization-ID
-  `urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_3.0`.
+  `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`
+  (Spezifikationskennung BT-24 laut XRechnung 3.0.2).
 - **XRechnung-CII** — UN/CEFACT CII-Syntax. Identische Daten, identische
-  XRechnung-Konformität, andere Syntax. Auch die Basis für ZUGFeRD-Hybrid.
+  XRechnung-Konformität, andere Syntax. Dieselbe Kennung steht im
+  `GuidelineSpecifiedDocumentContextParameter`. Auch die Basis für ZUGFeRD-Hybrid.
 
 Beide sind gleichberechtigte EN-16931-Auspräge­n. Welche du an deinen
 Empfänger schickst, hängt von dessen Präferenz ab. Wenn nichts gesagt ist:
