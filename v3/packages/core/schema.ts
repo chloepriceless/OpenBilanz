@@ -515,6 +515,8 @@ export const vatSettings = z.strictObject({
   cash: z.boolean(),
 })
 // Eine übermittelte Voranmeldung: die Werte, wie sie OpenBilanz zum Zeitpunkt aufbereitet hat.
+// Drittlandsanteil der 3837-Leistungen; negativ, wenn ein Storno den Saldo des Zeitraums umkehrt.
+const thirdShare = z.int().min(-100_000_000_000).max(100_000_000_000)
 const vatFiling = z.strictObject({
   id: key,
   period: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2]|Q[1-4])$/),
@@ -523,13 +525,15 @@ const vatFiling = z.strictObject({
   date,
   values: z.record(z.string().regex(/^\d{2}$/), z.int().min(-100_000_000_000).max(100_000_000_000)),
   revision: z.int().nonnegative(),
-  drittland: planAmount.optional(),
+  drittland: thirdShare.optional(),
   corrected: z.boolean().optional(),
 })
 const business = z.strictObject({
   orders: z.array(savedOrder).optional(),
   small: z.boolean(),
   vat: vatSettings.optional(),
+  // Aus OpenBilanz 2 übernommene Ist-Versteuerung, solange in V3 nichts eingestellt ist.
+  cash: z.boolean().optional(),
   filings: z.array(vatFiling).max(200).optional(),
   prior: planAmount.optional(),
   current: planAmount.optional(),
@@ -626,7 +630,7 @@ export const action = z.discriminatedUnion('type', [
     period: vatFiling.shape.period,
     date,
     // Anteil der auf 3837 gebuchten § 13b-Leistungen für Kz 84/85 (Bau, Drittland), netto in Cent.
-    drittland: planAmount.optional(),
+    drittland: thirdShare.optional(),
     confirm: z.literal(true),
   }),
   z.strictObject({ type: z.literal('allocate'), payload: allocation }),

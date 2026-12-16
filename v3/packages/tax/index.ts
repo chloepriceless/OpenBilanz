@@ -24,8 +24,10 @@ export function deadlines(s: State, day = today()) {
     ],
     day
   )
-  if (!s.business?.vat) return list
-  // Mit eigener Einstellung: Quartal oder Monat, Dauerfristverlängerung und erfasste Abgaben.
+  // Ohne eigene Einstellung und ohne erfasste Abgabe gilt die Frist der Fachlogik. Sobald eine
+  // Abgabe erfasst ist, zählt sie - mit den Annahmen der Voranmeldung (monatlich).
+  if (!s.business?.vat && !s.business?.filings?.length) return list
+  // Quartal oder Monat, Dauerfristverlängerung und erfasste Abgaben.
   const filed = new Set((s.business.filings ?? []).map((f) => f.period))
   const next = periods(s)
     .filter((p) => !filed.has(p.key))

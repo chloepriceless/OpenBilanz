@@ -65,8 +65,9 @@ export function settings(s: State): Settings {
     period: v?.period ?? 'month',
     extension: v?.extension ?? false,
     special: v?.period === 'month' && v.extension ? (v.special ?? 0) : 0,
-    // Ohne V3-Einstellung gilt die Versteuerungsart aus den übernommenen V2-Stammdaten.
-    cash: v ? v.cash : firm.versteuerungsart === 'ist',
+    // Ohne V3-Einstellung gilt die Versteuerungsart aus den übernommenen V2-Stammdaten, nach
+    // dem Jahreswechsel die vorgetragene.
+    cash: v ? v.cash : (s.business?.cash ?? firm.versteuerungsart === 'ist'),
     small: !!small,
     configured: !!v,
   }
@@ -109,16 +110,115 @@ export function current(s: State, day: string) {
   return [...list].reverse().find((p) => p.to < day) ?? list[0]
 }
 
-const bookings = (s: State) =>
-  s.entries.map((e) => ({ datum: e.date, soll: e.debit, haben: e.credit, betrag: e.cents / 100 }))
+// Skonto und Zahlungsdifferenzen aus dem Zahlungsausgleich (invoices/cancel.ts) stehen brutto auf
+// 4736/4731 bzw. 5736/5731. Für die Voranmeldung wird die Buchung wie bei der Aufteilung im
+// Rechnungsmodul in Entgelt und Steuer zerlegt (§ 17 Abs. 1 UStG: Entgeltminderung berichtigt
+// Umsatzsteuer und Vorsteuer), Stornos spiegelbildlich.
+const allowance: Record<string, number | undefined> = {
+  '4736': 19,
+  '4731': 7,
+  '4730': undefined,
+  '5736': 19,
+  '5731': 7,
+  '5730': undefined,
+}
+const taxAccount = (account: string, rate: number) =>
+  account.startsWith('4') ? (rate === 7 ? '3801' : '3806') : rate === 7 ? '1401' : '1406'
+const settled = /^(?:Skonto|Zahlungsdifferenz) zu Rechnung /
+// Ausgleichsbuchungen mit dem Steuersatz ihrer Aufteilung (-1: Satz nicht mehr bekannt).
+function generated(s: State) {
+  const rate = new Map<string, number>()
+  for (const i of s.invoices) {
+    const groups = (i.allowance?.split ?? []).filter((g) => g.net + g.tax)
+    i.allowance?.entries?.forEach((key, k) => groups[k] && rate.set(key, groups[k].rate))
+  }
+  const byId = new Map(s.entries.map((e) => [e.id, e]))
+  // Nach dem Lösen der Zahlung bleibt die Ausgleichsbuchung samt Storno ohne Bezug im Journal.
+  for (const e of s.entries) {
+    const base = e.reversalOf ? byId.get(e.reversalOf) : undefined
+    if (base && settled.test(base.proof ?? '') && !rate.has(base.id)) rate.set(base.id, -1)
+  }
+  for (const e of s.entries)
+    if (e.reversalOf && rate.has(e.reversalOf)) rate.set(e.id, rate.get(e.reversalOf)!)
+  return rate
+}
+// Das Journal, wie die Voranmeldung es sieht: ohne Eröffnungsbuchungen (Saldenvortrag gegen
+// 9000), Ausgleichsbuchungen in Entgelt und Steuer zerlegt. Die Teile behalten die Buchungs-ID.
+export function journal(s: State): Entry[] {
+  const rates = generated(s)
+  const small = settings(s).small
+  return s.entries.flatMap((e) => {
+    if (e.debit === '9000' || e.credit === '9000') return []
+    const side = e.debit in allowance ? 'debit' : e.credit in allowance ? 'credit' : undefined
+    if (!side || !rates.has(e.id)) return [e]
+    const account = e[side]
+    const stored = rates.get(e.id)!
+    const rate = allowance[account] ?? (stored >= 0 ? stored : undefined)
+    // Kleinunternehmer: Skonto auf § 19-Umsätze mindert Kz 48 (SKR04 2026: 4707).
+    if (rate === 0 && account === '4730' && small) return [{ ...e, [side]: '4707' }]
+    // Andere Sätze bleiben unverändert; 4730/5730 sperren dann die Aufbereitung bzw. zählen nicht.
+    if (rate !== 7 && rate !== 19) return [e]
+    const net = Math.round((e.cents * 100) / (100 + rate))
+    return [
+      { ...e, cents: net },
+      { ...e, cents: e.cents - net, [side]: taxAccount(account, rate) },
+    ].filter((x) => x.cents)
+  })
+}
+const bookings = (rows: Entry[]) =>
+  rows.map((e) => ({ datum: e.date, soll: e.debit, haben: e.credit, betrag: e.cents / 100 }))
+// Bemessungsgrundlagen trägt ELSTER in vollen Euro ein (Anleitung USt 1 A), Steuer mit Cent.
+const bases = new Set(['81', '86', '41', '43', '48', '89', '93', '46', '84', '60', '21', '45'])
+const entered = (values: Record<string, number>) =>
+  Object.fromEntries(
+    Object.entries(values)
+      .map(([k, c]) => [k, bases.has(k) ? Math.trunc(c / 100) * 100 : c] as const)
+      .filter(([, c]) => c)
+      .sort(([a], [b]) => a.localeCompare(b))
+  )
+// Stimmen zwei Abgaben in den Werten überein, wie sie in ELSTER stehen?
+export const sameFiling = (a: Record<string, number>, b: Record<string, number>) =>
+  JSON.stringify(entered(a)) === JSON.stringify(entered(b))
+
+// § 18 Abs. 2 UStG: Satz 4 (Neugründung: Monat im laufenden und folgenden Jahr) gilt für die
+// Besteuerungszeiträume 2021 bis 2026 nur eingeschränkt; nach Satz 6 entscheidet dann die
+// voraussichtliche bzw. auf ein Jahr hochgerechnete Steuer (Stand gesetze-im-internet.de, 16.12.2026).
+export function frequencyHint(year: number) {
+  return year >= 2021 && year <= 2026
+    ? 'Regelfall ist das Kalendervierteljahr; monatlich bei mehr als 9.000 EUR Steuer im Vorjahr. ' +
+        'Bei Gründung im Vorjahr wird die Steuer des Vorjahres auf ein Jahr hochgerechnet, bei Gründung ' +
+        'im laufenden Jahr zählt die voraussichtliche Steuer (§ 18 Abs. 2 Satz 6 UStG, 2021 bis 2026). ' +
+        'Vorratsgesellschaften und übernommene Firmenmäntel geben monatlich ab (§ 18 Abs. 2 Satz 5 UStG).'
+    : 'Regelfall ist das Kalendervierteljahr; monatlich bei mehr als 9.000 EUR Steuer im Vorjahr ' +
+        'sowie im Jahr der Gründung und im Folgejahr (§ 18 Abs. 2 Satz 2 und 4 UStG).'
+}
+// Konten, deren Steuer auch ein Kleinunternehmer schuldet oder die eine Prüfung verlangen: Ist
+// eines bebucht, ist die Voranmeldung nicht schon wegen § 19 UStG entbehrlich (§ 18 Abs. 4a UStG).
+const liable = [
+  '3801',
+  '3802',
+  '3804',
+  '3806',
+  '3807',
+  '3808',
+  '3809',
+  '3819',
+  '3832',
+  '3834',
+  '3835',
+  '3837',
+  '3839',
+  '3852',
+]
 
 // Die Kennzahlen eines Zeitraums. drittland = Anteil der auf 3837 gebuchten § 13b-Leistungen,
 // der als Bauleistung oder Leistung eines Drittlandsunternehmers in Kz 84/85 gehört (Cent).
 export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   const p = period(s.year, key)
   const o = settings(s)
-  check(Number.isSafeInteger(drittland) && drittland >= 0, 'Drittlandsanteil prüfen')
-  const u = engine.berechne(bookings(s), p.from, p.to, {
+  check(Number.isSafeInteger(drittland), 'Drittlandsanteil prüfen')
+  const rows = journal(s)
+  const u = engine.berechne(bookings(rows), p.from, p.to, {
     versteuerungsart: o.cash ? 'ist' : 'soll',
     kleinunternehmer: o.small,
     gebucht13b: { drittlandNetto: drittland / 100 },
@@ -126,13 +226,13 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   const blocked: string[] = []
   const warnings: string[] = []
   if (u.gesperrt) blocked.push(u.sperrgrund)
-  const inPeriod = s.entries.filter((e) => e.date >= p.from && e.date <= p.to)
+  const inPeriod = rows.filter((e) => e.date >= p.from && e.date <= p.to)
   const sides = (e: Entry) => [e.debit, e.credit]
   const saldo = (nr: string) =>
     inPeriod.reduce((t, e) => t + (e.credit === nr ? e.cents : 0) - (e.debit === nr ? e.cents : 0), 0)
   // Beträge, die in keiner Kennzahl stehen. Steuerwirksame sperren, nachrichtliche melden.
   const open = [...u.nichtZugeordnet, ...(saldo('3800') ? ['3800'] : [])]
-  const taxRelevant = open.filter((nr) => !['4336', '4337'].includes(nr) && !/^14[13]/.test(nr))
+  const taxRelevant = open.filter((nr) => !/^14[13]/.test(nr))
   if (taxRelevant.length)
     blocked.push(
       'Auf den Konten ' +
@@ -142,10 +242,15 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
         'Steuersatz umbuchen, z. B. Erlöse auf 4400 (19 %) oder 4300 (7 %), Umsatzsteuer auf 3806 ' +
         'oder 3801, § 13b-Steuer auf 3837/1407, Erwerbsteuer auf 3804/1404.'
     )
-  if (Math.round(drittland * 0.19) > saldo('3837'))
+  // Der Anteil folgt dem Vorzeichen des 3837-Saldos: Ein Storno im Zeitraum kann ihn negativ machen.
+  const rc = saldo('3837')
+  if (
+    drittland &&
+    (Math.sign(drittland) !== Math.sign(rc) || Math.abs(Math.round(drittland * 0.19)) > Math.abs(rc))
+  )
     blocked.push(
-      'Der angegebene Anteil für Bauleistungen und Drittland ist größer als die auf 3837 gebuchten ' +
-        '§ 13b-Leistungen. Eingabe prüfen.'
+      'Der angegebene Anteil für Bauleistungen und Drittland passt nicht zu den auf 3837 gebuchten ' +
+        '§ 13b-Leistungen (größer als der Saldo oder mit anderem Vorzeichen). Eingabe prüfen.'
     )
   const inputs = open.filter((nr) => /^14[13]/.test(nr))
   if (inputs.length)
@@ -154,13 +259,6 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
         inputs.join(', ') +
         ' ist nicht in Kz 66 enthalten (aufzuteilende oder gesondert zu meldende Vorsteuer).'
     )
-  if (open.includes('4336'))
-    warnings.push(
-      'Erlöse auf 4336 (sonstige Leistungen an Unternehmer in anderen EU-Staaten): Kz 21 in ELSTER ' +
-        'selbst eintragen und die Zusammenfassende Meldung abgeben (§ 18a UStG).'
-    )
-  if (open.includes('4337'))
-    warnings.push('Erlöse auf 4337 (§ 13b Abs. 5 UStG beim Kunden): Kz 60 in ELSTER selbst eintragen.')
   // Das V3-Journal kennt keine Steuerautomatik: Umsatzsteuer steht nur auf 3806/3801, wenn
   // sie eigens gebucht wurde. Weicht sie von der Steuer auf die Netto-Erlöse ab, sind die
   // Erlöse vermutlich brutto gebucht und Kz 81/86 wären zu hoch.
@@ -203,11 +301,15 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
     '47',
     '84',
     '85',
+    '60',
+    '21',
     '45',
     '66',
     '61',
     '62',
     '67',
+    '65',
+    '69',
   ])
     if (v(k)) values[k] = v(k)
   if (special) values['39'] = special
@@ -268,6 +370,16 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
       tax: { kz: '85', cents: v('85') },
     },
     {
+      line: 34,
+      label: 'Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b Abs. 5 UStG)',
+      base: { kz: '60', cents: v('60') },
+    },
+    {
+      line: 35,
+      label: 'Nicht steuerbare sonstige Leistungen (§ 18b Satz 1 Nr. 2 UStG)',
+      base: { kz: '21', cents: v('21') },
+    },
+    {
       line: 36,
       label: 'Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
       base: { kz: '45', cents: v('45') },
@@ -290,9 +402,19 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
       tax: { kz: '67', cents: v('67') },
     },
     {
+      line: 46,
+      label: 'Nachsteuer und Steuer infolge des Wechsels der Besteuerungsform',
+      tax: { kz: '65', cents: v('65') },
+    },
+    {
+      line: 47,
+      label: 'In Rechnungen unrichtig oder unberechtigt ausgewiesene Steuer (§ 14c UStG)',
+      tax: { kz: '69', cents: v('69') },
+    },
+    {
       line: 48,
       label: 'Umsatzsteuer-Vorauszahlung/Überschuss',
-      tax: { cents: taxTotal - inputTotal },
+      tax: { cents: taxTotal - inputTotal + v('65') + v('69') },
       sum: true,
     },
     {
@@ -308,10 +430,10 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
     },
   ]
   // Zeile 48 muss mit der Fachlogik übereinstimmen, sonst fehlt eine Zeile in der Anzeige.
-  if (taxTotal - inputTotal !== cents(u.kz83))
+  if (taxTotal - inputTotal + v('65') + v('69') !== cents(u.kz83))
     blocked.push('Die Zeilen der Voranmeldung ergeben nicht die berechnete Zahllast. Bitte melden.')
   const owed = v('47') + v('85') + cents(u.ustErwerb19) + cents(u.ustErwerb7)
-  const required = !o.small || owed !== 0
+  const required = !o.small || owed !== 0 || cents(u.kz83) !== 0 || liable.some((nr) => saldo(nr) !== 0)
   const notes = u.hinweise.filter((h) => !(u.gesperrt && u.sperrgrund.includes(h)))
   if (o.cash && !u.gesperrt)
     notes.push(
@@ -340,9 +462,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
     )
   if (!o.configured && required)
     warnings.push(
-      'Voranmeldungszeitraum noch nicht festgelegt, deshalb Monat angenommen. Regelfall ist das ' +
-        'Kalendervierteljahr; monatlich bei mehr als 9.000 EUR Steuer im Vorjahr sowie im Jahr der ' +
-        'Gründung und im Folgejahr (§ 18 Abs. 2 UStG).'
+      'Voranmeldungszeitraum noch nicht festgelegt, deshalb Monat angenommen. ' + frequencyHint(s.year)
     )
   const deadline = required ? dates.ustvaFrist(p.to, { dauerfrist: o.extension }) : null
   return {
@@ -360,22 +480,20 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   }
 }
 
-// Buchungen des Zeitraums, aus denen eine Kennzahl stammt.
+// Buchungen des Zeitraums, aus denen eine Kennzahl stammt (nach den Regeln der Berechnung).
 export function sources(s: State, key: string, kz: string) {
   const p = period(s.year, key)
-  const accounts =
-    kz === '48' && settings(s).small
-      ? ['81', '86', '41', '43', '48'].flatMap((k) => engine.KONTEN_JE_KZ[k])
-      : (engine.KONTEN_JE_KZ[kz] ?? [])
-  return s.entries.filter(
-    (e) =>
-      e.date >= p.from && e.date <= p.to && (accounts.includes(e.debit) || accounts.includes(e.credit))
+  const o = { kleinunternehmer: settings(s).small }
+  const ids = new Set(
+    journal(s)
+      .filter((e) => e.date >= p.from && e.date <= p.to && engine.traegtBei(kz, e.debit, e.credit, o))
+      .map((e) => e.id)
   )
+  return s.entries.filter((e) => ids.has(e.id))
 }
 
 // Werte zum Abtippen in ELSTER: Bemessungsgrundlagen in vollen Euro (Anleitung USt 1 A),
 // Steuerbeträge mit Cent. Die Steuer zu Kz 81/86/89/93 rechnet ELSTER selbst.
-const bases = new Set(['81', '86', '41', '43', '48', '89', '93', '46', '84', '45'])
 export function elster(r: VatReturn) {
   const order = [
     '81',
@@ -389,11 +507,15 @@ export function elster(r: VatReturn) {
     '47',
     '84',
     '85',
+    '60',
+    '21',
     '45',
     '66',
     '61',
     '62',
     '67',
+    '65',
+    '69',
     '39',
     '83',
   ]
