@@ -2,6 +2,7 @@ import { it, expect } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
 import { totals, paymentView, showsIn, type Line } from '../packages/invoices/ledger.ts'
+import { balance } from '../packages/accounting/index.ts'
 import { jobReport, completed, settled, lockedItems, billState } from '../packages/invoices/jobs.ts'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
@@ -51,6 +52,20 @@ const issueOf = (s: State, extra: Record<string, unknown> = {}) =>
     address,
     ...extra,
   }) as Action
+function booked(s: State, entry: Partial<State['entries'][number]>) {
+  const e = {
+    id: 'e' + s.entries.length,
+    date: '2026-01-20',
+    locked: false,
+    debit: '1800',
+    credit: '4400',
+    text: 'Zahlung',
+    cents: 100,
+    ...entry,
+  }
+  return { ...s, entries: [...s.entries, e] }
+}
+
 it('P3: Stornierte Rechnungen erscheinen weder als bezahlt noch als überfällig', () => {
   const base = ready([consulting])
   const s = run(base, issueOf(base))
@@ -123,4 +138,95 @@ it('P1: Stornierte Auftragsrechnung zählt nicht als bezahlt und gibt die Leistu
   expect(again.invoices[1].description).toBe(again.invoices[0].description)
   expect(jobReport(again, again.jobs[0])).toMatchObject({ billed: 10000, outstanding: 11900 })
   expect(settled(again.jobs[0], again)).toBe(true)
+})
+
+const saldo = (s: State, k: string) => {
+  const t = balance(s).totals[k]
+  return t ? t.soll - t.haben : 0
+}
+it('P1: Skonto auf eine gebuchte Forderung bucht die Erlösschmälerung mit anteiliger USt', () => {
+  const base = ready([consulting])
+  let s = run(base, issueOf(base))
+  // Forderung wie in V2 bei Ausstellung gebucht, Zahlung gegen die Forderung.
+  s = booked(s, { id: 'ar', date: '2026-01-03', debit: '1200', credit: '4400', cents: 11900 })
+  s = booked(s, { id: 'pay', debit: '1800', credit: '1200', cents: 11662 })
+  const id = s.invoices[0].id
+  const settled = run(s, { type: 'settlePayment', id, entry: 'pay', reason: 'Skonto' })
+  const i = settled.invoices[0]
+  expect(i.allowance?.split).toEqual([{ rate: 19, net: 200, tax: 38 }])
+  expect(i.allowance?.entries).toHaveLength(1)
+  const post = settled.entries.find((e) => e.id === i.allowance!.entries![0])!
+  expect(post).toMatchObject({ debit: '4736', credit: '1200', cents: 238, date: '2026-01-20' })
+  expect(saldo(settled, '1200')).toBe(0)
+  // Die Ausgleichsbuchung lässt sich nicht einzeln stornieren.
+  expect(() =>
+    run(settled, { type: 'reverseEntry', id: post.id, date: '2026-01-21', reason: 'Test' })
+  ).toThrow(/Zahlungen/)
+  // Manipulierte Bezüge fallen in der Konsistenzprüfung auf.
+  expect(() =>
+    schema.parse({
+      ...settled,
+      invoices: [{ ...i, allowance: { ...i.allowance!, entries: ['ar'] } }],
+    })
+  ).toThrow()
+  // Zahlung lösen storniert die Ausgleichsbuchung, die Forderung ist wieder offen.
+  const undone = run(settled, { type: 'undoPayment', id, entry: 'pay' })
+  expect(undone.invoices[0].allowance).toBeUndefined()
+  expect(undone.entries.filter((e) => e.reversalOf === post.id)).toHaveLength(1)
+  expect(saldo(undone, '1200')).toBe(238)
+  // Erneut ausgleichen ist danach möglich.
+  const again = run(undone, { type: 'settlePayment', id, entry: 'pay', reason: 'Skonto' })
+  expect(saldo(again, '1200')).toBe(0)
+})
+
+it('P1: Zahlung direkt auf Erlöse braucht keine Ausgleichsbuchung, andere Konten werden abgelehnt', () => {
+  const base = ready([consulting])
+  const s = run(base, issueOf(base))
+  const id = s.invoices[0].id
+  const direct = run(booked(s, { id: 'pay', credit: '4400', cents: 11662 }), {
+    type: 'settlePayment',
+    id,
+    entry: 'pay',
+    reason: 'Skonto',
+  })
+  expect(direct.entries).toHaveLength(1)
+  expect(direct.invoices[0].allowance?.entries).toBeUndefined()
+  expect(() =>
+    run(booked(s, { id: 'pay', credit: '3500', cents: 11662 }), {
+      type: 'settlePayment',
+      id,
+      entry: 'pay',
+      reason: 'Skonto',
+    })
+  ).toThrow(/Korrekturbuchung/)
+})
+
+it('P2: Ohne Positionen und Rechnungsbrief verlangt der Ausgleich den Steuersatz', () => {
+  let s = run(empty('Test GmbH', 2026), {
+    type: 'invoice',
+    payload: {
+      customer: 'Altkunde',
+      direction: 'out',
+      description: 'V2-Rechnung',
+      cents: 11900,
+      due: '2026-01-30',
+    },
+  })
+  s = run(s, { type: 'approve', id: s.drafts[0].id })
+  s = booked(s, { id: 'pay', credit: '1200', cents: 11662 })
+  const id = s.invoices[0].id
+  const settle = { type: 'settlePayment', id, entry: 'pay', reason: 'Skonto' } as const
+  expect(() => run(s, settle)).toThrow(/Steuersatz/)
+  const done = run(s, { ...settle, rate: 19 })
+  expect(done.invoices[0].allowance?.split).toEqual([{ rate: 19, net: 200, tax: 38 }])
+  expect(done.entries.at(-1)).toMatchObject({ debit: '4736', credit: '1200', cents: 238 })
+  // Mit Positionen ergibt sich der Satz aus der Rechnung.
+  const lined = ready([consulting])
+  expect(() =>
+    run(booked(lined, { id: 'pay', cents: 11662 }), {
+      ...settle,
+      id: lined.invoices[0].id,
+      rate: 7,
+    })
+  ).toThrow(/ergibt sich/)
 })

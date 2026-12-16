@@ -701,6 +701,8 @@ export const action = z.discriminatedUnion('type', [
     id: key,
     entry: key,
     reason: z.enum(['Skonto', 'Zahlungsdifferenz']),
+    // Only for items without lines or issued letter, e.g. receivables taken over from V2.
+    rate: invoiceLine.shape.rate.optional(),
   }),
   z.strictObject({
     type: z.literal('cancelInvoice'),
@@ -849,6 +851,8 @@ const snapshot = z.strictObject({
           split: z
             .array(z.strictObject({ rate: z.int().min(0).max(100), net: planAmount, tax: planAmount }))
             .max(20),
+          // Postings that write the shortfall off the receivable or payable account.
+          entries: z.array(key).min(1).max(20).optional(),
         })
         .optional(),
     })

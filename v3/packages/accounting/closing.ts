@@ -65,7 +65,7 @@ export function reversalBlock(s: State, e: Entry) {
         s.closed.includes(monthOf(e.date)) ||
         e.locked
       : s.bank.some((r) => r.entry === e.id)) ||
-    s.invoices.some((i) => payments(i).includes(e.id))
+    s.invoices.some((i) => payments(i).includes(e.id) || i.allowance?.entries?.includes(e.id))
   )
     return 'Bei verknüpften Bankumsätzen oder Zahlungen ist ein direktes Storno gesperrt.'
   if (!e.date.startsWith(s.year + '-')) return 'Buchung liegt außerhalb des Geschäftsjahres.'

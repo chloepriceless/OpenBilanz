@@ -1,4 +1,6 @@
-import { check, type Action, type State, type Entry } from '../core/schema.ts'
+import { check, id, today, type Action, type State, type Entry } from '../core/schema.ts'
+import { lookup, valid } from '../accounting/index.ts'
+import { monthOf } from '../accounting/seal.ts'
 import { linesFor } from './issue.ts'
 import { xrechnung } from './xrechnung.ts'
 import { lineNet, payments, reference, type Invoice } from './ledger.ts'
@@ -46,10 +48,21 @@ export function cancelInvoice(s: State, i: Invoice, a: Cancel) {
 }
 
 // Split an accepted shortfall over the invoice's VAT rates in proportion to their gross amounts.
-export function allowanceSplit(s: State, i: Invoice, cents: number) {
+// Without lines or an issued letter the rate comes with the settlement, never as an implied 0 %.
+export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: number) {
   const letter = s.letters.find((l) => l.invoice === i.id)
-  const lines = i.lines ?? (letter ? linesFor(i, letter.rate) : undefined)
-  if (!lines) return []
+  const derived = i.lines ?? (letter ? linesFor(i, letter.rate, letter) : undefined)
+  check(
+    !derived || rate === undefined,
+    'Der Steuersatz ergibt sich aus der Rechnung und wird nicht zusätzlich angegeben.'
+  )
+  const small = i.direction === 'out' && (letter ? !!letter.small : !!s.business?.small)
+  const known = rate ?? (small ? 0 : undefined)
+  check(
+    derived || known !== undefined,
+    'Für diesen Posten fehlt die Steueraufteilung. Bitte den Steuersatz der Rechnung angeben.'
+  )
+  const lines = derived ?? [{ rate: known!, quantity: 1, unitCents: Math.max(1, i.cents), text: '' }]
   const groups = new Map<number, number>()
   for (const l of lines) groups.set(l.rate, (groups.get(l.rate) ?? 0) + lineNet(l))
   const gross = [...groups].map(([rate, net]) => ({
@@ -66,6 +79,38 @@ export function allowanceSplit(s: State, i: Invoice, cents: number) {
   })
 }
 
+// SKR04 accounts for granted (Erlösschmälerung) and received Skonto, booked gross on the
+// automatic accounts like every other v3 entry. Other rates use the accounts without tax key.
+const allowanceAccounts = {
+  out: { 19: '4736', 7: '4731', other: '4730' },
+  in: { 19: '5736', 7: '5731', other: '5730' },
+} as const
+const accountFor = (direction: Invoice['direction'], rate: number) => {
+  const set = allowanceAccounts[direction]
+  return rate === 19 ? set[19] : rate === 7 ? set[7] : set.other
+}
+// How the final payment reached the journal decides whether the shortfall needs a posting.
+// Booked on revenue or expense, the journal already holds only the amount received. Booked
+// against the receivable or payable, the open rest has to be written off as Skonto.
+export function settlementKind(i: Invoice, e: Entry) {
+  const counter = i.direction === 'out' ? e.credit : e.debit
+  const account = lookup(counter)
+  if (account?.seite === (i.direction === 'out' ? 'ERTRAG' : 'AUFWAND')) return { counter }
+  const item =
+    i.direction === 'out'
+      ? account?.pos === 'B.II' && /Lieferungen und Leistungen/.test(account.name)
+      : account?.pos === 'P.C.4'
+  return item
+    ? { counter, item: true }
+    : {
+        counter,
+        error:
+          'Die Zahlung ist auf Konto ' +
+          counter +
+          ' gebucht. Skonto bitte über eine eigene Korrekturbuchung erfassen und die Zahlung danach vollständig zuordnen.',
+      }
+}
+
 // Final payment below the open amount: the difference is a reduction of the price
 // (Skonto or small payment difference), not a bad debt.
 export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
@@ -80,10 +125,68 @@ export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
     cents * 10 <= i.cents,
     'Differenz über 10 % der Rechnung. Für einen Forderungsausfall bitte die Steuerberatung einbeziehen.'
   )
+  const split = allowanceSplit(s, i, cents, a.rate)
+  const { counter, item, error } = settlementKind(i, e)
+  check(!error, error!)
+  const entries: string[] = []
+  if (item)
+    for (const g of split) {
+      const share = g.net + g.tax
+      if (!share) continue
+      const other = accountFor(i.direction, g.rate)
+      const booking = {
+        date: e.date,
+        text: [a.reason, i.number ?? i.description, g.rate + ' %'].join(' · ').slice(0, 400),
+        cents: share,
+        debit: i.direction === 'out' ? other : counter,
+        credit: i.direction === 'out' ? counter : other,
+      }
+      valid(s, booking)
+      const key = id()
+      s.entries.push({
+        ...booking,
+        id: key,
+        locked: false,
+        proof: (a.reason + ' zu Rechnung ' + (i.number ?? i.description)).slice(0, 400),
+      })
+      entries.push(key)
+    }
   i.paidBy = e.id
-  i.allowance = { cents, reason: a.reason, split: allowanceSplit(s, i, cents) }
-  const tax = i.allowance.split.reduce((n, g) => n + g.tax, 0)
-  return a.reason + ' · ' + e.id + ' · ' + cents + ' ct, davon USt ' + tax + ' ct'
+  i.allowance = { cents, reason: a.reason, split, ...(entries.length ? { entries } : {}) }
+  const tax = split.reduce((n, g) => n + g.tax, 0)
+  return (
+    a.reason +
+    ' · ' +
+    e.id +
+    ' · ' +
+    cents +
+    ' ct, davon USt ' +
+    tax +
+    ' ct' +
+    (entries.length ? ' · Ausgleich gebucht auf ' + counter : '')
+  )
+}
+
+// Undoing the settlement reverses its postings in the first open month from the original date.
+export function undoAllowance(s: State, i: Invoice) {
+  for (const key of i.allowance?.entries ?? []) {
+    const base = s.entries.find((e) => e.id === key)!
+    const now = today()
+    const date = [base.date, now.startsWith(s.year + '-') && now > base.date ? now : base.date].find(
+      (d) => !s.closed.includes(monthOf(d))
+    )
+    check(date, 'Der Monat der Skonto-Buchung ist gesperrt. Zuerst den Monat öffnen.')
+    const opposite = {
+      date,
+      text: ('Storno · ' + base.text).slice(0, 400),
+      cents: base.cents,
+      debit: base.credit,
+      credit: base.debit,
+    }
+    valid(s, opposite)
+    s.entries.push({ ...opposite, id: id(), locked: false, reversalOf: base.id })
+  }
+  delete i.allowance
 }
 const sumOf = (s: State, keys: string[]) =>
   keys.reduce((n, k) => n + s.entries.find((e) => e.id === k)!.cents, 0)

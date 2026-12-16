@@ -320,13 +320,22 @@ export function consistent(s: State) {
       if (paid > i.cents) return false
     }
     if (i.allowance) {
-      const { cents, split } = i.allowance
+      const { cents, split, entries: postings = [] } = i.allowance
       if (
         !i.paidBy ||
         cents * 10 > i.cents ||
         split.reduce((n, g) => n + g.net + g.tax, 0) !== (split.length ? cents : 0)
       )
         return false
+      // Write-off postings stay in effect as long as the settlement does.
+      let booked = 0
+      for (const key of postings) {
+        const e = entries.get(key)
+        if (!e || ignore.has(key) || seen.has(key)) return false
+        seen.add(key)
+        booked += e.cents
+      }
+      if (postings.length && booked !== cents) return false
       paid += cents
     }
     if (!!i.paidBy !== (paid === i.cents)) return false

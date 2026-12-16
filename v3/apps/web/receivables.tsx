@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { Plus, ArrowDownLeft, ArrowUpRight, Clock3 } from 'lucide-react'
 import { sum, today, type State, type Action } from '../../packages/core/schema.ts'
 import { availablePayments, directionFits, remaining } from '../../packages/invoices/index.ts'
+import { settlementKind } from '../../packages/invoices/cancel.ts'
 import {
   payments,
   paymentFilters,
@@ -26,7 +27,8 @@ import { LineSummary } from './invoice-lines.tsx'
 
 type Props = { save: Save; s: State; approve: boolean; doIt: (a: Action) => void }
 function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () => void } & Props) {
-  const [entry, pick] = useState('')
+  const [entry, pick] = useState(''),
+    [rate, setRate] = useState('')
   const job = jobForInvoice(s, i.id)
   const last = payments(i).at(-1)
   const due = remaining(s, i),
@@ -38,6 +40,12 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
   const partial = selected && selected.cents < due
   const status = i.cancelled ? 'Storniert' : !due ? 'Bezahlt' : due < i.cents ? 'Teilbezahlt' : 'Offen'
   const gap = selected ? due - selected.cents : 0
+  // Items without lines or issued letter (e.g. taken over from V2) need the rate for the VAT share.
+  const needsRate =
+    !i.lines &&
+    !s.letters.some((l) => l.invoice === i.id) &&
+    !(i.direction === 'out' && s.business?.small)
+  const kind = selected && settlementKind(i, selected)
   return (
     <div className="block">
       <div className="row">
@@ -122,11 +130,42 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
                   <small>
                     Differenz {money(gap)} als Preisminderung ausgleichen. Die anteilige Umsatzsteuer
                     wird je Steuersatz ausgewiesen.
+                    {kind?.item &&
+                      ' Die Zahlung ist auf Konto ' +
+                        kind.counter +
+                        ' gebucht. Der Rest wird dort als ' +
+                        (i.direction === 'out' ? 'Erlösschmälerung' : 'erhaltener Skonto') +
+                        ' ausgebucht.'}
+                    {kind?.error && ' ' + kind.error}
                   </small>
+                  {needsRate && (
+                    <label>
+                      Steuersatz der Rechnung
+                      <select
+                        aria-label={'Steuersatz für ' + i.customer}
+                        value={rate}
+                        onChange={(e) => setRate(e.target.value)}
+                      >
+                        <option value="">Bitte wählen</option>
+                        <option value="19">19 %</option>
+                        <option value="7">7 %</option>
+                        <option value="0">0 % (ohne Umsatzsteuer)</option>
+                      </select>
+                    </label>
+                  )}
                   {(['Skonto', 'Zahlungsdifferenz'] as const).map((reason) => (
                     <Button
                       key={reason}
-                      onClick={() => doIt({ type: 'settlePayment', id: i.id, entry, reason })}
+                      disabled={(needsRate && !rate) || !!kind?.error}
+                      onClick={() =>
+                        doIt({
+                          type: 'settlePayment',
+                          id: i.id,
+                          entry,
+                          reason,
+                          ...(needsRate ? { rate: Number(rate) } : {}),
+                        })
+                      }
                     >
                       {reason === 'Skonto' ? 'Mit Skonto ausgleichen' : 'Differenz ausgleichen'}
                     </Button>
