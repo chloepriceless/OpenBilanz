@@ -65,6 +65,10 @@ Nachprüfung der Korrekturen (zweite Runde)
 - v3-Übernahme: keine Stornobelege als Forderung, Zahlungen nur zur vollständig genannten Nummer, V2-Rechnungen nicht erneut ausstellbar, alle V2-Nummern gesperrt, stornierte AfA zählt nicht als gebucht.
 - v3: Skonto auf gebuchte Forderungen/Verbindlichkeiten bucht die Erlösschmälerung mit anteiliger USt; stornierte Auftragsrechnungen geben Leistungen frei; Rabatte mit vierstelligen Listenpreisen exakt; XRechnung mit echtem Land und Käuferreferenz (Leitweg-ID); Pflichttext bei Reverse Charge bleibt erhalten; Filter „Storniert“.
 
+Abgleich mit Primärquellen
+- DATEV: Automatikkonten werden nach dem amtlichen SKR04 2026 samt Kontenbereichen erkannt statt am Kontonamen. Kombikonten (z. B. 5167, 5940) und Sammelkonten ohne festen Satz (z. B. 4730, 5730) werden beim Import ohne BU 40 abgelehnt, statt die Erwerbsteuer still zu verlieren. Der Export setzt BU 40 auf allen Automatikkonten mit Steuer.
+- Bilanz: Umsatzsteuer-, Vorsteuer- und Vorauszahlungskonten werden zu einem Saldo verrechnet (§ 246 Abs. 2 HGB mit Aufrechnungslage nach § 226 AO, § 16 Abs. 2 UStG): Soll-Saldo unter sonstigen Vermögensgegenständen, Haben-Saldo unter sonstigen Verbindlichkeiten. Bestehende Abschlüsse zeigen danach „Werte veraltet“, bis die Salden neu übernommen werden.
+
 Aufbau
 - Die von OpenBilanz 2 und 3 geteilte Fachlogik (22 Module) liegt nur noch in `v3/packages/fachlogik/`. OpenBilanz 2 ist eingefroren und erhält diese Module als erzeugte Kopien in `public/shared/` (`npm run sync`, automatisch bei `node server.js`, `npm test` und `tools/serve-website.py`). Der Testlauf schlägt fehl, wenn eine Kopie von Hand geändert wurde.
 - Hinweis für Betreiber: Vor dem Ausliefern von `public/` als `/v2/` einmal `npm run sync` ausführen.
