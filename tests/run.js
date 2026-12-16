@@ -744,6 +744,27 @@ test('Abschluss: Bank im Haben und USt im Soll werden umgegliedert', function ()
   ok(kn.some(function (g) { return g.position === 'P.C.2' && g.konten[0].nr === '1800'; }),
     'Kontennachweis führt das überzogene Konto unter P.C.2');
 });
+test('Abschluss: Wertberichtigungen und Kasse werden nicht umgegliedert', function () {
+  // 1248 Einzelwertberichtigung im Haben mindert die Forderungen, statt eine Verbindlichkeit zu werden.
+  var w = Abschluss.salden2werte({ '1200': { soll: 1000 }, '1248': { haben: 100 }, '4400': { haben: 900 } });
+  eq(w.aktiva['B.II'], 900, 'Forderungen netto nach Wertberichtigung');
+  ok(w.passiva['P.C.8'] === undefined, 'keine fiktive sonstige Verbindlichkeit');
+  eq(w.umgliederungen.length, 0, 'Kontrakonto wird nicht umgegliedert');
+  ok(Abschluss.ausweis(SKR04.kontoFinden('1248'), -100).pos === 'B.II', 'Kontennachweis behält 1248 unter B.II');
+  // Eigenes Konto mit Vorlage 1248 folgt der Vorlage; eigenes Bankkonto (Vorlage 1800) wird umgegliedert.
+  ok(!Abschluss.ausweis({ nr: '1249X', name: 'EWB Kunde', seite: 'AKTIV', pos: 'B.II', eigen: true, vorlage: '1248' }, -50).umgegliedert,
+    'eigenes Konto mit Vorlage 1248 bleibt');
+  ok(Abschluss.ausweis({ nr: '1801', name: 'Hausbank', seite: 'AKTIV', pos: 'B.IV', eigen: true, vorlage: '1800' }, -50).umgegliedert,
+    'eigenes Bankkonto wird umgegliedert');
+  // Kasse im Haben ist keine Verbindlichkeit gegenüber Kreditinstituten, sondern ein Fehler.
+  var k = Abschluss.salden2werte({ '1800': { soll: 500 }, '1600': { haben: 50 }, '4400': { haben: 450 } });
+  ok(k.passiva['P.C.2'] === undefined, 'Kasse nicht unter P.C.2');
+  eq(k.aktiva['B.IV'], 450, 'Kasse bleibt unter B.IV');
+  ok(k.fehler.length === 1 && /1600/.test(k.fehler[0]), 'negativer Kassenbestand wird als Fehler gemeldet');
+  // Forderung im Haben (kreditorischer Debitor) bleibt umgliederbar.
+  eq(Abschluss.salden2werte({ '1200': { haben: 200 }, '1800': { soll: 200 } }).passiva['P.C.8'], 200,
+    'kreditorischer Debitor unter sonstigen Verbindlichkeiten');
+});
 test('Abschluss: negativer Posten ohne Umgliederungsregel ist ein Fehler', function () {
   var w = Abschluss.salden2werte({ '1000': { soll: 0, haben: 400 }, '4400': { soll: 400 } });
   eq(w.aktiva['B.I'], -400, 'Vorräte negativ');
@@ -2023,6 +2044,36 @@ test('Prüfkette: Storno-Status aus der Referenz, kein zweites Storno nach Daten
   altfall.buchungen.push({ id: 'B-3', datum: '2026-01-12', soll: '4400', haben: '1800', betrag: 100, stornoVon: 'B-1' });
   Pruefkette.pruefeStand(altfall, JSON.parse(JSON.stringify(altfall)), 'm');
 });
+test('Prüfkette: Restore-Abgleich schützt Beleg-Hash und Zeitraum wie das Speichern', function () {
+  function abschluss() {
+    var bu = [{ id: 'B-1', datum: '2026-02-01', soll: '6310', haben: '1800', betrag: 500, text: 'Miete', fest: true }];
+    Pruefkette.fortschreiben(bu);
+    return { id: 'ja', stichtag: '2026-12-31', gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: bu };
+  }
+  var sicherung = abschluss();                       // Sicherung vor der Belegverknüpfung
+  var bestand = JSON.parse(JSON.stringify(sicherung));
+  bestand.buchungen[0].beleg = { name: 'miete.pdf', sha256: 'ab12' };   // Beleg nach Festschreibung angehängt
+  var v = Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [sicherung] });
+  ok(v.length === 1 && v[0].id === 'B-1' && v[0].grund === 'beleg', 'verlorene Belegverknüpfung erkannt');
+  var falsch = JSON.parse(JSON.stringify(bestand));
+  falsch.buchungen[0].beleg.sha256 = 'ff00';
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [falsch] })[0].grund, 'beleg', 'anderer Beleg erkannt');
+  var zeitraum = JSON.parse(JSON.stringify(bestand));
+  zeitraum.gjBis = '2027-06-30'; zeitraum.stichtag = '2027-06-30';
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [zeitraum] })[0].grund, 'zeitraum',
+    'geänderter Zeitraum des Abschlusses erkannt');
+  var kette = JSON.parse(JSON.stringify(bestand));
+  kette.buchungen[0].ketteNr = 7;
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [kette] })[0].grund, 'abweichend', 'Kettenposition');
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [JSON.parse(JSON.stringify(bestand))] }).length, 0,
+    'identische Sicherung ohne Verlust');
+  /* Dieselben Fälle weist auch das Speichern ab. */
+  [sicherung, falsch, zeitraum].forEach(function (n) {
+    var alt = Object.assign(JSON.parse(JSON.stringify(bestand)), { mandantId: 'm', geaendertAm: 'x' });
+    var neu = Object.assign(JSON.parse(JSON.stringify(n)), { mandantId: 'm', geaendertAm: 'x' });
+    assertNeu.throws(function () { Pruefkette.pruefeStand(alt, neu, 'm'); }, /erhalten bleiben/);
+  });
+});
 test('Journal: Rechnungsbuchungen B-AR-* ohne Einzelstorno, stornierte ohne Knopf', function () {
   var vm = require('vm'), fs = require('fs'), p = require('path');
   var ctx = { Pruefkette: Pruefkette, esc: function (t) { return String(t); } };
@@ -2040,6 +2091,22 @@ test('Journal: Rechnungsbuchungen B-AR-* ohne Einzelstorno, stornierte ohne Knop
   ok(akt(1).indexOf('data-storno') < 0, 'USt-Zeile ohne Einzelstorno');
   ok(akt(2).indexOf('data-storno="B-7"') > 0, 'normale Buchung stornierbar');
   ok(/storniert/.test(akt(3)) && akt(3).indexOf('data-storno') < 0, 'storniert aus Referenz, auch ohne Markierung');
+  /* Journal-Darstellung: Storno-Referenzen einmal sammeln, nicht je Zeile das
+   * ganze Journal durchsuchen (sonst quadratisch bei großen Journalen). */
+  var ids = ctx.Buchhaltung.stornierteIds(a.buchungen);
+  ok(ids.has('B-8') && !ids.has('B-7') && ids.size === 1, 'stornierte IDs einmal gesammelt');
+  var gross = { buchungen: [] }, n;
+  for (n = 0; n < 20000; n++) gross.buchungen.push({ id: 'G-' + n, fest: true, soll: '6310', haben: '1800', betrag: 1 });
+  gross.buchungen.push({ id: 'G-S', fest: true, soll: '1800', haben: '6310', betrag: 1, stornoVon: 'G-5' });
+  var gIds = ctx.Buchhaltung.stornierteIds(gross.buchungen);
+  ['some', 'forEach', 'filter', 'find'].forEach(function (f) {
+    gross.buchungen[f] = function () { throw Error('Journal je Zeile durchsucht'); };
+  });
+  var tags = gross.buchungen.map(function (b, i) { return ctx.Buchhaltung.journalAktion(gross, b, i, gIds); });
+  ok(/storniert/.test(tags[5]) && tags[6].indexOf('data-storno="G-6"') > 0, 'Zeilen nutzen die gesammelten IDs');
+  var quelle = fs.readFileSync(p.join(__dirname, '..', 'public', 'ui', 'buchhaltung.js'), 'utf8');
+  ok(/stornierteIds\(a\.buchungen\);[^\n]*\n\s*a\.buchungen\.forEach\(function \(b, i\) \{\s*var aktion = journalAktion\(a, b, i, storniertIds\)/.test(quelle),
+    'Journal-Darstellung bildet die Menge einmal vor der Zeilenschleife');
 });
 /* ---- Bankimport-Kontierungsregeln ------------------------------------ */
 test('Bankimport: nutzerdefinierte Kontierungsregel hat Vorrang', function () {
@@ -2921,6 +2988,32 @@ test('Stornorechnung: eigener Beleg mit Bezug, umgekehrte Buchungen, Original ST
   zweimal.ausgangsrechnungen.push(s2);
   zweimal.ausgangsrechnungen[0].stornoDurch = 'RE-2026-0003';
   assert.throws(function () { Ausgangsrechnung.pruefeVergabe(x.a, zweimal, []); }, /bereits storniert/);
+});
+
+test('Stornorechnung: früher einzeln stornierte Rechnungsbuchungen werden nicht doppelt umgekehrt', function () {
+  var assert = require('node:assert/strict');
+  /* Vor der Journal-Sperre war ein Einzelstorno von B-AR-Zeilen möglich,
+   * ohne den Rechnungsstatus zu ändern. */
+  var alt = stornoAusgang(), orig = alt.ausgangsrechnungen[0];
+  eq(Ausgangsrechnung.stornierbar(orig, alt.buchungen), '', 'ohne Einzelstorno stornierbar');
+  var erste = alt.buchungen[0];
+  alt.buchungen.push({ id: 'B-9', datum: '2026-06-01', soll: erste.haben, haben: erste.soll,
+    betrag: erste.betrag, text: 'Storno: ' + erste.text, stornoVon: erste.id, fest: true });
+  ok(/einzeln storniert/.test(Ausgangsrechnung.stornierbar(orig, alt.buchungen)), 'Teil-Einzelstorno erkannt');
+  assert.throws(function () { Ausgangsrechnung.erzeugeStorno(orig, '2026-07-01', EIGENE_TEST, 'AR-2', alt.buchungen); },
+    /einzeln storniert/);
+  /* Am UI vorbei: der Speicherpfad lehnt die zweite Umkehrung ab. */
+  var x = stornoAnwenden(alt, 'RE-2026-0002');
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(alt, x.a, []); }, /einzeln storniert/);
+  /* Auch das alte storniert-Kennzeichen an der Rechnungsbuchung zählt. */
+  var markiert = stornoAusgang();
+  markiert.buchungen[1].storniert = true;
+  ok(/einzeln storniert/.test(Ausgangsrechnung.stornierbar(markiert.ausgangsrechnungen[0], markiert.buchungen)),
+    'storniert-Kennzeichen erkannt');
+  /* Einzelstorno einer fremden Gruppe mit ähnlichem Präfix stört nicht. */
+  var fremd = stornoAusgang();
+  fremd.buchungen.push({ id: 'B-8', soll: '4400', haben: '1200', betrag: 1, stornoVon: 'B-AR-O-0X' });
+  eq(Ausgangsrechnung.stornierbar(fremd.ausgangsrechnungen[0], fremd.buchungen), '', 'nur die eigene Gruppe zählt');
 });
 
 test('Stornorechnung: XRechnung als CreditNote 381 mit Bezug BT-25/BT-26 in UBL und CII', function () {

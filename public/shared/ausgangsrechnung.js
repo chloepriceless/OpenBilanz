@@ -272,18 +272,42 @@
   /* Felder, die eine Stornorechnung unverändert vom Original übernimmt. */
   var STORNO_FELDER = ['positionen', 'besonderheit', 'kundeId', 'kundeSnapshot', 'leistungsdatum',
     'leistungszeitraumVon', 'leistungszeitraumBis', 'bestellnr', 'leitwegId', 'netto', 'ust', 'brutto'];
-  function stornierbar(original) {
+  /* Buchungen der Rechnung (Gruppe B-AR-<stamp>-n zu buchungId B-AR-<stamp>-0),
+   * die schon im Journal einzeln storniert wurden. Frühere Versionen erlaubten
+   * das, ohne den Rechnungsstatus zu ändern; eine Stornorechnung würde diese
+   * Buchungen dann ein zweites Mal umkehren. */
+  function einzelStornos(original, buchungen) {
+    var m = /^(B-AR-.+-)0$/.exec(String((original && original.buchungId) || ''));
+    if (!m) return [];
+    var prefix = m[1];
+    function inGruppe(id) {
+      id = String(id || '');
+      return id.indexOf(prefix) === 0 && /^\d+$/.test(id.slice(prefix.length));
+    }
+    var weg = {};
+    (buchungen || []).forEach(function (b) {
+      if (!b) return;
+      if (b.stornoVon && inGruppe(b.stornoVon)) weg[b.stornoVon] = true;
+      if (b.storniert && inGruppe(b.id)) weg[b.id] = true;
+    });
+    return Object.keys(weg).sort();
+  }
+  function stornierbar(original, buchungen) {
     if (!original || !original.fest || !original.nummer) return 'Nur festgeschriebene Rechnungen lassen sich stornieren.';
     if ((original.art || 'RECHNUNG') !== 'RECHNUNG') return 'Nur Rechnungen lassen sich stornieren, keine Storno- oder Gutschriftsbelege.';
     if (original.status === 'STORNIERT' || original.stornoDurch) return 'Rechnung ' + original.nummer + ' ist bereits storniert.';
+    var weg = einzelStornos(original, buchungen);
+    if (weg.length) return 'Buchungen der Rechnung ' + original.nummer + ' wurden bereits im Journal einzeln storniert (' +
+      weg.join(', ') + '). Eine Stornorechnung würde sie ein zweites Mal umkehren. Die Korrektur bitte im ' +
+      'Journal abstimmen (gegebenenfalls mit der Steuerberatung) statt eine Stornorechnung zu erstellen.';
     return '';
   }
   /* Entwurf der Stornorechnung zu einer festgeschriebenen Rechnung. Nummer,
    * Buchungen und Festschreibung folgen wie beim Versand. Beträge bleiben
    * positiv; die Belegart STORNO (XRechnung-Typ 381 mit Bezug BT-25/BT-26)
    * kehrt die Buchungen um. */
-  function erzeugeStorno(original, datum, eigene, id) {
-    var grund = stornierbar(original);
+  function erzeugeStorno(original, datum, eigene, id, buchungen) {
+    var grund = stornierbar(original, buchungen);
     if (grund) throw Error(grund);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(datum || '')) || datum < original.datum)
       throw Error('Datum der Stornorechnung darf nicht vor der Originalrechnung liegen.');
@@ -299,7 +323,7 @@
   }
   function pruefeStorno(alt, a, s) {
     var orig = (alt.ausgangsrechnungen || []).find(function (x) { return x.fest && x.nummer === s.stornoVon; });
-    var grund = stornierbar(orig);
+    var grund = stornierbar(orig, alt.buchungen);
     if (grund) throw Error(grund);
     if (s.stornoVonDatum !== orig.datum || s.datum < orig.datum ||
         STORNO_FELDER.some(function (k) { return JSON.stringify(s[k]) !== JSON.stringify(orig[k]); }))

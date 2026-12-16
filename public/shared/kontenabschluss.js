@@ -37,12 +37,35 @@
     'PASSIV:P.C.4': { seite: 'AKTIV', pos: 'B.II' },
     'PASSIV:P.C.8': { seite: 'AKTIV', pos: 'B.II' }
   };
+  /* Nicht jedes Konto eines umzugliedernden Postens darf umgegliedert werden:
+   * Kontra- und Verrechnungskonten haben ihren „falschen" Saldo planmäßig und
+   * mindern ihren Posten (Wertberichtigungen auf Forderungen, Gegenkonten der
+   * Debitorenaufteilung, Verrechnungs-/Überleitungskonten). Kasse und
+   * Geldtransit sind kein Kontokorrentkredit: ein Haben-Saldo der Kasse ist ein
+   * Buchungsfehler (§ 146 AO), keine Verbindlichkeit gegenüber Kreditinstituten.
+   * Umgegliedert werden nur Bankkonten (B.IV), Forderungs- und Steuerforderungs-
+   * konten (B.II) sowie Verbindlichkeits- und Steuerkonten (P.C.4/P.C.8). */
+  var KONTRA_B_II = { '1246': 1, '1247': 1, '1248': 1, '1249': 1, '1258': 1, '1259': 1,
+    '1276': 1, '1277': 1, '1296': 1, '1297': 1, '1490': 1, '1495': 1, '1498': 1, '3695': 1 };
+  function istBank(nr) { var n = Number(nr); return n >= 1700 && n <= 1850; }
+  function istKasse(nr) { var n = Number(nr); return n >= 1600 && n <= 1699; }
+  // Eigene Konten folgen ihrem Vorlage-Konto (wie in der UStVA).
+  function stammNr(konto) { return String((konto.eigen && konto.vorlage) || konto.nr || ''); }
+  function umgliederbar(konto) {
+    var nr = stammNr(konto);
+    if (konto.pos === 'B.IV') return istBank(nr);
+    if (konto.pos === 'B.II') {
+      return !KONTRA_B_II[nr] && !/wertberichtigung|gegenkonto|verrechnungskonto|überleitungskonto/i.test(konto.name || '');
+    }
+    return true;
+  }
   /* Bilanzausweis eines Kontos nach seinem Saldo (soll - haben):
    * { seite, pos, umgegliedert } oder null (kein Bilanzkonto). */
   function ausweis(konto, saldo) {
     if (!konto || (konto.seite !== 'AKTIV' && konto.seite !== 'PASSIV')) return null;
     var falsch = konto.seite === 'AKTIV' ? saldo < -0.005 : saldo > 0.005;
     var u = falsch && UMGLIEDERUNG[konto.seite + ':' + konto.pos];
+    if (u && !umgliederbar(konto)) u = null;
     return u ? { seite: u.seite, pos: u.pos, umgegliedert: true }
              : { seite: konto.seite, pos: konto.pos, umgegliedert: false };
   }
@@ -75,6 +98,10 @@
       if (k.seite === 'AKTIV' || k.seite === 'PASSIV') {
         if (k.pos === 'P.A.V') return;              // Jahresergebnis wird automatisch berechnet
         var aw = ausweis(k, saldo);
+        if (k.pos === 'B.IV' && istKasse(stammNr(k)) && saldo < -0.005) {
+          fehler.push('Konto ' + nr + ' (' + k.name + ') hat einen Haben-Saldo ' + betragText(-saldo) +
+            ' EUR. Ein Kassenbestand kann nicht negativ sein (§ 146 AO), Kassenbuchungen prüfen.');
+        }
         if (aw.umgegliedert) {
           umgliederungen.push('Konto ' + nr + ' (' + k.name + ') mit ' +
             (saldo < 0 ? 'Haben' : 'Soll') + '-Saldo ' + betragText(Math.abs(saldo)) +
