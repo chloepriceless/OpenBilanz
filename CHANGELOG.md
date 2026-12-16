@@ -70,6 +70,12 @@ Umsatzsteuer-Voranmeldung in OpenBilanz 3
 - Gesperrt mit Begründung, wenn Erlöse offenbar brutto gebucht sind, steuerwirksame Konten keiner Kennzahl zugeordnet sind oder die Ist-Versteuerung Zahlungen auf Forderungen betrifft.
 - Korrektur: Erwerbsteuer auf 3809 wird nach dem Satz des Gegenkontos in Kz 89 (19 %) oder Kz 93 (7 %) gemeldet und gesperrt, wenn der Satz offen ist; bisher pauschal 19 %.
 - Korrektur: Umsätze von Kleinunternehmern stehen in Kz 48 statt in Kz 81/86.
+- Eröffnungsbuchungen fließen nicht in die Voranmeldung ein (betraf auch OpenBilanz 2).
+- Kz 21, 60, 65 und 69 werden automatisch ausgewiesen; Steuerkonten, die der Vordruck nicht abbildet, sperren die Voranmeldung.
+- Skonto aus dem Zahlungsausgleich mindert Entgelt und Steuer (§ 17 UStG), auch bei Storno.
+- Kleinunternehmer bleiben bei geschuldeter Steuer (§ 13b, innergemeinschaftlicher Erwerb) abgabepflichtig und können Abgaben berichtigen; Erlöse auf 4184/4707 stehen in Kz 48.
+- Ist-Versteuerung erkennt alle Forderungskonten (1200–1295, 1340) und wird zusammen mit § 19 aus OpenBilanz 2 ins Folgejahr vorgetragen.
+- Berichtigungen werden an den Werten erkannt, die in ELSTER einzutragen sind; der Hinweis zum Voranmeldungszeitraum folgt für 2026 § 18 Abs. 2 Satz 6 UStG.
 
 Abgleich mit Primärquellen
 - DATEV: Automatikkonten werden nach dem amtlichen SKR04 2026 samt Kontenbereichen erkannt statt am Kontonamen. Kombikonten (z. B. 5167, 5940) und Sammelkonten ohne festen Satz (z. B. 4730, 5730) werden beim Import ohne BU 40 abgelehnt, statt die Erwerbsteuer still zu verlieren. Der Export setzt BU 40 auf allen Automatikkonten mit Steuer.
