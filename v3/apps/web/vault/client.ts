@@ -39,6 +39,8 @@ import { change } from '../../../packages/core/index.ts'
 import type { Actor } from '../../../packages/permissions/index.ts'
 
 export class RetryLater extends Error {}
+const rotationSpace =
+  'Der Speicher reicht nicht, um die Firmenschlüssel zu erneuern. Das Konto ist gesperrt, die Schlüssel sind aber noch nicht erneuert. Bitte Speicher freigeben oder den Support kontaktieren und den Vorgang danach wiederholen.'
 export function endpoint(origin: string, token?: string): Call {
   return async (op, args = {}) => {
     const result = await fetch(origin + '/_vault', {
@@ -77,6 +79,7 @@ export function endpoint(origin: string, token?: string): Call {
       throw Error(
         'CNAME und TXT sind noch nicht bestätigt. Bitte beide Einträge prüfen und später erneut versuchen.'
       )
+    if (result.status === 413 && op === 'rotationReserve') throw new Error(rotationSpace)
     if (result.status === 400 && op === 'requestAlias')
       throw Error('Gib eine eigene Subdomain ohne Protokoll und Pfad ein.')
     if (result.status === 422 && op === 'setNetworks')
@@ -368,8 +371,10 @@ export class Vault {
     await this.call('block', { uid })
     const index = await this.list()
     const blocked = new Set(index.users.filter((u) => u.blocked).map((u) => u.uid))
-    for (const p of index.files) {
-      if (!p.grants.some((g) => g.uid === uid)) continue
+    const affected = index.files.filter((p) => p.grants.some((g) => g.uid === uid))
+    // Never start a rotation that cannot finish. Uploaded copies would occupy space for a day.
+    if (affected.length) await this.call('rotationReserve', { boxes: affected.map((p) => p.box) })
+    for (const p of affected) {
       const keep = p.grants
         .filter((g) => !blocked.has(g.uid))
         .map(({ uid, access }) => ({ uid, access }))

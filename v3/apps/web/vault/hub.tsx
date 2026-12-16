@@ -168,7 +168,7 @@ export function Hub({
           person.slice(0, 8) +
           ' sofort dauerhaft ' +
           action +
-          '? Betroffene Firmenschlüssel werden erneuert. Offene Vorschläge in diesen Firmen verfallen. Bereits gelesene Daten bleiben beim Empfänger.'
+          '? Betroffene Firmenschlüssel werden erneuert. Offene Vorschläge in diesen Firmen verfallen. Wird der Speicher knapp, gibt das Hosting ältere Sicherungsstände mit dem bisherigen Schlüssel frei. Bereits gelesene Daten bleiben beim Empfänger.'
       )
     )
       return
@@ -528,6 +528,8 @@ export function Hub({
                 <p>
                   Die letzten 20 gespeicherten Stände sind als Kopie wiederherstellbar. Sichere wichtige
                   Stände zusätzlich außerhalb des Geräts.
+                  {!local &&
+                    ' Reicht der Speicher nach einer Schlüsselerneuerung nicht, gibt das Hosting ältere Stände mit dem vorherigen Firmenschlüssel frei. Der aktuelle Stand bleibt vollständig.'}
                 </p>
                 <label>
                   {!local &&
@@ -539,7 +541,7 @@ export function Hub({
                     )}
                   Arbeitsstand
                   <select value={version} onChange={(e) => select(Number(e.target.value))}>
-                    {Array.from({ length: Math.min(20, p.seq) }, (_, i) => (
+                    {Array.from({ length: Math.min(20, p.seq - (p.floor ?? 1) + 1) }, (_, i) => (
                       <option key={i} value={p.seq - i}>
                         Stand {p.seq - i}
                         {i === 0 ? ' · aktuell' : ''}

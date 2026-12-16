@@ -53,7 +53,9 @@ export class Storage {
   private db: DatabaseSync
   constructor(
     file: string,
-    private key: Buffer
+    private key: Buffer,
+    // Encrypted bytes per customer, including receipts and the invoice inbox.
+    readonly limit = 1024 ** 3
   ) {
     if (key.length !== 32) throw Error('Ungültiger Betriebsschlüssel')
     this.db = new DatabaseSync(file)
@@ -134,7 +136,8 @@ export class Storage {
       let count = 0
       for (const h of org.files) {
         let expected = h.digest
-        for (let i = h.seq; i > Math.max(0, h.seq - 20); i--) {
+        // Older key generations may have been released after a rotation. See dropSuperseded.
+        for (let i = h.seq; i > Math.max(0, h.seq - 20, (h.floor ?? 1) - 1); i--) {
           const f = this.read(domain, h.box, i)
           if (
             !f ||
@@ -261,6 +264,65 @@ export class Storage {
     return !!this.db
       .prepare('SELECT 1 FROM object_links WHERE domain=? AND box=? AND seq=? AND id=?')
       .get(domain, box, seq, id)
+  }
+  // Highest stored version of a box that still uses an older key generation than its head.
+  private superseded(domain: string, head: Pointer) {
+    for (let seq = head.seq - 1; seq > Math.max(0, head.seq - 20); seq--) {
+      const f = this.read(domain, head.box, seq)
+      if (!f) return 0
+      if (f.generation !== head.generation) return seq
+    }
+    return 0
+  }
+  // Objects referenced only by the superseded versions of this box.
+  private releasable(domain: string, box: string, upto: number) {
+    return this.db
+      .prepare(
+        'SELECT o.id AS id, length(o.body) AS size FROM objects o WHERE o.domain=? AND EXISTS(SELECT 1 FROM object_links l WHERE l.domain=o.domain AND l.id=o.id AND l.box=? AND l.seq<=?) AND NOT EXISTS(SELECT 1 FROM object_links l WHERE l.domain=o.domain AND l.id=o.id AND NOT (l.box=? AND l.seq<=?))'
+      )
+      .all(domain, box, upto, box, upto)
+      .map((r) => ({ id: String(r.id), size: Number(r.size) }))
+  }
+  supersededBytes(domain: string, head: Pointer) {
+    const upto = this.superseded(domain, head)
+    if (!upto) return 0
+    const snapshots = Number(
+      this.db
+        .prepare(
+          'SELECT coalesce(sum(length(body)),0) AS size FROM snapshots WHERE domain=? AND box=? AND seq<=?'
+        )
+        .get(domain, head.box, upto)?.size
+    )
+    return snapshots + this.releasable(domain, head.box, upto).reduce((a, r) => a + r.size, 0)
+  }
+  // Releases backups from older key generations. The head and its generation always stay complete.
+  // Returns the lowest version that remains, or undefined if nothing was released.
+  dropSuperseded(domain: string, head: Pointer) {
+    const upto = this.superseded(domain, head)
+    if (!upto) return
+    const current = this.read(domain, head.box, head.seq)
+    if (!current || current.generation !== head.generation || hash(current.data) !== head.digest)
+      throw Error('Aktueller Stand fehlt')
+    for (const id of current.refs ?? [])
+      if (!this.linked(domain, head.box, head.seq, id)) throw Error('Beleg fehlt')
+    const objects = this.releasable(domain, head.box, upto)
+    this.db
+      .prepare('DELETE FROM snapshots WHERE domain=? AND box=? AND seq<=?')
+      .run(domain, head.box, upto)
+    const unused = this.db.prepare(
+      'DELETE FROM objects WHERE domain=? AND id=? AND NOT EXISTS(SELECT 1 FROM object_links l WHERE l.domain=objects.domain AND l.id=objects.id)'
+    )
+    for (const { id } of objects) unused.run(domain, id)
+    return upto + 1
+  }
+  // Space for re-encrypting one head with all its receipts during a key rotation.
+  rotationSize(domain: string, head: Pointer) {
+    const row = this.db
+      .prepare(
+        'SELECT (SELECT coalesce(sum(length(o.body)),0) FROM object_links l JOIN objects o ON o.domain=l.domain AND o.id=l.id WHERE l.domain=? AND l.box=? AND l.seq=?)+(SELECT coalesce(sum(length(body)),0) FROM snapshots WHERE domain=? AND box=? AND seq=?) AS size'
+      )
+      .get(domain, head.box, head.seq, domain, head.box, head.seq)
+    return Number(row?.size)
   }
   rotationSpace(domain: string, files: Pointer[]) {
     const q = this.db.prepare(
