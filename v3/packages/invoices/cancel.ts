@@ -24,7 +24,8 @@ export function numberTaken(s: State, number: string, except?: string) {
       (x) =>
         (x.id !== except && reference(x) === ref) ||
         (x.cancelled && reference({ ...x, number: x.cancelled.number }) === ref)
-    ) || s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref)
+    ) ||
+    s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref)
   )
 }
 

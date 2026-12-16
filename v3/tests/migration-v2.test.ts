@@ -142,11 +142,22 @@ it('übernimmt V2-Stornorechnung und storniertes Original nicht als offene Forde
       {
         buchungen: [
           ...journal,
-          row('B-AR-3-0', '2024-06-01', '4400', '1200', 500, 'Stornorechnung RG-2024-0003 zu RG-2024-0002'),
+          row(
+            'B-AR-3-0',
+            '2024-06-01',
+            '4400',
+            '1200',
+            500,
+            'Stornorechnung RG-2024-0003 zu RG-2024-0002'
+          ),
         ],
         ausgangsrechnungen: [
           invoice('RG-2024-0001', '2024-03-01', 1190),
-          { ...invoice('RG-2024-0002', '2024-05-01', 500), status: 'STORNIERT', stornoDurch: 'RG-2024-0003' },
+          {
+            ...invoice('RG-2024-0002', '2024-05-01', 500),
+            status: 'STORNIERT',
+            stornoDurch: 'RG-2024-0003',
+          },
           { ...invoice('RG-2024-0003', '2024-06-01', 500), art: 'STORNO', stornoVon: 'RG-2024-0002' },
         ],
       }
