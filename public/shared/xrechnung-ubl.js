@@ -133,6 +133,13 @@
   /* USt-ID-Regex: Länderpräfix + Ziffern/Buchstaben. Strenge Prüfziffer
    * liegt im Modul ustid.js. Hier nur grobe Form. */
   var USTID_FORM = /^[A-Z]{2}[0-9A-Z]{2,12}$/;
+  /* EU-Mitgliedstaaten außer DE (ISO 3166-1, Griechenland GR; XI für
+   * Warenlieferungen nach Nordirland). */
+  var EU_OHNE_DE = ['AT','BE','BG','CY','CZ','DK','EE','ES','FI','FR','GR','HR','HU','IE',
+    'IT','LT','LU','LV','MT','NL','PL','PT','RO','SE','SI','SK','XI'];
+  function lieferlandEU(land) {
+    return EU_OHNE_DE.indexOf(String(land || 'DE').trim().toUpperCase()) >= 0;
+  }
 
   /* Angaben, ohne die eine XRechnung die Geschäftsregeln verletzt. Die
    * Rechnung selbst bleibt nach § 14 UStG gültig, daher nur Hinweise im
@@ -191,6 +198,18 @@
     if ((bes === 'REVERSE_CHARGE_13b' || bes === 'INNERGEM_LIEFERUNG' ||
          bes === 'INNERGEM_LEISTUNG') && !k.ustId) {
       fehler.push('USt-IdNr. des Empfängers fehlt — bei ' + bes + ' Pflicht (BT-48).');
+    }
+    /* Innergemeinschaftliche Lieferung und EU-Leistung: § 14a Abs. 1 und 3
+     * UStG verlangen auch die eigene USt-IdNr. (BR-IC-02). Die Steuernummer
+     * genügt dort nicht. */
+    if ((bes === 'INNERGEM_LIEFERUNG' || bes === 'INNERGEM_LEISTUNG') && !String(e.ustId || '').trim()) {
+      fehler.push('Eigene USt-IdNr. fehlt — bei ' + bes + ' Pflicht (BT-31, § 14a UStG). In den Rechnungs-Angaben ergänzen.');
+    }
+    /* BR-IC-12: Lieferland (BT-80) ist Pflicht und muss ein anderer
+     * EU-Mitgliedstaat sein. OpenBilanz nimmt das Land des Kunden. */
+    if (bes === 'INNERGEM_LIEFERUNG' && !lieferlandEU(k.land)) {
+      fehler.push('Lieferland (BT-80) muss ein anderer EU-Mitgliedstaat sein — Land des Kunden ist „' +
+        (k.land || 'DE') + '". Kundendaten prüfen.');
     }
     if (k.ustId && !USTID_FORM.test(String(k.ustId).replace(/\s+/g, ''))) {
       hinweise.push('Kunde-USt-IdNr. „' + k.ustId + '" wirkt formal unstimmig.');
@@ -350,6 +369,17 @@
     }).join('');
   }
 
+  /* BT-80 Lieferland: bei innergemeinschaftlicher Lieferung Pflicht
+   * (BR-IC-12). Steht laut UBL-Reihenfolge vor PaymentMeans. */
+  function lieferland(rechnung) {
+    return String(((rechnung.kundeSnapshot || {}).land) || 'DE').trim().toUpperCase();
+  }
+  function renderDelivery(rechnung) {
+    if (rechnung.besonderheit !== 'INNERGEM_LIEFERUNG') return '';
+    return tag('cac:Delivery', tag('cac:DeliveryLocation', tag('cac:Address',
+      tag('cac:Country', tag('cbc:IdentificationCode', esc(lieferland(rechnung)))))));
+  }
+
   function renderPayment(rechnung, eigene) {
     var b = eigene.bank || {};
     if (!b.iban) return '';
@@ -398,6 +428,7 @@
     }
     body += tag('cac:AccountingSupplierParty', renderSeller(eigene));
     body += tag('cac:AccountingCustomerParty', renderBuyer(k));
+    body += renderDelivery(rechnung);
     body += renderPayment(rechnung, eigene);
     if (rechnung.zahlungsbedingungen) {
       body += tag('cac:PaymentTerms', tag('cbc:Note', esc(rechnung.zahlungsbedingungen)));
@@ -412,6 +443,6 @@
     positionsNetto: positionsNetto, elektronischeAdresse: elektronischeAdresse,
     render: render, pruefe: pruefe, summen: summen, exportLuecken: exportLuecken,
     STEUERLOGIK: STEUERLOGIK, CUSTOMIZATION_ID: CUSTOMIZATION_ID,
-    PROFILE_ID: PROFILE_ID
+    PROFILE_ID: PROFILE_ID, lieferland: lieferland
   };
 });

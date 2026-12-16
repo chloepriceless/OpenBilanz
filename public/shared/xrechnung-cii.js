@@ -220,6 +220,11 @@
     sct += tag('ram:ApplicableHeaderTradeAgreement', agr);
     /* HeaderTradeDelivery: Leistungsdatum oder -zeitraum */
     var deliv = '';
+    /* BT-80 Lieferland (BR-IC-12), laut XSD vor ActualDeliverySupplyChainEvent. */
+    if (rechnung.besonderheit === 'INNERGEM_LIEFERUNG') {
+      deliv += tag('ram:ShipToTradeParty', tag('ram:PostalTradeAddress',
+        tag('ram:CountryID', esc(UBL.lieferland(rechnung)))));
+    }
     if (rechnung.leistungsdatum) {
       deliv += tag('ram:ActualDeliverySupplyChainEvent',
         tag('ram:OccurrenceDateTime', dtTag(rechnung.leistungsdatum)));

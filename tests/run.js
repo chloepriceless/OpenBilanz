@@ -1865,6 +1865,31 @@ test('XRechnung-UBL: Pflichtcheck verlangt USt-ID des Kunden bei §13b', functio
      'fordert Empfänger-USt-ID');
 });
 
+/* § 14a Abs. 1/3 UStG, BR-IC-02/-12: innergemeinschaftliche Umsätze brauchen
+ * die eigene USt-IdNr.; die Lieferung zusätzlich das Lieferland BT-80. */
+test('XRechnung: innergemeinschaftlich — eigene USt-IdNr. Pflicht, Lieferland BT-80 ausgegeben', function () {
+  var nurStNr = Object.assign({}, EIGENE_TEST, { ustId: '', stNr: '231/123/12345' });
+  var kundeFR = { name: 'Dupont SARL', strasse: 'Rue 1', plz: '75001', ort: 'Paris', land: 'FR', ustId: 'FR12345678901' };
+  ['INNERGEM_LIEFERUNG', 'INNERGEM_LEISTUNG'].forEach(function (bes) {
+    var p = XRechnungUBL.pruefe(basisRechnung({ besonderheit: bes, kundeSnapshot: kundeFR }), nurStNr);
+    ok(!p.ok && p.fehler.some(function (f) { return /Eigene USt-IdNr/.test(f); }), bes + ': eigene USt-IdNr. erzwungen');
+    ok(XRechnungUBL.pruefe(basisRechnung({ besonderheit: bes, kundeSnapshot: kundeFR }), EIGENE_TEST).ok, bes + ': mit USt-IdNr. ok');
+  });
+  ok(XRechnungUBL.pruefe(basisRechnung({ besonderheit: 'REVERSE_CHARGE_13b' }), nurStNr).ok, '§ 13b Inland: Steuernummer genügt');
+  var inland = XRechnungUBL.pruefe(basisRechnung({ besonderheit: 'INNERGEM_LIEFERUNG' }), EIGENE_TEST);
+  ok(!inland.ok && inland.fehler.some(function (f) { return /BT-80/.test(f); }), 'Lieferland DE abgelehnt');
+  var r = basisRechnung({ besonderheit: 'INNERGEM_LIEFERUNG', kundeSnapshot: Object.assign({}, kundeFR, { land: 'fr' }) });
+  var ubl = XRechnungUBL.render(r, EIGENE_TEST);
+  ok(/<\/cac:AccountingCustomerParty><cac:Delivery><cac:DeliveryLocation><cac:Address><cac:Country><cbc:IdentificationCode>FR<\/cbc:IdentificationCode>/.test(ubl),
+     'UBL: Delivery mit Lieferland vor PaymentMeans');
+  ok(ubl.indexOf('<cac:Delivery>') < ubl.indexOf('<cac:PaymentMeans>'), 'UBL-Reihenfolge');
+  var cii = XRechnungCII.render(r, EIGENE_TEST);
+  ok(/<ram:ApplicableHeaderTradeDelivery><ram:ShipToTradeParty><ram:PostalTradeAddress><ram:CountryID>FR<\/ram:CountryID><\/ram:PostalTradeAddress><\/ram:ShipToTradeParty><ram:ActualDeliverySupplyChainEvent>/.test(cii),
+     'CII: ShipToTradeParty vor ActualDeliverySupplyChainEvent');
+  ok(!/<cac:Delivery>/.test(XRechnungUBL.render(basisRechnung(), EIGENE_TEST)), 'Regelfall ohne Delivery-Block');
+  ok(!/ShipToTradeParty/.test(XRechnungCII.render(basisRechnung(), EIGENE_TEST)), 'Regelfall ohne ShipToTradeParty');
+});
+
 test('XRechnung-UBL: Pflichtcheck verlangt eigene St-Nr ODER USt-ID', function () {
   var e = Object.assign({}, EIGENE_TEST, { ustId: '', stNr: '' });
   var p = XRechnungUBL.pruefe(basisRechnung(), e);
