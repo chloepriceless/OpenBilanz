@@ -235,17 +235,33 @@
     pruefeSummen(Positionen.PASSIVA, r.bilanz.passiva);
     function bilanzWert(id, werte) { return nil[id] ? null : werte[id]; }
 
+    /* § 268 Abs. 3 HGB: Ist das Eigenkapital negativ, steht der Fehlbetrag auf der
+     * Aktivseite (bs.ass.deficitNotCoveredByCapital, Summand von bs.ass). Die
+     * Rechenregel der Taxonomie (calculation-balanceSheet) führt auf der
+     * Passivseite den gleichen Betrag als Summanden von bs.eqLiab.equity
+     * (bs.eqLiab.equity.deficitNotCoveredByCapital). Damit ist das ausgewiesene
+     * Eigenkapital 0 und bs.eqLiab = Passivsumme der Bilanz. */
+    var fehlbetrag = r.bilanz.fehlbetrag || 0;
+    var passivaX = {};
+    Object.keys(r.bilanz.passiva).forEach(function (id) { passivaX[id] = r.bilanz.passiva[id]; });
+    if (fehlbetrag > 0) passivaX['P.A'] = Berechnung.cent((passivaX['P.A'] || 0) + fehlbetrag);
+
     bilanzFakt('AKTIVA_SUMME', r.bilanz.summeAktiva);
     bilanzFakt('PASSIVA_SUMME', r.bilanz.summePassiva);
     Object.keys(r.bilanz.aktiva).forEach(function (id) {
       bilanzFakt(id, bilanzWert(id, r.bilanz.aktiva));
     });
-    Object.keys(r.bilanz.passiva).forEach(function (id) {
-      bilanzFakt(id, bilanzWert(id, r.bilanz.passiva));
+    Object.keys(passivaX).forEach(function (id) {
+      bilanzFakt(id, bilanzWert(id, passivaX));
     });
+    if (fehlbetrag > 0) fakt(Taxonomie.KAPITAL.fehlbetragPassiv, 'I', nil['P.A'] ? null : fehlbetrag);
     if (offen > 0) fakt(Taxonomie.KAPITAL.eingefordertOffen, 'I', nil.UNPAID ? null : offen);
 
     var kap = r.bilanz.kapital;
+    /* Rechenregel: bs.eqLiab.equity.subscribed = subscribed.corp (Nennbetrag)
+     * - subscribed.unpaidCap (nicht eingeforderte ausstehende Einlagen). Ohne
+     * den Nennbetrag wäre das gezeichnete Kapital nur -unpaidCap (calcInconsistency). */
+    fakt(Taxonomie.KAPITAL.gezeichnet, 'I', kap.gezeichnet);
     L.push('    <de-gaap-ci:' + Taxonomie.KAPITAL.eingefordertesKapital +
            ' contextRef="I" unitRef="EUR" decimals="2">' + betrag(kap.eingefordertesKapital) +
            '</de-gaap-ci:' + Taxonomie.KAPITAL.eingefordertesKapital + '>');

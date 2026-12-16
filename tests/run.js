@@ -991,6 +991,90 @@ test('Taxonomie: alle verwendeten Elementnamen stehen in der amtlichen 6.9-XSD',
   });
 });
 
+/* Rechenregeln der amtlichen Calc-Linkbase (XBRL 2.1 § 5.2.5.2): Jeder gemeldete
+ * Oberposten muss der gewichteten Summe seiner gemeldeten (nicht-NIL) Unterposten
+ * entsprechen. Nur mit lokalem Taxonomie-Paket prüfbar (sonst null). */
+var calcNetzeCache = {};
+function calcNetze(datei) {
+  if (calcNetzeCache[datei] !== undefined) return calcNetzeCache[datei];
+  var fs = require('fs'), cp = require('child_process'), p = require('path');
+  var zip = p.join(__dirname, '..', 'taxonomie', 'taxonomy-6.9.zip');
+  if (!fs.existsSync(zip)) return (calcNetzeCache[datei] = null);
+  var x = cp.execFileSync('unzip', ['-p', zip, '*/xbrl/de-gaap-ci-2025-04-01/' + datei],
+    { maxBuffer: 64 * 1024 * 1024 }).toString('utf8');
+  function attr(tag, name) {
+    var m = new RegExp(name.replace(':', '\\:') + '="([^"]*)"').exec(tag);
+    return m ? m[1] : null;
+  }
+  var netze = x.split('<calculationLink').slice(1).map(function (block) {
+    var loc = {}, kinder = {};
+    (block.match(/<loc\b[^>]*>/g) || []).forEach(function (t) {
+      loc[attr(t, 'xlink:label')] = attr(t, 'xlink:href').split('#')[1].replace('de-gaap-ci_', '');
+    });
+    (block.match(/<calculationArc\b[^>]*>/g) || []).forEach(function (t) {
+      var von = loc[attr(t, 'xlink:from')];
+      (kinder[von] = kinder[von] || []).push({ el: loc[attr(t, 'xlink:to')], w: parseFloat(attr(t, 'weight')) });
+    });
+    return kinder;
+  });
+  return (calcNetzeCache[datei] = netze);
+}
+function calcFehler(xml, datei) {
+  var netze = calcNetze(datei || 'de-gaap-ci-2025-04-01-calculation-balanceSheet.xml');
+  if (!netze) return null;
+  var f = {};
+  (xml.match(/<de-gaap-ci:[^\s>]+ contextRef="[ID]" unitRef="EUR" decimals="2">[^<]*</g) || []).forEach(function (t) {
+    var m = /^<de-gaap-ci:([^\s>]+) [^>]*>([^<]*)</.exec(t);
+    f[m[1]] = Number(m[2]);
+  });
+  var fehler = [];
+  netze.forEach(function (kinder) {
+    Object.keys(kinder).forEach(function (el) {
+      if (f[el] === undefined) return;
+      var s = 0, gemeldet = false;
+      kinder[el].forEach(function (k) {
+        if (f[k.el] === undefined) return;
+        gemeldet = true; s += k.w * f[k.el];
+      });
+      if (gemeldet && Math.abs(Math.round(s * 100) / 100 - f[el]) >= 0.005)
+        fehler.push(el + ' = ' + f[el] + ', Summe der Unterposten ' + Math.round(s * 100) / 100);
+    });
+  });
+  return fehler;
+}
+test('XBRL: § 268 Abs. 3 - Fehlbetrag erfüllt die Rechenregeln der Calc-Linkbase', function () {
+  // Verlust 85.000 zehrt Stammkapital 25.000 auf: EK -60.000, Aktiva 5.000, Verbindlichkeiten 65.000.
+  var x = XBRL.erzeugeXBRL({ steuernummer: '1234567890123' }, { art: 'JAHRESABSCHLUSS',
+    stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31', groessenklasse: 'KLEIN', guvVerfahren: 'GKV',
+    kapital: { gezeichnet: 25000, eingezahlt: 25000, eingefordertOffen: 0 },
+    werte: { aktiva: { 'B.IV': 5000 }, passiva: { 'P.C.4': 65000 }, guv: { 'gkv.8': 85000 } } }).xml;
+  eq(bsFakt(x, 'bs.ass.deficitNotCoveredByCapital'), 60000, 'aktivischer Fehlbetrag');
+  eq(bsFakt(x, 'bs.eqLiab.equity.deficitNotCoveredByCapital'), 60000, 'Gegenposten im Eigenkapital');
+  eq(bsFakt(x, 'bs.eqLiab.equity'), 0, 'ausgewiesenes Eigenkapital 0');
+  eq(bsFakt(x, 'bs.eqLiab.equity.netIncome'), -85000, 'Jahresfehlbetrag bleibt sichtbar');
+  eq(bsFakt(x, 'bs.eqLiab'), 65000, 'Passivsumme');
+  eq(bsFakt(x, 'bs.ass'), 65000, 'Aktivsumme');
+  var fehler = calcFehler(x);
+  if (fehler) eq(fehler.join('; '), '', 'Rechenregeln (Calc-Linkbase 6.9)');
+});
+test('XBRL: ausstehende Einlagen - Nennbetrag subscribed.corp, subscribed = corp - unpaidCap', function () {
+  // Stammkapital 25.000, 12.500 eingezahlt, 5.000 eingefordert offen, 7.500 nicht eingefordert.
+  var kap = { gezeichnet: 25000, eingezahlt: 12500, eingefordertOffen: 5000 };
+  var x = bilanzXbrl({ 'B.IV': 12500 }, kap);
+  eq(bsFakt(x, 'bs.eqLiab.equity.subscribed.corp'), 25000, 'Nennbetrag');
+  eq(bsFakt(x, 'bs.eqLiab.equity.subscribed.unpaidCap'), 7500, 'nicht eingefordert');
+  eq(bsFakt(x, 'bs.eqLiab.equity.subscribed'), 17500, 'eingefordertes Kapital (Hauptspalte)');
+  eq(bsFakt(x, 'bs.ass.currAss.receiv.other.unpaidCapital'), 5000, 'eingefordert, nicht eingezahlt');
+  var fehler = calcFehler(x);
+  if (fehler) eq(fehler.join('; '), '', 'Rechenregeln (Calc-Linkbase 6.9)');
+  // voll eingezahlt: corp = subscribed, kein unpaidCap
+  var y = bilanzXbrl({ 'B.IV': 25000 });
+  eq(bsFakt(y, 'bs.eqLiab.equity.subscribed.corp'), 25000, '');
+  eq(bsFakt(y, 'bs.eqLiab.equity.subscribed.unpaidCap'), undefined, 'kein unpaidCap ohne Ausstand');
+  fehler = calcFehler(y);
+  if (fehler) eq(fehler.join('; '), '', 'Rechenregeln voll eingezahlt');
+});
+
 /* ---- Steuerberechnung (vv-GmbH) -------------------------------------- */
 test('Steuer: § 8b - 95 % der Dividenden steuerfrei', function () {
   var ja = { art: 'JAHRESABSCHLUSS', steuer: { hebesatz: 400, beteiligungsertraege: 100000 } };
