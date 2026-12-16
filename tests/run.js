@@ -744,6 +744,27 @@ test('Abschluss: Bank im Haben und USt im Soll werden umgegliedert', function ()
   ok(kn.some(function (g) { return g.position === 'P.C.2' && g.konten[0].nr === '1800'; }),
     'Kontennachweis führt das überzogene Konto unter P.C.2');
 });
+test('Abschluss: Wertberichtigungen und Kasse werden nicht umgegliedert', function () {
+  // 1248 Einzelwertberichtigung im Haben mindert die Forderungen, statt eine Verbindlichkeit zu werden.
+  var w = Abschluss.salden2werte({ '1200': { soll: 1000 }, '1248': { haben: 100 }, '4400': { haben: 900 } });
+  eq(w.aktiva['B.II'], 900, 'Forderungen netto nach Wertberichtigung');
+  ok(w.passiva['P.C.8'] === undefined, 'keine fiktive sonstige Verbindlichkeit');
+  eq(w.umgliederungen.length, 0, 'Kontrakonto wird nicht umgegliedert');
+  ok(Abschluss.ausweis(SKR04.kontoFinden('1248'), -100).pos === 'B.II', 'Kontennachweis behält 1248 unter B.II');
+  // Eigenes Konto mit Vorlage 1248 folgt der Vorlage; eigenes Bankkonto (Vorlage 1800) wird umgegliedert.
+  ok(!Abschluss.ausweis({ nr: '1249X', name: 'EWB Kunde', seite: 'AKTIV', pos: 'B.II', eigen: true, vorlage: '1248' }, -50).umgegliedert,
+    'eigenes Konto mit Vorlage 1248 bleibt');
+  ok(Abschluss.ausweis({ nr: '1801', name: 'Hausbank', seite: 'AKTIV', pos: 'B.IV', eigen: true, vorlage: '1800' }, -50).umgegliedert,
+    'eigenes Bankkonto wird umgegliedert');
+  // Kasse im Haben ist keine Verbindlichkeit gegenüber Kreditinstituten, sondern ein Fehler.
+  var k = Abschluss.salden2werte({ '1800': { soll: 500 }, '1600': { haben: 50 }, '4400': { haben: 450 } });
+  ok(k.passiva['P.C.2'] === undefined, 'Kasse nicht unter P.C.2');
+  eq(k.aktiva['B.IV'], 450, 'Kasse bleibt unter B.IV');
+  ok(k.fehler.length === 1 && /1600/.test(k.fehler[0]), 'negativer Kassenbestand wird als Fehler gemeldet');
+  // Forderung im Haben (kreditorischer Debitor) bleibt umgliederbar.
+  eq(Abschluss.salden2werte({ '1200': { haben: 200 }, '1800': { soll: 200 } }).passiva['P.C.8'], 200,
+    'kreditorischer Debitor unter sonstigen Verbindlichkeiten');
+});
 test('Abschluss: negativer Posten ohne Umgliederungsregel ist ein Fehler', function () {
   var w = Abschluss.salden2werte({ '1000': { soll: 0, haben: 400 }, '4400': { soll: 400 } });
   eq(w.aktiva['B.I'], -400, 'Vorräte negativ');
