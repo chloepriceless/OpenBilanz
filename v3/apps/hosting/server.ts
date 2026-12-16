@@ -169,7 +169,6 @@ export async function hosting({
         403
       )
       throttle('stripe-hook:' + ip, 120)
-      throttle('stripe-hook-global', 600)
       return
     }
     if (registration && req.hostname === signupHost) {
@@ -274,7 +273,13 @@ export async function hosting({
       )
       hooks.post('/_stripe/webhook', { bodyLimit: 262144 }, async (req, reply) => {
         requireThat(Buffer.isBuffer(req.body), 400)
-        await stripe.webhook(req.body, req.headers['stripe-signature'])
+        try {
+          await stripe.webhook(req.body, req.headers['stripe-signature'])
+        } catch (e) {
+          // Only rejected signatures count globally. Forged traffic must not block real events.
+          if (e instanceof Failure && e.status === 400) throttle('stripe-hook-invalid', 600)
+          throw e
+        }
         return reply.code(204).send()
       })
     })

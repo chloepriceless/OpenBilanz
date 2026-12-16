@@ -173,6 +173,45 @@ it('checks raw, signed test events on the public signup host, deduplicates and r
   }
 })
 
+it('counts only invalid signatures globally so forged webhooks cannot block real events', async () => {
+  const { service, db, config, session, sign } = setup()
+  const app = await hosting({
+    db,
+    host: 'kunden.example',
+    registration: 'direct',
+    edge,
+    sandbox: config,
+  })
+  const send = (body: string, sig: string, n: number) =>
+    app.inject({
+      method: 'POST',
+      url: '/_stripe/webhook',
+      headers: {
+        host: signup,
+        'content-type': 'application/json',
+        'stripe-signature': sig,
+        'x-openbilanz-ip': '198.51.100.' + (n % 250),
+      },
+      payload: body,
+    })
+  const body = JSON.stringify({
+    id: 'evt_real',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: session.id } },
+  })
+  try {
+    await service.run(domain, tariff)
+    session.status = 'complete'
+    const codes = new Set<number>()
+    for (let n = 0; n < 650; n++) codes.add((await send(body, 't=1,v1=00', n)).statusCode)
+    expect([...codes].sort()).toEqual([400, 429])
+    expect((await send(body, sign(body), 7)).statusCode).toBe(204)
+    expect(db.get(domain)?.stripeTest?.summary.status).toBe('paid')
+  } finally {
+    await app.close()
+  }
+})
 it('requires matching test session, subscription lines, invoice and managed payments', async () => {
   const { service, db, session, sub } = setup()
   await service.run(domain, tariff)
