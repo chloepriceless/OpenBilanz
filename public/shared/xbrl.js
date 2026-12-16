@@ -23,13 +23,14 @@
 (function (root, factory) {
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = factory(require('./taxonomie.js'), require('./berechnung.js'),
-      require('./skr04.js'), require('./version.js'), require('./positionen.js'));
+      require('./skr04.js'), require('./version.js'), require('./positionen.js'),
+      require('./kontenabschluss.js'));
   } else {
     root.Xbrl = factory(root.Taxonomie, root.Berechnung, root.SKR04, root.Version,
-      root.Positionen);
+      root.Positionen, root.Abschluss);
   }
 })(typeof self !== 'undefined' ? self : this, function (Standard, Berechnung, SKR04, Version,
-                                                      Positionen) {
+                                                      Positionen, Abschluss) {
   'use strict';
 
   var EBILANZ_NS = 'http://rzf.fin-nrw.de/RMS/EBilanz/2016/XMLSchema';
@@ -62,7 +63,10 @@
       if (!k) return;                                  // z. B. EBK 9000 -> kein Ausweis
       var saldo = Math.round((s[nr].soll - s[nr].haben) * 100) / 100;
       if (Math.abs(saldo) < 0.005) return;
-      var pos = k.pos || k.kat || 'sonstige';
+      // Bilanzkonten unter dem Posten, unter dem sie nach Umgliederung stehen
+      // (z. B. Bank im Haben -> Verbindlichkeiten gegenüber Kreditinstituten).
+      var aw = Abschluss && Abschluss.ausweis ? Abschluss.ausweis(k, saldo) : null;
+      var pos = (aw && aw.pos) || k.pos || k.kat || 'sonstige';
       (grp[pos] = grp[pos] || []).push({ nr: nr, name: k.name, saldo: saldo });
     });
     return Object.keys(grp).sort().map(function (pos) {
@@ -90,8 +94,22 @@
       steuernr = '00000000000';
       warn.push('Keine Steuernummer hinterlegt - im context steht ein Platzhalter. ' +
                 'Vor der Übermittlung die 13-stellige Steuernummer eintragen.');
+    } else if (steuernr.length !== 13) {
+      warn.push('Die Steuernummer hat ' + steuernr.length + ' Ziffern. Die E-Bilanz erwartet ' +
+                'das bundeseinheitliche 13-stellige ELSTER-Format.');
     }
     if (!stichtag) warn.push('Kein Bilanzstichtag gesetzt.');
+    // Bilanz-/GuV-Werte entstehen per „Salden übernehmen" und veralten mit jeder
+    // späteren Buchung. Veraltete Werte widersprechen dem Kontennachweis.
+    if (!options && Abschluss && Abschluss.werteAbgleich) {
+      var abg = Abschluss.werteAbgleich(abschluss);
+      if (!abg.aktuell) {
+        warn.push('Die Bilanz- und GuV-Werte stimmen nicht mit den Kontensalden der Buchungen ' +
+          'überein (' + abg.abweichungen.length + ' Abweichung(en), z. B. ' +
+          Abschluss.abweichungText(abg.abweichungen[0]) + '). Vor der Übermittlung in der ' +
+          'Buchhaltung „Salden übernehmen".');
+      }
+    }
 
     var pre = Taxonomie.NS;
     var L = [];
@@ -104,8 +122,13 @@
       ' xmlns:de-gcd="' + pre['de-gcd'] + '"' +
       ' xmlns:de-gaap-ci="' + pre['de-gaap-ci'] + '">');
 
-    var gaapSchema = abschluss.groessenklasse === 'KLEINST'
-      ? Taxonomie.SCHEMA.gaapMicro : Taxonomie.SCHEMA.gaap;
+    /* Das MicroBilG-Einstiegsschema bindet nur die Rechen-/Darstellungsregeln der
+     * verkürzten Kleinst-GuV (ismi.*) ein, nicht die reguläre GuV (is.*). Es
+     * richtet sich daher nach dem GuV-Format, nicht nach der Größenklasse:
+     * eine Kleinst-GmbH mit Gesamtkostenverfahren nutzt das reguläre Schema. */
+    var microSchema = istEB ? abschluss.groessenklasse === 'KLEINST'
+                            : abschluss.guvVerfahren === 'KLEINST';
+    var gaapSchema = microSchema ? Taxonomie.SCHEMA.gaapMicro : Taxonomie.SCHEMA.gaap;
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(Taxonomie.SCHEMA.gcd) + '"/>');
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(gaapSchema) + '"/>');
 
@@ -149,7 +172,9 @@
       choice('genInfo.report.id.accountingStandard', 'accountingStandard', ['HGBM']);
       if (options.legal === 'UG' || options.legal === 'GmbH')
         choice('genInfo.company.id.legalStatus', 'legalStatus', [options.legal === 'UG' ? 'UG' : 'GMBH']);
-      if (!istEB && abschluss.guvVerfahren !== 'KLEINST')
+      // Pflichtangabe GuV-Format: zulässig sind nur GKV und UKV (de-gcd-Guidance).
+      // Die Kleinst-GuV (§ 275 Abs. 5 HGB) ist ein verkürztes Gesamtkostenverfahren.
+      if (!istEB)
         choice('genInfo.report.id.incomeStatementFormat', 'incomeStatementFormat',
                [abschluss.guvVerfahren === 'UKV' ? 'UKV' : 'GKV']);
       // No automatic hardship declaration. Account balances are real XBRL tuples.
@@ -235,17 +260,33 @@
     pruefeSummen(Positionen.PASSIVA, r.bilanz.passiva);
     function bilanzWert(id, werte) { return nil[id] ? null : werte[id]; }
 
+    /* § 268 Abs. 3 HGB: Ist das Eigenkapital negativ, steht der Fehlbetrag auf der
+     * Aktivseite (bs.ass.deficitNotCoveredByCapital, Summand von bs.ass). Die
+     * Rechenregel der Taxonomie (calculation-balanceSheet) führt auf der
+     * Passivseite den gleichen Betrag als Summanden von bs.eqLiab.equity
+     * (bs.eqLiab.equity.deficitNotCoveredByCapital). Damit ist das ausgewiesene
+     * Eigenkapital 0 und bs.eqLiab = Passivsumme der Bilanz. */
+    var fehlbetrag = r.bilanz.fehlbetrag || 0;
+    var passivaX = {};
+    Object.keys(r.bilanz.passiva).forEach(function (id) { passivaX[id] = r.bilanz.passiva[id]; });
+    if (fehlbetrag > 0) passivaX['P.A'] = Berechnung.cent((passivaX['P.A'] || 0) + fehlbetrag);
+
     bilanzFakt('AKTIVA_SUMME', r.bilanz.summeAktiva);
     bilanzFakt('PASSIVA_SUMME', r.bilanz.summePassiva);
     Object.keys(r.bilanz.aktiva).forEach(function (id) {
       bilanzFakt(id, bilanzWert(id, r.bilanz.aktiva));
     });
-    Object.keys(r.bilanz.passiva).forEach(function (id) {
-      bilanzFakt(id, bilanzWert(id, r.bilanz.passiva));
+    Object.keys(passivaX).forEach(function (id) {
+      bilanzFakt(id, bilanzWert(id, passivaX));
     });
+    if (fehlbetrag > 0) fakt(Taxonomie.KAPITAL.fehlbetragPassiv, 'I', nil['P.A'] ? null : fehlbetrag);
     if (offen > 0) fakt(Taxonomie.KAPITAL.eingefordertOffen, 'I', nil.UNPAID ? null : offen);
 
     var kap = r.bilanz.kapital;
+    /* Rechenregel: bs.eqLiab.equity.subscribed = subscribed.corp (Nennbetrag)
+     * - subscribed.unpaidCap (nicht eingeforderte ausstehende Einlagen). Ohne
+     * den Nennbetrag wäre das gezeichnete Kapital nur -unpaidCap (calcInconsistency). */
+    fakt(Taxonomie.KAPITAL.gezeichnet, 'I', kap.gezeichnet);
     L.push('    <de-gaap-ci:' + Taxonomie.KAPITAL.eingefordertesKapital +
            ' contextRef="I" unitRef="EUR" decimals="2">' + betrag(kap.eingefordertesKapital) +
            '</de-gaap-ci:' + Taxonomie.KAPITAL.eingefordertesKapital + '>');

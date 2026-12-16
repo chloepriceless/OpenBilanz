@@ -313,6 +313,28 @@
     findeEingabeKonflikte(Positionen.AKTIVA, abschluss.werte && abschluss.werte.aktiva, 'Aktiva');
     findeEingabeKonflikte(Positionen.PASSIVA, abschluss.werte && abschluss.werte.passiva, 'Passiva');
 
+    // Negative Bilanzposten (außer Eigenkapital) sind kein zulässiger Ausweis:
+    // ein Aktivposten mit Haben-Überhang ist eine Schuld, ein Schuldposten mit
+    // Soll-Überhang ein Vermögensgegenstand (§ 246 Abs. 2 HGB). Gemeldet wird der
+    // tiefste negative Posten, damit ein Fehler nicht mehrfach erscheint.
+    function findeNegative(baum, werte, seite) {
+      (baum || []).forEach(function (k) {
+        if (k.id === 'P.A') return;
+        var kinder = k.kinder || [];
+        findeNegative(kinder, werte, seite);
+        var kindNegativ = kinder.some(function (c) { return (werte[c.id] || 0) < -0.005; });
+        if ((werte[k.id] || 0) < -0.005 && !kindNegativ) {
+          meldungen.push({ stufe: 'fehler',
+            text: seite + 'posten ' + k.id + ' (' + k.label + ') ist negativ (' + kap0(werte[k.id]) +
+                  ' EUR). Ein negativer Bilanzposten ist umzugliedern - z. B. ein Bankkonto im ' +
+                  'Haben unter Verbindlichkeiten gegenüber Kreditinstituten, ein ' +
+                  'Umsatzsteuerkonto im Soll unter sonstigen Vermögensgegenständen.' });
+        }
+      });
+    }
+    findeNegative(Positionen.AKTIVA, r.bilanz.aktiva, 'Aktiv');
+    findeNegative(Positionen.PASSIVA, r.bilanz.passiva, 'Passiv');
+
     /* --- erweiterte Plausibilitätsprüfungen --------------------------- */
     var istJA = abschluss.art === 'JAHRESABSCHLUSS';
     var verf = r.guv.verfahren;

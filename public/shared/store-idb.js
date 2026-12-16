@@ -358,7 +358,11 @@
   /* Import: normalisiert JEDE Form (alte v1-Sicherung {unternehmen:obj,
    * abschluesse:[]} ODER v2) ueber die getestete Transform -> v2, dann atomar
    * alle Stores ersetzen. */
-  async function schreibeSnapshot(snap) {
+  /* opt.verlustBestaetigt: Import trotz fehlender/abweichender festgeschriebener
+   * Buchungen des aktuellen Bestands (GoBD). Ohne Bestätigung wird abgewiesen
+   * (Fehler mit code 'FESTSCHREIBUNG_VERLUST' und Liste verlust). Jeder Restore
+   * wird in meta 'restoreProtokoll' festgehalten. */
+  async function schreibeSnapshot(snap, opt) {
     // Vor clear() prüfen. Doppelte Schlüssel würden mit put() still
     // überschrieben, fehlende IDs können erst während des Imports auffallen.
     function eindeutig(zeilen, feld, standard) {
@@ -378,24 +382,49 @@
     eindeutig(snap.mandanten || [], 'id');
     if (Array.isArray(snap.unternehmen)) eindeutig(snap.unternehmen, 'mandantId', STD);
     var v2 = Transform.migriere(snap);
+    var bestaetigt = !!(opt && opt.verlustBestaetigt);
     return tx(['unternehmen', 'abschluesse', 'mandanten', 'meta'], 'readwrite', function (t) {
-      t.objectStore('unternehmen').clear();
-      t.objectStore('abschluesse').clear();
-      t.objectStore('mandanten').clear();
-      (v2.mandanten || []).forEach(function (m) { t.objectStore('mandanten').put(m); });
-      (v2.unternehmen || []).forEach(function (u) {
-        var rec = JSON.parse(JSON.stringify(u));
-        rec._id = rec.mandantId || STD;
-        t.objectStore('unternehmen').put(rec);
-      });
-      var sa = t.objectStore('abschluesse');
-      (v2.abschluesse || []).forEach(function (a) {
-        var rec = JSON.parse(JSON.stringify(a));
-        if (!rec.mandantId) rec.mandantId = STD;
-        sa.put(rec);
-      });
-      t.objectStore('meta').put({ key: 'backup',
-        value: { stand:Date.now(),exportiertAm: new Date().toISOString(), aenderungen: 0 } });
+      var sa = t.objectStore('abschluesse'), meta = t.objectStore('meta');
+      // Abgleich mit dem aktuellen Bestand in DERSELBEN Transaktion (kein Zwischenstand).
+      var bestand = sa.getAll();
+      bestand.onsuccess = function () {
+        var protokoll = meta.get('restoreProtokoll');
+        protokoll.onsuccess = function () {
+          var verlust = Kette.importVerlust({ abschluesse: bestand.result || [] }, v2, STD);
+          if (verlust.length && !bestaetigt) {
+            var e = new Error('Die Sicherung enthält ' + verlust.length + ' festgeschriebene ' +
+              'Buchung(en) des aktuellen Bestands nicht oder verändert. Festgeschriebene Buchungen ' +
+              'dürfen nicht verloren gehen (GoBD). Import nur nach ausdrücklicher Bestätigung.');
+            e.code = 'FESTSCHREIBUNG_VERLUST';
+            e.verlust = verlust;
+            t.obError = e;
+            t.abort();
+            return;
+          }
+          t.objectStore('unternehmen').clear();
+          sa.clear();
+          t.objectStore('mandanten').clear();
+          (v2.mandanten || []).forEach(function (m) { t.objectStore('mandanten').put(m); });
+          (v2.unternehmen || []).forEach(function (u) {
+            var rec = JSON.parse(JSON.stringify(u));
+            rec._id = rec.mandantId || STD;
+            t.objectStore('unternehmen').put(rec);
+          });
+          (v2.abschluesse || []).forEach(function (a) {
+            var rec = JSON.parse(JSON.stringify(a));
+            if (!rec.mandantId) rec.mandantId = STD;
+            sa.put(rec);
+          });
+          meta.put({ key: 'backup',
+            value: { stand:Date.now(),exportiertAm: new Date().toISOString(), aenderungen: 0 } });
+          var liste = (protokoll.result && protokoll.result.value) || [];
+          liste.push({ zeit: new Date().toISOString(), sicherungVom: snap.exportiertAm || null,
+            abschluesse: (v2.abschluesse || []).length, mandanten: (v2.mandanten || []).length,
+            verloreneFestbuchungen: verlust.length, bestaetigt: bestaetigt && verlust.length > 0,
+            betroffen: verlust.slice(0, 100) });
+          meta.put({ key: 'restoreProtokoll', value: liste });
+        };
+      };
       return null;
     });
   }

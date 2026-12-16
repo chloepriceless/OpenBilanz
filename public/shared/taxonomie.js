@@ -118,10 +118,15 @@
 
   /* Kapital-Sonderelemente nach § 272 Abs. 1 HGB */
   var KAPITAL = {
+    // Nennbetrag des Stammkapitals; Rechenregel subscribed = corp - unpaidCap
+    'gezeichnet':             'bs.eqLiab.equity.subscribed.corp',
     'eingefordertesKapital':  'bs.eqLiab.equity.subscribed.calledIn',
     'nichtEingefordert':      'bs.eqLiab.equity.subscribed.unpaidCap',
     // § 272 Abs. 1 S. 3 HGB: eingefordert, nicht eingezahlt - Summand von B.II
-    'eingefordertOffen':      'bs.ass.currAss.receiv.other.unpaidCapital'
+    'eingefordertOffen':      'bs.ass.currAss.receiv.other.unpaidCapital',
+    // § 268 Abs. 3 HGB: Gegenposten des aktivischen Fehlbetrags im Eigenkapital
+    // (Summand von bs.eqLiab.equity, calculation-balanceSheet 6.9/6.10)
+    'fehlbetragPassiv':       'bs.eqLiab.equity.deficitNotCoveredByCapital'
   };
 
   /* GuV-Position -> de-gaap-ci-Element. 'duration' = Zeitraum.

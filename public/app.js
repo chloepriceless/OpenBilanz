@@ -2593,96 +2593,26 @@ function afaKontoZu(kontoNr) {
   return '6220';                                      // sonstige Sachanlagen
 }
 
-/* AfA-Plan einer Anlage: [{ jahr, monate, afa, buchwert }] je Kalenderjahr.
- * Degressive AfA: höchstens das Dreifache der linearen, gedeckelt auf 30 %
- * (Regelung für bewegliche WG, Anschaffung 01.07.2025–31.12.2027); Wechsel zur
- * linearen Restwert-AfA, sobald diese höher ist. Erstes Jahr monatsgenau. */
-function afaPlan(anlage) {
-  var AK = Berechnung.num(anlage.anschaffungskosten);
-  var ND = parseInt(anlage.nutzungsdauer, 10) || 0;
-  var d = String(anlage.anschaffungsdatum || '');
-  var jahr0 = parseInt(d.slice(0, 4), 10);
-  var monat0 = parseInt(d.slice(5, 7), 10) || 1;
-  if (!(AK > 0) || !ND || !jahr0) return [];
-  var degressiv = anlage.methode === 'degressiv';
-  var satz = Math.min(3 / ND, 0.30);
-  var linJahr = AK / ND;
-  // außerplanmäßige Teilwertabschreibung (§ 253 Abs. 3 S. 5/6 HGB)
-  var twJahr = parseInt(String(anlage.teilwertDatum || '').slice(0, 4), 10) || 0;
-  var twBetrag = Berechnung.num(anlage.teilwertBetrag);
-  // Abgang (Verkauf/Verschrottung) - der Plan endet im Abgangsjahr
-  var abJahr = parseInt(String(anlage.abgangDatum || '').slice(0, 4), 10) || 0;
-  var abMonat = parseInt(String(anlage.abgangDatum || '').slice(5, 7), 10) || 12;
-  var plan = [], bw = AK, jahr = jahr0, restMon = ND * 12;
-  while (bw > 0.005 && plan.length < ND + 4 && restMon > 0) {
-    var startM = (jahr === jahr0) ? monat0 : 1;
-    var endM = (abJahr && jahr === abJahr) ? abMonat : 12;
-    var mon = Math.max(0, endM - startM + 1);
-    if (mon > restMon) mon = restMon;
-    var afa;
-    if (degressiv) {
-      afa = Math.max(bw * satz * (mon / 12), restMon > 0 ? bw * mon / restMon : bw);
-    } else {
-      afa = linJahr * (mon / 12);
-    }
-    if (afa > bw) afa = bw;
-    afa = Math.round(afa * 100) / 100;
-    var tw = 0;
-    if (twJahr === jahr && twBetrag > 0) {
-      tw = Math.min(twBetrag, Math.round((bw - afa) * 100) / 100);
-      if (tw < 0) tw = 0;
-    }
-    bw = Math.round((bw - afa - tw) * 100) / 100;
-    var istAbgang = !!(abJahr && jahr === abJahr);
-    plan.push({ jahr: jahr, monate: mon, afa: afa, teilwert: tw,
-                buchwert: bw, abgang: istAbgang });
-    restMon -= mon;
-    if (istAbgang) break;             // nach dem Abgangsjahr endet der Plan
-    jahr++;
-  }
-  // Rundungsrest in die letzte Zeile (nur ohne Abgang - beim Abgang bleibt
-  // der Restbuchwert stehen und wird über die Abgangsbuchung ausgebucht)
-  if (bw > 0.005 && plan.length && !plan[plan.length - 1].abgang) {
-    var last = plan[plan.length - 1];
-    last.afa = Math.round((last.afa + bw) * 100) / 100;
-    last.buchwert = 0;
-  }
-  return plan;
+/* AfA-Rechnung je Geschäftsjahr: shared/kontenabschluss.js (testbar). Der
+ * Beginnmonat des Geschäftsjahres stammt aus dem jüngsten Jahresabschluss
+ * (gjBis); ohne Jahresabschluss gilt das Kalenderjahr. */
+function anlagenGj() {
+  var jas = (S.abschluesse || []).filter(function (x) { return x.art === 'JAHRESABSCHLUSS' && (x.gjBis || x.stichtag); })
+    .sort(function (x, y) { return String(y.gjBis || y.stichtag).localeCompare(String(x.gjBis || x.stichtag)); });
+  return { gjBeginnMonat: jas.length ? Abschluss.gjBeginnAusEnde(jas[0].gjBis || jas[0].stichtag) : 1 };
 }
-/* AfA-Zeile eines Kalenderjahres. */
-function afaImJahr(anlage, jahr) {
-  var p = afaPlan(anlage), i;
-  for (i = 0; i < p.length; i++) if (p[i].jahr === jahr) return p[i];
-  if (p.length && jahr > p[p.length - 1].jahr)
-    return { jahr: jahr, monate: 0, afa: 0, teilwert: 0, buchwert: 0 };
-  return { jahr: jahr, monate: 0, afa: 0, teilwert: 0,
-           buchwert: Berechnung.num(anlage.anschaffungskosten) };
-}
-/* kumulierte Abschreibung (planmäßige AfA + Teilwert) bis Jahresende. */
-function afaKumuliert(anlage, jahr) {
-  var s = 0;
-  afaPlan(anlage).forEach(function (z) {
-    if (z.jahr <= jahr) s += z.afa + (z.teilwert || 0);
-  });
-  return Math.round(s * 100) / 100;
-}
-/* Abgangsjahr einer Anlage (0 = kein Abgang erfasst). */
-function abgangsJahr(anlage) {
-  return parseInt(String((anlage && anlage.abgangDatum) || '').slice(0, 4), 10) || 0;
-}
-/* Restbuchwert zum Abgang (Buchwert am Ende des Abgangsjahres). */
-function restbuchwertAbgang(anlage) {
-  var p = afaPlan(anlage);
-  var z = p[p.length - 1];
-  return (z && z.abgang) ? z.buchwert : 0;
-}
+function afaPlan(anlage, opt) { return Abschluss.afaPlan(anlage, opt || anlagenGj()); }
+function afaImJahr(anlage, jahr, opt) { return Abschluss.afaImJahr(anlage, jahr, opt || anlagenGj()); }
+function afaKumuliert(anlage, jahr, opt) { return Abschluss.afaKumuliert(anlage, jahr, opt || anlagenGj()); }
+function abgangsJahr(anlage, opt) { return Abschluss.abgangsJahr(anlage, opt || anlagenGj()); }
+function restbuchwertAbgang(anlage, opt) { return Abschluss.restbuchwertAbgang(anlage, opt || anlagenGj()); }
 /* AfA-Verlauf einer Anlage als Tabelle. */
 function afaVerlaufHtml(an) {
   var p = afaPlan(an);
   if (!p.length) return '<div class="karte-hint">Unvollständige Angaben — kein AfA-Plan.</div>';
-  var h = '<table class="liste"><thead><tr><th>Jahr</th><th>Monate</th>' +
+  var h = '<table class="liste"><thead><tr><th>Geschäftsjahr</th><th>Monate</th>' +
     '<th class="rechts">AfA</th><th class="rechts">Teilwert-AfA</th>' +
-    '<th class="rechts">Buchwert Jahresende</th></tr></thead><tbody>';
+    '<th class="rechts">Buchwert GJ-Ende</th></tr></thead><tbody>';
   p.forEach(function (z) {
     h += '<tr><td class="mono">' + z.jahr + (z.abgang ? ' · Abgang' : '') + '</td>' +
       '<td class="mono">' + z.monate + '</td>' +
@@ -2697,8 +2627,9 @@ function anlagenspiegelHtml(jahr) {
   var anlagen = (S.unternehmen && S.unternehmen.anlagen) || [];
   if (!anlagen.length) return '<div class="karte-hint">Keine Anlagegüter erfasst.</div>';
   var t = { ak: 0, kumA: 0, abg: 0, afa: 0, kumE: 0, bw: 0 }, zeilen = '';
+  var gj = anlagenGj();
   anlagen.forEach(function (an) {
-    var aJahr = parseInt(String(an.anschaffungsdatum || '').slice(0, 4), 10);
+    var aJahr = Abschluss.anschaffungsJahr(an, gj);   // Geschäftsjahr der Anschaffung
     if (aJahr && jahr < aJahr) return;                 // noch nicht im Bestand
     var abJ = abgangsJahr(an);
     if (abJ && jahr > abJ) return;                     // bereits abgegangen
@@ -2737,9 +2668,25 @@ function anlagenspiegelHtml(jahr) {
 function afaBuchungenErzeugen(jaId, m) {
   Store.ladeAbschluss(jaId).then(function (ja) {
     if (!ja) { alert('Jahresabschluss konnte nicht geladen werden.'); return; }
-    var jahr = parseInt(String(ja.gjBis || ja.stichtag || '').slice(0, 4), 10);
+    var gjEnde = ja.gjBis || ja.stichtag || '';
+    var jahr = parseInt(String(gjEnde).slice(0, 4), 10);
     if (!jahr) { alert('Der Jahresabschluss hat kein Geschäftsjahr.'); return; }
     var anlagen = (S.unternehmen && S.unternehmen.anlagen) || [];
+    // AfA je Geschäftsjahr des Abschlusses (abweichendes GJ: z. B. 01.07.-30.06.)
+    var gj = { gjBeginnMonat: Abschluss.gjBeginnAusEnde(gjEnde) };
+    /* Rumpfgeschäftsjahr nach einer Umstellung (Beginn nach dem regulären
+     * GJ-Beginn): Anlagen aus der Zeit davor würden für das volle Jahr
+     * abgeschrieben. Nicht still falsch rechnen, sondern sperren. */
+    var rumpfAb = ja.gjVon && ja.gjVon > Abschluss.gjStart(jahr, gj) ? ja.gjVon : '';
+    var betroffen = rumpfAb ? anlagen.filter(function (an) {
+      return String(an.anschaffungsdatum || '') < rumpfAb && afaImJahr(an, jahr, gj).monate > 0;
+    }) : [];
+    if (betroffen.length) {
+      alert('Das Geschäftsjahr dieses Abschlusses beginnt erst am ' + datumDe(rumpfAb) +
+        ' (Rumpfgeschäftsjahr). Für ' + betroffen.length + ' Anlagegut(-güter) aus der Zeit davor ' +
+        'kann die AfA nicht automatisch zeitanteilig berechnet werden. Bitte diese AfA manuell buchen.');
+      return;
+    }
     ja.buchungen = ja.buchungen || [];
     ja.protokoll = ja.protokoll || [];
     var neu = 0, stamp = Date.now();
@@ -2752,7 +2699,7 @@ function afaBuchungenErzeugen(jaId, m) {
     }
     anlagen.forEach(function (an, i) {
       var key = an.id || ('idx' + i);
-      var z = afaImJahr(an, jahr);
+      var z = afaImJahr(an, jahr, gj);
       var afaGes = Berechnung.cent(z.afa + (z.teilwert || 0));
       if (afaGes > 0) {
         buchung({ betrag: afaGes, soll: afaKontoZu(an.konto), haben: an.konto,
@@ -2761,8 +2708,8 @@ function afaBuchungenErzeugen(jaId, m) {
           afaQuelle: key + ':' + jahr });
       }
       // Abgang: Restbuchwert ausbuchen, Erlös vereinnahmen, Ergebnis ausweisen
-      if (abgangsJahr(an) === jahr) {
-        var R = restbuchwertAbgang(an);
+      if (abgangsJahr(an, gj) === jahr) {
+        var R = restbuchwertAbgang(an, gj);
         var E = Berechnung.cent(an.abgangErloes);
         var minER = Math.min(E, R);
         if (minER > 0) {
@@ -2847,7 +2794,8 @@ function renderAnlagen(m) {
   var u = S.unternehmen;
   if (!Array.isArray(u.anlagen)) u.anlagen = [];
   var anlagen = u.anlagen;
-  var jahrJetzt = new Date().getFullYear();
+  // Laufendes Geschäftsjahr (Jahreszahl seines Endes)
+  var jahrJetzt = Abschluss.gjJahr(new Date().toISOString().slice(0, 10), anlagenGj());
 
   var html = '<div class="kopf"><h1>Anlagenverzeichnis &amp; AfA</h1>' +
     '<p>Anlagegüter mit linearer oder degressiver Abschreibung. Aus dem Verzeichnis ' +
@@ -2880,7 +2828,7 @@ function renderAnlagen(m) {
 
   html += '<div class="karte"><div class="karte-kopf"><div><h2>Anlagegüter</h2>' +
     '<div class="karte-hint">' + anlagen.length + ' Anlagegut(-güter)' +
-    (anlagen.length ? ' &middot; Buchwerte zum Jahresende ' + jahrJetzt : '') +
+    (anlagen.length ? ' &middot; Buchwerte zum Ende des Geschäftsjahres ' + jahrJetzt : '') +
     '</div></div></div>';
   if (!anlagen.length) {
     html += '<div class="karte-hint">Noch keine Anlagegüter erfasst.</div>';
@@ -2911,7 +2859,7 @@ function renderAnlagen(m) {
 
   html += '<div class="karte"><h2>Anlagenspiegel <span class="reg">&middot; § 284 Abs. 3 HGB' +
     '</span></h2><div class="gitter g3">' +
-    feldWrap('Geschäftsjahr', '', '<input type="number" id="anSpiegelJahr" value="' +
+    feldWrap('Geschäftsjahr', 'Jahreszahl des Geschäftsjahresendes', '<input type="number" id="anSpiegelJahr" value="' +
       jahrJetzt + '">') + '</div><div id="anSpiegel"></div></div>';
 
   var jas = S.abschluesse.filter(function (x) { return x.art === 'JAHRESABSCHLUSS'; });
@@ -3213,7 +3161,19 @@ function importiereBackup() {
     var v2 = MandantenMigration.migriere(snapshot);
     v2.exportiertAm = snapshot.exportiertAm;
     dialogImportBestaetigen(v2, function () {
-      Store.schreibeSnapshot(snapshot).then(function () {
+      Store.schreibeSnapshot(snapshot).catch(function (e) {
+        /* GoBD: Der Import würde festgeschriebene Buchungen des aktuellen Bestands
+         * verlieren. Nur nach ausdrücklicher Bestätigung (wird protokolliert). */
+        if (!e || e.code !== 'FESTSCHREIBUNG_VERLUST') throw e;
+        var liste = (e.verlust || []).slice(0, 8).map(function (v) {
+          return '• ' + v.abschluss + ': ' + (v.text || v.id) + (v.grund === 'fehlt' ? ' (fehlt)' : ' (verändert)');
+        }).join('\n') + ((e.verlust || []).length > 8 ? '\n…' : '');
+        if (!confirm(e.message + '\n\n' + liste + '\n\nTrotzdem importieren? Der Verlust wird ' +
+          'im Restore-Protokoll vermerkt.')) {
+          var ab = new Error('Import abgebrochen.'); ab.name = 'AbortError'; throw ab;
+        }
+        return Store.schreibeSnapshot(snapshot, { verlustBestaetigt: true });
+      }).then(function () {
         return Store.setMeta('fileHandle', null);   /* nicht die Quelldatei überschreiben */
       }).then(function () {
         BackupHandle = null;

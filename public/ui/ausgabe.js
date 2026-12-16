@@ -3,6 +3,49 @@ var Ausgabe = (function () {
 'use strict';
 
 /* ===========================================================================
+ * AKTUALITÄT DER WERTE
+ * Bilanz-/GuV-Werte entstehen per „Salden übernehmen" und veralten mit jeder
+ * späteren Buchung. Exporte prüfen das vorher; ohne Buchungen (Direkteingabe)
+ * greift nichts.
+ * ========================================================================= */
+function veraltetBox(a) {
+  var abg = Abschluss.werteAbgleich(a);
+  if (abg.aktuell) return '';
+  var n = abg.abweichungen.length;
+  return '<div class="box box-warn no-print" role="alert"><b>Werte nicht aktuell</b>' +
+    'Die Bilanz- und GuV-Werte stimmen nicht mit den Kontensalden der Buchungen überein (' +
+    n + (n === 1 ? ' Abweichung' : ' Abweichungen') + ', z. B. ' +
+    esc(Abschluss.abweichungText(abg.abweichungen[0])) + '). Vor dem Export müssen die ' +
+    'Salden übernommen werden.<div class="btn-reihe" style="margin-top:8px">' +
+    '<button class="btn btn-pri" data-werte-uebernehmen>Salden jetzt übernehmen</button></div></div>';
+}
+function uebernehmenUndSpeichern(a, weiter) {
+  var w = Buchhaltung.uebernehmeSalden(a);
+  speichereStill(function () {
+    hinweisToast('Kontensalden in Bilanz und GuV übernommen.');
+    Buchhaltung.uebernahmeHinweise(w);
+    setView(S.view);
+    if (weiter) weiter();
+  });
+}
+function bindeVeraltet(m, a) {
+  m.querySelectorAll('[data-werte-uebernehmen]').forEach(function (el) {
+    el.onclick = function () { uebernehmenUndSpeichern(a); };
+  });
+}
+/* Führt einen Export nur mit aktuellen Werten aus; sonst Angebot „jetzt übernehmen". */
+function mitAktuellenWerten(a, weiter) {
+  var abg = Abschluss.werteAbgleich(a);
+  if (abg.aktuell) { weiter(); return; }
+  var liste = abg.abweichungen.slice(0, 5).map(Abschluss.abweichungText).join('\n') +
+    (abg.abweichungen.length > 5 ? '\n…' : '');
+  if (!confirm('Die Bilanz- und GuV-Werte stimmen nicht mit den Buchungen überein:\n\n' + liste +
+    '\n\nJetzt die Kontensalden übernehmen und anschließend exportieren?\n' +
+    '(Abbrechen: kein Export)')) return;
+  uebernehmenUndSpeichern(a, weiter);
+}
+
+/* ===========================================================================
  * DRUCKANSICHT
  * ========================================================================= */
 function renderDruck(m) {
@@ -11,6 +54,7 @@ function renderDruck(m) {
   var r = Berechnung.berechne(a);
   var istJA = a.art === 'JAHRESABSCHLUSS';
   var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>' +
+    veraltetBox(a) +
     '<div class="btn-reihe no-print" style="margin-bottom:6px">' +
     '<button class="btn btn-pri" id="btnVollPdf">Vollständiges PDF (ausfüllbar)</button>' +
     '<button class="btn" id="btnDrucken">Drucken (Browser)</button>' +
@@ -24,10 +68,15 @@ function renderDruck(m) {
   html += '<div class="dok" id="dok">' + dokInhalt(a, u, r, null) + '</div>';
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
-  m.querySelector('#btnDrucken').onclick = function () { window.print(); };
+  bindeVeraltet(m, a);
+  m.querySelector('#btnDrucken').onclick = function () {
+    mitAktuellenWerten(a, function () { window.print(); });
+  };
   var btnPdf = m.querySelector('#btnVollPdf');
-  if (btnPdf) btnPdf.onclick = function () {
+  if (btnPdf) btnPdf.onclick = function () { mitAktuellenWerten(a, vollPdf); };
+  function vollPdf() {
     if (typeof BilanzPdf === 'undefined') { alert('PDF-Modul nicht verfügbar.'); return; }
+    var r = Berechnung.berechne(a);
     btnPdf.disabled = true;
     BilanzPdf.erzeuge(u, a, r).then(function (bytes) {
       var blob = new Blob([bytes], { type: 'application/pdf' });
@@ -42,9 +91,11 @@ function renderDruck(m) {
       btnPdf.disabled = false;
       alert('PDF konnte nicht erzeugt werden: ' + (e && e.message || e));
     });
-  };
+  }
   var btnPaket = m.querySelector('#btnStbPaket');
-  if (btnPaket) btnPaket.onclick = function () { erzeugeSteuerberaterPaket(a, u, r); };
+  if (btnPaket) btnPaket.onclick = function () {
+    mitAktuellenWerten(a, function () { erzeugeSteuerberaterPaket(a, u, Berechnung.berechne(a)); });
+  };
 
   if (a.vorjahrId) {
     Store.ladeAbschluss(a.vorjahrId).then(function (vja) {
@@ -318,7 +369,7 @@ function renderOffenlegung(m) {
     ? 'Bilanz und Anhang — die Gewinn- und Verlustrechnung ist nicht offenzulegen (§ 326 Abs. 1 HGB)'
     : 'Bilanz, Gewinn- und Verlustrechnung, Anhang und Lagebericht';
 
-  var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>';
+  var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>' + veraltetBox(a);
   html += '<div class="kopf no-print"><h1>Offenlegung</h1>' +
     '<p>Jahresabschluss beim Unternehmensregister einreichen (§ 325 HGB).</p></div>';
   html += '<div class="box box-warn no-print"><b>Offenlegungspflicht</b>Jede GmbH ' +
@@ -338,11 +389,16 @@ function renderOffenlegung(m) {
   html += '<div class="dok" id="ofDok">' + offenlegungDok(a, u, r) + '</div>';
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
-  m.querySelector('#ofDruck').onclick = function () { window.print(); };
+  bindeVeraltet(m, a);
+  m.querySelector('#ofDruck').onclick = function () {
+    mitAktuellenWerten(a, function () { window.print(); });
+  };
   m.querySelector('#ofXbrl').onclick = function () {
-    Store.erzeugeXBRL(u, a, 'instanz').then(function (res) {
-      ladeDatei(res.xml, res.dateiname || ('offenlegung_' + a.id + '.xml'),
-        'application/xml; charset=utf-8');
+    mitAktuellenWerten(a, function () {
+      Store.erzeugeXBRL(u, a, 'instanz').then(function (res) {
+        ladeDatei(res.xml, res.dateiname || ('offenlegung_' + a.id + '.xml'),
+          'application/xml; charset=utf-8');
+      }).catch(fehlerToast);
     });
   };
 }
@@ -354,7 +410,7 @@ function renderEbilanz(m) {
   var a = S.aktiv;
   if (!a) { setView('start'); return; }
   var r = Berechnung.berechne(a);
-  var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>';
+  var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>' + veraltetBox(a);
   html += '<div class="kopf"><h1>E-Bilanz</h1>' +
     '<p>Bilanz und GuV elektronisch ans Finanzamt &ndash; Pflicht für jede GmbH ' +
     '(§ 5b EStG), auch für die Eröffnungsbilanz.</p></div>';
@@ -367,7 +423,11 @@ function renderEbilanz(m) {
     'die reine <b>XBRL-Instanz</b> dient zum Validieren.</div><div class="btn-reihe">' +
     '<button class="btn btn-pri" id="dlEbilanz">EBilanz-Container herunterladen</button>' +
     '<button class="btn" id="dlInstanz">XBRL-Instanz herunterladen</button>' +
-    '</div></div>';
+    '</div>' + (steuernummerZiffern() ? '' :
+      '<div class="box box-warn"><b>Keine Steuernummer</b>Ohne Steuernummer in den ' +
+      'Stammdaten wird der EBilanz-Container nicht erzeugt. Die XBRL-Instanz zum ' +
+      'Validieren enthält einen Platzhalter.</div>') +
+    '<div id="dlWarnungen"></div></div>';
 
   /* 2. Validieren */
   var valTitel = Store.modus === 'website' ? '2. E-Bilanz prüfen'
@@ -454,16 +514,25 @@ function renderEbilanz(m) {
 
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
-  m.querySelector('#dlEbilanz').onclick = function () {
-    Store.erzeugeXBRL(S.unternehmen, a, 'ebilanz').then(function (r) {
-      ladeDatei(r.xml, r.dateiname, 'application/xml; charset=utf-8');
+  bindeVeraltet(m, a);
+  function herunterladen(form) {
+    mitAktuellenWerten(a, function () {
+      if (form === 'ebilanz' && !steuernummerZiffern()) {
+        alert('Keine Steuernummer hinterlegt. Bitte in den Stammdaten die 13-stellige ' +
+          'Steuernummer eintragen - ohne sie wird der EBilanz-Container nicht erzeugt.');
+        return;
+      }
+      Store.erzeugeXBRL(S.unternehmen, a, form).then(function (r) {
+        var box = document.getElementById('dlWarnungen');
+        if (box) box.innerHTML = (r.warnungen || []).map(function (w) {
+          return '<div class="meldung m-warnung">' + esc(w) + '</div>';
+        }).join('');
+        ladeDatei(r.xml, r.dateiname, 'application/xml; charset=utf-8');
+      }).catch(fehlerToast);
     });
-  };
-  m.querySelector('#dlInstanz').onclick = function () {
-    Store.erzeugeXBRL(S.unternehmen, a, 'instanz').then(function (r) {
-      ladeDatei(r.xml, r.dateiname, 'application/xml; charset=utf-8');
-    });
-  };
+  }
+  m.querySelector('#dlEbilanz').onclick = function () { herunterladen('ebilanz'); };
+  m.querySelector('#dlInstanz').onclick = function () { herunterladen('instanz'); };
   m.querySelector('#valBtn').onclick = function () {
     var box = document.getElementById('valErgebnis');
     box.innerHTML = '<div class="meldung m-info">Prüfung läuft &hellip;</div>';
@@ -488,6 +557,9 @@ function renderEbilanz(m) {
         esc((e && e.message) || String(e)) + '</div>';
     });
   };
+}
+function steuernummerZiffern() {
+  return String((S.unternehmen && S.unternehmen.steuernummer) || '').replace(/[^0-9]/g, '');
 }
 function ebilanzValErgebnis(e) {
   var h = '';

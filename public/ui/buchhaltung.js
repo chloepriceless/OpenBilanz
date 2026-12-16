@@ -512,15 +512,7 @@ function renderBuchhaltung(m) {
     html += '<div class="tabelle"><table class="liste"><thead><tr><th>Datum</th><th>Text</th><th>Soll</th>' +
       '<th>Haben</th><th class="rechts">Betrag</th><th>Beleg</th><th></th></tr></thead><tbody>';
     a.buchungen.forEach(function (b, i) {
-      var aktion;
-      if (b.fest) {
-        if (b.storniert) aktion = '<span class="bu-tag">storniert</span>';
-        else if (b.stornoVon) aktion = '<span class="bu-tag">Storno</span>';
-        else aktion = '<button class="btn btn-sm" data-storno="' + esc(b.id) + '">stornieren</button>';
-      } else {
-        aktion = '<button class="btn btn-sm" data-bu-edit="' + esc(b.id) + '">bearbeiten</button> ' +
-          '<button class="btn btn-sm btn-gefahr" data-del="' + i + '">löschen</button>';
-      }
+      var aktion = journalAktion(a, b, i);
       var belegZelle = b.beleg
         ? '<span class="bu-tag" title="' + esc(b.beleg.sha256 || '') + '">📎 ' +
           esc(b.beleg.name || '—') + '</span>'
@@ -1199,6 +1191,13 @@ function renderBuchhaltung(m) {
         if (a.buchungen[k].id === el.dataset.storno) { orig = a.buchungen[k]; break; }
       }
       if (!orig || orig.storniert) return;
+      if (Pruefkette.istStorniert(a.buchungen, orig.id)) {
+        alert('Diese Buchung ist bereits storniert.'); return;
+      }
+      if (istRechnungsbuchung(orig)) {
+        alert('Buchungen einer Ausgangsrechnung werden nicht einzeln storniert. ' +
+          'Die Korrektur erfolgt über eine Stornorechnung.'); return;
+      }
       var tag = prompt('Stornodatum im Geschäftsjahr (JJJJ-MM-TT)',orig.datum);
       if(!tag)return;
       if(tag<orig.datum){alert('Storno vor Originaldatum nicht möglich.');return;}
@@ -1217,9 +1216,10 @@ function renderBuchhaltung(m) {
     if (!confirm('Kontensalden in Bilanz und GuV übernehmen?\n\nBereits direkt ' +
       'eingegebene Bilanz- und GuV-Werte dieses Abschlusses werden dabei ' +
       'überschrieben.')) return;
-    uebernehmeSalden(a);
+    var w = uebernehmeSalden(a);
     speichereStill(function () {
       hinweisToast('Kontensalden in Bilanz und GuV übernommen.');
+      uebernahmeHinweise(w);
       setView('editor');
     });
   };
@@ -1624,15 +1624,26 @@ function eroeffnungAnwenden(a, quelle, m) {
     renderBuchhaltung(m);
   });
 }
+/* Aktionsspalte einer Journalzeile. */
+function journalAktion(a, b, i) {
+  if (!b.fest) {
+    return '<button class="btn btn-sm" data-bu-edit="' + esc(b.id) + '">bearbeiten</button> ' +
+      '<button class="btn btn-sm btn-gefahr" data-del="' + i + '">löschen</button>';
+  }
+  if (b.storniert || Pruefkette.istStorniert(a.buchungen, b.id)) return '<span class="bu-tag">storniert</span>';
+  if (b.stornoVon) return '<span class="bu-tag">Storno</span>';
+  // Rechnungsbuchungen gehören zusammen (Erlös + USt): Korrektur nur über
+  // eine Stornorechnung, kein Einzelstorno einer Zeile.
+  if (istRechnungsbuchung(b)) return '<span class="bu-tag" title="Korrektur über eine ' +
+    'Stornorechnung in der Faktura">Rechnung</span>';
+  return '<button class="btn btn-sm" data-storno="' + esc(b.id) + '">stornieren</button>';
+}
+/* Buchung aus einer Ausgangsrechnung (Ausgangsrechnung.buchungenAusRechnung). */
+function istRechnungsbuchung(b) {
+  return /^B-AR-/.test(String((b && b.id) || ''));
+}
 function kontenSalden(a) {
-  var s = {};
-  (a.buchungen || []).forEach(function (b) {
-    s[b.soll] = s[b.soll] || { soll: 0, haben: 0 };
-    s[b.haben] = s[b.haben] || { soll: 0, haben: 0 };
-    s[b.soll].soll += Berechnung.num(b.betrag);
-    s[b.haben].haben += Berechnung.num(b.betrag);
-  });
-  return s;
+  return Abschluss.kontenSalden(a);   // shared/kontenabschluss.js (testbar)
 }
 function saldenliste(a) {
   var s = kontenSalden(a);
@@ -1705,30 +1716,20 @@ function sparkline(werte) {
 }
 function uebernehmeSalden(a) {
   // Reine Aggregation in shared/kontenabschluss.js (testbar). Vorzeichenrichtig,
-  // damit Kontra-Konten (Skonti/Erlösschmälerungen) ihre Kategorie korrekt mindern.
-  var w = Abschluss.salden2werte(kontenSalden(a), { guvVerfahren: a.guvVerfahren || 'GKV' });
-  // Kapital aus Buchungen (2900 gezeichnet / 2910 nicht eingefordert) -> SELBSTKONSISTENTER
-  // Kapitalblock, ohne Direkteingabe-Reste. Sonst erzeugen stale eingezahlt/eingefordertOffen
-  // eine falsche bzw. unausgeglichene Bilanz (eingefordertOffen würde als Phantom-Forderung
-  // auf die Aktivseite gehen). Greift auch, wenn nur 2910 (ohne 2900) gebucht wurde.
-  if (w.kapitalGezeichnet !== null || w.kapitalNichtEingefordert > 0) {
-    a.kapital = a.kapital || {};
-    if (w.kapitalGezeichnet !== null) a.kapital.gezeichnet = w.kapitalGezeichnet;
-    var gez = Berechnung.cent(a.kapital.gezeichnet);
-    var nichtEing = w.kapitalNichtEingefordert;
-    if (nichtEing > gez) nichtEing = gez;          // nicht mehr absetzbar als der Nennbetrag
-    a.kapital.nichtEingefordert = nichtEing;        // § 272 Abs. 1: offen abgesetzt
-    a.kapital.eingefordertOffen = 0;                // im Buchungsmodell kein eigenes 2910-Forderungskonto
-    a.kapital.eingezahlt = Berechnung.cent(gez - nichtEing);   // = eingefordertes Kapital
-  }
-  a.werte = a.werte || {};
-  a.werte.aktiva = w.aktiva;
-  a.werte.passiva = w.passiva;
-  a.werte.guv = w.guv;
-  a.erfassungsmodus = 'BUCHHALTUNG';
+  // damit Kontra-Konten (Skonti/Erlösschmälerungen) ihre Kategorie korrekt mindern;
+  // Kapitalblock aus 2900/2910, Umgliederung negativer Konten.
+  return Abschluss.uebernehmen(a);
+}
+/* Meldet Umgliederungen und verbleibende negative Posten nach „Salden übernehmen". */
+function uebernahmeHinweise(w) {
+  var t = [];
+  if (w && w.fehler && w.fehler.length) t.push('Fehler:\n' + w.fehler.join('\n'));
+  if (w && w.umgliederungen && w.umgliederungen.length) t.push('Umgegliedert:\n' + w.umgliederungen.join('\n'));
+  if (t.length) alert('Kontensalden übernommen.\n\n' + t.join('\n\n'));
 }
 
-return { kontenSalden: kontenSalden, uebernehmeSalden: uebernehmeSalden,
+return { kontenSalden: kontenSalden, uebernehmeSalden: uebernehmeSalden, uebernahmeHinweise: uebernahmeHinweise,
+  journalAktion: journalAktion,
   render: function (m) {
     BuEditId = null;
     journalFilter = {};

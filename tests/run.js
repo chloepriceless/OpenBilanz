@@ -705,6 +705,122 @@ test('Abschluss: 2900 -> kapitalGezeichnet, EBK/P.A.I/P.A.V werden übersprungen
   eq(w.kapitalGezeichnet, 25000, 'gezeichnetes Kapital');
   ok(!w.passiva['P.A.I'], 'P.A.I wird automatisch berechnet, nicht aggregiert');
 });
+test('Abschluss: 2908 und weitere Kapitalkonten (P.A.I) zählen zum gezeichneten Kapital', function () {
+  // Kapitalerhöhung aus Gesellschaftsmitteln: 2960 an 2908 10.000 (§ 57c GmbHG)
+  var w = Abschluss.salden2werte({
+    '1800': { soll: 25000, haben: 0 },
+    '2900': { soll: 0, haben: 25000 },
+    '2960': { soll: 10000, haben: 20000 },
+    '2908': { soll: 0, haben: 10000 }
+  }, { guvVerfahren: 'GKV' });
+  eq(w.kapitalGezeichnet, 35000, '2900 + 2908');
+  eq(w.passiva['P.A.III'], 10000, 'Gewinnrücklage nach Umwandlung');
+  var a = { art: 'JAHRESABSCHLUSS', guvVerfahren: 'GKV', erfassungsmodus: 'BUCHHALTUNG',
+    kapital: { gezeichnet: w.kapitalGezeichnet, nichtEingefordert: 0, eingezahlt: w.kapitalGezeichnet },
+    werte: { aktiva: { 'B.IV': 45000 }, passiva: w.passiva, guv: {} } };
+  ok(Berechnung.berechne(a).bilanz.ausgeglichen, 'Bilanz geht mit 2908 auf');
+  // Vermerkposten 2906/2907 heben sich gegenseitig auf
+  eq(Abschluss.salden2werte({ '2900': { haben: 25000 }, '2906': { soll: 5000 }, '2907': { haben: 5000 } })
+    .kapitalGezeichnet, 25000, 'Vermerk-Paar neutral');
+  eq(Abschluss.salden2werte({ '1800': { soll: 1 } }).kapitalGezeichnet, null, 'ohne Kapitalkonto null');
+});
+test('Abschluss: Bank im Haben und USt im Soll werden umgegliedert', function () {
+  var w = Abschluss.salden2werte({
+    '1800': { soll: 1000, haben: 3000 },   // Kontokorrent überzogen: -2.000
+    '1810': { soll: 500, haben: 0 },       // zweites Bankkonto im Guthaben
+    '3820': { soll: 800, haben: 0 },       // USt-Vorauszahlungen übersteigen die USt
+    '3806': { soll: 0, haben: 300 },
+    '3300': { soll: 100, haben: 0 },       // debitorischer Kreditor
+    '4400': { soll: 0, haben: 1700 }
+  }, { guvVerfahren: 'GKV' });
+  eq(w.aktiva['B.IV'], 500, 'nur das Guthaben unter B.IV');
+  eq(w.passiva['P.C.2'], 2000, 'überzogenes Konto unter Verbindlichkeiten ggü. Kreditinstituten');
+  eq(w.aktiva['B.II'], 900, '3820 (800) und 3300 (100) als sonstige Vermögensgegenstände');
+  eq(w.passiva['P.C.8'], 300, 'USt 3806 bleibt sonstige Verbindlichkeit');
+  ok(w.passiva['P.C.4'] === undefined, 'kein negativer Lieferantenposten');
+  eq(w.umgliederungen.length, 3, 'Umgliederungen werden genannt');
+  eq(w.fehler.length, 0, 'nach Umgliederung kein negativer Posten');
+  var kn = XBRL.kontennachweis({ buchungen: [{ soll: '4400', haben: '1800', betrag: 50 }] });
+  ok(kn.some(function (g) { return g.position === 'P.C.2' && g.konten[0].nr === '1800'; }),
+    'Kontennachweis führt das überzogene Konto unter P.C.2');
+});
+test('Abschluss: negativer Posten ohne Umgliederungsregel ist ein Fehler', function () {
+  var w = Abschluss.salden2werte({ '1000': { soll: 0, haben: 400 }, '4400': { soll: 400 } });
+  eq(w.aktiva['B.I'], -400, 'Vorräte negativ');
+  ok(w.fehler.length === 1 && /B\.I /.test(w.fehler[0]), 'Fehler für B.I');
+  var p = Berechnung.pruefe({ art: 'JAHRESABSCHLUSS', guvVerfahren: 'GKV',
+    werte: { aktiva: { 'B.I': -400 }, passiva: {}, guv: {} } });
+  ok(p.meldungen.some(function (m) { return m.stufe === 'fehler' && /B\.I \(/.test(m.text); }),
+    'Plausibilitätsprüfung meldet negativen Posten als Fehler');
+  ok(!p.meldungen.some(function (m) { return /Aktivposten B \(/.test(m.text); }), 'nur der tiefste Posten');
+});
+test('Abschluss: veraltete Werte nach späterer Buchung werden erkannt (Export-Abgleich)', function () {
+  var a = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31',
+    guvVerfahren: 'GKV', kapital: { gezeichnet: 25000, eingezahlt: 25000 },
+    werte: { aktiva: { 'B.IV': 99 }, passiva: {}, guv: {} } };
+  ok(Abschluss.werteAbgleich(a).aktuell && !Abschluss.werteAbgleich(a).pruefbar,
+    'Direkteingabe ohne Buchungen wird nicht gestört');
+  a.buchungen = [{ id: 'B-1', datum: '2025-01-02', soll: '1800', haben: '2900', betrag: 25000 },
+                 { id: 'B-2', datum: '2025-03-01', soll: '1800', haben: '4400', betrag: 1000 }];
+  ok(!Abschluss.werteAbgleich(a).aktuell, 'Buchungen ohne Übernahme sind nicht aktuell');
+  Abschluss.uebernehmen(a);
+  eq(a.werte.aktiva['B.IV'], 26000, 'Übernahme');
+  ok(Abschluss.werteAbgleich(a).aktuell, 'nach Übernahme aktuell');
+  var u = { steuernummer: '1234567890123' };
+  ok(!XBRL.erzeugeXBRL(u, a).warnungen.some(function (w) { return /Kontensalden/.test(w); }), 'keine Warnung');
+  a.buchungen.push({ id: 'B-3', datum: '2025-06-01', soll: '6310', haben: '1800', betrag: 400 });
+  var abg = Abschluss.werteAbgleich(a);
+  ok(!abg.aktuell, 'spätere Buchung macht die Werte veraltet');
+  ok(abg.abweichungen.some(function (d) { return d.bereich === 'aktiva' && d.pos === 'B.IV' &&
+    d.gespeichert === 26000 && d.gebucht === 25600; }), 'Abweichung Bank benannt');
+  ok(abg.abweichungen.some(function (d) { return d.bereich === 'guv'; }), 'Abweichung GuV benannt');
+  ok(XBRL.erzeugeXBRL(u, a).warnungen.some(function (w) { return /Kontensalden der Buchungen/.test(w); }),
+    'E-Bilanz warnt vor veralteten Werten (Server sperrt Download mit Warnungen ohne Bestätigung)');
+  a.werte.aktiva['B.IV'] = 25600;
+  ok(!Abschluss.werteAbgleich(a).aktuell, 'auch die GuV muss stimmen');
+  var stornoPaar = JSON.parse(JSON.stringify(a));
+  Abschluss.uebernehmen(stornoPaar);
+  stornoPaar.buchungen.push({ id: 'B-4', datum: '2025-06-02', soll: '1800', haben: '6310', betrag: 400, stornoVon: 'B-3' });
+  stornoPaar.buchungen[2].storniert = true;
+  ok(!Abschluss.werteAbgleich(stornoPaar).aktuell, 'Storno ändert die Salden ebenfalls');
+});
+test('AfA: Plan je Geschäftsjahr bei abweichendem GJ (01.07.-30.06.), monatsgenau', function () {
+  var an = { anschaffungskosten: 12000, nutzungsdauer: 4, anschaffungsdatum: '2025-10-15', methode: 'linear' };
+  var gj = { gjBeginnMonat: Abschluss.gjBeginnAusEnde('2026-06-30') };
+  eq(gj.gjBeginnMonat, 7, 'GJ-Ende Juni -> Beginn Juli');
+  var p = Abschluss.afaPlan(an, gj);
+  eq(p[0].jahr, 2026, 'erstes GJ endet 2026');
+  eq(p[0].monate, 9, 'Oktober bis Juni');
+  eq(p[0].afa, 2250, '12.000 / 4 * 9/12');
+  eq(Abschluss.afaImJahr(an, 2027, gj).afa, 3000, 'volles GJ 2027');
+  eq(p[p.length - 1].monate, 3, 'Rest im fünften GJ');
+  eq(Abschluss.afaKumuliert(an, 2030, gj), 12000, 'voll abgeschrieben');
+  // Kalenderjahr (Standard) unverändert
+  var k = Abschluss.afaPlan(an);
+  eq(k[0].jahr, 2025, ''); eq(k[0].afa, 750, '3 Monate 2025');
+  // Abgang 10.08.2027 liegt im GJ 2028 (07/2027-06/2028), 2 Monate
+  var ab = Object.assign({}, an, { abgangDatum: '2027-08-10' });
+  eq(Abschluss.abgangsJahr(ab, gj), 2028, 'Abgangs-GJ');
+  var pa = Abschluss.afaPlan(ab, gj), z = pa[pa.length - 1];
+  ok(z.abgang && z.jahr === 2028 && z.monate === 2, 'Plan endet im Abgangs-GJ nach 2 Monaten');
+  eq(z.afa, 500, 'zeitanteilige AfA im Abgangsjahr');
+  eq(Abschluss.restbuchwertAbgang(ab, gj), 12000 - 2250 - 3000 - 500, 'Restbuchwert');
+  // Teilwertabschreibung 01.09.2026 gehört ins GJ 2027
+  var tw = Object.assign({}, an, { teilwertDatum: '2026-09-01', teilwertBetrag: 1000 });
+  eq(Abschluss.afaImJahr(tw, 2027, gj).teilwert, 1000, 'Teilwert-AfA im GJ 2027');
+  eq(Abschluss.afaImJahr(tw, 2026, gj).teilwert, 0, 'nicht im GJ 2026');
+  eq(Abschluss.anschaffungsJahr(an, gj), 2026, 'Anschaffungs-GJ');
+  eq(Abschluss.gjStart(2026, gj), '2025-07-01', 'GJ-Beginn');
+  eq(Abschluss.gjJahr('2026-06-30', gj), 2026, ''); eq(Abschluss.gjJahr('2026-07-01', gj), 2027, '');
+});
+test('AfA: degressiv im Geschäftsjahr, erstes GJ zeitanteilig', function () {
+  var an = { anschaffungskosten: 10000, nutzungsdauer: 10, anschaffungsdatum: '2025-07-01', methode: 'degressiv' };
+  eq(Abschluss.afaPlan(an)[0].afa, 1500, 'Kalenderjahr: 30 % * 6/12');
+  var gj = { gjBeginnMonat: 4 };   // GJ 01.04.-31.03.: Juli 2025 liegt im GJ 2026, 9 Monate
+  var p = Abschluss.afaPlan(an, gj);
+  eq(p[0].jahr, 2026, ''); eq(p[0].monate, 9, ''); eq(p[0].afa, 2250, '30 % * 9/12');
+  eq(p[1].afa, 2325, '30 % vom Restbuchwert 7.750');
+});
 test('§ 272: Konto 2910 (ausstehende Einlagen, nicht eingefordert) verpufft NICHT', function () {
   // Gründungsbuchung: Bank 12500 + 2910 12500 an 2900 25000
   var w = Abschluss.salden2werte({
@@ -875,6 +991,22 @@ test('XBRL: ist wohlgeformtes XML', function () {
   } catch (e) { fs.unlinkSync(tmp); throw new Error('XML nicht wohlgeformt'); }
   fs.unlinkSync(tmp);
 });
+test('XBRL: Einstiegsschema folgt dem GuV-Format, Kleinst-GuV meldet Format GKV', function () {
+  function inst(guv, opts) {
+    return XBRL.erzeugeXBRL({ steuernummer: '1234567890123' }, { art: 'JAHRESABSCHLUSS',
+      stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31', groessenklasse: 'KLEINST',
+      guvVerfahren: guv, kapital: { gezeichnet: 25000, eingezahlt: 25000 },
+      werte: { aktiva: { 'B.IV': 25000 }, passiva: {}, guv: {} } }, opts).xml;
+  }
+  var v3 = { taxonomy: '6.9', balances: [], legal: 'GmbH', version: '3.0.0' };
+  var gkv = inst('GKV', v3), kst = inst('KLEINST', v3);
+  ok(gkv.indexOf('-shell-fiscal.xsd') > 0 && gkv.indexOf('microbilg') < 0,
+    'Kleinst-GmbH mit GKV nutzt das reguläre Schema (MicroBilG-Schema kennt nur ismi.*)');
+  ok(kst.indexOf('-shell-fiscal-microbilg.xsd') > 0, 'Kleinst-GuV nutzt das MicroBilG-Schema');
+  ok(kst.indexOf('incomeStatementFormat.incomeStatementFormat.GKV') > 0,
+    'Pflichtangabe GuV-Format auch bei Kleinst-GuV (verkürztes GKV)');
+  ok(inst('GKV').indexOf('microbilg') < 0, 'auch ohne Optionen (v2)');
+});
 test('XBRL: Kontennachweis gruppiert die Kontensalden nach HGB-Position', function () {
   var ja = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31',
     buchungen: [ { soll: '1800', haben: '4400', betrag: 1000 },
@@ -890,6 +1022,12 @@ test('XBRL: Haertefall-Feld bei Direkteingabe ohne Buchungen', function () {
     werte: { aktiva: {}, passiva: {}, guv: {} } };
   var r = XBRL.erzeugeXBRL({ steuernummer: '1234567890123' }, ja);
   ok(r.xml.indexOf('transmissionNotYetPossible') >= 0, 'Haertefall-Feld gesetzt');
+});
+test('XBRL: Steuernummer ohne 13 Ziffern wird gemeldet', function () {
+  var ja = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31', werte: { aktiva: {}, passiva: {}, guv: {} } };
+  ok(XBRL.erzeugeXBRL({ steuernummer: '12/345/67890' }, ja).warnungen.some(function (w) {
+    return /10 Ziffern/.test(w); }), 'Länge gemeldet');
+  ok(XBRL.erzeugeXBRL({}, ja).warnungen.some(function (w) { return /Platzhalter/.test(w); }), 'Platzhalter gemeldet');
 });
 test('XBRL: Härtefall-Feld trägt den GCD-6.9-Elementnamen (Issue #4)', function () {
   // Arelle: elementUnexpected + schemaImportMissing, weil ".reportElement" fehlte.
@@ -1032,6 +1170,90 @@ test('Taxonomie: alle verwendeten Elementnamen stehen in der amtlichen 6.9-XSD',
     var n = t.slice('<de-gcd:'.length);
     ok(gcd.indexOf('name="' + n + '"') >= 0, 'de-gcd-Element fehlt in der XSD: ' + n);
   });
+});
+
+/* Rechenregeln der amtlichen Calc-Linkbase (XBRL 2.1 § 5.2.5.2): Jeder gemeldete
+ * Oberposten muss der gewichteten Summe seiner gemeldeten (nicht-NIL) Unterposten
+ * entsprechen. Nur mit lokalem Taxonomie-Paket prüfbar (sonst null). */
+var calcNetzeCache = {};
+function calcNetze(datei) {
+  if (calcNetzeCache[datei] !== undefined) return calcNetzeCache[datei];
+  var fs = require('fs'), cp = require('child_process'), p = require('path');
+  var zip = p.join(__dirname, '..', 'taxonomie', 'taxonomy-6.9.zip');
+  if (!fs.existsSync(zip)) return (calcNetzeCache[datei] = null);
+  var x = cp.execFileSync('unzip', ['-p', zip, '*/xbrl/de-gaap-ci-2025-04-01/' + datei],
+    { maxBuffer: 64 * 1024 * 1024 }).toString('utf8');
+  function attr(tag, name) {
+    var m = new RegExp(name.replace(':', '\\:') + '="([^"]*)"').exec(tag);
+    return m ? m[1] : null;
+  }
+  var netze = x.split('<calculationLink').slice(1).map(function (block) {
+    var loc = {}, kinder = {};
+    (block.match(/<loc\b[^>]*>/g) || []).forEach(function (t) {
+      loc[attr(t, 'xlink:label')] = attr(t, 'xlink:href').split('#')[1].replace('de-gaap-ci_', '');
+    });
+    (block.match(/<calculationArc\b[^>]*>/g) || []).forEach(function (t) {
+      var von = loc[attr(t, 'xlink:from')];
+      (kinder[von] = kinder[von] || []).push({ el: loc[attr(t, 'xlink:to')], w: parseFloat(attr(t, 'weight')) });
+    });
+    return kinder;
+  });
+  return (calcNetzeCache[datei] = netze);
+}
+function calcFehler(xml, datei) {
+  var netze = calcNetze(datei || 'de-gaap-ci-2025-04-01-calculation-balanceSheet.xml');
+  if (!netze) return null;
+  var f = {};
+  (xml.match(/<de-gaap-ci:[^\s>]+ contextRef="[ID]" unitRef="EUR" decimals="2">[^<]*</g) || []).forEach(function (t) {
+    var m = /^<de-gaap-ci:([^\s>]+) [^>]*>([^<]*)</.exec(t);
+    f[m[1]] = Number(m[2]);
+  });
+  var fehler = [];
+  netze.forEach(function (kinder) {
+    Object.keys(kinder).forEach(function (el) {
+      if (f[el] === undefined) return;
+      var s = 0, gemeldet = false;
+      kinder[el].forEach(function (k) {
+        if (f[k.el] === undefined) return;
+        gemeldet = true; s += k.w * f[k.el];
+      });
+      if (gemeldet && Math.abs(Math.round(s * 100) / 100 - f[el]) >= 0.005)
+        fehler.push(el + ' = ' + f[el] + ', Summe der Unterposten ' + Math.round(s * 100) / 100);
+    });
+  });
+  return fehler;
+}
+test('XBRL: § 268 Abs. 3 - Fehlbetrag erfüllt die Rechenregeln der Calc-Linkbase', function () {
+  // Verlust 85.000 zehrt Stammkapital 25.000 auf: EK -60.000, Aktiva 5.000, Verbindlichkeiten 65.000.
+  var x = XBRL.erzeugeXBRL({ steuernummer: '1234567890123' }, { art: 'JAHRESABSCHLUSS',
+    stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31', groessenklasse: 'KLEIN', guvVerfahren: 'GKV',
+    kapital: { gezeichnet: 25000, eingezahlt: 25000, eingefordertOffen: 0 },
+    werte: { aktiva: { 'B.IV': 5000 }, passiva: { 'P.C.4': 65000 }, guv: { 'gkv.8': 85000 } } }).xml;
+  eq(bsFakt(x, 'bs.ass.deficitNotCoveredByCapital'), 60000, 'aktivischer Fehlbetrag');
+  eq(bsFakt(x, 'bs.eqLiab.equity.deficitNotCoveredByCapital'), 60000, 'Gegenposten im Eigenkapital');
+  eq(bsFakt(x, 'bs.eqLiab.equity'), 0, 'ausgewiesenes Eigenkapital 0');
+  eq(bsFakt(x, 'bs.eqLiab.equity.netIncome'), -85000, 'Jahresfehlbetrag bleibt sichtbar');
+  eq(bsFakt(x, 'bs.eqLiab'), 65000, 'Passivsumme');
+  eq(bsFakt(x, 'bs.ass'), 65000, 'Aktivsumme');
+  var fehler = calcFehler(x);
+  if (fehler) eq(fehler.join('; '), '', 'Rechenregeln (Calc-Linkbase 6.9)');
+});
+test('XBRL: ausstehende Einlagen - Nennbetrag subscribed.corp, subscribed = corp - unpaidCap', function () {
+  // Stammkapital 25.000, 12.500 eingezahlt, 5.000 eingefordert offen, 7.500 nicht eingefordert.
+  var kap = { gezeichnet: 25000, eingezahlt: 12500, eingefordertOffen: 5000 };
+  var x = bilanzXbrl({ 'B.IV': 12500 }, kap);
+  eq(bsFakt(x, 'bs.eqLiab.equity.subscribed.corp'), 25000, 'Nennbetrag');
+  eq(bsFakt(x, 'bs.eqLiab.equity.subscribed.unpaidCap'), 7500, 'nicht eingefordert');
+  eq(bsFakt(x, 'bs.eqLiab.equity.subscribed'), 17500, 'eingefordertes Kapital (Hauptspalte)');
+  eq(bsFakt(x, 'bs.ass.currAss.receiv.other.unpaidCapital'), 5000, 'eingefordert, nicht eingezahlt');
+  var fehler = calcFehler(x);
+  if (fehler) eq(fehler.join('; '), '', 'Rechenregeln (Calc-Linkbase 6.9)');
+  // voll eingezahlt: corp = subscribed, kein unpaidCap
+  var y = bilanzXbrl({ 'B.IV': 25000 });
+  eq(bsFakt(y, 'bs.eqLiab.equity.subscribed.corp'), 25000, '');
+  eq(bsFakt(y, 'bs.eqLiab.equity.subscribed.unpaidCap'), undefined, 'kein unpaidCap ohne Ausstand');
+  fehler = calcFehler(y);
+  if (fehler) eq(fehler.join('; '), '', 'Rechenregeln voll eingezahlt');
 });
 
 /* ---- Steuerberechnung (vv-GmbH) -------------------------------------- */
@@ -1690,6 +1912,36 @@ test('GDPdU-Export: CSV-Datenzeilen und beschreibende index.xml', function () {
   ok(g.indexXml.indexOf(g.csvDateiname) >= 0, 'index.xml verweist auf die CSV-Datei');
 });
 
+test('GDPdU-Export: index.xml entspricht der Beschreibungsstandard-DTD (URL, VariableLength)', function () {
+  var g = Gdpdu.erzeuge({ bezeichnung: 'JA 2026', gjVon: '2026-01-01', gjBis: '2026-12-31',
+    buchungen: [{ datum: '2026-03-01', soll: '1800', haben: '4400', betrag: 1, text: 'a & b' }] }, { name: 'T & Co', ort: 'X' });
+  ok(g.indexXml.indexOf('<URL>' + g.csvDateiname + '</URL>') > 0, 'URL als Text');
+  ok(g.indexXml.indexOf('<File>') < 0, 'kein File-Element');
+  ok(g.indexXml.indexOf('<VariableLength>') > 0 && g.indexXml.indexOf('Variable-Length') < 0, 'VariableLength');
+  // Validierung mit xmllint gegen die Elementstruktur des Standards (gdpdu-01-09-2004.dtd)
+  var cp = require('child_process'), fs = require('fs'), os = require('os'), p = require('path');
+  try { cp.execFileSync('xmllint', ['--version'], { stdio: 'ignore' }); } catch (e) { return; }
+  var dir = fs.mkdtempSync(p.join(os.tmpdir(), 'gdpdu-'));
+  var pc = 'Version Name Location Comment URL Description Format From To DecimalSymbol ' +
+    'DigitGroupingSymbol ColumnDelimiter RecordDelimiter TextEncapsulator Accuracy';
+  fs.writeFileSync(p.join(dir, 'gdpdu-01-09-2004.dtd'), [
+    '<!ELEMENT DataSet (Version, DataSupplier?, Media+)>',
+    '<!ELEMENT DataSupplier (Name, Location, Comment)>',
+    '<!ELEMENT Media (Name, Table*)>',
+    '<!ELEMENT Table (URL, Name?, Description?, Validity?, (UTF8|ANSI|Macintosh|OEM|UTF16|UTF7)?, ' +
+      '(DecimalSymbol, DigitGroupingSymbol)?, (VariableLength|FixedLength))>',
+    '<!ELEMENT Validity (Range, Format?)>', '<!ELEMENT Range (From, To?)>',
+    '<!ELEMENT UTF8 EMPTY>', '<!ELEMENT ANSI EMPTY>', '<!ELEMENT Macintosh EMPTY>', '<!ELEMENT OEM EMPTY>',
+    '<!ELEMENT UTF16 EMPTY>', '<!ELEMENT UTF7 EMPTY>', '<!ELEMENT FixedLength ANY>',
+    '<!ELEMENT VariableLength (ColumnDelimiter?, RecordDelimiter?, TextEncapsulator?, VariableColumn+)>',
+    '<!ELEMENT VariableColumn (Name, Description?, (Numeric|AlphaNumeric|Date))>',
+    '<!ELEMENT AlphaNumeric EMPTY>', '<!ELEMENT Numeric (Accuracy?)>', '<!ELEMENT Date (Format)>'
+  ].concat(pc.split(' ').map(function (t) { return '<!ELEMENT ' + t + ' (#PCDATA)>'; })).join('\n'));
+  fs.writeFileSync(p.join(dir, 'index.xml'), g.indexXml);
+  try { cp.execFileSync('xmllint', ['--noout', '--valid', p.join(dir, 'index.xml')], { stdio: 'pipe' }); }
+  catch (e) { throw new Error('index.xml nicht DTD-konform: ' + String(e.stderr || e.message).slice(0, 400)); }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 /* ---- Prüfkette (Integrität festgeschriebener Buchungen) -------------- */
 test('Prüfkette: SHA-256 stimmt mit den FIPS-180-4-Testvektoren', function () {
   eq(Pruefkette.sha256('abc'),
@@ -1741,6 +1993,54 @@ test('Prüfkette: Storno-Markierung bricht die Kette nicht', function () {
   eq(Pruefkette.pruefe(bu).ok, true, 'Storno-Flag zählt nicht zum Buchungsinhalt');
 });
 
+test('Prüfkette: Storno-Status aus der Referenz, kein zweites Storno nach Datenänderung', function () {
+  function stand() {
+    var bu = [
+      { id: 'B-1', datum: '2026-01-10', soll: '1800', haben: '4400', betrag: 100, text: 'a', fest: true, storniert: true },
+      { id: 'B-2', datum: '2026-01-11', soll: '4400', haben: '1800', betrag: 100, text: 'Storno: a', fest: true, stornoVon: 'B-1' }
+    ];
+    Pruefkette.fortschreiben(bu);
+    return { id: 'A', mandantId: 'm', geaendertAm: '2026-01-12T00:00:00.000Z', buchungen: bu };
+  }
+  var alt = stand(), neu = JSON.parse(JSON.stringify(alt));
+  neu.buchungen[0].storniert = false;   // manipulierte Markierung
+  Pruefkette.pruefeStand(alt, neu, 'm');
+  eq(neu.buchungen[0].storniert, true, 'Markierung aus stornoVon wiederhergestellt');
+  ok(Pruefkette.istStorniert(neu.buchungen, 'B-1') && !Pruefkette.istStorniert(neu.buchungen, 'B-2'), 'istStorniert');
+  var doppelt = JSON.parse(JSON.stringify(stand()));
+  doppelt.buchungen[0].storniert = false;
+  doppelt.buchungen.push({ id: 'B-3', datum: '2026-01-12', soll: '4400', haben: '1800', betrag: 100,
+    text: 'Storno: a', stornoVon: 'B-1' });
+  var fehler = '';
+  try { Pruefkette.pruefeStand(stand(), doppelt, 'm'); } catch (e) { fehler = e.message; }
+  ok(/bereits storniert/.test(fehler), 'zweites Storno abgewiesen');
+  // offenes Storno gelöscht -> Original wieder offen
+  var ohne = { id: 'B', mandantId: 'm', buchungen: [{ id: 'B-1', soll: '1', haben: '2', betrag: 1, storniert: true }] };
+  Pruefkette.pruefeStand(null, ohne, 'm');
+  eq(ohne.buchungen[0].storniert, false, 'ohne Gegenbuchung nicht storniert');
+  // Altfall mit zwei vorhandenen Stornos bleibt speicherbar
+  var altfall = stand();
+  altfall.buchungen.push({ id: 'B-3', datum: '2026-01-12', soll: '4400', haben: '1800', betrag: 100, stornoVon: 'B-1' });
+  Pruefkette.pruefeStand(altfall, JSON.parse(JSON.stringify(altfall)), 'm');
+});
+test('Journal: Rechnungsbuchungen B-AR-* ohne Einzelstorno, stornierte ohne Knopf', function () {
+  var vm = require('vm'), fs = require('fs'), p = require('path');
+  var ctx = { Pruefkette: Pruefkette, esc: function (t) { return String(t); } };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(p.join(__dirname, '..', 'public', 'ui', 'buchhaltung.js'), 'utf8') +
+    '\nthis.Buchhaltung = Buchhaltung;', ctx);
+  var a = { buchungen: [
+    { id: 'B-AR-1-0', fest: true, soll: '1200', haben: '4400', betrag: 100 },
+    { id: 'B-AR-1-1', fest: true, soll: '1200', haben: '3806', betrag: 19 },
+    { id: 'B-7', fest: true, soll: '6310', haben: '1800', betrag: 50 },
+    { id: 'B-8', fest: true, soll: '6310', haben: '1800', betrag: 60 },
+    { id: 'B-9', fest: true, soll: '1800', haben: '6310', betrag: 60, stornoVon: 'B-8' } ] };
+  var akt = function (i) { return ctx.Buchhaltung.journalAktion(a, a.buchungen[i], i); };
+  ok(akt(0).indexOf('data-storno') < 0 && /Stornorechnung/.test(akt(0)), 'Erlöszeile ohne Einzelstorno');
+  ok(akt(1).indexOf('data-storno') < 0, 'USt-Zeile ohne Einzelstorno');
+  ok(akt(2).indexOf('data-storno="B-7"') > 0, 'normale Buchung stornierbar');
+  ok(/storniert/.test(akt(3)) && akt(3).indexOf('data-storno') < 0, 'storniert aus Referenz, auch ohne Markierung');
+});
 /* ---- Bankimport-Kontierungsregeln ------------------------------------ */
 test('Bankimport: nutzerdefinierte Kontierungsregel hat Vorrang', function () {
   var regeln = [{ muster: 'Stadtwerke', konto: '6325' }];
@@ -3806,6 +4106,24 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
     eq(r2.grund, 'existiert', 'Grund Duplikat');
   });
 
+  test('Store: Mandanten-IDs eindeutig ohne Groß-/Kleinschreibung (gemeinsamer Ordner auf macOS)', function () {
+    frischesData();
+    Store.init();
+    eq(Store.mandantAnlegen('Firma GmbH', 'Firma').ok, true, 'erster Mandant');
+    var r = Store.mandantAnlegen('firma GmbH', 'firma');
+    eq(r.ok, false, 'Variante in anderer Schreibweise abgelehnt');
+    eq(r.id, 'Firma', 'Verweis auf den bestehenden Mandanten');
+    Store.speichereUnternehmen({ name: 'Firma GmbH' }, 'Firma');
+    var fehler = '';
+    try { Store.ladeUnternehmen('FIRMA'); } catch (e) { fehler = e.message; }
+    ok(/Groß-\/Kleinschreibung/.test(fehler), 'Zugriff über andere Schreibweise gesperrt (kein Quergriff)');
+    fehler = '';
+    try { Store.speichereAbschluss({ id: 'A-x' }, 'fIRMA'); } catch (e) { fehler = e.message; }
+    ok(/kollidiert/.test(fehler), 'kein Anlegen über Speichern');
+    eq(Store.listeMandanten().length, 1, 'Index unverändert');
+    eq(Store.ladeUnternehmen('Firma').name, 'Firma GmbH', 'exakte ID funktioniert');
+  });
+
   test('Store: ladeAbschluss Feld-Quergriff-Sperre (W4) + mandantId am Satz', function () {
     var d = frischesData();
     Store.init();
@@ -4164,6 +4482,30 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
       assertNeu.deepEqual(await StoreIDB.leseSnapshot(),vorher);
     }
     await assertNeu.rejects(OBZ.entpacken(Buffer.from('{"format":"obz","snapshot":{}}')));
+  });
+  test('IDB: Restore ohne festgeschriebene Buchungen des Bestands nur nach Bestätigung, protokolliert', async function () {
+    await frischeIDB({ unternehmen: { name: 'GoBD GmbH' }, abschluesse: [{ id: 'ja', stichtag: '2026-12-31', buchungen: [] }] });
+    var alt = await StoreIDB.leseSnapshot();          // älteres Backup ohne die Buchung
+    var a = await StoreIDB.ladeAbschluss('ja', 'standard');
+    a.buchungen = [{ id: 'B-1', datum: '2026-02-01', soll: '6310', haben: '1800', betrag: 500, text: 'Miete', fest: true }];
+    Pruefkette.fortschreiben(a.buchungen);
+    await StoreIDB.speichereAbschluss(a, 'standard');
+    var fehler = null;
+    try { await StoreIDB.schreibeSnapshot(alt); } catch (e) { fehler = e; }
+    ok(fehler && fehler.code === 'FESTSCHREIBUNG_VERLUST', 'Restore ohne Bestätigung abgewiesen');
+    eq(fehler.verlust.length, 1, 'eine verlorene Buchung');
+    eq(fehler.verlust[0].id, 'B-1', ''); eq(fehler.verlust[0].grund, 'fehlt', '');
+    eq((await StoreIDB.ladeAbschluss('ja', 'standard')).buchungen.length, 1, 'Bestand unverändert');
+    // Backup mit derselben Buchung: kein Verlust, keine Rückfrage
+    var aktuell = await StoreIDB.leseSnapshot();
+    await StoreIDB.schreibeSnapshot(aktuell);
+    // Ausdrücklich bestätigt: Import und Protokoll
+    await StoreIDB.schreibeSnapshot(alt, { verlustBestaetigt: true });
+    eq((await StoreIDB.ladeAbschluss('ja', 'standard')).buchungen.length, 0, 'älterer Stand eingespielt');
+    var log = await StoreIDB.getMeta('restoreProtokoll');
+    eq(log.length, 2, 'beide Restores protokolliert');
+    eq(log[0].verloreneFestbuchungen, 0, ''); eq(log[1].verloreneFestbuchungen, 1, '');
+    ok(log[1].bestaetigt && log[1].betroffen[0].id === 'B-1', 'Bestätigung und betroffene Buchung vermerkt');
   });
 })();
 

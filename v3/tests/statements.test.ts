@@ -93,6 +93,11 @@ it('unterscheidet Kontennachweise beider Taxonomien und sperrt abweichende Journ
     expect(report.balances.find((b) => b.nr === '2900')?.amount).toBe(-25000)
     expect(xml.includes('accountbalances.notPossible')).toBe(edition === '6.10')
     expect(xml).not.toContain('transmissionNotYetPossible')
+    // Kleinst-GmbH mit Gesamtkostenverfahren: reguläres Schema, GuV-Format GKV
+    expect(closing.groessenklasse).toBe('KLEINST')
+    expect(xml).toContain('-shell-fiscal.xsd')
+    expect(xml).not.toContain('microbilg')
+    expect(xml).toContain('incomeStatementFormat.incomeStatementFormat.GKV')
   }
   const changed = structuredClone(closing)
   changed.buchungen[0].betrag++
