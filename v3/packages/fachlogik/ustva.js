@@ -63,6 +63,13 @@
     '1419', '1431', '1432', '1434', '1436'];
   /* SKR04-Forderungskonten (B.II) - Indiz für eine Soll-typische Buchung. */
   var FORDERUNGEN = ['1200', '1240', '1340'];
+  /* Erwerbsteuer ohne Vorsteuerabzug: Der amtliche SKR04 2026 führt 3809
+   * („Umsatzsteuer aus innergemeinschaftlichem Erwerb ohne Vorsteuerabzug“)
+   * OHNE Steuersatz - dorthin läuft die Steuer zu 7 % wie zu 19 %. Den Satz
+   * trägt allein das Erwerbskonto der Gegenseite („… innergemeinschaftlicher
+   * Erwerb ohne Vorsteuer und 7 % bzw. 19 % Umsatzsteuer“). */
+  var ERWERB_OHNE_VST_7 = ['5166', '5430'];
+  var ERWERB_OHNE_VST_19 = ['5167', '5435'];
 
   function istErloeskonto(nr) {
     return ERLOES_19.indexOf(nr) >= 0 || ERLOES_7.indexOf(nr) >= 0;
@@ -82,9 +89,12 @@
    *   buchungen: [ { datum, soll, haben, betrag } ]
    *   von, bis:  ISO-Datum (einschließend), leer = unbegrenzt
    *   optionen.eigeneKonten: [ { nr, vorlage } ] - eigene Konten folgen ihrer Vorlage
-   * Rückgabe: { kz81, kz86, ust19, ust7, kz84, kz41, kz43, kz48, kz62, ustBerechnet,
-   *             ustGebucht, kz66, kz83, versteuerungsart, kleinunternehmer,
-   *             gesperrt, sperrgrund, hinweise: [String] }
+   * Rückgabe: { kz81, kz86, ust19, ust7, kz84, kz41, kz43, kz48, kz62, kz89, kz93,
+   *             ustErwerb19, ustErwerb7, ustBerechnet, ustGebucht, kz66, kz83,
+   *             versteuerungsart, kleinunternehmer, gesperrt, sperrgrund,
+   *             nichtZugeordnet: [Konto], hinweise: [String] }
+   *   nichtZugeordnet: bebuchte Konten, deren Beträge in KEINER Kennzahl stehen
+   *   (siehe hinweise) - die Aufbereitung ist dann unvollständig.
    *   gesperrt = true: die Kennzahlen sind für diesen Zeitraum NICHT verlässlich
    *   (siehe sperrgrund) und dürfen nicht angemeldet werden. */
   function berechne(buchungen, von, bis, optionen) {
@@ -100,6 +110,7 @@
     var s = {};
     var erloesUeberForderung = 0;
     var forderungsAusgleich = 0;
+    var erwerbOhneVst = { 7: 0, 19: 0, offen: 0 };
     (buchungen || []).forEach(function (b) {
       if (!b) return;
       var d = b.datum || '';
@@ -118,6 +129,15 @@
        * Umbuchungen zwischen Forderungskonten zählen nicht. */
       if (haben && FORDERUNGEN.indexOf(haben) >= 0 && FORDERUNGEN.indexOf(soll) < 0) {
         forderungsAusgleich = cent(forderungsAusgleich + betrag);
+      }
+      /* 3809 je Buchung dem Satz des Gegenkontos zuordnen (Haben mehrt, Soll
+       * mindert, z. B. ein Storno). Ohne passendes Gegenkonto bleibt der Satz offen. */
+      if ((soll === '3809') !== (haben === '3809')) {
+        var gegen = haben === '3809' ? soll : haben;
+        var wert = haben === '3809' ? betrag : -betrag;
+        var satz = ERWERB_OHNE_VST_7.indexOf(gegen) >= 0 ? 7
+          : ERWERB_OHNE_VST_19.indexOf(gegen) >= 0 ? 19 : 'offen';
+        erwerbOhneVst[satz] = cent(erwerbOhneVst[satz] + wert);
       }
     });
     function hs(nr) { var k = s[nr]; return k ? cent(k.haben - k.soll) : 0; }
@@ -183,20 +203,25 @@
 
     /* Innergemeinschaftlicher Erwerb (§ 1 Abs. 1 Nr. 5 UStG): Warenkauf von
      * EU-Unternehmern. Gebuchtes Paar 1404 an 3804 (Erwerbs-Vorsteuer an
-     * Erwerbsteuer 19 %). Vordruck: Kz 89 = Bemessungsgrundlage der Erwerbe
-     * zu 19 % (Steuer wird daraus berechnet), Kz 61 = die daraus abziehbare
-     * Vorsteuer (§ 15 Abs. 1 S. 1 Nr. 3 UStG). BMG wie bei § 13b aus der
-     * gebuchten Steuer rückgerechnet. */
+     * Erwerbsteuer 19 %). Vordruck USt 1 A 2026: Kz 89 (Zeile 25) und Kz 93
+     * (Zeile 26) = Bemessungsgrundlage der Erwerbe zu 19 % bzw. 7 % (Steuer
+     * wird daraus berechnet), Kz 61 = die daraus abziehbare Vorsteuer (§ 15
+     * Abs. 1 S. 1 Nr. 3 UStG). BMG wie bei § 13b aus der gebuchten Steuer
+     * rückgerechnet. */
     var ustErwerbMitVst = hs('3804');         // Erwerbsteuer 19 % (gebucht)
     /* 3809 = Erwerbsteuer OHNE Vorsteuerabzug (z. B. bei steuerfreien
      * Ausgangsumsätzen): geschuldet, aber ohne Gegenposten in Kz 61. */
     var ustErwerbOhneVst = hs('3809');
     var ustErwerbGebucht = cent(ustErwerbMitVst + ustErwerbOhneVst);
     var vstErwerbGebucht = sh('1404');        // Erwerbs-Vorsteuer 19 % (gebucht)
-    var kz89 = cent(ustErwerbGebucht / 0.19);
+    var ustErwerb19 = cent(ustErwerbMitVst + erwerbOhneVst[19]);
+    var ustErwerb7 = cent(erwerbOhneVst[7]);
+    var kz89 = cent(ustErwerb19 / 0.19);
+    var kz93 = cent(ustErwerb7 / 0.07);
 
     var hinweise = [];
     var gesperrt = false, sperrgrund = '';
+    var sperrgruende = [];
     var kz66, kz67, kz61, kz62, kz83;
     if (klein) {
       /* § 19 UStG: kein USt-Ausweis, kein Vorsteuerabzug. ABER: § 13b-Steuer
@@ -258,7 +283,6 @@
          * Rechnungsdatum wäre bei Ist-Versteuerung falsch. Das gilt auch für
          * Zahlungen auf Forderungen, die in einem früheren Zeitraum gebucht
          * wurden: Die Steuer entsteht erst im Zahlungszeitraum. */
-        gesperrt = true;
         var anlass = [];
         if (erloesUeberForderung > 0) {
           anlass.push('Erlöse von ' + kontoEuro(erloesUeberForderung) + ' EUR über ein ' +
@@ -269,15 +293,15 @@
             'ausgeglichen (z. B. Zahlungseingang Bank an Forderung, auch für ' +
             'Rechnungen aus früheren Zeiträumen)');
         }
-        sperrgrund = 'Ist-Versteuerung (§ 20 UStG): Im Zeitraum wurden ' +
+        var istGrund = 'Ist-Versteuerung (§ 20 UStG): Im Zeitraum wurden ' +
           anlass.join(' und ') + '. Bei Ist-Versteuerung entsteht die ' +
           'Umsatzsteuer erst mit dem Zahlungseingang - auch bei Teilzahlungen nur ' +
           'anteilig. Diese Zuordnung nach Zahlungsdatum kann OpenBilanz noch nicht ' +
           'automatisch vornehmen; die Kennzahlen dieses Zeitraums sind deshalb ' +
           'gesperrt. Die vereinnahmten Entgelte je Steuersatz für den Zeitraum ' +
           'selbst ermitteln (Zahlungseingänge laut Kontoauszug) und in ELSTER ' +
-          'eintragen oder den Steuerberater fragen.';
-        hinweise.push(sperrgrund);
+          'eintragen.';
+        sperrgruende.push(istGrund);
       }
       if (manuellSteuer > 0) {
         hinweise.push('§ 13b UStG (manuell erfasst): Die Steuer von ' +
@@ -310,11 +334,28 @@
       }
     }
     /* Plausi-Hinweise unabhängig von der Besteuerungsform. */
+    if (erwerbOhneVst.offen !== 0) {
+      /* Gesperrt statt 19 % unterstellt: Ein 7-%-Erwerb (z. B. Bücher,
+       * Lebensmittel) landete sonst mit falscher Bemessungsgrundlage in Kz 89. */
+      sperrgruende.push('Innergemeinschaftlicher Erwerb ohne Vorsteuerabzug: Auf Konto 3809 ' +
+        'sind ' + kontoEuro(erwerbOhneVst.offen) + ' EUR Erwerbsteuer gegen ein Konto ' +
+        'gebucht, das keinen Steuersatz trägt. Konto 3809 nimmt laut SKR04 die Steuer zu ' +
+        '7 % und zu 19 % auf; ohne Satz lässt sich die Bemessungsgrundlage weder Kz 89 ' +
+        '(19 %) noch Kz 93 (7 %) zuordnen. Die Erwerbsteuer gegen das passende Erwerbskonto ' +
+        'buchen: 5435 oder 5167 (ohne Vorsteuer und 19 % Umsatzsteuer) bzw. 5430 oder 5166 ' +
+        '(ohne Vorsteuer und 7 % Umsatzsteuer).');
+    }
     if (ustErwerbOhneVst !== 0) {
       hinweise.push('Innergemeinschaftlicher Erwerb ohne Vorsteuerabzug (Konto 3809: ' +
         kontoEuro(ustErwerbOhneVst) + ' EUR): Die Steuer ist in Kz 83 enthalten, ohne ' +
-        'Gegenposten in Kz 61. Die Bemessungsgrundlage in Kz 89 ist mit 19 % ' +
-        'zurückgerechnet - bei Erwerben zu 7 % Kz 89/93 in ELSTER anpassen.');
+        'Gegenposten in Kz 61. Der Steuersatz folgt dem Gegenkonto (5435/5167: Kz 89, ' +
+        '19 %; 5430/5166: Kz 93, 7 %).' + (kz93 !== 0 ? ' Erwerbe zu 7 %: Kz 93 = ' +
+        kontoEuro(kz93) + ' EUR Bemessungsgrundlage, ' + kontoEuro(ustErwerb7) + ' EUR Steuer.' : ''));
+    }
+    if (sperrgruende.length) {
+      gesperrt = true;
+      sperrgrund = sperrgruende.join(' ');
+      sperrgruende.forEach(function (g) { hinweise.push(g); });
     }
     var ohneZuordnung = bebucht(OHNE_ZUORDNUNG);
     if (ohneZuordnung.length) {
@@ -359,6 +400,8 @@
         'bebucht - sie können keiner Vordruckzeile automatisch zugeordnet werden. ' +
         'Auf 3804/1404 (19 %) umbuchen oder in ELSTER manuell ergänzen.');
     }
+    var nichtZugeordnet = ohneZuordnung.concat(vstOhneZuordnung,
+      ['3835', '1408', '3802', '1402', '4336', '4337'].filter(function (nr) { return hs(nr) !== 0; }));
     if (hs('4337') !== 0) hinweise.push('Inländische § 13b-Umsätze auf Konto 4337 gesondert prüfen und in der Voranmeldung berücksichtigen.');
     if (hs('4336') !== 0) {
       hinweise.push('Erlöse auf Konto 4336 (sonstige Leistungen nach § 3a Abs. 2 UStG ' +
@@ -388,14 +431,16 @@
       kz81: kz81, kz86: kz86, ust19: ust19, ust7: ust7,
       kz45: kz45, kz46: kz46, kz47: kz47,
       kz84: kz84, kz85: kz85, kz41: kz41, kz43: kz43, kz48: kz48,
-      kz89: kz89, kz61: kz61, kz62: kz62,
+      kz89: kz89, kz93: kz93, kz61: kz61, kz62: kz62,
+      ustErwerb19: ustErwerb19, ustErwerb7: ustErwerb7,
       ust13bGebucht: ust13bGebucht, vst13bGebucht: vst13bGebucht,
       ustErwerbGebucht: ustErwerbGebucht, vstErwerbGebucht: vstErwerbGebucht,
       ustBerechnet: ustBerechnet, ustGebucht: ustGebucht,
       kz66: kz66, kz67: kz67,
       kz83: kz83, vorsteuerKonten: cent(vorsteuerKonten),
       versteuerungsart: art, kleinunternehmer: klein,
-      gesperrt: gesperrt, sperrgrund: sperrgrund, hinweise: hinweise
+      gesperrt: gesperrt, sperrgrund: sperrgrund, nichtZugeordnet: nichtZugeordnet,
+      hinweise: hinweise
     };
   }
 

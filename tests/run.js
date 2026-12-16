@@ -1677,6 +1677,9 @@ test('UStVA: generische Erwerbskonten 3802/1402 → Hinweis statt Automatik', fu
   var bu = [{ datum: '2026-02-10', soll: '5200', haben: '3802', betrag: 100 }];
   var u = Ustva.berechne(bu, null, null);
   eq(u.kz89, 0, '3802 fließt nicht in Kz 89');
+  eq(u.nichtZugeordnet.join(), '3802', '3802 als nicht zugeordnet gemeldet');
+  eq(Ustva.berechne([{ datum: '2026-02-10', soll: '1800', haben: '4400', betrag: 100 }]).nichtZugeordnet.length,
+     0, 'vollständig zugeordnet');
   ok(u.hinweise.some(function (h) { return h.indexOf('3802') >= 0; }),
      'Hinweis auf die generischen Erwerbskonten');
 });
@@ -1740,10 +1743,14 @@ test('UStVA: Vorsteuer 1400 in Kz 66, Einfuhrumsatzsteuer 1433 in Kz 62, aufzute
   eq(k.kz62, 0, 'Kleinunternehmer: keine Einfuhrumsatzsteuer als Vorsteuer');
 });
 test('UStVA: Erwerbsteuer ohne Vorsteuerabzug (3809) erhöht die Zahllast, ohne Kz 61', function () {
-  var bu = [{ datum: '2026-02-10', soll: '5200', haben: '3809', betrag: 190 }];
+  // SKR04 2026: 3809 trägt keinen Steuersatz; der Satz folgt dem Erwerbskonto
+  // „ohne Vorsteuer und 19 % Umsatzsteuer“ (5435/5167) bzw. „… 7 %“ (5430/5166).
+  var bu = [{ datum: '2026-02-10', soll: '5435', haben: '3809', betrag: 190 }];
   var u = Ustva.berechne(bu, null, null);
+  eq(u.gesperrt, false, '19 % aus dem Gegenkonto 5435 bestimmbar');
   eq(u.ustErwerbGebucht, 190, '3809 zählt zur Erwerbsteuer');
-  eq(u.kz89, 1000, 'Kz 89 aus 3809 zurückgerechnet');
+  eq(u.kz89, 1000, 'Kz 89 aus 3809 (19 %) zurückgerechnet');
+  eq(u.kz93, 0, 'nichts in Kz 93');
   eq(u.kz61, 0, 'keine Erwerbs-Vorsteuer');
   eq(u.kz83, 190, 'Zahllast = Erwerbsteuer');
   ok(!u.hinweise.some(function (h) { return /Erwerbs-Vorsteuer \(Konto 1404/.test(h); }),
@@ -1751,6 +1758,36 @@ test('UStVA: Erwerbsteuer ohne Vorsteuerabzug (3809) erhöht die Zahllast, ohne 
   ok(u.hinweise.some(function (h) { return /3809/.test(h); }), 'Hinweis zu 3809');
   var k = Ustva.berechne(bu, null, null, { kleinunternehmer: true });
   eq(k.kz83, 190, 'Kleinunternehmer schuldet die Erwerbsteuer aus 3809');
+});
+test('UStVA: Erwerbsteuer 3809 zu 7 % gehört in Kz 93, nicht in Kz 89', function () {
+  var bu = [
+    { datum: '2026-02-10', soll: '5430', haben: '3809', betrag: 70 },
+    { datum: '2026-02-11', soll: '5166', haben: '3809', betrag: 14 },
+    { datum: '2026-02-12', soll: '5167', haben: '3809', betrag: 38 }
+  ];
+  var u = Ustva.berechne(bu, null, null);
+  eq(u.gesperrt, false, 'Satz über die Gegenkonten bestimmbar');
+  eq(u.kz93, 1200, 'Kz 93 = (70 + 14) / 7 %');
+  eq(u.kz89, 200, 'Kz 89 = 38 / 19 %');
+  eq(u.ustErwerb7, 84, 'Steuer zu 7 %');
+  eq(u.ustErwerb19, 38, 'Steuer zu 19 %');
+  eq(u.kz83, 122, 'Zahllast = gesamte Erwerbsteuer');
+  // Storno in Gegenrichtung mindert denselben Satz
+  var s = Ustva.berechne(bu.concat([{ datum: '2026-02-20', soll: '3809', haben: '5430', betrag: 70 }]), null, null);
+  eq(s.kz93, 200, 'Storno mindert Kz 93');
+});
+test('UStVA: 3809 ohne bestimmbaren Steuersatz sperrt die Aufbereitung', function () {
+  var bu = [{ datum: '2026-02-10', soll: '5200', haben: '3809', betrag: 190 }];
+  var u = Ustva.berechne(bu, null, null);
+  eq(u.gesperrt, true, 'kein 19-%-Rückschluss mehr');
+  ok(/3809/.test(u.sperrgrund) && /Kz 93/.test(u.sperrgrund) && /5435/.test(u.sperrgrund),
+     'Sperrgrund nennt Konto, Kennzahl und passende Gegenkonten: ' + u.sperrgrund);
+  var k = Ustva.berechne(bu, null, null, { kleinunternehmer: true });
+  eq(k.gesperrt, true, 'auch für Kleinunternehmer (Erwerbsteuer wird geschuldet)');
+  // Soll-Versteuerung mit eindeutigem Satz bleibt offen; Ist-Sperre und 3809-Sperre zusammen
+  var beide = Ustva.berechne(bu.concat([{ datum: '2026-02-10', soll: '1200', haben: '4400', betrag: 100 }]),
+    null, null, { versteuerungsart: 'ist' });
+  ok(/Ist-Versteuerung/.test(beide.sperrgrund) && /3809/.test(beide.sperrgrund), 'beide Gründe genannt');
 });
 test('UStVA: Ist-Versteuerung mit Rechnungserlösen über Forderung wird gesperrt', function () {
   var bu = [
