@@ -1,4 +1,4 @@
-import legacy from '../accounting/legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import { check } from '../core/schema.ts'
 import { linesFor, type Letter } from './issue.ts'
 import { exactPrice, lineLabel, lineNet, totals, type Invoice, type Line } from './ledger.ts'

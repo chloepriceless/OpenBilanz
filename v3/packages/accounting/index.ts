@@ -1,4 +1,4 @@
-import legacy from './legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import { check, type State, type Booking, type Entry } from '../core/schema.ts'
 export const accounts = legacy.accounts.KONTEN
 export const lookup = legacy.accounts.kontoFinden

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import legacy from '../accounting/legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import { check } from '../core/schema.ts'
 
 const raw = z.record(z.string(), z.unknown())

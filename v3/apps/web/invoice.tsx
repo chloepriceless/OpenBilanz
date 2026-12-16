@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Button, download } from '../../packages/ui/index.tsx'
 import { today, cents, check, type State } from '../../packages/core/schema.ts'
 import { linesFor } from '../../packages/invoices/issue.ts'
-import legacy from '../../packages/accounting/legacy.cjs'
+import legacy from '../../packages/fachlogik/index.cjs'
 import { xrechnung } from '../../packages/invoices/xrechnung.ts'
 import { FileCode } from 'lucide-react'
 const safe = (n: string) => n.replace(/[^\p{L}\p{N}_.-]+/gu, '-')

@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { demo } from '../packages/core/demo.ts'
 import { journalSource, statement, editions } from '../packages/accounting/statements.ts'
 import { openV2, browserV2, saveV2, firmOf } from '../packages/database/v2.ts'
-import legacy from '../packages/accounting/legacy.cjs'
+import legacy from '../packages/fachlogik/index.cjs'
 
 const u = { name: 'Zwei & Drei GmbH', steuernummer: '1234567890123' }
 const direct = {

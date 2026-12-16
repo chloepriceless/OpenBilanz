@@ -46,12 +46,12 @@ export default defineConfig({
       name: 'openbilanz-shared',
       enforce: 'pre',
       resolveId(source) {
-        if (source.endsWith('/legacy.cjs')) return '\0ob-legacy'
+        if (source.endsWith('/fachlogik/index.cjs')) return '\0ob-legacy'
       },
       load(module) {
         if (module === '\0ob-legacy')
           return buildSync({
-            entryPoints: [path('../../packages/accounting/legacy.cjs')],
+            entryPoints: [path('../../packages/fachlogik/index.cjs')],
             platform: 'browser',
             external: ['zlib', 'pdf-lib'],
             format: 'esm',

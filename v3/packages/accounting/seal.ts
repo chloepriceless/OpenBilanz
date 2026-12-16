@@ -1,4 +1,4 @@
-import legacy from './legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import type { State } from '../core/schema.ts'
 
 type Seal = State['seals'][number]

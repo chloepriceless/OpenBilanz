@@ -3,7 +3,7 @@ import { version } from '../core/version.ts'
 import { monthStatus } from './closing.ts'
 import { period, monthOf } from './seal.ts'
 import { oldBooking } from './index.ts'
-import legacy from './legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 
 export function datevBatch(s: State, month: number, advisor: string, client: string) {
   const status = monthStatus(s, month)

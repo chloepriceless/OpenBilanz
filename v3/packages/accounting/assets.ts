@@ -1,4 +1,4 @@
-import legacy from './legacy.cjs'
+import legacy from '../fachlogik/index.cjs'
 import { corrections, monthOf } from './seal.ts'
 import { id, type State, type Entry, type Booking } from '../core/schema.ts'
 
