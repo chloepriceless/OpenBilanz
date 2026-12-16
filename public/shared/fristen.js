@@ -182,7 +182,7 @@
 
     // UStVA: naechster 10. eines Monats (Vormonats-USt). Kleinunternehmer
     // (Unternehmen.kleinunternehmer === true) skip - AUSSER im Meldezeitraum
-    // wurden § 13b-Konten (3837/3835) oder Erwerbsteuer-Konten (3804/3802)
+    // wurden § 13b-Konten (3837/3835) oder Erwerbsteuer-Konten (3804/3802/3809)
     // bebucht: diese Steuern schuldet auch der Kleinunternehmer, die
     // Voranmeldung ist insoweit abzugeben (§ 18 Abs. 4a UStG; § 19 Abs. 1
     // laesst das unberuehrt).

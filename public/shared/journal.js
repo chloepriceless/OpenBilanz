@@ -19,7 +19,7 @@
       var monat = d.slice(0,7);
       if (!aktivitaet[monat]) aktivitaet[monat] = {offen:0, fest:0};
       aktivitaet[monat][b.fest ? 'fest' : 'offen']++;
-      if (['3837', '3835', '3804', '3802'].some(function (nr) {
+      if (['3837', '3835', '3804', '3802', '3809'].some(function (nr) {
         return String(b.soll) === nr || String(b.haben) === nr;
       })) monate.add(d.slice(0, 7));
     });

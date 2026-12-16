@@ -50,7 +50,8 @@
     'INNERGEM_LIEFERUNG':  { code: 'K',  hinweis: 'Innergemeinschaftliche Lieferung steuerfrei nach § 4 Nr. 1 b UStG.' },
     'INNERGEM_LEISTUNG':   { code: 'AE', hinweis: 'Reverse-Charge nach § 3a Abs. 2 UStG i. V. m. Art. 196 MwStSystRL.' },
     'KLEINUNTERNEHMER_19': { code: 'E',  hinweis: 'Kein Steuerausweis nach § 19 UStG (Kleinunternehmer).' },
-    'STEUERFREI_§4':       { code: 'E',  hinweis: 'Steuerfrei nach § 4 UStG.' }
+    'STEUERFREI_§4':       { code: 'E',  hinweis: 'Steuerfrei nach § 4 UStG.' },
+    'STEUERFREI_§4_OHNE_VST': { code: 'E', hinweis: 'Steuerfrei nach § 4 Nr. 8 bis 29 UStG.' }
   };
 
   /* ---- XML-Hilfen ------------------------------------------------------ */

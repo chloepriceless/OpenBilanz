@@ -1290,6 +1290,111 @@ test('UStVA: generische Erwerbskonten 3802/1402 → Hinweis statt Automatik', fu
      'Hinweis auf die generischen Erwerbskonten');
 });
 
+test('UStVA: Kz 81 aus allen 19-%-Erlöskonten inkl. Skonto und Sachbezug (Steuersatz je Konto)', function () {
+  var bu = [
+    { datum: '2026-03-10', soll: '1200', haben: '4400', betrag: 1000 },
+    { datum: '2026-03-10', soll: '1200', haben: '3806', betrag: 190 },
+    { datum: '2026-03-20', soll: '4736', haben: '1200', betrag: 20 },     // Skonto 19 %
+    { datum: '2026-03-20', soll: '3806', haben: '1200', betrag: 3.80 },
+    { datum: '2026-03-31', soll: '6020', haben: '4947', betrag: 500 },    // Sachbezug Kfz
+    { datum: '2026-03-31', soll: '6020', haben: '3806', betrag: 95 }
+  ];
+  var u = Ustva.berechne(bu, '2026-03-01', '2026-03-31');
+  eq(u.kz81, 1480, 'Kz 81 = 1000 - 20 + 500');
+  eq(u.ust19, 281.20, 'USt 19 % auf 1480');
+  eq(u.kz83, 281.20, 'Kz 83 = 281,20');
+  eq(u.ustGebucht, 281.20, 'gebuchte USt stimmt mit berechneter überein');
+});
+test('UStVA: 7-%-Pendants, Privatnutzung, Anlagenverkauf und Vermietung 19 %', function () {
+  var bu = [
+    { datum: '2026-03-01', soll: '1800', haben: '4310', betrag: 100 },
+    { datum: '2026-03-02', soll: '4710', haben: '1800', betrag: 10 },     // Erlösschmälerung 7 %
+    { datum: '2026-03-03', soll: '2100', haben: '4941', betrag: 50 },     // Sachbezug 7 %
+    { datum: '2026-03-04', soll: '2100', haben: '4645', betrag: 300 },    // Kfz-Privatnutzung 19 %
+    { datum: '2026-03-05', soll: '1800', haben: '4845', betrag: 2000 },   // Anlagenverkauf 19 %
+    { datum: '2026-03-06', soll: '1800', haben: '4862', betrag: 700 },    // Vermietung 19 %
+    { datum: '2026-03-07', soll: '1800', haben: '4569', betrag: 400 },    // Provision 19 %
+    { datum: '2026-03-08', soll: '4720', haben: '1800', betrag: 100 }     // Erlösschmälerung 19 %
+  ];
+  var u = Ustva.berechne(bu, null, null);
+  eq(u.kz86, 140, 'Kz 86 = 100 - 10 + 50');
+  eq(u.kz81, 3300, 'Kz 81 = 300 + 2000 + 700 + 400 - 100');
+  eq(u.hinweise.length, 0, 'keine Hinweise');
+});
+test('UStVA: eigenes Konto folgt dem Steuersatz seiner Vorlage, unklare Erlöskonten werden gemeldet', function () {
+  var bu = [
+    { datum: '2026-03-01', soll: '1800', haben: '4401', betrag: 1000 },
+    { datum: '2026-03-02', soll: '1800', haben: '4200', betrag: 250 }
+  ];
+  var u = Ustva.berechne(bu, null, null, { eigeneKonten: [{ nr: '4401', vorlage: '4400' }] });
+  eq(u.kz81, 1000, 'eigenes Konto 4401 (Vorlage 4400) in Kz 81');
+  ok(u.hinweise.some(function (h) { return /ohne eindeutigen Steuersatz/.test(h) && /4200/.test(h); }),
+     'Konto 4200 ohne Steuersatz wird gemeldet statt still ignoriert');
+});
+test('UStVA: Vorsteuer 1400 in Kz 66, Einfuhrumsatzsteuer 1433 in Kz 62, aufzuteilende Vorsteuer gemeldet', function () {
+  var bu = [
+    { datum: '2026-03-10', soll: '1800', haben: '4400', betrag: 10000 },
+    { datum: '2026-03-11', soll: '1400', haben: '1800', betrag: 100 },
+    { datum: '2026-03-11', soll: '1406', haben: '1800', betrag: 190 },
+    { datum: '2026-03-12', soll: '1433', haben: '1800', betrag: 380 },
+    { datum: '2026-03-13', soll: '1416', haben: '1800', betrag: 57 }
+  ];
+  var u = Ustva.berechne(bu, null, null);
+  eq(u.kz66, 290, 'Kz 66 = 1400 + 1406');
+  eq(u.kz62, 380, 'Kz 62 = Einfuhrumsatzsteuer 1433');
+  eq(u.kz83, 1230, 'Kz 83 = 1900 - 290 - 380');
+  ok(u.hinweise.some(function (h) { return /1416/.test(h) && /Kz 66 NICHT/.test(h); }),
+     'aufzuteilende Vorsteuer 1416 wird gemeldet');
+  var k = Ustva.berechne(bu, null, null, { kleinunternehmer: true });
+  eq(k.kz62, 0, 'Kleinunternehmer: keine Einfuhrumsatzsteuer als Vorsteuer');
+});
+test('UStVA: Erwerbsteuer ohne Vorsteuerabzug (3809) erhöht die Zahllast, ohne Kz 61', function () {
+  var bu = [{ datum: '2026-02-10', soll: '5200', haben: '3809', betrag: 190 }];
+  var u = Ustva.berechne(bu, null, null);
+  eq(u.ustErwerbGebucht, 190, '3809 zählt zur Erwerbsteuer');
+  eq(u.kz89, 1000, 'Kz 89 aus 3809 zurückgerechnet');
+  eq(u.kz61, 0, 'keine Erwerbs-Vorsteuer');
+  eq(u.kz83, 190, 'Zahllast = Erwerbsteuer');
+  ok(!u.hinweise.some(function (h) { return /Erwerbs-Vorsteuer \(Konto 1404/.test(h); }),
+     'kein 1404/3804-Abweichungshinweis für 3809');
+  ok(u.hinweise.some(function (h) { return /3809/.test(h); }), 'Hinweis zu 3809');
+  var k = Ustva.berechne(bu, null, null, { kleinunternehmer: true });
+  eq(k.kz83, 190, 'Kleinunternehmer schuldet die Erwerbsteuer aus 3809');
+});
+test('UStVA: Ist-Versteuerung mit Rechnungserlösen über Forderung wird gesperrt', function () {
+  var bu = [
+    { datum: '2026-05-02', soll: '1200', haben: '4400', betrag: 5000 },
+    { datum: '2026-05-02', soll: '1200', haben: '3806', betrag: 950 }
+  ];
+  var ist = Ustva.berechne(bu, '2026-05-01', '2026-05-31', { versteuerungsart: 'ist' });
+  eq(ist.gesperrt, true, 'Ist + Forderungserlöse: gesperrt');
+  ok(/Zahlungseingang/.test(ist.sperrgrund) && /gesperrt/.test(ist.sperrgrund), 'klare Meldung');
+  var soll = Ustva.berechne(bu, '2026-05-01', '2026-05-31', { versteuerungsart: 'soll' });
+  eq(soll.gesperrt, false, 'Soll: nicht gesperrt');
+  var bar = Ustva.berechne([{ datum: '2026-05-02', soll: '1800', haben: '4400', betrag: 5000 }],
+    null, null, { versteuerungsart: 'ist' });
+  eq(bar.gesperrt, false, 'Ist mit Erlös über Bank: nicht gesperrt');
+});
+test('UStVA: steuerfreie Umsätze § 4 Nr. 8 ff. (4100/4105) in Kz 48, § 4 Nr. 2-7 (4150) in Kz 43', function () {
+  var bu = [
+    { datum: '2026-04-01', soll: '1200', haben: '4105', betrag: 1200 },
+    { datum: '2026-04-02', soll: '1200', haben: '4100', betrag: 300 },
+    { datum: '2026-04-03', soll: '1200', haben: '4150', betrag: 500 }
+  ];
+  var u = Ustva.berechne(bu, null, null);
+  eq(u.kz48, 1500, 'Kz 48 = 4105 + 4100');
+  eq(u.kz43, 500, 'Kz 43 = 4150');
+  var r = { nummer: 'RE-2026-0020', datum: '2026-04-02', besonderheit: 'STEUERFREI_§4_OHNE_VST',
+    kundeSnapshot: { name: 'Mieter GmbH' },
+    positionen: [{ bezeichnung: 'Miete', menge: 1, einheit: 'C62', einzelpreis: 300, ustSatz: 0 }] };
+  var b = Ausgangsrechnung.buchungenAusRechnung(r, 'TS');
+  eq(b.length, 1, 'keine USt-Buchung');
+  eq(b[0].haben, '4100', '§ 4 Nr. 8 ff. auf 4100');
+  eq(Ustva.berechne(b, null, null).kz48, 300, 'Rechnung landet in Kz 48');
+  eq(Ustva.berechne(b, null, null).kz43, 0, 'nicht in Kz 43');
+  ok(/§ 4 Nr\. 8 bis 29/.test(XRechnungUBL.STEUERLOGIK['STEUERFREI_§4_OHNE_VST'].hinweis), 'Steuerhinweis');
+});
+
 /* ---- Steuer: Verlustvortrag / Hinzurechnungen / vGA ------------------ */
 test('Steuer: Verlustvortrag mindert zu versteuerndes Einkommen', function () {
   var ja = { art: 'JAHRESABSCHLUSS', steuer: { hebesatz: 400, verlustvortrag: 30000 } };
@@ -2882,6 +2987,15 @@ test('Fristen: Kleinunternehmer mit § 13b-Buchung im Meldezeitraum bekommt UStV
   var r3 = Fristen.naechsteFristen({ kleinunternehmer: true }, abE, '2026-05-05');
   ok(r3.some(function (x) { return x.art === 'ustva'; }),
      'Erwerbsteuer-Buchung im Meldezeitraum listet die UStVA-Frist');
+});
+test('Fristen: Kleinunternehmer mit Erwerbsteuer ohne Vorsteuerabzug (3809) bekommt UStVA-Frist', function () {
+  var ab = [{ stichtag: '2026-12-31', art: 'JAHRESABSCHLUSS', buchungen: [
+    { datum: '2026-04-20', soll: '5200', haben: '3809', betrag: 95 }
+  ] }];
+  eq(Journal.kurzinfo(ab[0]).ustSonderMonate.join(), '2026-04', '3809 markiert den Meldemonat');
+  var r = Fristen.naechsteFristen({ kleinunternehmer: true }, ab, '2026-05-05');
+  ok(r.some(function (x) { return x.art === 'ustva' && /18 Abs\. 4a/.test(x.paragraph); }),
+     'UStVA-Frist trotz Kleinunternehmerregelung');
 });
 test('Fristen: Sortierung rot > gelb > gruen', function () {
   var u = {};
