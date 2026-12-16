@@ -113,8 +113,23 @@
       ansprechpartner: r.ansprechpartner || (d.geschaeftsfuehrer || [])[0] || '',
       telefon:         r.telefon         || '',
       email:           r.email           || '',
-      bank:            r.bank            || {}
+      bank:            r.bank            || {},
+      kleinunternehmer: istKleinunternehmer(d)
     };
+  }
+  function istKleinunternehmer(u) {
+    return !!u && (u.kleinunternehmer === 'ja' || u.kleinunternehmer === true);
+  }
+  /* Steuerfall gegen die Stammdaten: Ein Kleinunternehmer, der USt ausweist,
+   * schuldet sie nach § 14c Abs. 1 UStG; umgekehrt fehlte ohne § 19 die
+   * Umsatzsteuer. Liefert die Fehlermeldung oder ''. */
+  function steuerfallFehler(besonderheit, kleinunternehmer) {
+    var bes = besonderheit || 'NORMAL';
+    if (kleinunternehmer && bes === 'NORMAL')
+      return 'Laut Stammdaten gilt die Kleinunternehmerregelung (§ 19 UStG). Ein USt-Ausweis würde nach § 14c UStG geschuldet. Steuerlogik „§ 19 UStG — Kleinunternehmer" wählen oder die Stammdaten ändern.';
+    if (!kleinunternehmer && bes === 'KLEINUNTERNEHMER_19')
+      return 'Laut Stammdaten gilt keine Kleinunternehmerregelung (§ 19 UStG). Steuerlogik prüfen oder die Stammdaten ändern.';
+    return '';
   }
   /* Schema-Platzhalter ersetzen. Unterstützt {JAHR} und {NR[:<breite>]}. */
   function formatNummer(schema, jahr, nr) {
@@ -238,6 +253,11 @@
     if (!bis || !/^\d{4}-\d{2}-\d{2}$/.test(r.datum) || isNaN(Date.parse(r.datum)) ||
         new Date(r.datum).toISOString().slice(0,10) !== r.datum || r.datum < von || r.datum > bis)
       throw Error('Rechnungsdatum muss im Geschäftsjahr liegen.');
+    var e = r.ausstellerSnapshot;
+    if (e && typeof e.kleinunternehmer === 'boolean') {
+      var sf = steuerfallFehler(r.besonderheit, e.kleinunternehmer);
+      if (sf) throw Error(sf);
+    }
     var rows = buchungenAusRechnung(r, 'probe');
     var s = UBL.summen(r);
     if (s.netto !== r.netto || s.ust !== r.ust || s.brutto !== r.brutto ||
@@ -268,6 +288,8 @@
     KONTEN: KTO,
     defaults: defaults,
     eigeneAusUnternehmen: eigeneAusUnternehmen,
+    istKleinunternehmer: istKleinunternehmer,
+    steuerfallFehler: steuerfallFehler,
     naechsteNummer: naechsteNummer,
     vergebeNummer: vergebeNummer,
     buchungenAusRechnung: buchungenAusRechnung,

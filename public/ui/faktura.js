@@ -476,9 +476,13 @@ function arEditor(m, idx) {
                esc(k.name) + (k.ort ? ' · ' + esc(k.ort) : '') + '</option>';
       }).join('');
   }
+  /* Steuerlogik gegen die Stammdaten sperren (§ 19 / § 14c UStG). */
+  var klein = Ausgangsrechnung.istKleinunternehmer(S.unternehmen);
   function fall(v, lab) {
+    var gesperrt = !fest && r.besonderheit !== v && Ausgangsrechnung.steuerfallFehler(v, klein);
     return '<option value="' + esc(v) + '"' +
-           (r.besonderheit === v ? ' selected' : '') + '>' + esc(lab) + '</option>';
+           (r.besonderheit === v ? ' selected' : '') + (gesperrt ? ' disabled' : '') + '>' +
+           esc(lab) + (gesperrt ? ' (laut Stammdaten gesperrt)' : '') + '</option>';
   }
   function einheitOpt(sel) {
     return AR_EINHEITEN.map(function (e) {
@@ -608,6 +612,8 @@ function arEditor(m, idx) {
     lese();
     var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
     var pr = XRechnungUBL.pruefe(Object.assign({}, r, {nummer:r.nummer||Ausgangsrechnung.naechsteNummer(u,r.datum)}), eigene);
+    var sf = fest ? '' : Ausgangsrechnung.steuerfallFehler(r.besonderheit, klein);
+    if (sf) { pr.fehler.unshift(sf); pr.ok = false; }
     var v = box.querySelector('#arVorschau');
     var vp = '<div class="gitter g2" style="gap:14px">';
     vp += '<div><b>Summen</b><br>' +
@@ -684,6 +690,8 @@ function arEditor(m, idx) {
     lese();
     var eigene = r.ausstellerSnapshot || Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen);
     var pr = XRechnungUBL.pruefe(Object.assign({}, r, {nummer:r.nummer||Ausgangsrechnung.naechsteNummer(u,r.datum)}), eigene);
+    var sf = Ausgangsrechnung.steuerfallFehler(r.besonderheit, klein);
+    if (sf) { alert(sf); return; }
     if (!pr.ok) {
       alert('Pflichtcheck fehlgeschlagen:\n\n' + pr.fehler.join('\n'));
       return;

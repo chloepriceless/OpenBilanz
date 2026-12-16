@@ -1826,6 +1826,26 @@ test('Rechnungsprüfung: identische Rundung, gültiger Zeitraum, Beträge und St
   r.fest=true;
   assert.throws(function(){Ausgangsrechnung.pruefeVergabe(a,{ausgangsrechnungen:[r]},[{id:'anderer',ausgangsrechnungen:[r]}]);},/vergeben/);
 });
+/* § 19 / § 14c UStG: Steuerlogik gegen die Stammdaten sperren. Der Schalter
+ * reist im ausstellerSnapshot mit, damit auch pruefeVergabe (Speicherpfad)
+ * einen USt-Ausweis eines Kleinunternehmers ablehnt. */
+test('Rechnungsprüfung: Kleinunternehmer kann keine USt ausweisen (§ 14c UStG)', function(){
+  var assert=require('node:assert/strict');
+  ok(/§ 14c/.test(Ausgangsrechnung.steuerfallFehler('NORMAL', true)), 'NORMAL bei § 19 gesperrt');
+  ok(Ausgangsrechnung.steuerfallFehler('KLEINUNTERNEHMER_19', false), '§ 19 ohne Stammdaten gesperrt');
+  eq(Ausgangsrechnung.steuerfallFehler('KLEINUNTERNEHMER_19', true), '', '§ 19 bei Kleinunternehmer ok');
+  eq(Ausgangsrechnung.steuerfallFehler('NORMAL', false), '', 'Regelfall ok');
+  eq(Ausgangsrechnung.eigeneAusUnternehmen({kleinunternehmer:'ja'}).kleinunternehmer, true, 'Schalter im Snapshot');
+  eq(Ausgangsrechnung.eigeneAusUnternehmen({kleinunternehmer:'nein'}).kleinunternehmer, false, 'Regelbesteuerung im Snapshot');
+  var a={gjVon:'2026-01-01',gjBis:'2026-12-31'};
+  var r=basisRechnung({positionen:[{menge:1,einzelpreis:100,ustSatz:19}],netto:100,ust:19,brutto:119,
+    ausstellerSnapshot:{kleinunternehmer:true}});
+  assert.throws(function(){Ausgangsrechnung.pruefeRechnung(r,a);},/14c/);
+  r.ausstellerSnapshot={kleinunternehmer:false};
+  Ausgangsrechnung.pruefeRechnung(r,a);
+  delete r.ausstellerSnapshot;
+  Ausgangsrechnung.pruefeRechnung(r,a);
+});
 test('XRechnung: elektronische Adressen von Verkäufer und Käufer',function(){
   var r=basisRechnung(), e=Object.assign({},EIGENE_TEST,{email:'a@example.org',ansprechpartner:'Kontakt Test',telefon:'030 123456'});
   r.kundeSnapshot.email='b@example.org';
