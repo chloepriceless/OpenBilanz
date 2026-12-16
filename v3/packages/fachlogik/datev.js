@@ -31,7 +31,9 @@
  *           anderen Sätzen, mit Umsatz- und Vorsteuer zugleich (Kombikonten)
  *           oder ohne bestimmbaren Satz (Sammelkonten wie 4730) werden ohne BU 40
  *           mit Zeilenangabe abgelehnt — kein stilles Falschbuchen. BU 2/3 nur
- *           auf Erlöskonten, die die UStVA demselben Satz zuordnet.
+ *           auf Erlöskonten, die die UStVA demselben Satz zuordnet. Eigene
+ *           Konten im Bereich eines Automatikkontos, deren Vorlage die UStVA
+ *           mit einem anderen Satz meldet, werden ohne BU 40 abgelehnt.
  *   Personenkonten (Debitoren 10000–69999, Kreditoren 70000–99999) werden auf
  *           1200 bzw. 3300 abgebildet und als Hinweis gemeldet.
  * ========================================================================= */
@@ -68,9 +70,14 @@
    *   'USt 0', 'VSt 0'    steuerfrei, nicht steuerbar, Steuerschuld beim
    *                       Leistungsempfänger (§ 13b), Dreiecksgeschäft, § 19 oder
    *                       „0 % USt“: DATEV errechnet keine Steuer
+   *                       — auch die Skontokonten dazu (4738, 4741, 4742 § 13b
+   *                       bzw. Steuerschuld des Empfängers, 4743 steuerfreie
+   *                       ig. Lieferung, UStVA Kz 41)
    *   'USt ?', 'VSt ?'    Sammelkonten („S/AM“, „S/AV“) ohne Satz in der
-   *                       Bezeichnung, z. B. 4730 Gewährte Skonti, 5730 Erhaltene
-   *                       Skonti: der Satz ist aus dem Konto nicht bestimmbar
+   *                       Bezeichnung, z. B. 4730 Gewährte Skonti, 4745 Skonti
+   *                       aus im Inland steuerpflichtigen EU-Lieferungen, 5730
+   *                       Erhaltene Skonti: der Satz ist aus dem Konto nicht
+   *                       bestimmbar
    *   'kombi'             Vorsteuer und/oder Umsatzsteuer zugleich
    *                       (innergemeinschaftlicher Erwerb, §§ 13a/13b UStG,
    *                       Dreiecksgeschäft als letzter Abnehmer), auch „ohne
@@ -87,8 +94,8 @@
     'USt 5': '3261',
     'USt 0': '3264 4100-4104 4105 4110 4120 4125 4130 4135 4139 4140 4150 4160 4165 4184 ' +
       '4290 4335 4336 4337 4338 4339 4564 4565 4701 4702 4703 4704 4705 4706 4707 ' +
-      '4719 4724 4734 4841 4842 4844 4848 4861 4866 4867 6884 6888 6932',
-    'USt ?': '4730 4738 4741 4742 4743 4745',
+      '4719 4724 4734 4738 4741 4742 4743 4841 4842 4844 4848 4861 4866 4867 6884 6888 6932',
+    'USt ?': '4730 4745',
     'VSt 19': '1186 5130-5139 5192 5400-5409 5418 5715 5720-5721 5736 5738 5755 5760-5761 ' +
       '5785 5790-5791 5906',
     'VSt 7': '1181 5110-5119 5191 5300-5309 5347 5710-5711 5714 5731 5734 5750-5751 5754 ' +
@@ -129,6 +136,27 @@
    * Export BU 40 und der Import eine Aufteilung bzw. Ablehnung. */
   function errechnetSteuer(a) {
     return !!a && (a.art === 'kombi' || a.satz !== 0);
+  }
+
+  /* Satz, mit dem die UStVA ein Konto als Umsatz meldet: 19, 7, 0 (steuerfreie
+   * Umsätze, Kz 41/43/48) oder null (keine Satzzuordnung). */
+  function ustvaSatz(nr) {
+    if (!Ustva) return null;
+    if (Ustva.ERLOES_19.indexOf(nr) >= 0) return 19;
+    if (Ustva.ERLOES_7.indexOf(nr) >= 0) return 7;
+    if ([].concat(Ustva.KZ41 || [], Ustva.KZ43 || [], Ustva.KZ48 || []).indexOf(nr) >= 0) return 0;
+    return null;
+  }
+  /* Eigenes Konto im Bereich eines Umsatzsteuer-Automatikkontos, dessen Vorlage
+   * die UStVA mit einem anderen Satz meldet (z. B. 4301 mit Vorlage 4400: DATEV
+   * errechnet 7 %, die UStVA meldet 19 %)? Liefert dann den Satz der Vorlage,
+   * sonst null. Gleicher Gedanke wie die Satzprüfung der BU-Schlüssel. */
+  function vorlagenSatzAbweichend(nr, a) {
+    if (!a || a.art !== 'USt' || a.satz === null || !SKR04) return null;
+    var k = SKR04.kontoFinden(nr);
+    if (!k || !k.eigen || !k.vorlage || String(k.vorlage) === nr) return null;
+    var satz = ustvaSatz(String(k.vorlage));
+    return satz !== null && satz !== a.satz ? satz : null;
   }
 
   /* Zerlegt eine DATEV-CSV-Zeile (Trenner ';', Felder optional in "…"). */
@@ -268,6 +296,18 @@
         if (bu && bu !== '40')
           return ablehnen('BU-Schlüssel ' + bu + ' auf dem Automatikkonto ' + (amK ? konto : gegen) +
             ' wird nicht unterstützt.');
+        if (!bu) {
+          var abw = [konto, gegen].filter(function (nr) {
+            return vorlagenSatzAbweichend(nr, automatik(nr)) !== null;
+          })[0];
+          if (abw)
+            return ablehnen('Konto ' + abw + ' ist ein eigenes Konto mit der Vorlage ' +
+              SKR04.kontoFinden(abw).vorlage + '. DATEV errechnet auf diesem Kontenbereich automatisch ' +
+              automatik(abw).satz + ' % Umsatzsteuer, die Umsatzsteuer-Voranmeldung meldet das Konto ' +
+              'wie seine Vorlage mit ' + vorlagenSatzAbweichend(abw, automatik(abw)) + ' % und würde die ' +
+              'Steuer falsch melden. Bitte in DATEV mit BU-Schlüssel 40 und separater Steuerbuchung ' +
+              'exportieren oder das eigene Konto mit einer Vorlage desselben Satzes anlegen.');
+        }
         /* Steuerfreie Automatikkonten (Satz 0): DATEV errechnet keine Steuer,
          * die Zeile wird unverändert übernommen. */
         if (!bu && (errechnetSteuer(amK) || errechnetSteuer(amG))) {

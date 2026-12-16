@@ -101,11 +101,14 @@
     return !!konto && (konto.seite === 'AKTIV' || konto.seite === 'PASSIV') && !!UST_VERRECHNUNG[stammNr(konto)];
   }
   /* Verrechneter Saldo (soll - haben) aller Umsatzsteuer-Verrechnungskonten.
-   * salden: { kontoNr: { soll, haben } }. */
-  function ustNetto(salden) {
+   * salden: { kontoNr: { soll, haben } }. eigeneKonten (optional, aus den
+   * Unternehmensdaten): eigene Konten, die nicht per SKR04.setEigene()
+   * registriert sind, folgen so trotzdem ihrer Vorlage (z. B. auf 3806). */
+  function ustNetto(salden, eigeneKonten) {
     var summe = 0;
+    var finde = eigeneKonten && SKR04.kontoFinderMit ? SKR04.kontoFinderMit(eigeneKonten) : SKR04.kontoFinden;
     Object.keys(salden || {}).forEach(function (nr) {
-      if (ustVerrechnung(SKR04.kontoFinden(nr)))
+      if (ustVerrechnung(finde(nr)))
         summe += (Number(salden[nr].soll) || 0) - (Number(salden[nr].haben) || 0);
     });
     return Berechnung.cent(summe);
@@ -133,6 +136,7 @@
 
   /* salden: { kontoNr: { soll, haben } }  (z.B. aus kontenSalden()).
    * opt.guvVerfahren: 'GKV' | 'UKV' | 'KLEINST' (Default GKV).
+   * opt.eigeneKonten: eigene Konten ohne SKR04.setEigene() (siehe ustNetto).
    * Rückgabe: { aktiva:{pos:betrag}, passiva:{pos:betrag}, guv:{posId:betrag},
    *             kapitalGezeichnet: Zahl|null, kapitalNichtEingefordert,
    *             umgliederungen: [Text], fehler: [Text] } */
@@ -141,9 +145,10 @@
     var guvVerfahren = opt.guvVerfahren || 'GKV';
     var aktiva = {}, passiva = {}, guv = {}, kapitalGezeichnet = null, kapitalNichtEingefordert = 0;
     var umgliederungen = [], fehler = [];
-    var ust = ustNetto(salden), ustTeile = [];
+    var finde = opt.eigeneKonten && SKR04.kontoFinderMit ? SKR04.kontoFinderMit(opt.eigeneKonten) : SKR04.kontoFinden;
+    var ust = ustNetto(salden, opt.eigeneKonten), ustTeile = [];
     Object.keys(salden || {}).forEach(function (nr) {
-      var k = SKR04.kontoFinden(nr);
+      var k = finde(nr);
       if (!k) return;                              // unbekanntes Konto -> ignorieren (s. app.js-Validierung)
       var saldo = (salden[nr].soll || 0) - (salden[nr].haben || 0);
       if (nr === '2910') {                          // Ausstehende Einlagen, nicht eingefordert (§ 272 Abs.1)
@@ -184,7 +189,7 @@
         ' verrechnet (§ 16 Abs. 2 UStG, § 226 AO): ' + (ust > 0.005 ? 'Soll' : 'Haben') + '-Saldo ' +
         betragText(Math.abs(ust)) + ' EUR unter ' + (ust > 0.005 ? 'B.II' : 'P.C.8') + '.');
     } else if (ustTeile.length === 1) {
-      var k1 = SKR04.kontoFinden(ustTeile[0]);
+      var k1 = finde(ustTeile[0]);
       if (ausweis(k1, ust, ust).umgegliedert)
         umgliederungen.push('Konto ' + ustTeile[0] + ' (' + k1.name + ') mit ' + (ust < 0 ? 'Haben' : 'Soll') +
           '-Saldo ' + betragText(Math.abs(ust)) + ' EUR wird unter ' + (ust > 0.005 ? 'B.II' : 'P.C.8') +
@@ -224,9 +229,11 @@
   }
 
   /* „Salden übernehmen": schreibt die aus den Buchungen aggregierten Werte und
-   * den Kapitalblock in den Abschluss (mutiert a). Rückgabe wie salden2werte. */
-  function uebernehmen(a) {
-    var w = salden2werte(kontenSalden(a), { guvVerfahren: a.guvVerfahren || 'GKV' });
+   * den Kapitalblock in den Abschluss (mutiert a). Rückgabe wie salden2werte.
+   * eigeneKonten: optional, wie opt.eigeneKonten in salden2werte. */
+  function uebernehmen(a, eigeneKonten) {
+    var w = salden2werte(kontenSalden(a), { guvVerfahren: a.guvVerfahren || 'GKV',
+      eigeneKonten: eigeneKonten });
     // Kapital aus Buchungen (2900 gezeichnet / 2910 nicht eingefordert) -> SELBSTKONSISTENTER
     // Kapitalblock, ohne Direkteingabe-Reste. Sonst erzeugen stale eingezahlt/eingefordertOffen
     // eine falsche bzw. unausgeglichene Bilanz (eingefordertOffen würde als Phantom-Forderung
@@ -254,11 +261,11 @@
    * Direkteingabe neben dem Journal) lässt sie veralten. Abschlüsse ohne
    * Buchungen (reine Direkteingabe) gelten als aktuell.
    * Rückgabe: { pruefbar, aktuell, abweichungen: [{ bereich, pos, gespeichert, gebucht }] } */
-  function werteAbgleich(a) {
+  function werteAbgleich(a, eigeneKonten) {
     if (!a || !(a.buchungen || []).length) return { pruefbar: false, aktuell: true, abweichungen: [] };
     var kopie = { guvVerfahren: a.guvVerfahren, buchungen: a.buchungen,
       kapital: JSON.parse(JSON.stringify(a.kapital || {})), werte: {} };
-    uebernehmen(kopie);
+    uebernehmen(kopie, eigeneKonten);
     var abw = [], w = a.werte || {};
     function vergleiche(bereich, alt, neu) {
       if (bereich === 'guv' && a.art === 'EROEFFNUNGSBILANZ') return;

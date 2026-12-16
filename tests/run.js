@@ -818,6 +818,37 @@ test('Abschluss: andere Steuern und Verbindlichkeiten werden nicht mit der Umsat
   kn.forEach(function (g) { g.konten.forEach(function (k) { pos[k.nr] = g.position; }); });
   eq(pos['1406'] + ',' + pos['3806'] + ',' + pos['3730'], 'B.II,B.II,P.C.8', 'Kontennachweis beim verrechneten Saldo');
 });
+test('Abschluss/XBRL: eigene USt-Konten aus den Unternehmensdaten werden ohne Registrierung verrechnet', function () {
+  // Server (v2 /api/xbrl, /api/validate) registriert keine eigenen Konten: die
+  // Fachlogik nimmt sie aus unternehmen.eigeneKonten, ohne globalen Zustand.
+  var eig = [{ nr: '3870', name: 'USt eigen', vorlage: '3806', seite: 'PASSIV', pos: 'P.C.8' }];
+  var a = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31',
+    guvVerfahren: 'GKV', kapital: { gezeichnet: 25000, eingezahlt: 25000 }, buchungen: [
+      { id: 'B-1', datum: '2025-01-02', soll: '1800', haben: '2900', betrag: 25000 },
+      { id: 'B-2', datum: '2025-03-01', soll: '1200', haben: '4400', betrag: 1000 },
+      { id: 'B-3', datum: '2025-03-01', soll: '1200', haben: '3870', betrag: 190 },
+      { id: 'B-4', datum: '2025-03-02', soll: '1406', haben: '1800', betrag: 50 } ] };
+  // Werte wie im Browser (dort sind die eigenen Konten registriert)
+  SKR04.setEigene(eig);
+  try { Abschluss.uebernehmen(a); } finally { SKR04.setEigene([]); }
+  eq(a.werte.passiva['P.C.8'], 140, 'USt 190 - VSt 50 verrechnet');
+  ok(!SKR04.kontoFinden('3870'), 'nicht global registriert');
+  var kn = XBRL.kontennachweis(a, eig), pos = {};
+  kn.forEach(function (g) { g.konten.forEach(function (k) { pos[k.nr] = g.position; }); });
+  eq(pos['1406'] + ',' + pos['3870'], 'P.C.8,P.C.8', 'Kontennachweis beim verrechneten Saldo');
+  eq(Abschluss.ustNetto({ '1406': { soll: 50 }, '3870': { haben: 190 } }, eig), -140, 'ustNetto mit eigenen Konten');
+  eq(Abschluss.salden2werte({ '1406': { soll: 50 }, '3870': { haben: 190 }, '1800': { soll: 140 } },
+    { eigeneKonten: eig }).passiva['P.C.8'], 140, 'salden2werte mit eigenen Konten');
+  ok(Abschluss.werteAbgleich(a, eig).aktuell, 'Abgleich mit eigenen Konten aktuell');
+  var u = { steuernummer: '1234567890123', eigeneKonten: eig };
+  var x = XBRL.erzeugeXBRL(u, a);
+  ok(!x.warnungen.some(function (w) { return /Kontensalden/.test(w); }), 'keine Fehlwarnung: ' + x.warnungen.join(' | '));
+  ok(/Konto 3870 USt eigen = -190\.00 EUR/.test(x.xml), 'eigenes Konto im Kontennachweis');
+  ok(!SKR04.kontoFinden('3870'), 'auch nach dem Export nicht registriert');
+  // ein anderer Mandant ohne dieses Konto sieht es nicht
+  ok(!XBRL.kontennachweis(a, []).some(function (g) {
+    return g.konten.some(function (k) { return k.nr === '3870'; }); }), 'keine Übernahme zwischen Mandanten');
+});
 test('Abschluss: Wertberichtigungen und Kasse werden nicht umgegliedert', function () {
   // 1248 Einzelwertberichtigung im Haben mindert die Forderungen, statt eine Verbindlichkeit zu werden.
   var w = Abschluss.salden2werte({ '1200': { soll: 1000 }, '1248': { haben: 100 }, '4400': { haben: 900 } });
@@ -2007,6 +2038,55 @@ test('DATEV-Import: Kombikonten, Sammelkonten und steuerfreie Automatikkonten', 
   } finally { SKR04.setEigene([]); }
   // 4400 bleibt wie bisher
   eq(Datev.parse(datevStapel(['1190,00;S;EUR;;;;1800;4400;;1503;;;;x'])).buchungen.length, 2, '4400 geteilt');
+});
+test('DATEV-Import: eigenes Konto im Automatikbereich mit Vorlage anderen Satzes wird abgelehnt', function () {
+  // 4301 liegt in AM 4300-09 (DATEV: 7 %), die Vorlage 4400 meldet die UStVA mit 19 %
+  var eig = [{ nr: '4301', name: 'Erlöse Sonder', vorlage: '4400', seite: 'ERTRAG', kat: 'umsatz' },
+             { nr: '4101', name: 'Erlöse frei', vorlage: '4400', seite: 'ERTRAG', kat: 'umsatz' },
+             { nr: '4302', name: 'Erlöse Bücher', vorlage: '4300', seite: 'ERTRAG', kat: 'umsatz' }];
+  SKR04.setEigene(eig);
+  try {
+    var r = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;;1503;;;;x']));
+    ok(r.fehler && /4301/.test(r.fehler) && /Vorlage 4400/.test(r.fehler) && /19 %/.test(r.fehler),
+       '4301 mit Vorlage 4400 abgelehnt: ' + r.fehler);
+    // Gegenrichtung (Konto/Gegenkonto vertauscht) ebenso
+    ok(/4301/.test(Datev.parse(datevStapel(['107,00;H;EUR;;;;4301;1800;;1503;;;;x'])).fehler || ''),
+       '4301 als Konto abgelehnt');
+    // steuerfreier Bereich 4100-04, Vorlage mit 19 %: ebenfalls Widerspruch
+    ok(/4101/.test(Datev.parse(datevStapel(['100,00;S;EUR;;;;1800;4101;;1503;;;;x'])).fehler || ''),
+       '4101 mit Vorlage 4400 abgelehnt');
+    // gleicher Satz: weiter geteilt; die UStVA meldet dieselbe Steuer
+    var g = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4302;;1503;;;;x']));
+    ok(!g.fehler, g.fehler); eq(g.buchungen.length, 2); eq(g.buchungen[1].betrag, 7);
+    var u = Ustva.berechne(g.buchungen, null, null, { eigeneKonten: eig });
+    eq(u.kz86, 100, 'Kz 86'); eq(u.ustBerechnet, u.ustGebucht, 'UStVA = gebuchte Steuer');
+    // mit BU 40 bucht DATEV keine Steuer: zulässig
+    var b40 = Datev.parse(datevStapel(['100,00;S;EUR;;;;1800;4301;40;1503;;;;x']));
+    ok(!b40.fehler, b40.fehler); eq(b40.buchungen.length, 1);
+  } finally { SKR04.setEigene([]); }
+});
+test('DATEV: Skonti auf § 13b- und steuerfreie ig. Umsätze sind steuerfreie Automatikkonten', function () {
+  // 4738/4741/4742: Empfänger schuldet die Steuer; 4743: steuerfreie ig. Lieferung (UStVA Kz 41)
+  ['4738', '4741', '4742', '4743'].forEach(function (nr) {
+    eq(JSON.stringify(Datev.automatik(nr)), '{"art":"USt","satz":0}', nr + ' Satz 0');
+    var r = Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;' + nr + ';;1603;;;;"Skonto"']));
+    ok(!r.fehler, nr + ': ' + r.fehler);
+    eq(r.buchungen.length, 1, nr + ' nicht geteilt'); eq(r.buchungen[0].betrag, 20);
+    eq(r.buchungen[0].soll, nr, nr + ' im Soll');
+    var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
+      { datum: '2026-03-16', soll: nr, haben: '1200', betrag: 20, text: 'Skonto' } ] };
+    eq(Datev.splitCsv(Datev.erzeuge(a, {}).replace(/^\ufeff/, '').split('\r\n')[2])[8], '', nr + ' Export ohne BU');
+  });
+  // 4743 mindert in der UStVA die steuerfreien ig. Lieferungen
+  var u = Ustva.berechne([{ datum: '2026-03-15', soll: '1200', haben: '4125', betrag: 1000 },
+    { datum: '2026-03-16', soll: '4743', haben: '1200', betrag: 20 }], null, null);
+  eq(u.kz41, 980, 'Kz 41 nach Skonto');
+  // echte Sammelkonten ohne bestimmbaren Satz bleiben gesperrt
+  ['4730', '4745'].forEach(function (nr) {
+    eq(Datev.automatik(nr).satz, null, nr + ' ohne Satz');
+    ok(/Steuersatz/.test(Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;' + nr + ';;1603;;;;x'])).fehler || ''),
+       nr + ' ohne BU abgelehnt');
+  });
 });
 test('DATEV-Export: BU 40 auf allen Automatikkonten mit Steuer, nicht auf steuerfreien', function () {
   var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
@@ -5304,6 +5384,13 @@ test('Bankdateien werden nur als vollständige Stapel übernommen',function(){
   ok(Importe.parseCamt(CAMT_FIXTURE.replace('CRDT','FEHLT')).fehler);
   ok(Importe.parseIbkrFlex('<Flex><Trade tradeDate="20240101" netCash="15"/><Trade netCash="falsch"/></Flex>').fehler);
   ok(require('../public/shared/mt940.js').parse(':61:260101C1,00NTRF\n:61:260102Y1,00NTRF').fehler);
+});
+test('Website-Server ohne Node prüft alle generierten Fachlogik-Module (tests/serve_website_test.py)', function () {
+  var cp = require('child_process'), p = require('path');
+  try { cp.execFileSync('python3', ['--version'], { stdio: 'ignore' }); } catch (e) { return; }
+  try {
+    cp.execFileSync('python3', ['-I', '-B', p.join(__dirname, 'serve_website_test.py')], { stdio: 'pipe' });
+  } catch (e) { throw new Error(String(e.stderr || e.message).slice(-1500)); }
 });
 test('Sonstige Rückstellungen sind keine Steuerrückstellungen',function(){
   ['3074','3075','3076','3077'].forEach(function(nr){eq(SKR04.kontoFinden(nr).pos,'P.B.3',nr);});
