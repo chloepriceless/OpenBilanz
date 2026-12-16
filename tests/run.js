@@ -761,14 +761,62 @@ test('Abschluss: Bank im Haben und USt im Soll werden umgegliedert', function ()
   }, { guvVerfahren: 'GKV' });
   eq(w.aktiva['B.IV'], 500, 'nur das Guthaben unter B.IV');
   eq(w.passiva['P.C.2'], 2000, 'überzogenes Konto unter Verbindlichkeiten ggü. Kreditinstituten');
-  eq(w.aktiva['B.II'], 900, '3820 (800) und 3300 (100) als sonstige Vermögensgegenstände');
-  eq(w.passiva['P.C.8'], 300, 'USt 3806 bleibt sonstige Verbindlichkeit');
+  // 3820 (800) und 3806 (300) werden verrechnet: 500 + 3300 (100) als sonstige Vermögensgegenstände
+  eq(w.aktiva['B.II'], 600, 'USt-Saldo 500 und 3300 (100) als sonstige Vermögensgegenstände');
+  ok(w.passiva['P.C.8'] === undefined, 'USt 3806 ist mit den Vorauszahlungen verrechnet');
   ok(w.passiva['P.C.4'] === undefined, 'kein negativer Lieferantenposten');
   eq(w.umgliederungen.length, 3, 'Umgliederungen werden genannt');
   eq(w.fehler.length, 0, 'nach Umgliederung kein negativer Posten');
   var kn = XBRL.kontennachweis({ buchungen: [{ soll: '4400', haben: '1800', betrag: 50 }] });
   ok(kn.some(function (g) { return g.position === 'P.C.2' && g.konten[0].nr === '1800'; }),
     'Kontennachweis führt das überzogene Konto unter P.C.2');
+});
+/* Umsatzsteuer-Verrechnung (§ 246 Abs. 2 HGB i. V. m. § 16 Abs. 2 UStG, § 226 AO): ein Saldo für alle
+ * Umsatzsteuer- und Vorsteuerkonten gegenüber dem Finanzamt. */
+test('Abschluss: Umsatzsteuer, Vorsteuer und Vorauszahlungen werden zu einem Saldo verrechnet', function () {
+  var w = Abschluss.salden2werte({
+    '1406': { soll: 500 }, '3806': { haben: 800 }, '3820': { soll: 100 },
+    '1800': { soll: 200 }
+  });
+  eq(w.passiva['P.C.8'], 200, 'ein Saldo 800 - 500 - 100 unter P.C.8');
+  ok(w.aktiva['B.II'] === undefined, 'keine Steuerforderung unter B.II');
+  ok(w.umgliederungen.some(function (t) { return /1406, 3806, 3820/.test(t) && /P\.C\.8/.test(t); }),
+     'Verrechnung wird genannt');
+  eq(w.fehler.length, 0);
+  // umgekehrt: Vorsteuerüberhang -> B.II
+  var r = Abschluss.salden2werte({ '1406': { soll: 800 }, '3806': { haben: 500 }, '3820': { soll: 100 },
+    '1800': { haben: 400 } });
+  eq(r.aktiva['B.II'], 400, 'Erstattungsanspruch 800 + 100 - 500 unter B.II');
+  ok(r.passiva['P.C.8'] === undefined, 'keine Steuerverbindlichkeit unter P.C.8');
+  // Kontennachweis: jedes verrechnete Konto steht beim verrechneten Saldo
+  var nach = function (konten, ust) {
+    return konten.map(function (nr) { return Abschluss.ausweis(SKR04.kontoFinden(nr), 1, ust).pos; }).join(',');
+  };
+  eq(nach(['1406', '3806', '3820', '1401', '3801', '1421', '3830'], -200), 'P.C.8,P.C.8,P.C.8,P.C.8,P.C.8,P.C.8,P.C.8');
+  eq(nach(['1406', '3806', '3820'], 400), 'B.II,B.II,B.II');
+  eq(Abschluss.ustNetto({ '1406': { soll: 500 }, '3806': { haben: 800 }, '3820': { soll: 100 }, '3730': { haben: 50 } }),
+     -200, 'Lohnsteuer 3730 nicht verrechnet');
+  // eigenes Konto folgt seiner Vorlage
+  SKR04.setEigene([{ nr: '3806X', name: 'USt 19 % Shop', seite: 'PASSIV', pos: 'P.C.8', vorlage: '3806' }]);
+  try {
+    eq(Abschluss.salden2werte({ '1406': { soll: 500 }, '3806X': { haben: 300 } }).aktiva['B.II'], 200, 'eigenes USt-Konto');
+  } finally { SKR04.setEigene([]); }
+});
+test('Abschluss: andere Steuern und Verbindlichkeiten werden nicht mit der Umsatzsteuer verrechnet', function () {
+  var w = Abschluss.salden2werte({
+    '1406': { soll: 900 }, '3806': { haben: 300 },     // Vorsteuerüberhang 600
+    '3730': { haben: 200 },                             // Lohnsteuer: eigene Verbindlichkeit
+    '1435': { soll: 50 },                               // Gewerbesteuerüberzahlung: eigene Forderung
+    '3810': { haben: 70 }                               // USt nicht fällig: noch keine Aufrechnungslage
+  });
+  eq(w.aktiva['B.II'], 650, 'USt-Saldo 600 + GewSt 50');
+  eq(w.passiva['P.C.8'], 270, 'Lohnsteuer 200 + nicht fällige USt 70 unverrechnet');
+  var kn = XBRL.kontennachweis({ buchungen: [
+    { soll: '1406', haben: '1800', betrag: 900 }, { soll: '1800', haben: '3806', betrag: 300 },
+    { soll: '6020', haben: '3730', betrag: 200 } ] });
+  var pos = {};
+  kn.forEach(function (g) { g.konten.forEach(function (k) { pos[k.nr] = g.position; }); });
+  eq(pos['1406'] + ',' + pos['3806'] + ',' + pos['3730'], 'B.II,B.II,P.C.8', 'Kontennachweis beim verrechneten Saldo');
 });
 test('Abschluss: Wertberichtigungen und Kasse werden nicht umgegliedert', function () {
   // 1248 Einzelwertberichtigung im Haben mindert die Forderungen, statt eine Verbindlichkeit zu werden.
@@ -1910,11 +1958,71 @@ test('DATEV-Import: BU-Umsatzsteuersatz muss zum Satz des Erlöskontos in der US
   var u = Ustva.berechne(ok19.buchungen, null, null);
   eq(u.kz81, 100, 'Kz 81'); eq(u.kz83, 19, 'Zahllast 19 %');
   // eigenes Konto folgt seiner Vorlage
-  SKR04.setEigene([{ nr: '4301', name: 'Erlöse Bücher', vorlage: '4300' }]);
+  SKR04.setEigene([{ nr: '4350', name: 'Erlöse Bücher', vorlage: '4300' }]);
   try {
-    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;2;1503;;;;x']));
+    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4350;2;1503;;;;x']));
     ok(!e.fehler, e.fehler);
   } finally { SKR04.setEigene([]); }
+});
+/* Automatikkonten nach dem amtlichen DATEV-SKR04 „Gültig für 2026“ (AM/AV), nicht nach dem Kontonamen. */
+test('DATEV: Automatikkonten nach amtlicher SKR04-2026-Liste samt Kontenbereichen', function () {
+  eq(JSON.stringify(Datev.automatik('4400')), '{"art":"USt","satz":19}', '4400 unverändert');
+  eq(JSON.stringify(Datev.automatik('4409')), '{"art":"USt","satz":19}', 'Bereich AM 4400-09');
+  eq(Datev.automatik('4450'), null, 'außerhalb des Bereichs');
+  eq(JSON.stringify(Datev.automatik('4125')), '{"art":"USt","satz":0}', 'steuerfreie ig. Lieferung');
+  eq(JSON.stringify(Datev.automatik('4730')), '{"art":"USt","satz":null}', 'Sammelkonto ohne Satz');
+  eq(JSON.stringify(Datev.automatik('5730')), '{"art":"VSt","satz":null}', 'Sammelkonto ohne Satz');
+  ['5166', '5167', '5435', '5940', '5943', '5945', '5425'].forEach(function (nr) {
+    eq(Datev.automatik(nr) && Datev.automatik(nr).art, 'kombi', nr + ' Kombikonto');
+  });
+  // Reservierte Altkonten (R) mit Steuersatz im Namen sind 2026 keine Automatikkonten.
+  ['4566', '5726', '3271'].forEach(function (nr) { eq(Datev.automatik(nr), null, nr + ' reserviert'); });
+  eq(Datev.automatik('6300'), null, 'kein Automatikkonto');
+});
+test('DATEV-Import: Kombikonten, Sammelkonten und steuerfreie Automatikkonten', function () {
+  // ig. Erwerb ohne Vorsteuer und 19 % USt: die Erwerbsteuer darf nicht still verloren gehen
+  var k = Datev.parse(datevStapel(['100,00;H;EUR;;;;1800;5167;;1603;;;;"ig. Erwerb"']));
+  ok(k.fehler && /5167/.test(k.fehler) && /nicht unterstützt/.test(k.fehler) && /BU-Schlüssel 40/.test(k.fehler),
+     '5167 abgelehnt: ' + k.fehler);
+  ['5435', '5945'].forEach(function (nr) {
+    ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10,00;H;EUR;;;;1800;' + nr + ';;1603;;;;x'])).fehler), nr);
+  });
+  // Sammelkonto ohne Satz: nur mit BU 40
+  var s = Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;4730;;1603;;;;"Skonto"']));
+  ok(s.fehler && /4730/.test(s.fehler) && /Steuersatz/.test(s.fehler), '4730 ohne BU abgelehnt: ' + s.fehler);
+  ok(/5730/.test(Datev.parse(datevStapel(['20,00;S;EUR;;;;3300;5730;;1603;;;;x'])).fehler), '5730 ohne BU abgelehnt');
+  var s40 = Datev.parse(datevStapel(['20,00;H;EUR;;;;1200;4730;40;1603;;;;"Skonto"']));
+  ok(!s40.fehler, s40.fehler); eq(s40.buchungen.length, 1, '4730 mit BU 40');
+  // steuerfreie Erlöse: Automatikkonto ohne Steuer -> nicht geteilt
+  var f = Datev.parse(datevStapel(['1000,00;S;EUR;;;;1200;4100;;1503;;;;"Miete steuerfrei"']));
+  ok(!f.fehler, f.fehler); eq(f.buchungen.length, 1, '4100 nicht geteilt'); eq(f.buchungen[0].betrag, 1000);
+  eq(f.buchungen[0].haben, '4100');
+  // eigenes Konto im amtlichen Bereich AM 4300-09 ist ein Automatikkonto
+  SKR04.setEigene([{ nr: '4301', name: 'Erlöse Bücher', vorlage: '4300' }]);
+  try {
+    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;;1503;;;;x']));
+    ok(!e.fehler, e.fehler); eq(e.buchungen.length, 2); eq(e.buchungen[1].haben, '3801'); eq(e.buchungen[1].betrag, 7);
+    ok(/Automatikkonto 4301/.test(Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;2;1503;;;;x'])).fehler),
+       'BU 2 auf Automatikkonto 4301 abgelehnt');
+  } finally { SKR04.setEigene([]); }
+  // 4400 bleibt wie bisher
+  eq(Datev.parse(datevStapel(['1190,00;S;EUR;;;;1800;4400;;1503;;;;x'])).buchungen.length, 2, '4400 geteilt');
+});
+test('DATEV-Export: BU 40 auf allen Automatikkonten mit Steuer, nicht auf steuerfreien', function () {
+  var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
+    { datum: '2026-03-15', soll: '4730', haben: '1200', betrag: 20, text: 'Skonto' },
+    { datum: '2026-03-15', soll: '3300', haben: '5730', betrag: 10, text: 'Skonto' },
+    { datum: '2026-03-15', soll: '5167', haben: '3300', betrag: 100, text: 'ig. Erwerb' },
+    { datum: '2026-03-15', soll: '1200', haben: '4125', betrag: 500, text: 'ig. Lieferung' },
+    { datum: '2026-03-15', soll: '1200', haben: '4400', betrag: 100, text: 'Erlös' } ] };
+  var zeilen = Datev.erzeuge(a, {}).replace(/^﻿/, '').split('\r\n');
+  eq(Datev.splitCsv(zeilen[2])[8], '40', '4730 mit BU 40');
+  eq(Datev.splitCsv(zeilen[3])[8], '40', '5730 mit BU 40');
+  eq(Datev.splitCsv(zeilen[4])[8], '40', '5167 mit BU 40');
+  eq(Datev.splitCsv(zeilen[5])[8], '', '4125 steuerfrei ohne BU');
+  eq(Datev.splitCsv(zeilen[6])[8], '40', '4400 mit BU 40');
+  var r = Datev.parse(Datev.erzeuge(a, {}));
+  ok(!r.fehler, r.fehler); eq(r.buchungen.length, 5, 'Rückimport ohne zusätzliche Steuerbuchungen');
 });
 test('DATEV-Import: Debitoren/Kreditoren auf 1200/3300 mit Hinweis, führende Nullen ergänzt', function () {
   var r = Datev.parse(datevStapel(['1190,00;S;EUR;;;;10000;4400;40;1503;;;;"AR 1"',

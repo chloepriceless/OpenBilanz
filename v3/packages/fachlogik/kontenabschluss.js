@@ -59,10 +59,71 @@
     }
     return true;
   }
+  /* Umsatzsteuer-Verrechnung: Umsatzsteuer, Vorsteuer und Umsatzsteuer-
+   * Vorauszahlungen sind Ansprüche aus demselben Steuerschuldverhältnis
+   * gegenüber demselben Finanzamt. Die Vorsteuer wird von der Steuer abgesetzt
+   * (§ 16 Abs. 2 UStG), Vorauszahlungen und Erstattungen sind aufrechenbar
+   * (§ 226 AO). Wegen dieser Aufrechnungslage greift das Verrechnungsverbot des
+   * § 246 Abs. 2 HGB nicht: alle Konten unten werden zu EINEM Saldo
+   * zusammengefasst, ein Soll-Saldo steht unter B.II (sonstige
+   * Vermögensgegenstände), ein Haben-Saldo unter P.C.8 (sonstige
+   * Verbindlichkeiten).
+   * Kontenauswahl (SKR04, abgeglichen mit dem DATEV-SKR04 „Gültig für 2026“):
+   *   1376, 1377, 1396-1399  Vorsteuerberichtigung nach § 15a UStG
+   *   1400-1419              abziehbare und aufzuteilende Vorsteuer
+   *   1420-1425              Forderungen aus USt-Vorauszahlungen,
+   *                          USt-Forderungen laufendes Jahr/Vorjahr/frühere Jahre
+   *   1431, 1432, 1436, 1484 Vorsteuer (USt-Lager, Neufahrzeuge, Dreiecksgeschäft,
+   *                          Durchschnittssätze)
+   *   1433                   entstandene Einfuhrumsatzsteuer (als Vorsteuer
+   *                          abziehbar, § 15 Abs. 1 Nr. 2 UStG)
+   *   3800-3809, 3819        Umsatzsteuer (auch innergem. Erwerb, im Inland
+   *                          steuerpflichtige EU-Lieferungen, Dreiecksgeschäft)
+   *   3820, 3830             USt-Vorauszahlungen, Sondervorauszahlung 1/11
+   *   3832, 3834, 3835, 3837, 3839  Nachsteuer, Neufahrzeuge, § 13b, USt-Lager
+   *   3840, 3841, 3845, 3860 USt laufendes Jahr/Vorjahr/frühere Jahre,
+   *                          Verbindlichkeiten aus USt-Vorauszahlungen
+   *   3851, 3852             unrichtig/unberechtigt ausgewiesene Steuer (§ 14c)
+   * Bewusst NICHT verrechnet: Vorsteuer erst in der Folgeperiode abziehbar
+   * (1434) und noch nicht fällige Umsatzsteuer (3810-3816, 3865) - noch keine
+   * Aufrechnungslage; aufgeschobene Einfuhrumsatzsteuer (3850, von der
+   * Zollverwaltung erhoben, § 226 Abs. 4 AO), OSS-Umsatzsteuer (3831),
+   * Umsatzsteuer und Steuern anderer Länder (3817, 3818, 1440, 3854), andere
+   * Steuerarten (Lohn-, Körperschaft-, Gewerbe-, Verbrauchsteuern: 1427, 1435,
+   * 1450, 37xx, 30xx) und das Verrechnungskonto Ist-Versteuerung (1490). */
+  var UST_VERRECHNUNG = {};
+  ('1376 1377 1396-1399 1400-1419 1420-1425 1431 1432 1433 1436 1484 3800-3809 3819 ' +
+   '3820 3830 3832 3834 3835 3837 3839 3840 3841 3845 3851 3852 3860').split(' ').forEach(function (e) {
+    var b = e.split('-'), n;
+    for (n = Number(b[0]); n <= Number(b[1] || b[0]); n++) UST_VERRECHNUNG[String(n)] = true;
+  });
+  function ustVerrechnung(konto) {
+    return !!konto && (konto.seite === 'AKTIV' || konto.seite === 'PASSIV') && !!UST_VERRECHNUNG[stammNr(konto)];
+  }
+  /* Verrechneter Saldo (soll - haben) aller Umsatzsteuer-Verrechnungskonten.
+   * salden: { kontoNr: { soll, haben } }. */
+  function ustNetto(salden) {
+    var summe = 0;
+    Object.keys(salden || {}).forEach(function (nr) {
+      if (ustVerrechnung(SKR04.kontoFinden(nr)))
+        summe += (Number(salden[nr].soll) || 0) - (Number(salden[nr].haben) || 0);
+    });
+    return Berechnung.cent(summe);
+  }
+
   /* Bilanzausweis eines Kontos nach seinem Saldo (soll - haben):
-   * { seite, pos, umgegliedert } oder null (kein Bilanzkonto). */
-  function ausweis(konto, saldo) {
+   * { seite, pos, umgegliedert } oder null (kein Bilanzkonto).
+   * ustSaldo: verrechneter Saldo aller Umsatzsteuer-Verrechnungskonten (siehe
+   * ustNetto). Ist er angegeben, steht ein solches Konto dort, wo der
+   * verrechnete Saldo ausgewiesen wird - so bleibt der Kontennachweis mit der
+   * Bilanz deckungsgleich. */
+  function ausweis(konto, saldo, ustSaldo) {
     if (!konto || (konto.seite !== 'AKTIV' && konto.seite !== 'PASSIV')) return null;
+    if (typeof ustSaldo === 'number' && isFinite(ustSaldo) && ustVerrechnung(konto)) {
+      var ziel = ustSaldo > 0.005 ? { seite: 'AKTIV', pos: 'B.II' } : { seite: 'PASSIV', pos: 'P.C.8' };
+      return { seite: ziel.seite, pos: ziel.pos,
+               umgegliedert: ziel.seite !== konto.seite || ziel.pos !== konto.pos };
+    }
     var falsch = konto.seite === 'AKTIV' ? saldo < -0.005 : saldo > 0.005;
     var u = falsch && UMGLIEDERUNG[konto.seite + ':' + konto.pos];
     if (u && !umgliederbar(konto)) u = null;
@@ -80,6 +141,7 @@
     var guvVerfahren = opt.guvVerfahren || 'GKV';
     var aktiva = {}, passiva = {}, guv = {}, kapitalGezeichnet = null, kapitalNichtEingefordert = 0;
     var umgliederungen = [], fehler = [];
+    var ust = ustNetto(salden), ustTeile = [];
     Object.keys(salden || {}).forEach(function (nr) {
       var k = SKR04.kontoFinden(nr);
       if (!k) return;                              // unbekanntes Konto -> ignorieren (s. app.js-Validierung)
@@ -97,12 +159,14 @@
       if (k.seite === 'EBK') return;                // Eröffnungsbilanzkonto: reines Verrechnungskonto
       if (k.seite === 'AKTIV' || k.seite === 'PASSIV') {
         if (k.pos === 'P.A.V') return;              // Jahresergebnis wird automatisch berechnet
-        var aw = ausweis(k, saldo);
-        if (k.pos === 'B.IV' && istKasse(stammNr(k)) && saldo < -0.005) {
+        var aw = ausweis(k, saldo, ust);
+        if (ustVerrechnung(k)) {
+          if (Math.abs(saldo) >= 0.005) ustTeile.push(nr);
+        } else if (k.pos === 'B.IV' && istKasse(stammNr(k)) && saldo < -0.005) {
           fehler.push('Konto ' + nr + ' (' + k.name + ') hat einen Haben-Saldo ' + betragText(-saldo) +
             ' EUR. Ein Kassenbestand kann nicht negativ sein (§ 146 AO), Kassenbuchungen prüfen.');
         }
-        if (aw.umgegliedert) {
+        if (aw.umgegliedert && !ustVerrechnung(k)) {
           umgliederungen.push('Konto ' + nr + ' (' + k.name + ') mit ' +
             (saldo < 0 ? 'Haben' : 'Soll') + '-Saldo ' + betragText(Math.abs(saldo)) +
             ' EUR wird unter ' + aw.pos + ' ausgewiesen.');
@@ -115,6 +179,17 @@
         if (gid) guv[gid] = Berechnung.cent((guv[gid] || 0) + betrag);
       }
     });
+    if (ustTeile.length > 1) {
+      umgliederungen.push('Umsatzsteuer- und Vorsteuerkonten ' + ustTeile.sort().join(', ') +
+        ' verrechnet (§ 16 Abs. 2 UStG, § 226 AO): ' + (ust > 0.005 ? 'Soll' : 'Haben') + '-Saldo ' +
+        betragText(Math.abs(ust)) + ' EUR unter ' + (ust > 0.005 ? 'B.II' : 'P.C.8') + '.');
+    } else if (ustTeile.length === 1) {
+      var k1 = SKR04.kontoFinden(ustTeile[0]);
+      if (ausweis(k1, ust, ust).umgegliedert)
+        umgliederungen.push('Konto ' + ustTeile[0] + ' (' + k1.name + ') mit ' + (ust < 0 ? 'Haben' : 'Soll') +
+          '-Saldo ' + betragText(Math.abs(ust)) + ' EUR wird unter ' + (ust > 0.005 ? 'B.II' : 'P.C.8') +
+          ' ausgewiesen.');
+    }
     // Was nach der Umgliederung negativ bleibt, ist ein Buchungsfehler: ein
     // negativer Aktiv-/Schuldposten darf nicht still in die Bilanz gehen.
     Object.keys(aktiva).forEach(function (pos) {
@@ -327,7 +402,8 @@
     return (z && z.abgang) ? z.buchwert : 0;
   }
 
-  return { salden2werte: salden2werte, ausweis: ausweis, kontenSalden: kontenSalden,
+  return { salden2werte: salden2werte, ausweis: ausweis, ustNetto: ustNetto, ustVerrechnung: ustVerrechnung,
+           kontenSalden: kontenSalden,
            afaPlan: afaPlan, afaImJahr: afaImJahr, afaKumuliert: afaKumuliert,
            anschaffungsJahr: anschaffungsJahr, abgangsJahr: abgangsJahr,
            restbuchwertAbgang: restbuchwertAbgang, gjBeginnAusEnde: gjBeginnAusEnde,

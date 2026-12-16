@@ -110,6 +110,12 @@ function ledger(a: Closing, errors: string[]) {
   }
   const balances = []
   const salden: Record<string, { soll: number; haben: number }> = {}
+  // VAT and input-tax accounts are netted to one balance; each one is tagged where that balance is shown.
+  const vat = legacy.transfer.ustNetto(
+    Object.fromEntries(
+      [...totals].map(([nr, c]) => [nr, { soll: Math.max(c, 0) / 100, haben: Math.max(-c, 0) / 100 }])
+    )
+  )
   for (const [nr, cents] of [...totals].sort(([x], [y]) => x.localeCompare(y))) {
     const k = lookup(nr)
     if (!k) {
@@ -125,7 +131,7 @@ function ledger(a: Closing, errors: string[]) {
       nr === '2910'
         ? legacy.taxonomy.KAPITAL.nichtEingefordert
         : k.pos
-          ? legacy.taxonomy.bilanzElement(legacy.transfer.ausweis(k, cents / 100)?.pos ?? k.pos)
+          ? legacy.taxonomy.bilanzElement(legacy.transfer.ausweis(k, cents / 100, vat)?.pos ?? k.pos)
           : legacy.taxonomy.guvElement(legacy.accounts.KAT_GUV[k.kat ?? '']?.[a.guvVerfahren])
     if (!tag) {
       errors.push('Taxonomiezuordnung fehlt für Konto ' + nr)

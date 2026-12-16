@@ -19,14 +19,19 @@
  * Steuer: OpenBilanz bucht die Umsatzsteuer immer als eigene Buchung. DATEV
  * rechnet dagegen auf Automatikkonten (z. B. 4400 „Erlöse 19 % USt“) und bei
  * BU-Schlüsseln die Steuer selbst aus dem Bruttobetrag heraus. Deshalb:
- *   Export  BU-Schlüssel 40 (Aufhebung der Automatik) auf Automatikkonten,
- *           damit DATEV die bereits separat gebuchte Steuer nicht doppelt bildet.
+ * Automatikkonten sind die im amtlichen SKR04 2026 mit AM/AV gekennzeichneten
+ * Konten (Liste AUTOMATIKKONTEN unten), nicht Konten mit Steuersatz im Namen.
+ *   Export  BU-Schlüssel 40 (Aufhebung der Automatik) auf Automatikkonten, die
+ *           eine Steuer errechnen, damit DATEV die bereits separat gebuchte
+ *           Steuer nicht doppelt bildet. Steuerfreie Automatikkonten ohne BU.
  *   Import  Automatikkonten ohne BU und die BU-Schlüssel 2/3 (USt 7/19 %) und
  *           8/9 (Vorsteuer 7/19 %) werden in Netto- und Steuerbuchung geteilt;
- *           BU 40 bucht ohne Steuer. Andere BU-Schlüssel, Generalumkehr,
- *           Fremdwährung und Automatikkonten mit anderen Sätzen werden mit
- *           Zeilenangabe abgelehnt — kein stilles Falschbuchen. BU 2/3 nur auf
- *           Erlöskonten, die die UStVA demselben Satz zuordnet.
+ *           BU 40 und steuerfreie Automatikkonten buchen ohne Steuer. Andere
+ *           BU-Schlüssel, Generalumkehr, Fremdwährung, Automatikkonten mit
+ *           anderen Sätzen, mit Umsatz- und Vorsteuer zugleich (Kombikonten)
+ *           oder ohne bestimmbaren Satz (Sammelkonten wie 4730) werden ohne BU 40
+ *           mit Zeilenangabe abgelehnt — kein stilles Falschbuchen. BU 2/3 nur
+ *           auf Erlöskonten, die die UStVA demselben Satz zuordnet.
  *   Personenkonten (Debitoren 10000–69999, Kreditoren 70000–99999) werden auf
  *           1200 bzw. 3300 abgebildet und als Hinweis gemeldet.
  * ========================================================================= */
@@ -48,19 +53,82 @@
   var BU_STEUER = { '2': { art: 'USt', satz: 7 }, '3': { art: 'USt', satz: 19 },
     '8': { art: 'VSt', satz: 7 }, '9': { art: 'VSt', satz: 19 } };
 
-  /* Automatikkonto? Im SKR04 tragen die DATEV-Automatikkonten den Steuersatz im
-   * Namen („Erlöse 19 % USt“, „Wareneingang 7 % Vorsteuer“). Liefert null oder
-   * { art: 'USt'|'VSt'|'kombi', satz }. 'kombi' = Vorsteuer und Umsatzsteuer
-   * zugleich (innergemeinschaftlicher Erwerb, § 13b) — beim Import nicht
-   * unterstützt. */
+  /* Automatikkonten des DATEV-Standardkontenrahmens SKR04, Ausgabe „Gültig für
+   * 2026“ (DATEV Art.-Nr. 11175, Stand 2026-01-01): alle Konten mit der
+   * Hauptfunktion AM (automatische Errechnung der Umsatzsteuer, 109 Konten) und
+   * AV (automatische Errechnung der Vorsteuer, 85 Konten). Ein Bereich wie
+   * „4400-4409“ steht im Kontenrahmen als „AM 4400 -09“: die Funktion gilt für
+   * jedes Konto des Bereichs (Erläuterung im Kontenrahmen, „z. B. AM 4300-09“),
+   * also auch für eigene Konten darin. Konten außerhalb dieser Liste — auch
+   * reservierte („R“) Altkonten wie 4566 oder 5726 — sind keine Automatikkonten.
+   *
+   * Gruppiert nach der Steuer, die DATEV auf dem Konto errechnet, abgeleitet aus
+   * der amtlichen Kontenbezeichnung:
+   *   'USt 19' … 'VSt 5'  Satz steht in der Bezeichnung („Erlöse 19 % USt“)
+   *   'USt 0', 'VSt 0'    steuerfrei, nicht steuerbar, Steuerschuld beim
+   *                       Leistungsempfänger (§ 13b), Dreiecksgeschäft, § 19 oder
+   *                       „0 % USt“: DATEV errechnet keine Steuer
+   *   'USt ?', 'VSt ?'    Sammelkonten („S/AM“, „S/AV“) ohne Satz in der
+   *                       Bezeichnung, z. B. 4730 Gewährte Skonti, 5730 Erhaltene
+   *                       Skonti: der Satz ist aus dem Konto nicht bestimmbar
+   *   'kombi'             Vorsteuer und/oder Umsatzsteuer zugleich
+   *                       (innergemeinschaftlicher Erwerb, §§ 13a/13b UStG,
+   *                       Dreiecksgeschäft als letzter Abnehmer), auch „ohne
+   *                       Vorsteuer und 19 % Umsatzsteuer“ */
+  var AUTOMATIKKONTEN = {
+    'USt 19': '3272 4133 4134 4136 4315-4319 4400-4409 4410-4419 4449 4569 4620-4626 ' +
+      '4640-4644 4645 4646 4660-4666 4680-4684 4686-4687 4708 4709 4720-4721 4726 ' +
+      '4736 4748 4760-4761 4790-4791 4836 4845 4862 4865 4945 4947 4948 6286 6885 ' +
+      '6936 6938',
+    'USt 7': '3260 4300-4309 4310-4314 4334 4610-4615 4616 4630-4635 4636 4650-4655 4656 ' +
+      '4670-4675 4676 4710-4711 4725 4731 4746 4750-4751 4780-4781 4941 6281 6931 ' +
+      '6933',
+    'USt 16': '3270 4340-4349 4834',
+    'USt 5': '3261',
+    'USt 0': '3264 4100-4104 4105 4110 4120 4125 4130 4135 4139 4140 4150 4160 4165 4184 ' +
+      '4290 4335 4336 4337 4338 4339 4564 4565 4701 4702 4703 4704 4705 4706 4707 ' +
+      '4719 4724 4734 4841 4842 4844 4848 4861 4866 4867 6884 6888 6932',
+    'USt ?': '4730 4738 4741 4742 4743 4745',
+    'VSt 19': '1186 5130-5139 5192 5400-5409 5418 5715 5720-5721 5736 5738 5755 5760-5761 ' +
+      '5785 5790-5791 5906',
+    'VSt 7': '1181 5110-5119 5191 5300-5309 5347 5710-5711 5714 5731 5734 5750-5751 5754 ' +
+      '5780-5781 5784 5908',
+    'VSt 16': '1184',
+    'VSt 9,0': '5787 5795',
+    'VSt 7,8': '5171 5540-5549',
+    'VSt 5,5': '5170 5505-5509 5794 5798',
+    'VSt 5': '1182',
+    'VSt 0': '5550 5552',
+    'VSt ?': '5730 5733',
+    'kombi': '5160 5162-5163 5166 5167 5175 5176 5189 5420-5424 5425-5429 5430 5435 5440 ' +
+      '5553 5560 5565 5717 5718 5724 5725 5741 5743 5744 5745 5746 5748 5792 5793 ' +
+      '5910 5913 5915 5920-5921 5923 5925-5926 5930 5933 5935 5940-5941 5943 ' +
+      '5945-5946 5950 5951 5953 5954'
+  };
+  var AUTOMATIK = {};
+  Object.keys(AUTOMATIKKONTEN).forEach(function (gruppe) {
+    var teil = gruppe.split(' ');
+    var wert = teil[0] === 'kombi' ? { art: 'kombi', satz: 0 }
+      : { art: teil[0], satz: teil[1] === '?' ? null : Number(teil[1].replace(',', '.')) };
+    AUTOMATIKKONTEN[gruppe].split(' ').forEach(function (eintrag) {
+      var b = eintrag.split('-'), von = Number(b[0]), bis = Number(b[1] || b[0]);
+      for (var n = von; n <= bis; n++) AUTOMATIK[String(n)] = wert;
+    });
+  });
+
+  /* Automatikkonto? Liefert null oder { art: 'USt'|'VSt'|'kombi', satz }.
+   * satz null = Satz nicht bestimmbar (Sammelkonto); satz 0 bei 'USt'/'VSt' =
+   * DATEV errechnet keine Steuer. 'kombi' und Sätze ohne eigenes Steuerkonto
+   * werden beim Import abgelehnt. Maßgeblich ist allein die Kontonummer: die
+   * Automatik hängt in DATEV am Konto, nicht an seiner Bezeichnung. */
   function automatik(nr) {
-    var k = SKR04 && SKR04.kontoFinden ? SKR04.kontoFinden(String(nr || '')) : null;
-    if (!k || !k.name) return null;
-    var name = String(k.name);
-    var m = /(\d+(?:,\d+)?)\s?%\s*(USt|Vorsteuer|Vorst)\b/i.exec(name);
-    if (!m) return null;
-    if (/Vorst/i.test(name) && /(?:\bUSt\b|Umsatzsteuer)/i.test(name)) return { art: 'kombi', satz: 0 };
-    return { art: /^Vorst/i.test(m[2]) ? 'VSt' : 'USt', satz: Number(m[1].replace(',', '.')) };
+    var a = AUTOMATIK[String(nr == null ? '' : nr)];
+    return a ? { art: a.art, satz: a.satz } : null;
+  }
+  /* Errechnet DATEV auf diesem Automatikkonto eine Steuer? Nur dann braucht der
+   * Export BU 40 und der Import eine Aufteilung bzw. Ablehnung. */
+  function errechnetSteuer(a) {
+    return !!a && (a.art === 'kombi' || a.satz !== 0);
   }
 
   /* Zerlegt eine DATEV-CSV-Zeile (Trenner ';', Felder optional in "…"). */
@@ -194,12 +262,22 @@
       var bu = feld(z, iBu).replace(/^0+(?=\d)/, '');
       if (bu === '0') bu = '';
       var amK = automatik(konto), amG = automatik(gegen), steuer = null, seite = null;
-      if (amK && amG && bu !== '40') return ablehnen('Konto und Gegenkonto sind beide Automatikkonten.');
+      if (amK && amG && bu !== '40' && (errechnetSteuer(amK) || errechnetSteuer(amG)))
+        return ablehnen('Konto und Gegenkonto sind beide Automatikkonten.');
       if (amK || amG) {
         if (bu && bu !== '40')
           return ablehnen('BU-Schlüssel ' + bu + ' auf dem Automatikkonto ' + (amK ? konto : gegen) +
             ' wird nicht unterstützt.');
-        if (!bu) { steuer = amK || amG; seite = amK ? konto : gegen; }
+        /* Steuerfreie Automatikkonten (Satz 0): DATEV errechnet keine Steuer,
+         * die Zeile wird unverändert übernommen. */
+        if (!bu && (errechnetSteuer(amK) || errechnetSteuer(amG))) {
+          seite = errechnetSteuer(amK) ? konto : gegen;
+          steuer = seite === konto ? amK : amG;
+          if (steuer.satz === null)
+            return ablehnen('Automatikkonto ' + seite + ' ist ein Sammelkonto ohne festen Steuersatz — ' +
+              'DATEV hätte die Steuer mit einem aus der Datei nicht erkennbaren Satz errechnet. Bitte in ' +
+              'DATEV mit BU-Schlüssel 40 und separater Steuerbuchung exportieren.');
+        }
       } else if (bu && bu !== '40' && bu !== '1') {
         steuer = BU_STEUER[bu];
         if (!steuer)
@@ -240,9 +318,10 @@
       }
       var stKonto = (STEUERKONTO[steuer.art] || {})[steuer.satz];
       if (!stKonto)
-        return ablehnen('Automatikkonto ' + seite + ' (' + (steuer.art === 'kombi' ? 'Vorsteuer und ' +
-          'Umsatzsteuer' : steuer.satz + ' %') + ') wird beim Import nicht unterstützt — bitte in DATEV mit ' +
-          'BU-Schlüssel 40 und separater Steuerbuchung exportieren.');
+        return ablehnen('Automatikkonto ' + seite + ' (' + (steuer.art === 'kombi' ? 'Umsatzsteuer und ' +
+          'ggf. Vorsteuer, z. B. innergemeinschaftlicher Erwerb oder § 13b UStG' : steuer.satz + ' %') +
+          ') wird beim Import nicht unterstützt — die von DATEV errechnete Steuer ginge verloren. Bitte in ' +
+          'DATEV mit BU-Schlüssel 40 und separater Steuerbuchung exportieren.');
       var stCent = Math.round(brutto * 100 * steuer.satz / (100 + steuer.satz));
       var nettoCent = Math.round(brutto * 100) - stCent;
       var andere = seite === soll ? haben : soll;
@@ -299,8 +378,10 @@
       var ttmm = ttmmAus(b.datum);
       var umsatz = wert.toFixed(2).replace('.', ',');
       /* OpenBilanz bucht die Steuer separat: auf Automatikkonten die DATEV-
-       * Automatik mit BU 40 aufheben, sonst entstünde die Steuer doppelt. */
-      var buSchluessel = automatik(b.soll) || automatik(b.haben) ? '40' : '';
+       * Automatik mit BU 40 aufheben, sonst entstünde die Steuer doppelt.
+       * Steuerfreie Automatikkonten (Satz 0) errechnen keine Steuer und
+       * bleiben ohne BU, damit DATEV sie wie vorgesehen zuordnet. */
+      var buSchluessel = errechnetSteuer(automatik(b.soll)) || errechnetSteuer(automatik(b.haben)) ? '40' : '';
       zeilen.push([umsatz, '"S"', '"EUR"', '', '', '', b.soll, b.haben, buSchluessel,
         ttmm, '', '', '', q(String(b.text || '').replace(/[\r\n\t]+/g,' ').slice(0, 60))].join(';'));
     });
