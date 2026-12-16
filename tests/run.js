@@ -2008,6 +2008,32 @@ test('DATEV-Import: Kombikonten, Sammelkonten und steuerfreie Automatikkonten', 
   // 4400 bleibt wie bisher
   eq(Datev.parse(datevStapel(['1190,00;S;EUR;;;;1800;4400;;1503;;;;x'])).buchungen.length, 2, '4400 geteilt');
 });
+test('DATEV-Import: eigenes Konto im Automatikbereich mit Vorlage anderen Satzes wird abgelehnt', function () {
+  // 4301 liegt in AM 4300-09 (DATEV: 7 %), die Vorlage 4400 meldet die UStVA mit 19 %
+  var eig = [{ nr: '4301', name: 'Erlöse Sonder', vorlage: '4400', seite: 'ERTRAG', kat: 'umsatz' },
+             { nr: '4101', name: 'Erlöse frei', vorlage: '4400', seite: 'ERTRAG', kat: 'umsatz' },
+             { nr: '4302', name: 'Erlöse Bücher', vorlage: '4300', seite: 'ERTRAG', kat: 'umsatz' }];
+  SKR04.setEigene(eig);
+  try {
+    var r = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;;1503;;;;x']));
+    ok(r.fehler && /4301/.test(r.fehler) && /Vorlage 4400/.test(r.fehler) && /19 %/.test(r.fehler),
+       '4301 mit Vorlage 4400 abgelehnt: ' + r.fehler);
+    // Gegenrichtung (Konto/Gegenkonto vertauscht) ebenso
+    ok(/4301/.test(Datev.parse(datevStapel(['107,00;H;EUR;;;;4301;1800;;1503;;;;x'])).fehler || ''),
+       '4301 als Konto abgelehnt');
+    // steuerfreier Bereich 4100-04, Vorlage mit 19 %: ebenfalls Widerspruch
+    ok(/4101/.test(Datev.parse(datevStapel(['100,00;S;EUR;;;;1800;4101;;1503;;;;x'])).fehler || ''),
+       '4101 mit Vorlage 4400 abgelehnt');
+    // gleicher Satz: weiter geteilt; die UStVA meldet dieselbe Steuer
+    var g = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4302;;1503;;;;x']));
+    ok(!g.fehler, g.fehler); eq(g.buchungen.length, 2); eq(g.buchungen[1].betrag, 7);
+    var u = Ustva.berechne(g.buchungen, null, null, { eigeneKonten: eig });
+    eq(u.kz86, 100, 'Kz 86'); eq(u.ustBerechnet, u.ustGebucht, 'UStVA = gebuchte Steuer');
+    // mit BU 40 bucht DATEV keine Steuer: zulässig
+    var b40 = Datev.parse(datevStapel(['100,00;S;EUR;;;;1800;4301;40;1503;;;;x']));
+    ok(!b40.fehler, b40.fehler); eq(b40.buchungen.length, 1);
+  } finally { SKR04.setEigene([]); }
+});
 test('DATEV-Export: BU 40 auf allen Automatikkonten mit Steuer, nicht auf steuerfreien', function () {
   var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
     { datum: '2026-03-15', soll: '4730', haben: '1200', betrag: 20, text: 'Skonto' },
