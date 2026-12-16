@@ -1,11 +1,19 @@
 import { it, expect } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
-import { totals, paymentView, showsIn, type Line } from '../packages/invoices/ledger.ts'
+import {
+  totals,
+  lineNet,
+  linePrice,
+  paymentView,
+  showsIn,
+  type Line,
+} from '../packages/invoices/ledger.ts'
 import { balance } from '../packages/accounting/index.ts'
 import { reasonOf, categories } from '../packages/invoices/tax.ts'
 import { timeInput } from '../apps/web/job-forms.tsx'
-import { parseLines } from '../apps/web/invoice-lines.tsx'
+import { parseLines, inputLine } from '../apps/web/invoice-lines.tsx'
+import { writeFileSync } from 'node:fs'
 import { jobReport, completed, settled, lockedItems, billState } from '../packages/invoices/jobs.ts'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
@@ -304,4 +312,42 @@ it('P2: Arbeitszeit mit 0 % übernimmt Steuerkategorie und Grund bis zur Rechnun
   expect(s.drafts[0].value.type === 'invoice' && s.drafts[0].value.payload.lines?.[0].category).toBe(
     'AE'
   )
+})
+
+it('P2: Rabatt rundet erst die Zeilensumme und behält Bruchteil-Cent-Listenpreise', () => {
+  const row = (unit: string, quantity: string, rebate: string) => ({
+    text: 'Schraube',
+    quantity,
+    unit,
+    rate: '19',
+    sku: '',
+    measure: 'C62' as const,
+    rebate,
+  })
+  // 10.000 × 0,05 € − 12,5 % = 437,50 € (nicht 438,00 € aus 0,0438 €).
+  const bulk = parseLines([row('0,05', '10000', '12,5')])!
+  expect(bulk.net).toBe(43750)
+  // 1.000 × 0,1234 € − 10 % = 111,06 € (nicht 108,00 € aus 0,12 €).
+  const fine = parseLines([row('0,1234', '1000', '10')])!
+  expect(fine.net).toBe(11106)
+  expect(fine.items[0].discount).toEqual({
+    listCents: 12,
+    bps: 1000,
+    listTenThousandths: 1234,
+    exact: true,
+  })
+  expect(inputLine(fine.items[0]).unit).toBe('0,1234')
+  expect(linePrice(bulk.items[0])).toBe('0,04375 €')
+  // Manipulierte Preisfelder werden nicht akzeptiert.
+  expect(lineNet({ ...fine.items[0], unitTenThousandths: 1112 })).toBeNaN()
+  // XRechnung: Nettopreis je Basismenge, Menge × Preis ergibt den Zeilenbetrag.
+  const base = ready([...bulk.items, ...fine.items])
+  const xml = run(base, issueOf(base, { einvoice: true })).letters[0].einvoice!
+  expect(xml).toContain(
+    '<cac:Price><cbc:PriceAmount currencyID="EUR">0.4375</cbc:PriceAmount><cbc:BaseQuantity unitCode="C62">10</cbc:BaseQuantity><cac:AllowanceCharge><cbc:ChargeIndicator>false</cbc:ChargeIndicator><cbc:Amount currencyID="EUR">0.0625</cbc:Amount><cbc:BaseAmount currencyID="EUR">0.5000</cbc:BaseAmount></cac:AllowanceCharge></cac:Price>'
+  )
+  expect(xml).toContain('<cbc:LineExtensionAmount currencyID="EUR">437.50</cbc:LineExtensionAmount>')
+  expect(xml).toContain('<cbc:PriceAmount currencyID="EUR">1.1106</cbc:PriceAmount>')
+  expect(xml).toContain('<cbc:LineExtensionAmount currencyID="EUR">111.06</cbc:LineExtensionAmount>')
+  if (process.env.XR_OUT) writeFileSync(process.env.XR_OUT + '/discount.xml', xml)
 })

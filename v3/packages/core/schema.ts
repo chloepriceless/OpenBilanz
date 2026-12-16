@@ -49,7 +49,16 @@ const quantity = z
 const discountBps = z.int().min(1).max(9999)
 export const invoiceLine = z.strictObject({
   unitTenThousandths: z.int().min(1).max(10_000_000_000_000).optional(),
-  discount: z.strictObject({ listCents: amount, bps: discountBps }).optional(),
+  discount: z
+    .strictObject({
+      listCents: amount,
+      bps: discountBps,
+      // List price with four decimals when it is not a whole cent.
+      listTenThousandths: z.int().min(1).max(10_000_000_000_000).optional(),
+      // The discount applies to the line total: one rounding after quantity times exact net price.
+      exact: z.literal(true).optional(),
+    })
+    .optional(),
   travel: travel.optional(),
   labor: z.boolean().optional(),
   // Exact working time for hours that do not fit three decimals, e.g. 20 minutes.

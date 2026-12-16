@@ -1,7 +1,8 @@
 import legacy from '../accounting/legacy.cjs'
 import { check } from '../core/schema.ts'
 import { linesFor, type Letter } from './issue.ts'
-import { lineLabel, lineNet, totals, type Invoice, type Line } from './ledger.ts'
+import { exactPrice, lineLabel, lineNet, totals, type Invoice, type Line } from './ledger.ts'
+import { listPrice } from './pricing.ts'
 import { categoryOf, reasonOf, type Category } from './tax.ts'
 
 // XRechnung 3.x in UBL syntax, built from the issued letter with the same integer
@@ -33,7 +34,45 @@ const fixed4 = (n: number) => {
   const v = Math.round(n)
   return Math.floor(v / 10000) + '.' + String(v % 10000).padStart(4, '0')
 }
+const fixed4n = (v: bigint) => v / 10000n + '.' + String(v % 10000n).padStart(4, '0')
 const price = (l: Line) => l.unitTenThousandths ?? l.unitCents * 100
+// Price block of a line (BT-146 to BT-149). A discount on the line total has an exact net price
+// with up to eight decimals. It is given per base quantity (BT-149), so that quantity times
+// net price divided by the base quantity equals the line net amount before its single rounding.
+function priceBlock(r: Line, unit: string) {
+  const d = r.discount
+  if (!d?.exact) {
+    const net = price(r)
+    return tag(
+      'cac:Price',
+      tag('cbc:PriceAmount', fixed4(net), { currencyID: 'EUR' }) +
+        (d
+          ? tag(
+              'cac:AllowanceCharge',
+              plain('cbc:ChargeIndicator', 'false') +
+                tag('cbc:Amount', fixed4(d.listCents * 100 - net), { currencyID: 'EUR' }) +
+                tag('cbc:BaseAmount', fixed4(d.listCents * 100), { currencyID: 'EUR' })
+            )
+          : '')
+    )
+  }
+  const exact = exactPrice(d) // 1/10^8 EUR per unit
+  let base = 1n
+  while ((exact * base) % 10000n) base *= 10n
+  const net = (exact * base) / 10000n,
+    list = BigInt(listPrice(d)) * base
+  return tag(
+    'cac:Price',
+    tag('cbc:PriceAmount', fixed4n(net), { currencyID: 'EUR' }) +
+      (base > 1n ? tag('cbc:BaseQuantity', String(base), { unitCode: unit }) : '') +
+      tag(
+        'cac:AllowanceCharge',
+        plain('cbc:ChargeIndicator', 'false') +
+          tag('cbc:Amount', fixed4n(list - net), { currencyID: 'EUR' }) +
+          tag('cbc:BaseAmount', fixed4n(list), { currencyID: 'EUR' })
+      )
+  )
+}
 const quantity = (l: Line) => (l.minutes !== undefined ? (l.minutes * 10000) / 60 : l.quantity * 10000)
 // Country of a foreign customer from the prefix of the VAT number (Greece uses EL).
 const country = (vat?: string) => {
@@ -144,20 +183,12 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
     .join('')
   const rows = lines
     .map((r, k) => {
-      const net = price(r)
-      const discount = r.discount
-        ? tag(
-            'cac:AllowanceCharge',
-            plain('cbc:ChargeIndicator', 'false') +
-              tag('cbc:Amount', fixed4(r.discount.listCents * 100 - net), { currencyID: 'EUR' }) +
-              tag('cbc:BaseAmount', fixed4(r.discount.listCents * 100), { currencyID: 'EUR' })
-          )
-        : ''
+      const unit = r.travel ? 'C62' : (r.measure ?? 'C62')
       return tag(
         credit ? 'cac:CreditNoteLine' : 'cac:InvoiceLine',
         plain('cbc:ID', k + 1) +
           tag(credit ? 'cbc:CreditedQuantity' : 'cbc:InvoicedQuantity', fixed4(quantity(r)), {
-            unitCode: r.travel ? 'C62' : (r.measure ?? 'C62'),
+            unitCode: unit,
           }) +
           money('cbc:LineExtensionAmount', lineNet(r)) +
           tag(
@@ -166,7 +197,7 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
               (r.sku ? tag('cac:SellersItemIdentification', plain('cbc:ID', r.sku)) : '') +
               tag('cac:ClassifiedTaxCategory', category(categoryOf(r, small), r.rate, undefined, true))
           ) +
-          tag('cac:Price', tag('cbc:PriceAmount', fixed4(net), { currencyID: 'EUR' }) + discount)
+          priceBlock(r, unit)
       )
     })
     .join('')

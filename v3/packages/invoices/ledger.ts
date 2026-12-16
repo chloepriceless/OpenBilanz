@@ -1,4 +1,10 @@
-import { tripCost, discountedCents, discountedTenThousandths } from './pricing.ts'
+import {
+  tripCost,
+  discountedCents,
+  discountedTenThousandths,
+  discountLine,
+  listPrice,
+} from './pricing.ts'
 import { calendar, plusDays } from '../automation/calendar.ts'
 import type { State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -26,12 +32,19 @@ export const units = {
   CMT: 'cm',
   MLT: 'ml',
 }
+// Exact net price of a line discounted on its total, in 1/10^8 EUR.
+export const exactPrice = (d: NonNullable<Line['discount']>) =>
+  BigInt(listPrice(d)) * BigInt(10000 - d.bps)
 export function unitEUR(line: Line) {
+  if (line.discount?.exact) return Number(exactPrice(line.discount)) / 1e8
   return line.unitTenThousandths !== undefined ? line.unitTenThousandths / 10000 : line.unitCents / 100
 }
 export function linePrice(line: Line) {
   return (
-    unitEUR(line).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + ' €'
+    unitEUR(line).toLocaleString('de-DE', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: line.discount?.exact ? 8 : 4,
+    }) + ' €'
   )
 }
 export function lineNet(line: Line) {
@@ -42,6 +55,23 @@ export function lineNet(line: Line) {
     !Number.isSafeInteger(line.unitCents)
   )
     return NaN
+  if (line.discount?.exact) {
+    const d = line.discount
+    const stored = discountLine(listPrice(d), d.bps)
+    if (
+      line.travel ||
+      !Number.isSafeInteger(listPrice(d)) ||
+      stored.discount.listCents !== d.listCents ||
+      stored.discount.listTenThousandths !== d.listTenThousandths ||
+      stored.unitCents !== line.unitCents ||
+      stored.unitTenThousandths !== line.unitTenThousandths
+    )
+      return NaN
+    // Net price in 1/10^8 EUR: cents = quantity × price / 10^6, rounded once.
+    if (line.minutes !== undefined) return minuteNet(line, exactPrice(d), 1_000_000n)
+    return Number((BigInt(milli) * exactPrice(d) + 500_000_000n) / 1_000_000_000n)
+  }
+  if (line.discount?.listTenThousandths !== undefined) return NaN
   if (line.unitTenThousandths !== undefined) {
     const precise = line.unitTenThousandths
     // A precise price either comes from the input or is the exact discounted price.
@@ -54,15 +84,16 @@ export function lineNet(line: Line) {
       line.travel
     )
       return NaN
-    if (line.minutes !== undefined) return minuteNet(line, precise)
+    if (line.minutes !== undefined) return minuteNet(line, BigInt(precise), 100n)
     return Number((BigInt(milli) * BigInt(precise) + 50000n) / 100000n)
   }
-  if (line.minutes !== undefined) return minuteNet(line, line.unitCents * 100)
+  if (line.minutes !== undefined) return minuteNet(line, BigInt(line.unitCents) * 100n, 100n)
   return Number((BigInt(milli) * BigInt(line.unitCents) + 500n) / 1000n)
 }
 export const hoursOf = (minutes: number) => Math.round((minutes * 1000) / 60) / 1000
 // Labor billed by the minute: one rounding on the line total instead of on three-decimal hours.
-function minuteNet(line: Line, tenThousandths: number) {
+// The hourly price is given in cents times scale, e.g. 1/10000 EUR with scale 100.
+function minuteNet(line: Line, price: bigint, scale: bigint) {
   const minutes = line.minutes!
   if (
     !Number.isSafeInteger(minutes) ||
@@ -72,7 +103,7 @@ function minuteNet(line: Line, tenThousandths: number) {
     hoursOf(minutes) !== line.quantity
   )
     return NaN
-  return Number((BigInt(minutes) * BigInt(tenThousandths) + 3000n) / 6000n)
+  return Number((BigInt(minutes) * price + 30n * scale) / (60n * scale))
 }
 export function lineUnit(line: Line) {
   return line.travel ? (line.quantity === 1 ? 'Einsatz' : 'Einsätze') : units[line.measure ?? 'C62']
@@ -108,7 +139,8 @@ export function totals(lines: Line[]) {
     if (
       (line.discount &&
         (line.travel ||
-          (line.unitTenThousandths === undefined &&
+          (!line.discount.exact &&
+            line.unitTenThousandths === undefined &&
             discountedCents(line.discount.listCents, line.discount.bps) !== line.unitCents))) ||
       (line.travel &&
         (line.labor ||

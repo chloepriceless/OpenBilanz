@@ -6,7 +6,13 @@ import {
   MaterialCalculator,
   type TravelInput,
 } from './pricing.tsx'
-import { tripCost, discountRate, discountedPrice, matchGroup } from '../../packages/invoices/pricing.ts'
+import {
+  tripCost,
+  discountRate,
+  discountLine,
+  listPrice,
+  matchGroup,
+} from '../../packages/invoices/pricing.ts'
 import { Distance } from './distance.tsx'
 import { CartImport } from './cart-import.tsx'
 import { measures, numberText } from './articles.tsx'
@@ -52,7 +58,7 @@ export function inputLine(l: Line): Input {
     text: l.text,
     quantity: numberText(l.quantity),
     rebate: numberText((l.discount?.bps ?? 0) / 100),
-    unit: numberText(l.discount ? l.discount.listCents / 100 : unitEUR(l)),
+    unit: numberText(l.discount ? listPrice(l.discount) / 10000 : unitEUR(l)),
     rate: String(l.rate),
     sku: l.sku ?? '',
     measure: l.measure ?? 'C62',
@@ -165,7 +171,6 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true,
           r.labor && r.measure === 'HUR' && r.minutes && hoursOf(r.minutes) === quantity
             ? r.minutes
             : undefined,
-        discount: bps ? { bps, listCents } : undefined,
         travel,
         text: r.text,
         labor: r.labor || undefined,
@@ -173,8 +178,9 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true,
         quantity,
         sku: r.sku.trim() || undefined,
         measure: r.measure,
+        // The discount keeps the precise list price and rounds only the line total.
         ...(bps
-          ? discountedPrice(listCents, bps)
+          ? discountLine(precise ?? listCents * 100, bps)
           : { unitCents: listCents, unitTenThousandths: precise }),
         rate,
         ...(free ? { category: r.category, exemption: r.exemption?.trim() || undefined } : {}),
