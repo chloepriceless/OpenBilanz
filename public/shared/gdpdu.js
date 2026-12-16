@@ -50,7 +50,8 @@
     return zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');
   }
 
-  /* index.xml nach GDPdU-Beschreibungsstandard (gdpdu-01-09-2004.dtd). */
+  /* index.xml nach GDPdU-Beschreibungsstandard (gdpdu-01-09-2004.dtd): URL ist
+   * reiner Text (#PCDATA), das Satzformat heißt VariableLength. */
   function indexXml(abschluss, unternehmen, csvDateiname) {
     var a = abschluss || {}, u = unternehmen || {};
     var von = a.gjVon || a.stichtag || '';
@@ -76,7 +77,7 @@
       '  <Media>\n' +
       '    <Name>Buchungsjournal ' + xmlEsc(a.bezeichnung || '') + '</Name>\n' +
       '    <Table>\n' +
-      '      <URL><File>' + xmlEsc(csvDateiname) + '</File></URL>\n' +
+      '      <URL>' + xmlEsc(csvDateiname) + '</URL>\n' +
       '      <Name>Buchungsjournal</Name>\n' +
       '      <Description>Buchungssätze des Abschlusses</Description>\n' +
       '      <Validity><Range><From>' + xmlEsc(von) + '</From><To>' + xmlEsc(bis) +
@@ -84,12 +85,12 @@
       '      <UTF8/>\n' +
       '      <DecimalSymbol>,</DecimalSymbol>\n' +
       '      <DigitGroupingSymbol>.</DigitGroupingSymbol>\n' +
-      '      <Variable-Length>\n' +
+      '      <VariableLength>\n' +
       '        <ColumnDelimiter>;</ColumnDelimiter>\n' +
       '        <RecordDelimiter>&#13;&#10;</RecordDelimiter>\n' +
       '        <TextEncapsulator>"</TextEncapsulator>\n' +
       spaltenXml + '\n' +
-      '      </Variable-Length>\n' +
+      '      </VariableLength>\n' +
       '    </Table>\n' +
       '  </Media>\n' +
       '</DataSet>\n';

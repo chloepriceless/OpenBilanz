@@ -1690,6 +1690,36 @@ test('GDPdU-Export: CSV-Datenzeilen und beschreibende index.xml', function () {
   ok(g.indexXml.indexOf(g.csvDateiname) >= 0, 'index.xml verweist auf die CSV-Datei');
 });
 
+test('GDPdU-Export: index.xml entspricht der Beschreibungsstandard-DTD (URL, VariableLength)', function () {
+  var g = Gdpdu.erzeuge({ bezeichnung: 'JA 2026', gjVon: '2026-01-01', gjBis: '2026-12-31',
+    buchungen: [{ datum: '2026-03-01', soll: '1800', haben: '4400', betrag: 1, text: 'a & b' }] }, { name: 'T & Co', ort: 'X' });
+  ok(g.indexXml.indexOf('<URL>' + g.csvDateiname + '</URL>') > 0, 'URL als Text');
+  ok(g.indexXml.indexOf('<File>') < 0, 'kein File-Element');
+  ok(g.indexXml.indexOf('<VariableLength>') > 0 && g.indexXml.indexOf('Variable-Length') < 0, 'VariableLength');
+  // Validierung mit xmllint gegen die Elementstruktur des Standards (gdpdu-01-09-2004.dtd)
+  var cp = require('child_process'), fs = require('fs'), os = require('os'), p = require('path');
+  try { cp.execFileSync('xmllint', ['--version'], { stdio: 'ignore' }); } catch (e) { return; }
+  var dir = fs.mkdtempSync(p.join(os.tmpdir(), 'gdpdu-'));
+  var pc = 'Version Name Location Comment URL Description Format From To DecimalSymbol ' +
+    'DigitGroupingSymbol ColumnDelimiter RecordDelimiter TextEncapsulator Accuracy';
+  fs.writeFileSync(p.join(dir, 'gdpdu-01-09-2004.dtd'), [
+    '<!ELEMENT DataSet (Version, DataSupplier?, Media+)>',
+    '<!ELEMENT DataSupplier (Name, Location, Comment)>',
+    '<!ELEMENT Media (Name, Table*)>',
+    '<!ELEMENT Table (URL, Name?, Description?, Validity?, (UTF8|ANSI|Macintosh|OEM|UTF16|UTF7)?, ' +
+      '(DecimalSymbol, DigitGroupingSymbol)?, (VariableLength|FixedLength))>',
+    '<!ELEMENT Validity (Range, Format?)>', '<!ELEMENT Range (From, To?)>',
+    '<!ELEMENT UTF8 EMPTY>', '<!ELEMENT ANSI EMPTY>', '<!ELEMENT Macintosh EMPTY>', '<!ELEMENT OEM EMPTY>',
+    '<!ELEMENT UTF16 EMPTY>', '<!ELEMENT UTF7 EMPTY>', '<!ELEMENT FixedLength ANY>',
+    '<!ELEMENT VariableLength (ColumnDelimiter?, RecordDelimiter?, TextEncapsulator?, VariableColumn+)>',
+    '<!ELEMENT VariableColumn (Name, Description?, (Numeric|AlphaNumeric|Date))>',
+    '<!ELEMENT AlphaNumeric EMPTY>', '<!ELEMENT Numeric (Accuracy?)>', '<!ELEMENT Date (Format)>'
+  ].concat(pc.split(' ').map(function (t) { return '<!ELEMENT ' + t + ' (#PCDATA)>'; })).join('\n'));
+  fs.writeFileSync(p.join(dir, 'index.xml'), g.indexXml);
+  try { cp.execFileSync('xmllint', ['--noout', '--valid', p.join(dir, 'index.xml')], { stdio: 'pipe' }); }
+  catch (e) { throw new Error('index.xml nicht DTD-konform: ' + String(e.stderr || e.message).slice(0, 400)); }
+  finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 /* ---- Prüfkette (Integrität festgeschriebener Buchungen) -------------- */
 test('Prüfkette: SHA-256 stimmt mit den FIPS-180-4-Testvektoren', function () {
   eq(Pruefkette.sha256('abc'),
