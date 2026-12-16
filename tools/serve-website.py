@@ -20,8 +20,10 @@ anderen Geraet im selben Netz (z. B. Smartphone-Test) bewusst HOST setzen:
   HOST=0.0.0.0 python3 tools/serve-website.py
 """
 import functools
+import hashlib
 import http.server
 import os
+import re
 import ssl
 import subprocess
 import sys
@@ -37,15 +39,66 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 HOST = os.environ.get('HOST', '127.0.0.1')
 
 
+KOPF = re.compile(r'^/\* GENERIERT - NICHT BEARBEITEN\. Quelle: \S+ \| neu erzeugen: '
+                  r'node tools/sync-fachlogik\.js \| sha256:([0-9a-f]{64}) \*/\n')
+
+
+def fachlogik_module(root=None):
+    """Liest die Modulliste (MODULE) aus tools/sync-fachlogik.js - dieselbe
+    Liste, die Node beim Abgleich verwendet, damit keine zweite Kopie veraltet."""
+    root = root or ROOT
+    with open(os.path.join(root, 'tools', 'sync-fachlogik.js'), encoding='utf-8') as f:
+        m = re.search(r'var MODULE = \[([^\]]*)\];', f.read())
+    namen = re.findall(r"'([^']+\.js)'", m.group(1)) if m else []
+    if not namen:
+        raise ValueError('Modulliste in tools/sync-fachlogik.js nicht gefunden.')
+    return namen
+
+
+def fachlogik_maengel(root=None):
+    """Prueft ohne Node, ob public/shared/ alle generierten Module enthaelt und
+    jede Kopie zu ihrer Quelle in v3/packages/fachlogik/ passt (Pruefsumme in
+    der Kopfzeile). Fehlt die Quelle (Paket nur mit OpenBilanz 2), genuegt das
+    Vorhandensein. Liefert die Liste der Maengel (leer = vollstaendig)."""
+    root = root or ROOT
+    quelle = os.path.join(root, 'v3', 'packages', 'fachlogik')
+    ziel = os.path.join(root, 'public', 'shared')
+    maengel = []
+    for name in fachlogik_module(root):
+        kopie = os.path.join(ziel, name)
+        if not os.path.exists(kopie):
+            maengel.append(name + ' (fehlt)')
+            continue
+        q = os.path.join(quelle, name)
+        if not os.path.isdir(quelle):
+            continue
+        if not os.path.exists(q):
+            maengel.append(name + ' (Quelle fehlt)')
+            continue
+        with open(kopie, encoding='utf-8') as f:
+            m = KOPF.match(f.read())
+        with open(q, 'rb') as f:
+            soll = hashlib.sha256(f.read()).hexdigest()
+        if not m or m.group(1) != soll:
+            maengel.append(name + ' (veraltet)')
+    return maengel
+
+
 def fachlogik_spiegeln():
     """Erzeugt die Kopien der gemeinsamen Fachlogik in public/shared/.
-    Quelle ist v3/packages/fachlogik/ (siehe tools/sync-fachlogik.js)."""
+    Quelle ist v3/packages/fachlogik/ (siehe tools/sync-fachlogik.js). Ohne
+    Node wird nur geprueft, ob die vorhandenen Kopien vollstaendig und aktuell
+    sind; sonst bricht der Start mit der Liste der Maengel ab."""
     try:
         subprocess.check_call(['node', os.path.join(ROOT, 'tools', 'sync-fachlogik.js')])
     except FileNotFoundError:
-        if not os.path.exists(os.path.join(PUBLIC, 'shared', 'version.js')):
-            sys.exit('Node.js fehlt: public/shared/ ist unvollstaendig. '
-                     'Einmal "node tools/sync-fachlogik.js" ausfuehren.')
+        try:
+            maengel = fachlogik_maengel()
+        except (OSError, ValueError) as e:
+            sys.exit('Node.js fehlt und die Fachlogik ist nicht pruefbar: %s' % e)
+        if maengel:
+            sys.exit('Node.js fehlt: public/shared/ ist unvollstaendig oder veraltet (' +
+                     ', '.join(maengel) + '). Einmal "node tools/sync-fachlogik.js" ausfuehren.')
     except subprocess.CalledProcessError:
         sys.exit(1)
 

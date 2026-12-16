@@ -5385,6 +5385,13 @@ test('Bankdateien werden nur als vollständige Stapel übernommen',function(){
   ok(Importe.parseIbkrFlex('<Flex><Trade tradeDate="20240101" netCash="15"/><Trade netCash="falsch"/></Flex>').fehler);
   ok(require('../public/shared/mt940.js').parse(':61:260101C1,00NTRF\n:61:260102Y1,00NTRF').fehler);
 });
+test('Website-Server ohne Node prüft alle generierten Fachlogik-Module (tests/serve_website_test.py)', function () {
+  var cp = require('child_process'), p = require('path');
+  try { cp.execFileSync('python3', ['--version'], { stdio: 'ignore' }); } catch (e) { return; }
+  try {
+    cp.execFileSync('python3', ['-I', '-B', p.join(__dirname, 'serve_website_test.py')], { stdio: 'pipe' });
+  } catch (e) { throw new Error(String(e.stderr || e.message).slice(-1500)); }
+});
 test('Sonstige Rückstellungen sind keine Steuerrückstellungen',function(){
   ['3074','3075','3076','3077'].forEach(function(nr){eq(SKR04.kontoFinden(nr).pos,'P.B.3',nr);});
 });
