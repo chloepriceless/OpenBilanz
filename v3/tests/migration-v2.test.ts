@@ -172,6 +172,30 @@ it('übernimmt V2-Stornorechnung und storniertes Original nicht als offene Forde
   ).toThrow('Rechnungsnummer bereits vergeben')
 })
 
+it('ordnet Zahlungen nur der vollständig genannten Rechnungsnummer zu', async () => {
+  const [candidate] = await preview(
+    file(
+      {},
+      {
+        buchungen: [
+          ...journal.slice(0, 2),
+          row('B-AR-1-0', '2024-03-01', '1200', '4400', 119, 'Ausgangsrechnung R-1'),
+          row('B-AR-10-0', '2024-03-01', '1200', '4400', 119, 'Ausgangsrechnung R-10'),
+          row('B-1', '2024-03-20', '1800', '1200', 119, 'Zahlung R-10'),
+          row('B-2', '2024-03-21', '1800', '1200', 119, 'Sammelzahlung R-1 und R-10'),
+        ],
+        ausgangsrechnungen: [invoice('R-1', '2024-03-01', 119), invoice('R-10', '2024-03-01', 119)],
+      }
+    )
+  )
+  const s = candidate.prepare()
+  const paid = (n: string) =>
+    s.entries.find((e) => e.id === s.invoices.find((i) => i.number === n)?.paidBy)?.legacyId
+  // R-1 steckt nicht in R-10; die Sammelzahlung nennt beide und bleibt offen zur Zuordnung.
+  expect(paid('R-10')).toBe('B-1')
+  expect(paid('R-1')).toBeUndefined()
+})
+
 it('trägt Anlagen mit bereits in V2 gebuchter AfA erst zum Jahreswechsel vor', async () => {
   const afa = {
     ...row('B-AfA-1-5', '2024-12-31', '6220', '0650', 1200, 'Abschreibung Büromöbel 2024'),
