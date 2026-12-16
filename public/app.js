@@ -1118,8 +1118,12 @@ function renderSteuer(m) {
         (v ? ' checked' : '') + '><span>' + label +
         (sub ? ' <span class="sub">&ndash; ' + sub + '</span>' : '') + '</span></label>';
     }
+    /* typ 'leer0': leer (nicht erfasst) und 0 sind fachlich verschieden ->
+     * eine erfasste 0 anzeigen, leer als null speichern. */
+    var anzeige = (typ === 'leer0' && v != null && v !== '' && Number(v) === 0) ? '0' : eingabeWert(v);
     return feldWrap(label, sub, '<input class="zahl" type="text" inputmode="decimal" ' +
-      'data-st="' + pfad + '" value="' + eingabeWert(v) + '">');
+      'data-st="' + pfad + '"' + (typ === 'leer0' ? ' data-leer0="1"' : '') +
+      ' value="' + anzeige + '">');
   }
   html += '<div class="karte"><h2>Angaben</h2><div class="gitter g2">';
   html += sf('hebesatz', 'Gewerbesteuer-Hebesatz (%)', 'Ihrer Gemeinde, z. B. 400');
@@ -1151,7 +1155,8 @@ function renderSteuer(m) {
   html += sf('verlustvortrag', 'Verlustvortrag aus Vorjahren (EUR)',
     'körperschaftsteuerlich (§ 10d EStG), mit Mindestbesteuerung');
   html += sf('verlustvortragGewSt', 'Gewerbeverlust aus Vorjahren (EUR)',
-    '§ 10a GewStG — eigener Topf; leer = Wert wie KSt-Vortrag');
+    '§ 10a GewStG — eigener Topf; leer = Wert wie KSt-Vortrag, 0 = kein Gewerbeverlust',
+    'leer0');
   html += sf('vga', 'Verdeckte Gewinnausschüttung (EUR)', '§ 8 Abs. 3 KStG');
   html += sf('zinsaufwand', 'Entgelte für Schulden / Zinsaufwand (EUR)',
     '§ 8 Nr. 1a GewStG — zu 100 %');
@@ -1175,6 +1180,7 @@ function renderSteuer(m) {
     var ev = el.type === 'checkbox' ? 'change' : 'input';
     el.addEventListener(ev, function () {
       var wert = el.type === 'checkbox' ? el.checked
+        : (el.dataset.leer0 && !el.value.trim()) ? null
         : (el.classList.contains('zahl') ? Berechnung.num(el.value) : el.value);
       setNested(a, 'steuer.' + el.dataset.st, wert);
       steuerErgebnis(a);
@@ -1293,7 +1299,8 @@ function renderUstva(m) {
   var klein = (S.unternehmen && S.unternehmen.kleinunternehmer) === 'ja';
   var vartText = vart === 'ist'
     ? 'Ist-Versteuerung (§ 20 UStG) — die Umsatzsteuer entsteht mit dem ' +
-      'Zahlungseingang; Erlöse zum Zahlungsdatum buchen.'
+      'Zahlungseingang; Erlöse zum Zahlungsdatum buchen. Über Forderungen gebuchte ' +
+      'Rechnungen sperren die Aufbereitung des Zeitraums.'
     : 'Soll-Versteuerung (§ 13 UStG, Regelfall) — die Umsatzsteuer entsteht mit ' +
       'der Rechnungsstellung; Erlöse zum Rechnungsdatum buchen.';
 
@@ -1303,9 +1310,12 @@ function renderUstva(m) {
     'monatliche Voranmeldung den Zeitraum auf den Monat einstellen.</p></div>';
   html += '<div class="box box-info"><b>Aufbereitung, kein Versand</b>Die ' +
     'Voranmeldung wird über ELSTER übermittelt. Hier werden die Kennzahlen aus den ' +
-    'SKR04-Konten ermittelt: Erlöse 4400/4000 (19 %), 4300 (7 %), Vorsteuer ' +
-    '1406/1401, § 13b-Leistungsbezüge 3837/1407 (Kz 46/47/67), innergem. Erwerb ' +
-    '3804/1404 (Kz 89/61), nicht steuerbare Auslandsumsätze 4338/4339 (Kz 45).' +
+    'SKR04-Konten ermittelt: Erlöse mit festem Steuersatz laut Kontenrahmen (z. B. ' +
+    '4400/4000, Erlösschmälerungen 4720/4736, Sachbezüge 4947/4948, Privatnutzung ' +
+    '4640/4645 → Kz 81; 4300 u. a. → Kz 86), Vorsteuer 1400/1401/1406 (Kz 66), ' +
+    'Einfuhrumsatzsteuer 1433 (Kz 62), § 13b-Leistungsbezüge 3837/1407 (Kz 46/47/67), ' +
+    'innergem. Erwerb 3804/3809/1404 (Kz 89/61), steuerfreie Umsätze 4125 (Kz 41), ' +
+    '4150 (Kz 43), 4100/4105 (Kz 48), nicht steuerbare Auslandsumsätze 4338/4339 (Kz 45).' +
     '<br><b>Versteuerungsart:</b> ' + vartText +
     ' (Einstellung in den Unternehmensdaten.)</div>';
   if (klein) {
@@ -1332,9 +1342,9 @@ function renderUstva(m) {
       '<input type="number" step="0.01" id="ust13b7">') +
     feldWrap('Davon Drittland/Bauleistung in den GEBUCHTEN § 13b-Beträgen (netto) → Kz 84/85', '',
       '<input type="number" step="0.01" id="ust13bDritt">') +
-    feldWrap('Steuerfreie Umsätze MIT Vorsteuerabzug', '',
+    feldWrap('Steuerfreie Umsätze MIT Vorsteuerabzug, NICHT gebucht', '',
       '<input type="number" step="0.01" id="ustSfMit">') +
-    feldWrap('Steuerfreie Umsätze OHNE Vorsteuerabzug (§ 4 Nr. 12 u. a.)', '',
+    feldWrap('Steuerfreie Umsätze OHNE Vorsteuerabzug (§ 4 Nr. 8-29), NICHT gebucht', '',
       '<input type="number" step="0.01" id="ustSfOhne">') +
     '</div></div><div id="ustvaErgebnis"></div>';
   m.innerHTML = html;
@@ -1351,10 +1361,16 @@ function renderUstva(m) {
     var von = m.querySelector('#ustVon').value, bis = m.querySelector('#ustBis').value;
     var u = Ustva.berechne(a.buchungen, von, bis, {
       versteuerungsart: vart, kleinunternehmer: klein,
+      eigeneKonten: (S.unternehmen && S.unternehmen.eigeneKonten) || [],
       rc13b: { netto19: zahl('ust13b19'), netto7: zahl('ust13b7') },
       gebucht13b: { drittlandNetto: zahl('ust13bDritt') },
       steuerfrei: { mitVorsteuer: zahl('ustSfMit'), ohneVorsteuer: zahl('ustSfOhne') }
     });
+    if (u.gesperrt) {
+      document.getElementById('ustvaErgebnis').innerHTML =
+        '<div class="box box-warn"><b>Aufbereitung gesperrt</b>' + esc(u.sperrgrund) + '</div>';
+      return;
+    }
     var h = '<div class="karte"><h2>Kennzahlen</h2><table class="pos-tab">' +
       zeile('81', 'Steuerpflichtige Umsätze zum Steuersatz 19 % (netto)', u.kz81) +
       zeile('86', 'Steuerpflichtige Umsätze zum Steuersatz 7 % (netto)', u.kz86) +
@@ -1368,12 +1384,13 @@ function renderUstva(m) {
       (u.ustErwerbGebucht ? zeile('', 'Steuer auf innergemeinschaftliche Erwerbe (Konto 3804)', u.ustErwerbGebucht) : '') +
       (u.kz41 ? zeile('41', 'Innergemeinschaftliche Lieferungen (§ 4 Nr. 1b UStG, an Abnehmer mit USt-IdNr.)', u.kz41) : '') +
       (u.kz43 ? zeile('43', 'Weitere steuerfreie Umsätze mit Vorsteuerabzug (Ausfuhr, § 4 Nr. 2-7 UStG)', u.kz43) : '') +
-      (u.kz48 ? zeile('48', 'Steuerfreie Umsätze ohne Vorsteuerabzug', u.kz48) : '') +
+      (u.kz48 ? zeile('48', 'Steuerfreie Umsätze ohne Vorsteuerabzug (§ 4 Nr. 8-29 UStG)', u.kz48) : '') +
       (u.kz45 ? zeile('45', 'Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)', u.kz45) : '') +
       zeile('', '= Umsatzsteuer', Berechnung.cent(u.ustBerechnet + u.kz85 + u.kz47 + u.ustErwerbGebucht), { summe: true }) +
       zeile('66', 'Abziehbare Vorsteuerbeträge aus Rechnungen', u.kz66) +
       (u.kz67 ? zeile('67', 'Vorsteuer aus Leistungen i. S. d. § 13b UStG', u.kz67) : '') +
       (u.kz61 ? zeile('61', 'Vorsteuer aus dem innergemeinschaftlichen Erwerb', u.kz61) : '') +
+      (u.kz62 ? zeile('62', 'Entstandene Einfuhrumsatzsteuer', u.kz62) : '') +
       zeile('83', 'Verbleibende Umsatzsteuer-Vorauszahlung', u.kz83, { summe: true }) +
       '</table>';
     h += '<div class="karte-hint" style="margin-top:8px">' +

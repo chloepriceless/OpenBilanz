@@ -342,7 +342,8 @@ var AR_STEUERFAELLE = [
   ['INNERGEM_LIEFERUNG',  'Innergemeinschaftliche Lieferung steuerfrei (§ 4 Nr. 1 b)'],
   ['INNERGEM_LEISTUNG',   'EU-Sonstige Leistung — Reverse-Charge (§ 3a Abs. 2)'],
   ['KLEINUNTERNEHMER_19', '§ 19 UStG — Kleinunternehmer ohne USt-Ausweis'],
-  ['STEUERFREI_§4',       'Steuerfrei nach § 4 UStG']
+  ['STEUERFREI_§4',       'Steuerfrei nach § 4 Nr. 1a, 2-7 UStG (mit Vorsteuerabzug, z. B. Ausfuhr)'],
+  ['STEUERFREI_§4_OHNE_VST', 'Steuerfrei nach § 4 Nr. 8-29 UStG (ohne Vorsteuerabzug, z. B. Vermietung)']
 ];
 /* Gebräuchliche UN/ECE-Recommendation-20-Einheiten für die Schnellauswahl. */
 var AR_EINHEITEN = [

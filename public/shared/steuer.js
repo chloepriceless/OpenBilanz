@@ -120,10 +120,12 @@
     var nichtAbzb = n(st.nichtAbziehbareAufwendungen);
     var vga = n(st.vga);
     var verlustvortrag = n(st.verlustvortrag);            // § 10d EStG (KSt)
-    /* § 10a GewStG ist ein rechtlich GETRENNTER Topf. Eigenes Feld; wenn es
-     * leer (bzw. 0, App-Konvention) ist, wird als Näherung der KSt-Vortrag
-     * angesetzt (mit Hinweis). */
-    var hatGewVortrag = n(st.verlustvortragGewSt) > 0;
+    /* § 10a GewStG ist ein rechtlich GETRENNTER Topf. Eigenes Feld; nur wenn
+     * es LEER ist (nicht erfasst: undefined/null/''), wird als Näherung der
+     * KSt-Vortrag angesetzt (mit Hinweis). Eine ausdrücklich erfasste 0 heißt
+     * "kein Gewerbeverlust" und bleibt 0. */
+    var gewRoh = st.verlustvortragGewSt;
+    var hatGewVortrag = !(gewRoh == null || String(gewRoh).trim() === '');
     var verlustvortragGew = hatGewVortrag ? n(st.verlustvortragGewSt) : verlustvortrag;
     var zinsen = n(st.zinsaufwand);
     var mietBew = n(st.mietenBeweglich);
@@ -293,9 +295,14 @@
     if (verlustvortrag > 0 && !hatGewVortrag) {
       hinweise.push('Verlustvortrag: körperschaftsteuerlicher (§ 10d EStG) und ' +
         'gewerbesteuerlicher Fehlbetrag (§ 10a GewStG) sind rechtlich getrennte ' +
-        'Töpfe; da kein gewerbesteuerlicher Fehlbetrag erfasst ist, wird derselbe ' +
-        'Wert für beide angesetzt. Weichen sie ab, den Gewerbeverlust im eigenen ' +
-        'Feld erfassen.');
+        'Töpfe; da kein gewerbesteuerlicher Fehlbetrag erfasst ist (Feld leer), wird ' +
+        'derselbe Wert für beide angesetzt. Weichen sie ab, den Gewerbeverlust im ' +
+        'eigenen Feld erfassen - auch 0, wenn kein Gewerbeverlust besteht.');
+    } else if (verlustvortrag > 0 && hatGewVortrag && verlustvortragGew === 0) {
+      hinweise.push('Gewerbeverlust (§ 10a GewStG) ist ausdrücklich mit 0 erfasst: ' +
+        'Es wird kein Gewerbeverlust abgezogen, obwohl ein körperschaftsteuerlicher ' +
+        'Verlustvortrag besteht. Ist der Gewerbeverlust unbekannt, das Feld leeren - ' +
+        'dann wird näherungsweise der KSt-Vortrag angesetzt.');
     }
     if (auslQuSt > 0) {
       hinweise.push('Ausländische Quellensteuer: hier vereinfacht bis zur Höhe der ' +

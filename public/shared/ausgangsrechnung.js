@@ -39,6 +39,7 @@
     erloese7:         '4300',  /* Erlöse 7 % USt */
     erloeseInnergem:  '4125',  /* Steuerfreie innergem. Lieferung § 4 Nr. 1b UStG */
     erloeseSteuerfrei:'4150',  /* Sonstige steuerfreie Umsätze (z. B. § 4 Nr. 2-7 UStG) */
+    erloeseSteuerfreiOhneVst:'4100', /* Steuerfreie Umsätze § 4 Nr. 8 ff. UStG (UStVA Kz 48) */
     erloeseEU:        '4336',
     erloese13b:       '4337',  /* Steuerschuldnerschaft des Leistungsempfängers */
     ust19:            '3806',  /* Umsatzsteuer 19 % (SKR04) */
@@ -164,6 +165,11 @@
     }
     if (besonderheit === 'STEUERFREI_§4') {
       return { erlos: KTO.erloeseSteuerfrei, ust: null };
+    }
+    /* § 4 Nr. 8-29 UStG (z. B. Vermietung, Finanzumsätze): steuerfrei OHNE
+     * Vorsteuerabzug -> 4100, in der UStVA Kz 48 statt Kz 43. */
+    if (besonderheit === 'STEUERFREI_§4_OHNE_VST') {
+      return { erlos: KTO.erloeseSteuerfreiOhneVst, ust: null };
     }
     if (besonderheit === 'KLEINUNTERNEHMER_19') {
       return { erlos: '4185', ust: null };
