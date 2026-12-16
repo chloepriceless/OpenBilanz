@@ -4,6 +4,8 @@ import { schema, empty, type State, type Action } from '../packages/core/schema.
 import { totals, paymentView, showsIn, type Line } from '../packages/invoices/ledger.ts'
 import { balance } from '../packages/accounting/index.ts'
 import { reasonOf, categories } from '../packages/invoices/tax.ts'
+import { timeInput } from '../apps/web/job-forms.tsx'
+import { parseLines } from '../apps/web/invoice-lines.tsx'
 import { jobReport, completed, settled, lockedItems, billState } from '../packages/invoices/jobs.ts'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
@@ -253,5 +255,53 @@ it('P2: Reverse Charge behält den Pflichttext auch mit eigenem Hinweis', () => 
   const xml = run(base, issueOf(base, { einvoice: true })).letters[0].einvoice!
   expect(xml).toContain(
     '<cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG). Bauleistung'
+  )
+})
+
+it('P2: Arbeitszeit mit 0 % übernimmt Steuerkategorie und Grund bis zur Rechnung', () => {
+  const f = { task: 'Montage Wien', hourly: '60', rate: '0', rebate: '' }
+  const input = timeInput(f, '2026-03-19', 2, { category: 'AE', exemption: 'Bauleistung' })
+  const parsed = parseLines([input])!
+  expect(parsed.items[0]).toMatchObject({
+    rate: 0,
+    category: 'AE',
+    exemption: 'Bauleistung',
+    labor: true,
+  })
+  let s = run(empty('Test GmbH', 2026), {
+    type: 'job',
+    payload: {
+      number: 'AU-1',
+      title: 'Montage',
+      customer: 'Kunde',
+      start: '2026-03-19',
+      status: 'Geplant',
+      rate: 0,
+      notes: '',
+    },
+  })
+  const item = (line: Line) => ({
+    date: '2026-03-19',
+    billable: true,
+    shift: { worker: 'Max', from: '08:00', to: '10:00', pause: 0 },
+    line: { ...line, workedOn: '2026-03-19' },
+  })
+  // Ohne Kategorie scheitert schon die Erfassung, nicht erst die Rechnung.
+  const { category, exemption, ...bare } = parsed.items[0]
+  expect(category && exemption).toBeTruthy()
+  expect(() => run(s, { type: 'recordJob', id: s.jobs[0].id, payload: [item(bare)] })).toThrow(
+    /Steuerkategorie/
+  )
+  s = run(s, { type: 'recordJob', id: s.jobs[0].id, payload: [item(parsed.items[0])] })
+  s = run(s, {
+    type: 'billJob',
+    id: s.jobs[0].id,
+    items: [s.jobs[0].items[0].id],
+    due: '2026-04-15',
+    milestone: 'Montage',
+    final: true,
+  })
+  expect(s.drafts[0].value.type === 'invoice' && s.drafts[0].value.payload.lines?.[0].category).toBe(
+    'AE'
   )
 })

@@ -19,7 +19,8 @@ import { nextNumber } from '../../packages/invoices/sales.ts'
 import type { Quote } from '../../packages/invoices/quotes.ts'
 import { Address, readForm, errorText } from './letters.tsx'
 import { numberText } from './articles.tsx'
-import { inputLine, LineEditor, newLine, parseLines, type Input } from './invoice-lines.tsx'
+import { inputLine, LineEditor, newLine, parseLines, TaxFields, type Input } from './invoice-lines.tsx'
+import type { Line } from '../../packages/invoices/ledger.ts'
 import { travelInput } from './pricing.tsx'
 
 export type Props = {
@@ -299,6 +300,28 @@ function Internal({ item }: { item?: Item }) {
     </label>
   )
 }
+type Tax = { category?: Line['category']; exemption?: string }
+// Billable time as editor input. A 0 % entry carries its tax category and reason, otherwise
+// the later bill fails the check for outgoing lines without VAT (§ 14 Abs. 4 Nr. 8 UStG).
+export function timeInput(
+  f: Record<string, string>,
+  date: string,
+  hours: number,
+  tax: Tax = {}
+): Input {
+  return {
+    ...newLine(),
+    text: f.task,
+    workedOn: date,
+    labor: true,
+    measure: 'HUR' as const,
+    quantity: numberText(hours),
+    unit: f.hourly,
+    rate: f.rate,
+    rebate: f.rebate,
+    ...(tax.category ? { category: tax.category, exemption: tax.exemption } : {}),
+  }
+}
 export function TimeEditor({
   s,
   j,
@@ -327,6 +350,14 @@ export function TimeEditor({
   const [crew, setCrew] = useState<string[]>([])
   const [internal, setInternal] = useState(!!item && !item.billable)
   const [kind, setKind] = useState(timer?.kind ?? item?.shift?.kind ?? 'Arbeit')
+  const [rateText, setRate] = useState(
+    String(s.business?.small ? 0 : item?.billable ? item.line.rate : j.rate)
+  )
+  const [tax, setTax] = useState<Tax>({
+    category: item?.line.category,
+    exemption: item?.line.exemption,
+  })
+  const free = !internal && !s.business?.small && rateText.trim() === '0'
   const following = workDate ? plusDays(workDate, 1) : ''
   const split = overnight && to !== '00:00'
   const customer = s.contacts.find((c) => c.id === j.contactId)
@@ -368,21 +399,15 @@ export function TimeEditor({
               })),
             }
           : parseLines(
-              sections.map(({ date, shift }) => ({
-                ...newLine(),
-                text: f.task,
-                workedOn: date,
-                labor: true,
-                measure: 'HUR' as const,
-                quantity: numberText(shiftHours(shift)),
-                unit: f.hourly,
-                rate: f.rate,
-                rebate: f.rebate,
-              })),
+              sections.map(({ date, shift }) => timeInput(f, date, shiftHours(shift), free ? tax : {})),
               undefined,
               true,
               s.business?.small
             )
+        check(
+          !free || tax.category,
+          'Für 0 % die Steuerkategorie und den Grund angeben (§ 14 Abs. 4 Nr. 8 UStG).'
+        )
         check(parsed, 'Stundensatz, Tätigkeit, Steuersatz und Rabatt prüfen.')
         await save({
           type: 'recordJob',
@@ -616,7 +641,8 @@ export function TimeEditor({
               max={100}
               name="rate"
               readOnly={s.business?.small}
-              defaultValue={s.business?.small ? 0 : item?.billable ? item.line.rate : j.rate}
+              value={rateText}
+              onChange={(e) => setRate(e.target.value)}
             />
           </label>
           <label>
@@ -625,6 +651,7 @@ export function TimeEditor({
           </label>
         </div>
       )}
+      {free && <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />}
       <small>
         Die Rechnung zeigt Tätigkeit, Arbeitstag und Stunden. Personalangaben und interne Kosten bleiben
         im Auftrag.

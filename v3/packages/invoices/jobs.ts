@@ -11,6 +11,7 @@ export { duration, shiftHours, timerMinutes } from './worktime.ts'
 import { check, id, sum, type State, type Action } from '../core/schema.ts'
 import { totals, remaining, lineNet } from './ledger.ts'
 import { validateInvoice } from './index.ts'
+import { checkTax } from './tax.ts'
 
 export type Job = State['jobs'][number]
 export type Item = Job['items'][number]
@@ -375,6 +376,8 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
           a.payload.every((x) => !x.line.rate),
           '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
         )
+      // Billable lines must be billable later: 0 % needs its category and reason now.
+      for (const r of a.payload) if (r.billable) checkTax([r.line], { small: s.business?.small }, false)
       check(
         a.payload.every(
           (r) =>
