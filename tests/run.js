@@ -761,14 +761,62 @@ test('Abschluss: Bank im Haben und USt im Soll werden umgegliedert', function ()
   }, { guvVerfahren: 'GKV' });
   eq(w.aktiva['B.IV'], 500, 'nur das Guthaben unter B.IV');
   eq(w.passiva['P.C.2'], 2000, 'überzogenes Konto unter Verbindlichkeiten ggü. Kreditinstituten');
-  eq(w.aktiva['B.II'], 900, '3820 (800) und 3300 (100) als sonstige Vermögensgegenstände');
-  eq(w.passiva['P.C.8'], 300, 'USt 3806 bleibt sonstige Verbindlichkeit');
+  // 3820 (800) und 3806 (300) werden verrechnet: 500 + 3300 (100) als sonstige Vermögensgegenstände
+  eq(w.aktiva['B.II'], 600, 'USt-Saldo 500 und 3300 (100) als sonstige Vermögensgegenstände');
+  ok(w.passiva['P.C.8'] === undefined, 'USt 3806 ist mit den Vorauszahlungen verrechnet');
   ok(w.passiva['P.C.4'] === undefined, 'kein negativer Lieferantenposten');
   eq(w.umgliederungen.length, 3, 'Umgliederungen werden genannt');
   eq(w.fehler.length, 0, 'nach Umgliederung kein negativer Posten');
   var kn = XBRL.kontennachweis({ buchungen: [{ soll: '4400', haben: '1800', betrag: 50 }] });
   ok(kn.some(function (g) { return g.position === 'P.C.2' && g.konten[0].nr === '1800'; }),
     'Kontennachweis führt das überzogene Konto unter P.C.2');
+});
+/* Umsatzsteuer-Verrechnung (§ 246 Abs. 2 HGB i. V. m. § 16 Abs. 2 UStG, § 226 AO): ein Saldo für alle
+ * Umsatzsteuer- und Vorsteuerkonten gegenüber dem Finanzamt. */
+test('Abschluss: Umsatzsteuer, Vorsteuer und Vorauszahlungen werden zu einem Saldo verrechnet', function () {
+  var w = Abschluss.salden2werte({
+    '1406': { soll: 500 }, '3806': { haben: 800 }, '3820': { soll: 100 },
+    '1800': { soll: 200 }
+  });
+  eq(w.passiva['P.C.8'], 200, 'ein Saldo 800 - 500 - 100 unter P.C.8');
+  ok(w.aktiva['B.II'] === undefined, 'keine Steuerforderung unter B.II');
+  ok(w.umgliederungen.some(function (t) { return /1406, 3806, 3820/.test(t) && /P\.C\.8/.test(t); }),
+     'Verrechnung wird genannt');
+  eq(w.fehler.length, 0);
+  // umgekehrt: Vorsteuerüberhang -> B.II
+  var r = Abschluss.salden2werte({ '1406': { soll: 800 }, '3806': { haben: 500 }, '3820': { soll: 100 },
+    '1800': { haben: 400 } });
+  eq(r.aktiva['B.II'], 400, 'Erstattungsanspruch 800 + 100 - 500 unter B.II');
+  ok(r.passiva['P.C.8'] === undefined, 'keine Steuerverbindlichkeit unter P.C.8');
+  // Kontennachweis: jedes verrechnete Konto steht beim verrechneten Saldo
+  var nach = function (konten, ust) {
+    return konten.map(function (nr) { return Abschluss.ausweis(SKR04.kontoFinden(nr), 1, ust).pos; }).join(',');
+  };
+  eq(nach(['1406', '3806', '3820', '1401', '3801', '1421', '3830'], -200), 'P.C.8,P.C.8,P.C.8,P.C.8,P.C.8,P.C.8,P.C.8');
+  eq(nach(['1406', '3806', '3820'], 400), 'B.II,B.II,B.II');
+  eq(Abschluss.ustNetto({ '1406': { soll: 500 }, '3806': { haben: 800 }, '3820': { soll: 100 }, '3730': { haben: 50 } }),
+     -200, 'Lohnsteuer 3730 nicht verrechnet');
+  // eigenes Konto folgt seiner Vorlage
+  SKR04.setEigene([{ nr: '3806X', name: 'USt 19 % Shop', seite: 'PASSIV', pos: 'P.C.8', vorlage: '3806' }]);
+  try {
+    eq(Abschluss.salden2werte({ '1406': { soll: 500 }, '3806X': { haben: 300 } }).aktiva['B.II'], 200, 'eigenes USt-Konto');
+  } finally { SKR04.setEigene([]); }
+});
+test('Abschluss: andere Steuern und Verbindlichkeiten werden nicht mit der Umsatzsteuer verrechnet', function () {
+  var w = Abschluss.salden2werte({
+    '1406': { soll: 900 }, '3806': { haben: 300 },     // Vorsteuerüberhang 600
+    '3730': { haben: 200 },                             // Lohnsteuer: eigene Verbindlichkeit
+    '1435': { soll: 50 },                               // Gewerbesteuerüberzahlung: eigene Forderung
+    '3810': { haben: 70 }                               // USt nicht fällig: noch keine Aufrechnungslage
+  });
+  eq(w.aktiva['B.II'], 650, 'USt-Saldo 600 + GewSt 50');
+  eq(w.passiva['P.C.8'], 270, 'Lohnsteuer 200 + nicht fällige USt 70 unverrechnet');
+  var kn = XBRL.kontennachweis({ buchungen: [
+    { soll: '1406', haben: '1800', betrag: 900 }, { soll: '1800', haben: '3806', betrag: 300 },
+    { soll: '6020', haben: '3730', betrag: 200 } ] });
+  var pos = {};
+  kn.forEach(function (g) { g.konten.forEach(function (k) { pos[k.nr] = g.position; }); });
+  eq(pos['1406'] + ',' + pos['3806'] + ',' + pos['3730'], 'B.II,B.II,P.C.8', 'Kontennachweis beim verrechneten Saldo');
 });
 test('Abschluss: Wertberichtigungen und Kasse werden nicht umgegliedert', function () {
   // 1248 Einzelwertberichtigung im Haben mindert die Forderungen, statt eine Verbindlichkeit zu werden.

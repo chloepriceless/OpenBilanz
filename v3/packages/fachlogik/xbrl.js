@@ -58,6 +58,8 @@
       if (b.haben) { s[b.haben] = s[b.haben] || { soll: 0, haben: 0 }; s[b.haben].haben += Number(b.betrag) || 0; }
     });
     var grp = {};
+    // Umsatzsteuer-/Vorsteuerkonten stehen dort, wo ihr verrechneter Saldo steht.
+    var ust = Abschluss && Abschluss.ustNetto ? Abschluss.ustNetto(s) : undefined;
     Object.keys(s).forEach(function (nr) {
       var k = SKR04.kontoFinden(nr);
       if (!k) return;                                  // z. B. EBK 9000 -> kein Ausweis
@@ -65,7 +67,7 @@
       if (Math.abs(saldo) < 0.005) return;
       // Bilanzkonten unter dem Posten, unter dem sie nach Umgliederung stehen
       // (z. B. Bank im Haben -> Verbindlichkeiten gegenüber Kreditinstituten).
-      var aw = Abschluss && Abschluss.ausweis ? Abschluss.ausweis(k, saldo) : null;
+      var aw = Abschluss && Abschluss.ausweis ? Abschluss.ausweis(k, saldo, ust) : null;
       var pos = (aw && aw.pos) || k.pos || k.kat || 'sonstige';
       (grp[pos] = grp[pos] || []).push({ nr: nr, name: k.name, saldo: saldo });
     });
