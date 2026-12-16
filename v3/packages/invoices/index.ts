@@ -1,4 +1,5 @@
 import { noticeStatus } from './notices.ts'
+import { checkTax } from './tax.ts'
 import { remaining } from './ledger.ts'
 export { remaining } from './ledger.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -6,11 +7,11 @@ import { check, today, type State, type Entry } from '../core/schema.ts'
 import { reference, payments, totals, type Invoice } from './ledger.ts'
 
 export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
-  if (s.business?.small && i.direction === 'out')
-    check(
-      !i.lines || i.lines.every((l) => !l.rate),
-      '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
-    )
+  if (i.direction === 'out' && i.lines) checkTax(i.lines, { small: s.business?.small }, false)
+  check(
+    i.direction === 'out' || !i.lines?.some((l) => l.category || l.exemption),
+    'Steuerkategorien gelten nur für Ausgangsrechnungen.'
+  )
   check(
     !i.lines || totals(i.lines)?.gross === i.cents,
     'Rechnungspositionen und Bruttobetrag stimmen nicht überein'

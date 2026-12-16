@@ -250,6 +250,7 @@ export function change(state: State, input: Action, actor: Actor) {
           Object.assign(get(s.contacts, a.id), a.payload, {
             address: a.payload.address,
             discount: a.payload.discount,
+            vatId: a.payload.vatId,
           })
         else s.contacts.push({ id: ref, ...a.payload })
         description = (a.id ? 'Kontakt geändert · ' : 'Kontakt angelegt · ') + a.payload.name

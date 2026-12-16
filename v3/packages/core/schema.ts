@@ -61,12 +61,22 @@ export const invoiceLine = z.strictObject({
   quantity,
   unitCents: amount,
   rate: z.int().min(0).max(100),
+  // EN 16931 VAT category for lines without VAT and the legal reason printed on the invoice.
+  category: z.enum(['S', 'Z', 'E', 'AE', 'K', 'G', 'O']).optional(),
+  exemption: z.string().trim().min(1).max(200).optional(),
 })
+export const vatId = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/[\s.-]/g, '').toUpperCase())
+  .pipe(z.string().regex(/^[A-Z]{2}[0-9A-Z+*]{2,12}$/, 'USt-IdNr. prüfen'))
 export const article = invoiceLine
   .omit({
     unitTenThousandths: true,
     labor: true,
     minutes: true,
+    category: true,
+    exemption: true,
     workedOn: true,
     travel: true,
     discount: true,
@@ -92,6 +102,7 @@ export const contact = z.strictObject({
   name: short,
   kind: z.enum(['Kunde', 'Lieferant', 'Beides']),
   address: address.optional(),
+  vatId: vatId.optional(),
   email,
   phone: z.string().max(60),
   notes: z.string().max(600),
@@ -101,6 +112,7 @@ export const stationery = z.strictObject({
   email,
   phone: z.string().max(60),
   tax: short,
+  vatId: vatId.optional(),
   iban: label.max(46),
   footer: z.string().max(260),
   accent: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -122,6 +134,9 @@ const letter = z.strictObject({
   address,
   stationery,
   rate: invoiceLine.shape.rate.optional(),
+  category: invoiceLine.shape.category,
+  exemption: invoiceLine.shape.exemption,
+  buyerVat: vatId.optional(),
 })
 const planAmount = z.int().min(0).max(100_000_000_000)
 export const scenario = z.strictObject({
@@ -631,7 +646,16 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('archiveContact'), id: key, archived: z.boolean() }),
   z.strictObject({ type: z.literal('stationery'), payload: stationery }),
   letter
-    .pick({ number: true, date: true, service: true, address: true, rate: true, giro: true })
+    .pick({
+      number: true,
+      date: true,
+      service: true,
+      address: true,
+      rate: true,
+      category: true,
+      exemption: true,
+      giro: true,
+    })
     .extend({ type: z.literal('issue'), id: key, terms: z.int().min(0).max(120).optional() }),
   z.strictObject({ type: z.literal('scenario'), id: key.optional(), payload: scenario }),
   z.strictObject({ type: z.literal('removeScenario'), id: key }),

@@ -15,6 +15,7 @@ import {
   lineUnit,
 } from './ledger.ts'
 import { check } from '../core/schema.ts'
+import { categories, categoryOf, reasonOf, smallText } from './tax.ts'
 
 const day = (d: string) => d.split('-').reverse().join('.')
 const money = (n: number) =>
@@ -178,7 +179,10 @@ export async function makePDF(
   ]
     .filter(Boolean)
     .join('  ·  ')
-  const legal = [...wrap('Steuernummer ' + paper.tax, 448, 8), ...wrap(paper.footer, 448, 8)]
+  const legal = [
+    ...wrap('Steuernummer ' + paper.tax + (paper.vatId ? '  ·  USt-IdNr. ' + paper.vatId : ''), 448, 8),
+    ...wrap(paper.footer, 448, 8),
+  ]
   const end = 765 - legal.length * 11
   function page(first = false) {
     p = doc.addPage([595, 842])
@@ -208,7 +212,11 @@ export async function makePDF(
         text(value, 44, left, 12, bold)
         left += 15
       }
-      for (const value of [l.address.street, l.address.zip + ' ' + l.address.city])
+      for (const value of [
+        l.address.street,
+        l.address.zip + ' ' + l.address.city,
+        ...(l.buyerVat ? ['USt-IdNr. ' + l.buyerVat] : []),
+      ])
         for (const v of wrap(value, 277)) {
           text(v, 44, left)
           left += 14
@@ -270,13 +278,14 @@ export async function makePDF(
   }
   page(true)
   header()
-  const lines = linesFor(i, l.rate)
+  const lines = linesFor(i, l.rate, l)
   const summary = totals(lines)
   check(
     i.direction === 'out' && l.invoice === i.id && (delivery || summary?.gross === i.cents),
     'Rechnungsdaten prüfen'
   )
-  const rates = new Map<number, number>()
+  // VAT breakdown per category and rate, as on the electronic invoice.
+  const rates = new Map<string, number>()
   for (const row of lines) {
     const caption = lineLabel(row) + (row.measure ? ' · ' + lineUnit(row) : '')
     const desc = wrap(caption, delivery ? 385 : 201, 9.5)
@@ -286,14 +295,15 @@ export async function makePDF(
       header()
     }
     const net = lineNet(row)
-    rates.set(row.rate, (rates.get(row.rate) ?? 0) + net)
+    const group = categoryOf(row) + ' ' + row.rate
+    rates.set(group, (rates.get(group) ?? 0) + net)
     desc.forEach((v, k) => text(v, 52, y + 19 + k * 13, 9.5))
     if (delivery) text(String(row.quantity).replace('.', ','), 543, y + 19, 10, bold, ink, true)
     else
       for (const [value, x] of [
         [String(row.quantity).replace('.', ','), 309],
         [linePrice(row), 400],
-        [l.small ? '' : row.rate + ' %', 445],
+        [l.small ? '' : categories[categoryOf(row)].short || row.rate + ' %', 445],
         [money(net), 543],
       ] as const)
         text(value, x, y + 19, 9, normal, ink, true)
@@ -333,17 +343,29 @@ export async function makePDF(
         ? []
         : [
             ['Nettosumme', money(summary.net)],
-            ...[...rates].map(([rate, base]) => [
-              'USt ' + rate + ' % auf ' + money(base),
-              money(Math.round((base * rate) / 100)),
-            ]),
+            ...[...rates].map(([group, base]) => {
+              const [code, rate] = group.split(' ') as [keyof typeof categories, string]
+              return [
+                (code === 'S' ? 'USt ' + rate + ' %' : categories[code].total) + ' auf ' + money(base),
+                money(Math.round((base * Number(rate)) / 100)),
+              ]
+            }),
           ]),
     ]
-    if (y + 120 + detail.length * 18 > end) page()
+    // § 14 Abs. 4 Nr. 8 and § 14a UStG: print every reason for invoicing without VAT.
+    const notes = (
+      l.small
+        ? [smallText]
+        : [...new Set(lines.filter((r) => categoryOf(r) !== 'S').map((r) => reasonOf(r)))]
+    ).flatMap((v) => wrap(v, 507, 10, bold))
+    if (y + 120 + detail.length * 18 + notes.length * 14 > end) page()
     y += 24
-    if (l.small) {
-      text('Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.', 44, y, 10, bold)
-      y += 22
+    if (notes.length) {
+      for (const v of notes) {
+        text(v, 44, y, 10, bold)
+        y += 14
+      }
+      y += 8
     }
     for (const [key, value] of detail) {
       if (y + 18 > end) page()

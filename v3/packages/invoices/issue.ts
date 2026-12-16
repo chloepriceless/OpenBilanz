@@ -3,16 +3,28 @@ import { plusDays } from '../automation/calendar.ts'
 import { giroText } from './giro.ts'
 import { check, type Action, type State } from '../core/schema.ts'
 import { reference, totals, type Invoice, type Line } from './ledger.ts'
+import { checkTax } from './tax.ts'
 export type Letter = State['letters'][number]
 export type Issue = Extract<Action, { type: 'issue' }>
 // With a payment term the due date starts on the invoice date instead of the draft's estimate.
 export const dueDate = (i: Invoice, a: Pick<Issue, 'date' | 'terms'>) =>
   a.terms === undefined ? i.due : plusDays(a.date, a.terms)
-export function linesFor(i: Invoice, rate?: number): Line[] {
+export function linesFor(
+  i: Invoice,
+  rate?: number,
+  tax: Pick<Letter, 'category' | 'exemption'> = {}
+): Line[] {
   if (i.lines) return i.lines
   check(rate !== undefined, 'Steuersatz auswählen')
   const lines = [
-    { quantity: 1, text: i.description, rate, unitCents: Math.round((i.cents * 100) / (100 + rate)) },
+    {
+      quantity: 1,
+      text: i.description,
+      rate,
+      unitCents: Math.round((i.cents * 100) / (100 + rate)),
+      ...(tax.category ? { category: tax.category } : {}),
+      ...(tax.exemption ? { exemption: tax.exemption } : {}),
+    },
   ]
   check(
     totals(lines)?.gross === i.cents,
@@ -44,12 +56,10 @@ export function prepareLetter(s: State, a: Issue): Letter {
       !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref),
     'Rechnungsnummer bereits vergeben'
   )
-  const rows = linesFor(i, a.rate)
-  if (s.business?.small)
-    check(
-      rows.every((l) => !l.rate),
-      '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
-    )
+  check(!i.lines || (!a.category && !a.exemption), 'Steuerkategorie je Position angeben.')
+  const rows = linesFor(i, a.rate, a)
+  const buyerVat = s.contacts.find((c) => c.id === i.contactId)?.vatId
+  checkTax(rows, { small: s.business?.small, buyerVat, sellerVat: s.stationery.vatId })
   check(accountNumber(s.stationery.iban), 'IBAN im Briefpapier prüfen.')
   if (a.giro)
     check(
@@ -68,6 +78,9 @@ export function prepareLetter(s: State, a: Issue): Letter {
     address: a.address,
     stationery: structuredClone(s.stationery),
     rate: i.lines ? undefined : a.rate,
+    ...(!i.lines && a.category ? { category: a.category } : {}),
+    ...(!i.lines && a.exemption ? { exemption: a.exemption } : {}),
+    ...(buyerVat ? { buyerVat } : {}),
   }
 }
 export function issue(s: State, a: Issue) {

@@ -5,7 +5,8 @@ import { useState, useEffect, useRef } from 'react'
 import { FileDown, FileText, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Panel, download, money, day } from '../../packages/ui/index.tsx'
 import { action, check, today, type State } from '../../packages/core/schema.ts'
-import type { Invoice } from '../../packages/invoices/ledger.ts'
+import type { Invoice, Line } from '../../packages/invoices/ledger.ts'
+import { TaxFields } from './invoice-lines.tsx'
 import { prepareLetter, dueDate, type Issue } from '../../packages/invoices/issue.ts'
 import type { Save } from './forms.tsx'
 
@@ -65,7 +66,9 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
       <form
         onSubmit={async (e) => {
           e.preventDefault()
-          const { street, zip, city, email, phone, tax, iban, footer } = readForm(e.currentTarget)
+          const { street, zip, city, email, phone, tax, vatId, iban, footer } = readForm(
+            e.currentTarget
+          )
           wait(true)
           warn('')
           try {
@@ -76,6 +79,7 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
                 email,
                 phone,
                 tax,
+                vatId: vatId.trim() || undefined,
                 iban,
                 footer,
                 logo,
@@ -134,6 +138,10 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
         <label>
           {s.profile === 'solo' ? 'Steuernummer' : 'Steuernummer der Firma'}
           <input required name="tax" maxLength={120} defaultValue={base?.tax} />
+        </label>
+        <label>
+          USt-IdNr. (optional)
+          <input name="vatId" maxLength={20} defaultValue={base?.vatId} />
         </label>
         <label>
           Zahlungskonto (IBAN)
@@ -230,7 +238,9 @@ export function PrintInvoice({
     [busy, wait] = useState(false),
     [error, warn] = useState(''),
     [rendered, ready] = useState(false),
-    [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>()
+    [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>(),
+    [rateText, setRate] = useState(''),
+    [tax, setTax] = useState<{ category?: Line['category']; exemption?: string }>({})
   // Series keep their due date. Otherwise the payment term starts on the invoice date.
   const end = s.year + '-12-31'
   const latest = i.slot && i.due < end ? i.due : end
@@ -318,6 +328,7 @@ export function PrintInvoice({
               const { street, zip, city, date, service, number, rate, giro, terms } = readForm(
                 e.currentTarget
               )
+              const free = !i.lines && rate === '0' && !s.business?.small
               wait(true)
               warn('')
               try {
@@ -331,12 +342,13 @@ export function PrintInvoice({
                   service,
                   rate: rate ? Number(rate) : undefined,
                   terms: i.slot ? undefined : Number(terms),
+                  category: free ? tax.category : undefined,
+                  exemption: free ? tax.exemption?.trim() || undefined : undefined,
                 }) as Issue
                 const letter = prepareLetter(s, issue)
-                const data = await (await import('../../packages/invoices/pdf.ts')).makePDF(
-                  { ...i, due: dueDate(i, issue) },
-                  letter
-                )
+                const data = await (
+                  await import('../../packages/invoices/pdf.ts')
+                ).makePDF({ ...i, due: dueDate(i, issue) }, letter)
                 set({ data, issue, revision: s.revision })
               } catch (e) {
                 warn(errorText(e))
@@ -388,9 +400,13 @@ export function PrintInvoice({
                   name="rate"
                   readOnly={s.business?.small}
                   defaultValue={s.business?.small ? 0 : undefined}
+                  onChange={(e) => setRate(e.target.value)}
                   required
                 />
               </label>
+            )}
+            {!i.lines && !s.business?.small && rateText === '0' && (
+              <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />
             )}
             <label className="check">
               <input type="checkbox" name="giro" />

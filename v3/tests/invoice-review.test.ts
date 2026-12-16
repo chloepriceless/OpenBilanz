@@ -4,9 +4,23 @@ import { schema, empty, type State, type Action } from '../packages/core/schema.
 import { lineNet, totals, type Line } from '../packages/invoices/ledger.ts'
 import { discountedPrice } from '../packages/invoices/pricing.ts'
 import { exactMinutes } from '../packages/invoices/worktime.ts'
+import { makePDF } from '../packages/invoices/pdf.ts'
+import { readFileSync } from 'node:fs'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
 const run = (s: State, a: Action) => schema.parse(change(s, a, owner))
+async function pdfText(data: Uint8Array) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const pdf = await getDocument({ data, disableFontFace: true }).promise
+  let text = ''
+  for (let n = 1; n <= pdf.numPages; n++)
+    for (const item of (await (await pdf.getPage(n)).getTextContent()).items)
+      if ('str' in item) text += item.str + ' '
+  return text.replace(/\s+/g, ' ')
+}
+const fonts = ['Regular', 'Bold'].map(
+  (n) => new Uint8Array(readFileSync('apps/web/fonts/LiberationSans-' + n + '.ttf'))
+)
 
 it('F6: Rabatt rundet erst die Zeilensumme, nicht den Stückpreis', () => {
   const line: Line = {
@@ -128,4 +142,51 @@ it('F2: Fälligkeit beginnt beim Ausstellen mit dem Rechnungsdatum', () => {
   expect(issued.letters[0].date).toBe('2026-02-10')
   // Ohne Zahlungsziel bleibt die erfasste Fälligkeit erhalten.
   expect(run(s, issueOf(s)).invoices[0].due).toBe('2026-01-30')
+})
+
+it('F1: 0 % braucht Steuerkategorie und Grund, Reverse Charge die USt-IdNr.', async () => {
+  const zero: Line = { text: 'Montage', quantity: 1, unitCents: 10000, rate: 0 }
+  expect(() => ready([zero])).toThrow(/Steuerkategorie/)
+  expect(() => ready([{ ...zero, category: 'E' }])).toThrow(/Befreiungsvorschrift/)
+  expect(() => ready([{ ...consulting, category: 'AE' }])).toThrow(/Befreiungsgrund/)
+  const reverse = ready([consulting, { ...zero, category: 'AE' }])
+  expect(() => run(reverse, issueOf(reverse))).toThrow(/USt-IdNr\. des Kunden/)
+  // Inland § 13b: USt-IdNr. des Kunden genügt, die eigene Steuernummer bleibt.
+  const domestic = ready([{ ...zero, category: 'AE' }], { vatId: 'de 123 456 789' })
+  expect(domestic.contacts[0].vatId).toBe('DE123456789')
+  const issued = run(domestic, issueOf(domestic))
+  expect(issued.letters[0].buyerVat).toBe('DE123456789')
+  // Innergemeinschaftliche Lieferung verlangt beide USt-IdNrn.
+  const eu = ready([{ ...zero, category: 'K' }], { vatId: 'ATU12345678' })
+  expect(() => run(eu, issueOf(eu))).toThrow(/Eigene USt-IdNr/)
+  const own = run(eu, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
+  expect(run(own, issueOf(own)).letters[0].stationery.vatId).toBe('DE999999999')
+  // Posten ohne Positionen: Kategorie kommt mit der Ausstellung.
+  let plain = run(empty('Test GmbH', 2026), { type: 'stationery', payload: paper })
+  plain = run(plain, {
+    type: 'invoice',
+    payload: {
+      customer: 'Arzt',
+      direction: 'out',
+      description: 'Heilbehandlung',
+      cents: 5000,
+      due: '2026-01-30',
+    },
+  })
+  plain = run(plain, { type: 'approve', id: plain.drafts[0].id })
+  expect(() => run(plain, issueOf(plain, { rate: 0 }))).toThrow(/Steuerkategorie/)
+  const healed = run(
+    plain,
+    issueOf(plain, { rate: 0, category: 'E', exemption: 'Steuerfrei nach § 4 Nr. 14 UStG' })
+  )
+  expect(healed.letters[0]).toMatchObject({
+    category: 'E',
+    exemption: 'Steuerfrei nach § 4 Nr. 14 UStG',
+  })
+  const text = await pdfText(await makePDF(healed.invoices[0], healed.letters[0], fonts))
+  expect(text).toContain('Steuerfrei nach § 4 Nr. 14 UStG')
+  expect(text).toContain('Steuerfrei auf 50,00 €')
+  const rc = await pdfText(await makePDF(issued.invoices[0], issued.letters[0], fonts))
+  expect(rc).toContain('Steuerschuldnerschaft des Leistungsempfängers')
+  expect(rc).toContain('USt-IdNr. DE123456789')
 })

@@ -26,6 +26,7 @@ import {
   type Line,
 } from '../../packages/invoices/ledger.ts'
 import { Button, money } from '../../packages/ui/index.tsx'
+import { categories } from '../../packages/invoices/tax.ts'
 export const newLine = () => ({
   text: '',
   quantity: '1',
@@ -41,6 +42,8 @@ export type Input = ReturnType<typeof newLine> & {
   rebate?: string
   labor?: boolean
   minutes?: number
+  category?: Line['category']
+  exemption?: string
   workedOn?: string
   travel?: TravelInput
 }
@@ -55,9 +58,56 @@ export function inputLine(l: Line): Input {
     measure: l.measure ?? 'C62',
     labor: l.labor,
     minutes: l.minutes,
+    category: l.category,
+    exemption: l.exemption,
     workedOn: l.workedOn,
     travel: l.travel ? travelInput(l.travel) : undefined,
   }
+}
+export function TaxFields({
+  category,
+  exemption,
+  change,
+}: {
+  category?: Line['category']
+  exemption?: string
+  change: (v: { category?: Line['category']; exemption?: string }) => void
+}) {
+  return (
+    <div className="pair">
+      <label>
+        Steuerkategorie
+        <select
+          required
+          name="category"
+          value={category ?? ''}
+          onChange={(e) =>
+            change({ category: (e.target.value || undefined) as Line['category'], exemption })
+          }
+        >
+          <option value="">Bitte wählen</option>
+          {(['Z', 'E', 'AE', 'K', 'G', 'O'] as const).map((k) => (
+            <option key={k} value={k}>
+              {categories[k].label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {category === 'E' ? 'Befreiungsvorschrift' : 'Hinweis auf der Rechnung'}
+        <input
+          name="exemption"
+          maxLength={200}
+          required={category === 'E'}
+          placeholder={
+            category ? categories[category].text || 'z. B. Steuerfrei nach § 4 Nr. 14 UStG' : ''
+          }
+          value={exemption ?? ''}
+          onChange={(e) => change({ category, exemption: e.target.value })}
+        />
+      </label>
+    </div>
+  )
 }
 function Labor({ lines }: { lines: Line[] }) {
   const work = laborSummary(lines)
@@ -101,6 +151,9 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true,
       const quantity = /^\d+([.,]\d{1,3})?$/.test(r.quantity.trim())
         ? Number(r.quantity.replace(',', '.'))
         : NaN
+      const rate = small && outgoing ? 0 : r.rate === '' ? NaN : Number(r.rate)
+      // Outgoing lines without VAT name their category and reason (§ 14 Abs. 4 Nr. 8 UStG).
+      const free = outgoing && !small && rate === 0
       return invoiceLine.parse({
         // Exact minutes stay only while the hours shown still belong to them.
         minutes:
@@ -115,8 +168,11 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true,
         quantity,
         sku: r.sku.trim() || undefined,
         measure: r.measure,
-        ...(bps ? discountedPrice(listCents, bps) : { unitCents: listCents, unitTenThousandths: precise }),
-        rate: small && outgoing ? 0 : r.rate === '' ? NaN : Number(r.rate),
+        ...(bps
+          ? discountedPrice(listCents, bps)
+          : { unitCents: listCents, unitTenThousandths: precise }),
+        rate,
+        ...(free ? { category: r.category, exemption: r.exemption?.trim() || undefined } : {}),
       })
     })
     const result = totals(items)
@@ -582,6 +638,13 @@ export function LineEditor({
                   />
                 )}
               </>
+            )}
+            {outgoing && !s.business?.small && r.rate.trim() === '0' && (
+              <TaxFields
+                category={r.category}
+                exemption={r.exemption}
+                change={(v) => change(lines.map((x, j) => (i === j ? { ...r, ...v } : x)))}
+              />
             )}
             {costs && (
               <label className="job-cost">
