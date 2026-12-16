@@ -74,11 +74,15 @@ function priceBlock(r: Line, unit: string) {
   )
 }
 const quantity = (l: Line) => (l.minutes !== undefined ? (l.minutes * 10000) / 60 : l.quantity * 10000)
-// Country of a foreign customer from the prefix of the VAT number (Greece uses EL).
+// Letters before the country field: a foreign customer only showed in the VAT number prefix.
 const country = (vat?: string) => {
   const code = vat?.slice(0, 2)
   return !code || code === 'DE' ? 'DE' : code === 'EL' ? 'GR' : code === 'XI' ? 'GB' : code
 }
+const iso = (code: string) => (code === 'EL' ? 'GR' : code)
+export const eu = new Set(
+  'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' ')
+)
 
 export type Options = {
   email?: string
@@ -108,11 +112,23 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
   if (!mail.test(paper.email)) errors.push('E-Mail-Adresse im Briefpapier ergänzen (BR-DE-7).')
   if (!o.email || !mail.test(o.email))
     errors.push('E-Mail-Adresse des Kunden ergänzen (elektronische Adresse BT-49).')
+  const given = l.address.country && iso(l.address.country)
+  const buyerCountry = given ?? (codes.has('K') || codes.has('AE') ? country(l.buyerVat) : 'DE')
+  // New documents need the real countries. A Storno keeps the data of the original letter.
+  if (!o.cancel) {
+    if ((codes.has('K') || codes.has('G')) && !given)
+      errors.push('Land des Kunden in der Anschrift angeben (BT-55).')
+    if (codes.has('K') && (!eu.has(buyerCountry) || buyerCountry === 'DE'))
+      errors.push(
+        'Innergemeinschaftliche Lieferung braucht eine Kundenanschrift in einem anderen EU-Staat (BT-55, BT-80).'
+      )
+    if (codes.has('G') && eu.has(buyerCountry))
+      errors.push('Ausfuhrlieferung braucht eine Kundenanschrift außerhalb der EU (BT-55, BT-80).')
+  }
   check(!errors.length, 'XRechnung nicht möglich: ' + errors.join(' '))
 
   const credit = !!o.cancel
   const doc = credit ? 'CreditNote' : 'Invoice'
-  const buyerCountry = codes.has('K') || codes.has('AE') ? country(buyerVat) : 'DE'
   const address = (a: Letter['address'], land: string) =>
     tag(
       'cac:PostalAddress',
@@ -129,7 +145,7 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
       'cac:Party',
       tag('cbc:EndpointID', esc(paper.email), { schemeID: 'EM' }) +
         tag('cac:PartyName', plain('cbc:Name', l.company)) +
-        address(paper.address, 'DE') +
+        address(paper.address, paper.address.country ? iso(paper.address.country) : 'DE') +
         (sellerVat ? taxScheme('VAT', sellerVat) : '') +
         taxScheme('FC', paper.tax) +
         tag(
@@ -205,10 +221,11 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
     ...(o.cancel ? ['Storno zur Rechnung ' + l.number + '. Grund: ' + o.cancel.reason] : []),
     ...new Set(lines.filter((r) => categoryOf(r, small) !== 'S').map((r) => reasonOf(r, small))),
   ].filter(Boolean)
+  // Deliver-to address (BG-15) for intra-community supplies and exports: the buyer address.
   const delivery = tag(
     'cac:Delivery',
     plain('cbc:ActualDeliveryDate', l.service) +
-      (codes.has('K')
+      (codes.has('K') || codes.has('G')
         ? tag(
             'cac:DeliveryLocation',
             tag(
@@ -244,7 +261,7 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
     plain(credit ? 'cbc:CreditNoteTypeCode' : 'cbc:InvoiceTypeCode', credit ? '381' : '380') +
     notes.map((n) => plain('cbc:Note', n)).join('') +
     plain('cbc:DocumentCurrencyCode', 'EUR') +
-    plain('cbc:BuyerReference', l.recipient) +
+    plain('cbc:BuyerReference', l.buyerReference ?? l.recipient) +
     (o.cancel
       ? tag(
           'cac:BillingReference',

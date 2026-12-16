@@ -105,13 +105,27 @@ export const article = invoiceLine
   )
 const short = label.max(120)
 const email = z.union([z.email().max(120), z.literal('')])
-export const address = z.strictObject({ street: short, zip: label.max(16), city: short })
+// ISO 3166-1 alpha-2. Older addresses without a country are domestic.
+export const country = z
+  .string()
+  .trim()
+  .transform((v) => v.toUpperCase())
+  .pipe(z.string().regex(/^[A-Z]{2}$/, 'Land als ISO-Code angeben, z. B. DE, AT oder CH'))
+export const address = z.strictObject({
+  street: short,
+  zip: label.max(16),
+  city: short,
+  country: country.optional(),
+})
+// Käuferreferenz (BT-10), for public customers the Leitweg-ID.
+const buyerReference = label.max(200)
 export const contact = z.strictObject({
   discount: z.strictObject({ bps: discountBps, labor: z.boolean() }).optional(),
   name: short,
   kind: z.enum(['Kunde', 'Lieferant', 'Beides']),
   address: address.optional(),
   vatId: vatId.optional(),
+  buyerReference: buyerReference.optional(),
   email,
   phone: z.string().max(60),
   notes: z.string().max(600),
@@ -149,6 +163,8 @@ const letter = z.strictObject({
   exemption: invoiceLine.shape.exemption,
   buyerVat: vatId.optional(),
   buyerEmail: z.email().max(120).optional(),
+  // Routing reference of the electronic invoice, frozen at issue.
+  buyerReference: buyerReference.optional(),
   // XRechnung (UBL) generated at issue and kept unchanged with the letter.
   einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
 })
@@ -669,6 +685,7 @@ export const action = z.discriminatedUnion('type', [
       category: true,
       exemption: true,
       giro: true,
+      buyerReference: true,
     })
     .extend({
       type: z.literal('issue'),

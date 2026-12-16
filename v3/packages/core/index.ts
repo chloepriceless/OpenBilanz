@@ -252,6 +252,7 @@ export function change(state: State, input: Action, actor: Actor) {
             address: a.payload.address,
             discount: a.payload.discount,
             vatId: a.payload.vatId,
+            buyerReference: a.payload.buyerReference,
           })
         else s.contacts.push({ id: ref, ...a.payload })
         description = (a.id ? 'Kontakt geändert · ' : 'Kontakt angelegt · ') + a.payload.name

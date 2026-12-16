@@ -16,7 +16,22 @@ export const readForm = (f: HTMLFormElement) =>
   Object.fromEntries(new FormData(f)) as Record<string, string>
 export const errorText = (e: unknown) =>
   e instanceof Error && e.name !== 'ZodError' ? e.message : 'Bitte Eingaben und Feldlängen prüfen.'
-export function Address({ value, optional = false }: { value?: Paper['address']; optional?: boolean }) {
+// Address from a form. The country field is only part of forms that show it.
+export const readAddress = (f: Record<string, string>) => ({
+  street: f.street,
+  zip: f.zip,
+  city: f.city,
+  ...(f.country?.trim() ? { country: f.country.trim().toUpperCase() } : {}),
+})
+export function Address({
+  value,
+  optional = false,
+  country = false,
+}: {
+  value?: Paper['address']
+  optional?: boolean
+  country?: boolean
+}) {
   return (
     <>
       <label>
@@ -33,6 +48,19 @@ export function Address({ value, optional = false }: { value?: Paper['address'];
           <input name="city" required={!optional} maxLength={120} defaultValue={value?.city} />
         </label>
       </div>
+      {country && (
+        <label>
+          Land (ISO-Code)
+          <input
+            name="country"
+            required={!optional}
+            maxLength={2}
+            pattern="[A-Za-z]{2}"
+            placeholder="DE"
+            defaultValue={value?.country ?? (optional ? '' : 'DE')}
+          />
+        </label>
+      )}
     </>
   )
 }
@@ -337,8 +365,8 @@ export function PrintInvoice({
             style={preview ? { display: 'none' } : undefined}
             onSubmit={async (e) => {
               e.preventDefault()
-              const { street, zip, city, date, service, number, rate, giro, terms, einvoice } =
-                readForm(e.currentTarget)
+              const form = readForm(e.currentTarget)
+              const { date, service, number, rate, giro, terms, einvoice, reference } = form
               const free = !i.lines && rate === '0' && !s.business?.small
               wait(true)
               warn('')
@@ -348,7 +376,8 @@ export function PrintInvoice({
                   giro: giro === 'on' || undefined,
                   einvoice: einvoice === 'on' || undefined,
                   id: i.id,
-                  address: { street, zip, city },
+                  address: readAddress(form),
+                  buyerReference: reference?.trim() || undefined,
                   number,
                   date,
                   service,
@@ -437,6 +466,19 @@ export function PrintInvoice({
               2028 für alle. Braucht die E-Mail-Adresse des Kunden sowie Telefon und USt-IdNr. oder
               Handelsregisternummer im Briefpapier.
             </small>
+            <label>
+              Käuferreferenz oder Leitweg-ID (BT-10)
+              <input
+                name="reference"
+                maxLength={200}
+                defaultValue={c?.buyerReference ?? ''}
+                placeholder={'Leer: ' + i.customer}
+              />
+            </label>
+            <small>
+              Öffentliche Auftraggeber verlangen ihre Leitweg-ID, sonst die vom Kunden genannte
+              Referenz. Ohne Angabe steht der Kundenname in der XRechnung und in ihrem Storno.
+            </small>
             <label className="check">
               <input type="checkbox" name="giro" />
               Überweisungs-QR-Code auf das PDF drucken
@@ -447,6 +489,7 @@ export function PrintInvoice({
             </small>
             <h3>Empfängeranschrift</h3>
             <Address
+              country
               value={
                 s.quotes.find((q) => q.invoice === i.id || q.id === jobForInvoice(s, i.id)?.quoteId)
                   ?.address ?? c?.address

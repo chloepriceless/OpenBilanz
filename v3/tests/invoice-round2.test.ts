@@ -13,7 +13,8 @@ import { balance } from '../packages/accounting/index.ts'
 import { reasonOf, categories } from '../packages/invoices/tax.ts'
 import { timeInput } from '../apps/web/job-forms.tsx'
 import { parseLines, inputLine } from '../apps/web/invoice-lines.tsx'
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, readFileSync } from 'node:fs'
+import { makePDF } from '../packages/invoices/pdf.ts'
 import {
   itemCost,
   jobReport,
@@ -23,6 +24,18 @@ import {
   billState,
 } from '../packages/invoices/jobs.ts'
 
+async function pdfText(data: Uint8Array) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const pdf = await getDocument({ data, disableFontFace: true }).promise
+  let text = ''
+  for (let n = 1; n <= pdf.numPages; n++)
+    for (const item of (await (await pdf.getPage(n)).getTextContent()).items)
+      if ('str' in item) text += item.str + ' '
+  return text.replace(/\s+/g, ' ')
+}
+const fonts = ['Regular', 'Bold'].map(
+  (n) => new Uint8Array(readFileSync('apps/web/fonts/LiberationSans-' + n + '.ttf'))
+)
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
 const run = (s: State, a: Action) => schema.parse(change(s, a, owner))
 const address = { street: 'Kai 2', zip: '12345', city: 'Hamburg' }
@@ -361,4 +374,68 @@ it('P2: Rabatt rundet erst die Zeilensumme und behält Bruchteil-Cent-Listenprei
   expect(xml).toContain('<cbc:PriceAmount currencyID="EUR">1.1106</cbc:PriceAmount>')
   expect(xml).toContain('<cbc:LineExtensionAmount currencyID="EUR">111.06</cbc:LineExtensionAmount>')
   if (process.env.XR_OUT) writeFileSync(process.env.XR_OUT + '/discount.xml', xml)
+})
+
+it('P2: XRechnung nutzt das echte Kunden- und Lieferland', async () => {
+  const swiss = { street: 'Bahnhofstrasse 1', zip: '8001', city: 'Zürich', country: 'CH' }
+  const goods: Line = { text: 'Maschine', quantity: 1, unitCents: 100000, rate: 0, category: 'G' }
+  const base = ready([goods], { address: swiss })
+  const s = run(base, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
+  // Ohne Land in der Anschrift keine Ausfuhr-XRechnung, ein EU-Land ebenfalls nicht.
+  expect(() => run(s, issueOf(s, { einvoice: true }))).toThrow(/BT-55/)
+  expect(() => run(s, issueOf(s, { einvoice: true, address: { ...swiss, country: 'AT' } }))).toThrow(
+    /außerhalb der EU/
+  )
+  const issued = run(s, issueOf(s, { einvoice: true, address: swiss }))
+  const xml = issued.letters[0].einvoice!
+  expect(xml).toContain(
+    '<cac:AccountingCustomerParty><cac:Party><cbc:EndpointID schemeID="EM">office@example.org</cbc:EndpointID><cac:PartyName><cbc:Name>Nordlicht</cbc:Name></cac:PartyName><cac:PostalAddress><cbc:StreetName>Bahnhofstrasse 1</cbc:StreetName><cbc:CityName>Zürich</cbc:CityName><cbc:PostalZone>8001</cbc:PostalZone><cac:Country><cbc:IdentificationCode>CH</cbc:IdentificationCode>'
+  )
+  expect(xml).toMatch(/<cac:DeliveryLocation>.*<cbc:IdentificationCode>CH<\/cbc:IdentificationCode>/)
+  const text = await pdfText(await makePDF(issued.invoices[0], issued.letters[0], fonts))
+  expect(text).toContain('SCHWEIZ')
+  if (process.env.XR_OUT) writeFileSync(process.env.XR_OUT + '/export.xml', xml)
+  // Innergemeinschaftliche Lieferung: Kunde in einem anderen EU-Staat, nicht im Inland.
+  const igl = ready([{ ...goods, category: 'K' }], { vatId: 'ATU12345678' })
+  const own = run(igl, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
+  expect(() =>
+    run(own, issueOf(own, { einvoice: true, address: { ...address, country: 'DE' } }))
+  ).toThrow(/anderen EU-Staat/)
+  const eu = run(own, issueOf(own, { einvoice: true, address: { ...address, country: 'at' } }))
+  expect(eu.letters[0].address.country).toBe('AT')
+  expect(eu.letters[0].einvoice).toMatch(
+    /<cac:DeliveryLocation>.*<cbc:IdentificationCode>AT<\/cbc:IdentificationCode>/
+  )
+  if (process.env.XR_OUT) writeFileSync(process.env.XR_OUT + '/igl.xml', eu.letters[0].einvoice!)
+})
+
+it('P2: Käuferreferenz (Leitweg-ID) wird erfasst und im Storno wiederverwendet', () => {
+  const leitweg = '04011000-1234512345-06'
+  const base = ready([consulting], { buyerReference: leitweg })
+  expect(base.contacts[0].buyerReference).toBe(leitweg)
+  const issued = run(base, issueOf(base, { einvoice: true }))
+  expect(issued.letters[0].buyerReference).toBe(leitweg)
+  expect(issued.letters[0].einvoice).toContain(
+    '<cbc:BuyerReference>' + leitweg + '</cbc:BuyerReference>'
+  )
+  const done = run(issued, {
+    type: 'cancelInvoice',
+    id: issued.invoices[0].id,
+    number: 'RE-2',
+    date: '2026-01-05',
+    reason: 'Doppelt',
+  })
+  expect(done.invoices[0].cancelled!.einvoice).toContain(
+    '<cbc:BuyerReference>' + leitweg + '</cbc:BuyerReference>'
+  )
+  if (process.env.XR_OUT)
+    writeFileSync(process.env.XR_OUT + '/credit.xml', done.invoices[0].cancelled!.einvoice!)
+  // Eine ausdrückliche Angabe beim Ausstellen hat Vorrang, ohne Angabe bleibt der Kundenname.
+  const explicit = run(base, issueOf(base, { einvoice: true, buyerReference: 'Bestellung 4711' }))
+  expect(explicit.letters[0].einvoice).toContain(
+    '<cbc:BuyerReference>Bestellung 4711</cbc:BuyerReference>'
+  )
+  const plain = ready([consulting])
+  const named = run(plain, issueOf(plain, { einvoice: true }))
+  expect(named.letters[0].buyerReference).toBe('Nordlicht')
 })
