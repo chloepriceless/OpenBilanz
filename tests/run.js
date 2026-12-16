@@ -293,6 +293,14 @@ test('Importe.parseCamt: Nicht-XML und fehlende Ntry werden abgewiesen', functio
   ok(Importe.parseCamt('kein xml hier').fehler, 'kein XML/keine Ntry -> Fehler');
   ok(Importe.parseCamt('<Document></Document>').fehler, 'keine Ntry -> Fehler');
 });
+test('Importe.parseCamt: 0,00-Umsatz wird übersprungen und gezählt', function () {
+  var ntry = /<Ntry>[\s\S]*?<\/Ntry>/.exec(CAMT_FIXTURE)[0];
+  var nullNtry = ntry.replace(/(<Amt[^>]*>)[^<]*(<\/Amt>)/, '$10.00$2');
+  var r = Importe.parseCamt(CAMT_FIXTURE.replace(ntry, ntry + nullNtry));
+  ok(!r.fehler, r.fehler);
+  eq(r.uebersprungen, 1);
+  eq(r.tx.length, Importe.parseCamt(CAMT_FIXTURE).tx.length, 'Nullzeile nicht übernommen');
+});
 var IBKR_FIXTURE =
   '<FlexQueryResponse><FlexStatements><FlexStatement>' +
   '<Trades><Trade buySell="BUY" quantity="10" symbol="AAPL" tradeDate="20250115" netCash="-1500.50"/></Trades>' +
@@ -1376,6 +1384,20 @@ test('MT940: liest Umsätze mit Betrag, Richtung und Verwendungszweck', function
 });
 test('MT940: meldet Fehler bei fremdem Format', function () {
   ok(Mt940.parse('irgendein Text ohne Tags').fehler, 'Fehler bei Nicht-MT940-Datei');
+});
+test('MT940: 0,00-Umsätze werden übersprungen und gezählt statt den Auszug abzulehnen', function () {
+  var r = Mt940.parse([':60F:C260301EUR10,00', ':61:2603020302C0,00NTRFNONREF', ':86:Info',
+    ':61:2603030303D5,00NTRFNONREF', ':86:?20Gebühr', ':62F:C260331EUR5,00'].join('\n'));
+  ok(!r.fehler, r.fehler);
+  eq(r.tx.length, 1); eq(r.uebersprungen, 1); eq(r.tx[0].zweck, 'Gebühr', 'Zweck der Nullzeile nicht übernommen');
+  ok(/0,00/.test(Mt940.parse(':61:2603020302C0,00NTRF').fehler), 'nur Nullzeilen -> verständlicher Fehler');
+});
+test('MT940: Buchungsdatum (MMDD) statt Valuta, Jahreswechsel', function () {
+  eq(Mt940.parse(':61:2603050302D5,00NTRF').tx[0].datum, '2026-03-02', 'Buchung vor Valuta');
+  eq(Mt940.parse(':61:2601021231D5,00NTRF').tx[0].datum, '2025-12-31', 'Valuta Januar, Buchung Dezember');
+  eq(Mt940.parse(':61:2512310102C5,00NTRF').tx[0].datum, '2026-01-02', 'Valuta Dezember, Buchung Januar');
+  eq(Mt940.parse(':61:260305D5,00NTRF').tx[0].datum, '2026-03-05', 'ohne Buchungsdatum: Valuta');
+  ok(Mt940.parse(':61:2603051340D5,00NTRF').fehler, 'ungültiges Buchungsdatum');
 });
 
 /* ---- DATEV-Import (EXTF) --------------------------------------------- */

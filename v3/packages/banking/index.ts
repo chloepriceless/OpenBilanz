@@ -2,29 +2,41 @@ import { corrections } from '../accounting/seal.ts'
 import legacy from '../accounting/legacy.cjs'
 import { bankRow, check, cents, type State, type Row } from '../core/schema.ts'
 import { matches } from '../accounting/index.ts'
-export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr') {
+// Zero-amount rows (e.g. statement notes) carry no booking. They are skipped and counted
+// instead of failing the whole statement on the positive-amount schema.
+const zeroAmount = (money: string) => /^[-+]?0+(?:[.,]0{0,2})?$/.test(money.replace(/\s|€/g, ''))
+export function parseBankStatement(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr') {
   if (format === 'csv') {
     check(
       /^Datum;Text;Betrag(?:;Referenz)?$/i.test(text.trim().split(/\r?\n/)[0]),
       'CSV-Kopfzeile Datum;Text;Betrag;Referenz prüfen.'
     )
-    return text
+    let skipped = 0
+    const rows = text
       .trim()
       .split(/\r?\n/)
       .slice(1)
-      .map((line) => {
+      .flatMap((line) => {
         const parts = line.split(';')
         check(parts.length === 3 || parts.length === 4, 'CSV-Spalten prüfen.')
         const [date, description, money, sourceId] = parts.map((x) => x.trim())
         check(money, 'CSV erwartet Datum;Text;Betrag;Referenz')
-        return bankRow.parse({
-          date,
-          text: description,
-          cents: cents(money.replace(/^[-+]/, '')),
-          incoming: !money.startsWith('-'),
-          sourceId: sourceId || undefined,
-        })
+        if (zeroAmount(money)) {
+          skipped++
+          return []
+        }
+        return [
+          bankRow.parse({
+            date,
+            text: description,
+            cents: cents(money.replace(/^[-+]/, '')),
+            incoming: !money.startsWith('-'),
+            sourceId: sourceId || undefined,
+          }),
+        ]
       })
+    check(rows.length, 'Der Auszug enthält nur Umsätze über 0,00 € — nichts zu buchen.')
+    return { rows, skipped }
   }
   check(!/<!DOCTYPE|<!ENTITY/i.test(text), 'XML mit externen Definitionen nicht unterstützt')
   check(
@@ -38,7 +50,7 @@ export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr
         ? legacy.files.parseIbkrFlex(text)
         : legacy.files.parseCamt(text)
   check(result.tx?.length, result.fehler || 'Keine Umsätze')
-  return result.tx.map((t) =>
+  const rows = result.tx.map((t) =>
     bankRow.parse({
       date: t.datum,
       text: [t.partner, t.zweck].filter(Boolean).join(' · ') || 'Umsatz',
@@ -46,6 +58,10 @@ export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr
       incoming: t.eingang,
     })
   )
+  return { rows, skipped: Number(result.uebersprungen) || 0 }
+}
+export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr') {
+  return parseBankStatement(text, format).rows
 }
 export function fingerprint(r: Omit<Row, 'id'>) {
   return JSON.stringify([r.sourceId ?? null, r.date, r.sourceId ? null : r.text, r.cents, r.incoming])

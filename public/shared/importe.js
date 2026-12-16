@@ -49,11 +49,14 @@
     if (!ntrys.length) {
       return { fehler: 'Keine Umsätze (Ntry) gefunden — ist das eine CAMT.053-Datei?' };
     }
-    var problem=false;
+    var problem=false, nullzeilen=0;
     var tx = ntrys.map(function (n) {
       var element=first(n,'Amt'), ccy=element&&element.getAttribute&&element.getAttribute('Ccy');
       if(!/^(?:CRDT|DBIT)$/.test(txt(first(n,'CdtDbtInd'))) ||
-        (ccy&&ccy!=='EUR') || !/^\d+(?:[,.]\d{1,2})?$/.test(txt(element))||!(Number(txt(element).replace(',','.'))>0))problem=true;
+        (ccy&&ccy!=='EUR') || !/^\d+(?:[,.]\d{1,2})?$/.test(txt(element)))problem=true;
+      /* 0,00-Umsätze (z. B. Kontoführungs-Info) haben keine Buchungswirkung:
+       * überspringen und zählen statt den ganzen Auszug abzulehnen. */
+      else if(!(Number(txt(element).replace(',','.'))>0)){ nullzeilen++; return null; }
       var dtRoot = first(n, 'BookgDt') || first(n, 'ValDt') || n;
       return {
         datum: txt(first(dtRoot, 'Dt')).slice(0, 10),
@@ -64,7 +67,9 @@
       };
     });
     if(problem)return {fehler:'CAMT – Richtung, EUR und Beträge aller Positionen prüfen.'};
-    return { tx: tx };
+    tx = tx.filter(Boolean);
+    if (!tx.length) return { fehler: 'Der Auszug enthält nur Umsätze über 0,00 € — nichts zu buchen.' };
+    return { tx: tx, uebersprungen: nullzeilen };
   }
 
   /* Broker-Import: Interactive-Brokers-Flex-XML. Liefert Trades und Cash-
