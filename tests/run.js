@@ -1795,6 +1795,17 @@ test('E-Rechnung: Bytes ohne PDF-Magic → klare Fehlermeldung', function () {
     ok(hat(alle, 'USt 7 % auf 350,00 EUR:') && hat(alle, 'USt 19 % auf 350,00 EUR:'), 'Aufschlüsselung je Steuersatz');
     ok(hat(alle, '24,50 EUR') && hat(alle, '66,50 EUR'), 'Steuerbeträge je Satz');
   });
+  test('ZUGFeRD-PDF: Stornorechnung mit Titel und Bezug auf das Original', async function() {
+    var s = stornoAnwenden(stornoAusgang(), 'RE-2026-0002').s;
+    var pdf = await require('pdf-lib').PDFDocument.load(await ZP.erzeuge(s, EIGENE_TEST, XRechnungCII.render(s, EIGENE_TEST)));
+    var streams = pdf.getPage(0).node.Contents(), text = '';
+    for (var j = 0; j < streams.size(); j++)
+      text += require('zlib').inflateSync(pdf.context.lookup(streams.get(j)).contents).toString('latin1');
+    function hat(t) { return text.toUpperCase().indexOf(Buffer.from(t, 'latin1').toString('hex').toUpperCase()) >= 0; }
+    ok(hat('Stornorechnung'), 'Titel Stornorechnung');
+    ok(hat('Rechnung RE-2026-0001 vom 2026-05-20'), 'Bezug auf das Original');
+    eq(pdf.getTitle(), 'Stornorechnung RE-2026-0002', 'PDF-Titel');
+  });
   test('ZUGFeRD-PDF: erzeuge() mit §13b zeigt KEIN Roh-Enum mehr im sichtbaren PDF-Content', function () {
     var zlib = require('zlib');
     var rechnung = { nummer: '2026-RC-009', datum: '2026-05-12', netto: 100, ust: 0, brutto: 100,
@@ -2253,6 +2264,113 @@ test('Ausgangsrechnung: Buchungssatz Mix 19/7 — getrennte Buchungen pro Satz',
   eq(konten[1], '3806', 'USt 19%');
   eq(konten[2], '4300', 'Erlös 7%');
   eq(konten[3], '4400', 'Erlös 19%');
+});
+
+/* ---- Ausgangsrechnung: Stornorechnung ------------------------------- */
+/* Festgeschriebene Rechnung + Buchungen als Ausgangslage für die Storno-Tests. */
+function stornoAusgang() {
+  var r = basisRechnung({ id: 'AR-1', art: 'RECHNUNG', fest: true, status: 'VERSENDET',
+    ausstellerSnapshot: JSON.parse(JSON.stringify(EIGENE_TEST)), faelligkeit: '2026-06-03' });
+  Object.assign(r, XRechnungUBL.summen(r));
+  delete r.agg;
+  var bu = Ausgangsrechnung.buchungenAusRechnung(r, 'O');
+  bu.forEach(function (b) { b.fest = true; });
+  r.buchungId = bu[0].id;
+  return { gjVon: '2026-01-01', gjBis: '2026-12-31', ausgangsrechnungen: [r], buchungen: bu };
+}
+/* Wendet eine Stornorechnung so an wie faktura.js (Nummer, Buchungen,
+ * Original auf STORNIERT) und liefert den neuen Abschluss-Stand. */
+function stornoAnwenden(alt, nummer) {
+  var a = JSON.parse(JSON.stringify(alt));
+  var orig = a.ausgangsrechnungen[0];
+  var s = Ausgangsrechnung.erzeugeStorno(orig, '2026-07-01', EIGENE_TEST, 'AR-2');
+  Object.assign(s, { nummer: nummer, status: 'VERSENDET', fest: true });
+  var bu = Ausgangsrechnung.buchungenAusRechnung(s, 'S');
+  bu.forEach(function (b) { b.fest = true; });
+  s.buchungId = bu[0].id;
+  a.buchungen = a.buchungen.concat(bu);
+  orig.status = 'STORNIERT'; orig.stornoDurch = nummer;
+  a.ausgangsrechnungen.push(s);
+  return { a: a, s: s };
+}
+
+test('Stornorechnung: eigener Beleg mit Bezug, umgekehrte Buchungen, Original STORNIERT', function () {
+  var assert = require('node:assert/strict');
+  var alt = stornoAusgang(), orig = alt.ausgangsrechnungen[0];
+  eq(Ausgangsrechnung.stornierbar(orig), '', 'festgeschriebene Rechnung ist stornierbar');
+  ok(Ausgangsrechnung.stornierbar(Object.assign({}, orig, { fest: false })), 'Entwurf nicht');
+  ok(Ausgangsrechnung.stornierbar(Object.assign({}, orig, { art: 'STORNO' })), 'Storno nicht erneut');
+  assert.throws(function () { Ausgangsrechnung.erzeugeStorno(orig, '2026-05-01', EIGENE_TEST); }, /vor der Originalrechnung/);
+  var x = stornoAnwenden(alt, 'RE-2026-0002'), s = x.s;
+  eq(s.art, 'STORNO'); eq(s.stornoVon, 'RE-2026-0001'); eq(s.stornoVonDatum, '2026-05-20');
+  eq(s.datum, '2026-07-01', 'eigenes Datum');
+  eq(s.brutto, orig.brutto, 'Beträge wie im Original');
+  eq(s.faelligkeit, '', 'keine Fälligkeit');
+  assertNeu.deepEqual(s.positionen, orig.positionen);
+  var su = Ausgangsrechnung.buchungenAusRechnung(s, 'S'), ou = Ausgangsrechnung.buchungenAusRechnung(orig, 'O');
+  eq(su.length, ou.length, 'gleiche Anzahl Sätze');
+  su.forEach(function (b, i) {
+    eq(b.soll, ou[i].haben, 'Soll/Haben vertauscht'); eq(b.haben, ou[i].soll);
+    eq(b.betrag, ou[i].betrag); eq(b.datum, '2026-07-01', 'Datum der Stornorechnung');
+    ok(/^Stornorechnung RE-2026-0002 zu RE-2026-0001/.test(b.text), 'Buchungstext');
+    ok(!b.stornoVon, 'kein Journal-Einzelstorno');
+  });
+  var saldo = {};
+  x.a.buchungen.forEach(function (b) {
+    saldo[b.soll] = (saldo[b.soll] || 0) + Math.round(100 * b.betrag);
+    saldo[b.haben] = (saldo[b.haben] || 0) - Math.round(100 * b.betrag);
+  });
+  Object.keys(saldo).forEach(function (k) { eq(saldo[k], 0, 'Konto ' + k + ' ausgeglichen'); });
+  Ausgangsrechnung.pruefeRechnung(s, alt);
+  Ausgangsrechnung.pruefeVergabe(alt, x.a, []);
+  /* Manipulationen lehnt der Speicherpfad ab. */
+  var ohneMarke = JSON.parse(JSON.stringify(x.a));
+  ohneMarke.ausgangsrechnungen[0].status = 'VERSENDET';
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(alt, ohneMarke, []); }, /storniert markiert/);
+  var anders = JSON.parse(JSON.stringify(x.a));
+  anders.ausgangsrechnungen[1].positionen[0].einzelpreis = 1;
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(alt, anders, []); }, /Originalrechnung entsprechen/);
+  assert.throws(function () { Ausgangsrechnung.erzeugeStorno(x.a.ausgangsrechnungen[0], '2026-07-02'); }, /bereits storniert/);
+  /* Zweite Stornorechnung zum selben Original (am UI vorbei) */
+  var zweimal = JSON.parse(JSON.stringify(x.a));
+  var s2 = Object.assign(JSON.parse(JSON.stringify(s)), { nummer: 'RE-2026-0003' });
+  var bu2 = Ausgangsrechnung.buchungenAusRechnung(s2, 'S2');
+  bu2.forEach(function (b) { b.fest = true; });
+  s2.buchungId = bu2[0].id;
+  zweimal.buchungen = zweimal.buchungen.concat(bu2);
+  zweimal.ausgangsrechnungen.push(s2);
+  zweimal.ausgangsrechnungen[0].stornoDurch = 'RE-2026-0003';
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(x.a, zweimal, []); }, /bereits storniert/);
+});
+
+test('Stornorechnung: XRechnung als CreditNote 381 mit Bezug BT-25/BT-26 in UBL und CII', function () {
+  var s = stornoAnwenden(stornoAusgang(), 'RE-2026-0002').s;
+  var p = XRechnungUBL.pruefe(s, EIGENE_TEST);
+  ok(p.ok, 'Pflichtcheck: ' + p.fehler.join(' '));
+  ok(!XRechnungUBL.pruefe(Object.assign({}, s, { stornoVon: '' }), EIGENE_TEST).ok, 'ohne Bezug Fehler');
+  eq(XRechnungUBL.exportLuecken(s, Object.assign({}, EIGENE_TEST, { bank: {} })).length, 0, 'Storno braucht keine IBAN');
+  var ubl = XRechnungUBL.render(s, EIGENE_TEST);
+  ok(/^<\?xml[^>]*>\n<CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"/.test(ubl), 'UBL-Root CreditNote');
+  ok(/<\/CreditNote>$/.test(ubl), 'Root geschlossen');
+  ok(/<cbc:CreditNoteTypeCode>381<\/cbc:CreditNoteTypeCode>/.test(ubl), 'Typ 381');
+  ok(!/InvoiceTypeCode|<cbc:DueDate>|cac:InvoiceLine|InvoicedQuantity/.test(ubl), 'keine Invoice-Elemente');
+  ok(/<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>RE-2026-0001<\/cbc:ID><cbc:IssueDate>2026-05-20<\/cbc:IssueDate><\/cac:InvoiceDocumentReference><\/cac:BillingReference><cac:AccountingSupplierParty>/.test(ubl),
+     'BillingReference vor AccountingSupplierParty');
+  ok(/<cac:CreditNoteLine><cbc:ID>1<\/cbc:ID><cbc:CreditedQuantity/.test(ubl), 'CreditNoteLine');
+  ok(/<cac:PaymentMeans><cbc:PaymentMeansCode>97<\/cbc:PaymentMeansCode><\/cac:PaymentMeans>/.test(ubl), 'Verrechnung statt Überweisung');
+  ok(/Stornorechnung zu Rechnung RE-2026-0001 vom 2026-05-20/.test(ubl), 'Hinweis im Note');
+  var rt = Importe.parseERechnung(ubl).rechnung;
+  eq(rt.nummer, 'RE-2026-0002', 'Roundtrip Nummer');
+  eq(rt.brutto, s.brutto, 'Roundtrip Brutto');
+  eq(rt.positionen.length, 2, 'Roundtrip Positionen');
+  var cii = XRechnungCII.render(s, EIGENE_TEST);
+  ok(/<ram:TypeCode>381<\/ram:TypeCode>/.test(cii), 'CII-Typ 381');
+  ok(/xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100"/.test(cii), 'qdt-Namensraum');
+  ok(/<\/ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:InvoiceReferencedDocument><ram:IssuerAssignedID>RE-2026-0001<\/ram:IssuerAssignedID><ram:FormattedIssueDateTime><qdt:DateTimeString format="102">20260520<\/qdt:DateTimeString><\/ram:FormattedIssueDateTime><\/ram:InvoiceReferencedDocument><\/ram:ApplicableHeaderTradeSettlement>/.test(cii),
+     'InvoiceReferencedDocument nach der Summenzeile');
+  ok(/<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>97<\/ram:TypeCode><\/ram:SpecifiedTradeSettlementPaymentMeans>/.test(cii), 'CII Verrechnung');
+  eq(Importe.parseERechnung(cii).rechnung.nummer, 'RE-2026-0002', 'CII-Roundtrip');
+  ok(/<InvoiceTypeCode|<Invoice /.test(XRechnungUBL.render(basisRechnung(), EIGENE_TEST).replace(/cbc:/g, '')), 'Rechnung bleibt Invoice');
 });
 
 /* ---- XRechnung-CII (zweite Syntax: UN/CEFACT) ------------------------ */
@@ -3702,6 +3820,26 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
     await assertNeu.rejects(StoreIDB.speichereRechnung(pair.unternehmen,a,'standard'));
     assertNeu.deepEqual(await StoreIDB.ladeAbschluss('alt','standard'),pair.abschluss);
     assertNeu.deepEqual(await StoreIDB.ladeUnternehmen('standard'),pair.unternehmen);
+  });
+  /* Stornorechnung durch den echten Speicherpfad: pruefeVergabe und die
+   * Prüfkette (festgeschriebene Rechnung bleibt unverändert, nur Status). */
+  test('IDB: Stornorechnung wird mit Original-Status STORNIERT gespeichert', async function(){
+    var aus = stornoAusgang();
+    await frischeIDB({unternehmen:{name:'Beispiel'},abschluesse:[{id:'alt',gjVon:'2026-01-01',gjBis:'2026-12-31',stichtag:'2026-12-31',buchungen:[]}]});
+    var u=await StoreIDB.ladeUnternehmen('standard'),a=await StoreIDB.ladeAbschluss('alt','standard');
+    a.ausgangsrechnungen = aus.ausgangsrechnungen; a.buchungen = aus.buchungen;
+    Pruefkette.fortschreiben(a.buchungen);
+    var pair=await StoreIDB.speichereRechnung(u,a,'standard');
+    var x = stornoAnwenden(pair.abschluss, 'RE-2026-0002');
+    Pruefkette.fortschreiben(x.a.buchungen);
+    var gespeichert = await StoreIDB.speichereRechnung(pair.unternehmen, x.a, 'standard');
+    var geladen = await StoreIDB.ladeAbschluss('alt','standard');
+    eq(geladen.ausgangsrechnungen[0].status, 'STORNIERT', 'Original storniert');
+    eq(geladen.ausgangsrechnungen[1].art, 'STORNO', 'Stornorechnung gespeichert');
+    eq(geladen.buchungen.length, 4, 'Original- und Gegenbuchungen');
+    var verfaelscht = JSON.parse(JSON.stringify(geladen));
+    verfaelscht.ausgangsrechnungen[0].brutto = 1;
+    await assertNeu.rejects(StoreIDB.speichereRechnung(gespeichert.unternehmen, verfaelscht, 'standard'));
   });
   test('IDB: ungültige Sicherung und doppelte IDs lassen den Bestand unverändert', async function () {
     await frischeIDB({unternehmen:{name:'Unverändert'},abschluesse:[{id:'original'}]});

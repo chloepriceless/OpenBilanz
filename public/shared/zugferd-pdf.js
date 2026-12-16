@@ -136,6 +136,11 @@
   var A4 = [595.28, 841.89];
   var RAND_UNTEN = 80;   /* Platz für die Fußzeile auf jeder Seite */
 
+  function belegTitel(rechnung) {
+    if (rechnung.art === 'STORNO') return 'Stornorechnung';
+    if (rechnung.art === 'GUTSCHRIFT') return 'Gutschrift';
+    return 'Rechnung';
+  }
   function satzText(n) {
     return String(Math.round(Number(n || 0) * 100) / 100).replace('.', ',') + ' %';
   }
@@ -171,7 +176,7 @@
       page = pdfDoc.addPage(A4);
       seiten.push(page);
       y = H - 60;
-      schreibe('Rechnung ' + (rechnung.nummer || '(Entwurf)') + ' (Fortsetzung)', { size: 9 });
+      schreibe(belegTitel(rechnung) + ' ' + (rechnung.nummer || '(Entwurf)') + ' (Fortsetzung)', { size: 9 });
       y -= 24;
       if (mitKopf) tabellenKopf();
     }
@@ -196,9 +201,13 @@
         size: opts.size || 10, font: opts.bold ? fontBold : font });
     }
     function zeile(text) { rs(text, dy); dy += 14; }
-    rs('Rechnung', 0, { bold: true, size: 14 });
+    rs(belegTitel(rechnung), 0, { bold: true, size: 14 });
     zeile('Nummer:        ' + (rechnung.nummer || '(Entwurf)'));
     zeile('Datum:         ' + (rechnung.datum || ''));
+    if (rechnung.stornoVon) {
+      zeile('Storniert:     Rechnung ' + rechnung.stornoVon +
+        (rechnung.stornoVonDatum ? ' vom ' + rechnung.stornoVonDatum : ''));
+    }
     if (rechnung.leistungszeitraumVon && rechnung.leistungszeitraumBis) {
       zeile('Leistungszeitraum: ' + rechnung.leistungszeitraumVon + ' bis ' + rechnung.leistungszeitraumBis);
     } else if (rechnung.leistungsdatum) {
@@ -282,7 +291,7 @@
   function erzeuge(rechnung, eigene, ciiXml /*, options */) {
     return ladePdfLib().then(function (PDFLib) {
       return PDFLib.PDFDocument.create().then(function (pdfDoc) {
-        pdfDoc.setTitle('Rechnung ' + (rechnung.nummer || ''));
+        pdfDoc.setTitle(belegTitel(rechnung) + ' ' + (rechnung.nummer || ''));
         pdfDoc.setSubject('Ausgangsrechnung — Factur-X / ZUGFeRD');
         pdfDoc.setProducer('OpenBilanz');
         pdfDoc.setCreator('OpenBilanz');

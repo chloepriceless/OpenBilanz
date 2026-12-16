@@ -158,6 +158,10 @@
   }
 
   function renderPayment(rechnung, eigene) {
+    /* Stornorechnung: Verrechnung (97) statt Überweisung an den Aussteller. */
+    if (rechnung.art === 'STORNO') {
+      return tag('ram:SpecifiedTradeSettlementPaymentMeans', tag('ram:TypeCode', '97'));
+    }
     var b = (eigene && eigene.bank) || {};
     if (!b.iban) return '';
     var inner = '';
@@ -177,12 +181,13 @@
     if (!eigene)   throw new Error('Eigene Angaben fehlen.');
     var k = rechnung.kundeSnapshot || {};
     var s = UBL.summen(rechnung);
-    var typeCode = rechnung.art === 'GUTSCHRIFT' ? CREDIT_TYPE : INVOICE_TYPE;
+    var typeCode = (rechnung.art === 'GUTSCHRIFT' || rechnung.art === 'STORNO') ? CREDIT_TYPE : INVOICE_TYPE;
 
     var head = '<?xml version="1.0" encoding="UTF-8"?>\n';
     head += '<rsm:CrossIndustryInvoice' +
       ' xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"' +
       ' xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"' +
+      ' xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100"' +
       ' xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">';
 
     /* Kontext */
@@ -261,6 +266,14 @@
       tag('ram:TaxTotalAmount', f2(s.ust), { currencyID: CURRENCY }) +
       tag('ram:GrandTotalAmount', f2(s.brutto)) +
       tag('ram:DuePayableAmount', f2(s.brutto)));
+    /* BT-25/BT-26 Bezug auf die stornierte Rechnung, laut XSD direkt nach
+     * der Summenzeile. */
+    if (rechnung.stornoVon) {
+      sett += tag('ram:InvoiceReferencedDocument',
+        tag('ram:IssuerAssignedID', esc(rechnung.stornoVon)) +
+        (rechnung.stornoVonDatum ? tag('ram:FormattedIssueDateTime',
+          tag('qdt:DateTimeString', esc(dt102(rechnung.stornoVonDatum)), { format: '102' })) : ''));
+    }
     sct += tag('ram:ApplicableHeaderTradeSettlement', sett);
 
     head += tag('rsm:SupplyChainTradeTransaction', sct);

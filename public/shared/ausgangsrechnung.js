@@ -215,32 +215,29 @@
     });
     var perSatz = UBL.summen(r).agg.gruppen;
     var i = 0;
+    /* Stornorechnung: dieselben Sätze mit vertauschtem Soll und Haben,
+     * datiert auf die Stornorechnung (Berichtigung im Storno-Zeitraum). */
+    var storno = r.art === 'STORNO';
+    function satz(id, gegen, betrag, text) {
+      return { id: id, datum: r.datum,
+        soll: storno ? gegen : KTO.forderungLuL, haben: storno ? KTO.forderungLuL : gegen,
+        betrag: betrag, text: text.slice(0, 200) };
+    }
     Object.keys(perSatz).forEach(function (k) {
       var g = perSatz[k];
       var kk = konten(bes, g.satz);
       var ust = g.ust;
-      var textBase = 'Ausgangsrechnung ' + (r.nummer || '') +
+      var textBase = (storno ? 'Stornorechnung ' + (r.nummer || '') + ' zu ' + (r.stornoVon || '')
+                             : 'Ausgangsrechnung ' + (r.nummer || '')) +
         ((r.kundeSnapshot && r.kundeSnapshot.name) ? ' ' + r.kundeSnapshot.name : '');
       /* Forderung an Erlös (netto). */
-      out.push({
-        id: 'B-AR-' + stamp + '-' + (i++),
-        datum: r.datum,
-        soll: KTO.forderungLuL,
-        haben: kk.erlos,
-        betrag: g.netto,
-        text: (textBase + (standard ? ' (Netto ' + g.satz + '%)' : '')).slice(0, 200)
-      });
+      out.push(satz('B-AR-' + stamp + '-' + (i++), kk.erlos, g.netto,
+        textBase + (standard ? ' (Netto ' + g.satz + '%)' : '')));
       if (standard && ust > 0.005 && kk.ust) {
         /* USt-Buchung: zusätzlicher Forderungs-Anteil gegen Umsatzsteuer.
          * Üblicher Brutto-Split: Forderung 119 an Erlös 100 + USt 19. */
-        out.push({
-          id: 'B-AR-' + stamp + '-' + (i++),
-          datum: r.datum,
-          soll: KTO.forderungLuL,
-          haben: kk.ust,
-          betrag: ust,
-          text: (textBase + ' (USt ' + g.satz + '%)').slice(0, 200)
-        });
+        out.push(satz('B-AR-' + stamp + '-' + (i++), kk.ust, ust,
+          textBase + ' (USt ' + g.satz + '%)'));
       }
     });
     if(r.art==='GUTSCHRIFT') throw Error('Gutschrift fachlich prüfen und getrennt buchen. Keine automatische Erlösbuchung.');
@@ -254,7 +251,9 @@
         new Date(r.datum).toISOString().slice(0,10) !== r.datum || r.datum < von || r.datum > bis)
       throw Error('Rechnungsdatum muss im Geschäftsjahr liegen.');
     var e = r.ausstellerSnapshot;
-    if (e && typeof e.kleinunternehmer === 'boolean') {
+    /* Die Stornorechnung übernimmt den Steuerfall des Originals, auch wenn
+     * sich die Stammdaten inzwischen geändert haben. */
+    if (r.art !== 'STORNO' && e && typeof e.kleinunternehmer === 'boolean') {
       var sf = steuerfallFehler(r.besonderheit, e.kleinunternehmer);
       if (sf) throw Error(sf);
     }
@@ -263,6 +262,45 @@
     if (s.netto !== r.netto || s.ust !== r.ust || s.brutto !== r.brutto ||
         rows.reduce(function (sum,b) { return sum + Math.round(100*b.betrag); }, 0) !== Math.round(100*r.brutto))
       throw Error('Rechnungsbeträge passen nicht zu den Buchungen.');
+  }
+  /* Felder, die eine Stornorechnung unverändert vom Original übernimmt. */
+  var STORNO_FELDER = ['positionen', 'besonderheit', 'kundeId', 'kundeSnapshot', 'leistungsdatum',
+    'leistungszeitraumVon', 'leistungszeitraumBis', 'bestellnr', 'leitwegId', 'netto', 'ust', 'brutto'];
+  function stornierbar(original) {
+    if (!original || !original.fest || !original.nummer) return 'Nur festgeschriebene Rechnungen lassen sich stornieren.';
+    if ((original.art || 'RECHNUNG') !== 'RECHNUNG') return 'Nur Rechnungen lassen sich stornieren, keine Storno- oder Gutschriftsbelege.';
+    if (original.status === 'STORNIERT' || original.stornoDurch) return 'Rechnung ' + original.nummer + ' ist bereits storniert.';
+    return '';
+  }
+  /* Entwurf der Stornorechnung zu einer festgeschriebenen Rechnung. Nummer,
+   * Buchungen und Festschreibung folgen wie beim Versand. Beträge bleiben
+   * positiv; die Belegart STORNO (XRechnung-Typ 381 mit Bezug BT-25/BT-26)
+   * kehrt die Buchungen um. */
+  function erzeugeStorno(original, datum, eigene, id) {
+    var grund = stornierbar(original);
+    if (grund) throw Error(grund);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(datum || '')) || datum < original.datum)
+      throw Error('Datum der Stornorechnung darf nicht vor der Originalrechnung liegen.');
+    var kopie = JSON.parse(JSON.stringify(original));
+    var s = { id: id || ('AR-' + Date.now()), nummer: '', art: 'STORNO', datum: datum,
+      stornoVon: original.nummer, stornoVonDatum: original.datum, stornoVonId: original.id || '',
+      faelligkeit: '', zahlungsbedingungen: '',
+      hinweis: 'Stornorechnung zu Rechnung ' + original.nummer + ' vom ' + original.datum + '.',
+      ausstellerSnapshot: kopie.ausstellerSnapshot || JSON.parse(JSON.stringify(eigene || {})),
+      status: 'ENTWURF', fest: false, versandAm: '', buchungId: '', protokoll: [] };
+    STORNO_FELDER.forEach(function (k) { if (kopie[k] !== undefined) s[k] = kopie[k]; });
+    return s;
+  }
+  function pruefeStorno(alt, a, s) {
+    var orig = (alt.ausgangsrechnungen || []).find(function (x) { return x.fest && x.nummer === s.stornoVon; });
+    var grund = stornierbar(orig);
+    if (grund) throw Error(grund);
+    if (s.stornoVonDatum !== orig.datum || s.datum < orig.datum ||
+        STORNO_FELDER.some(function (k) { return JSON.stringify(s[k]) !== JSON.stringify(orig[k]); }))
+      throw Error('Stornorechnung muss der Originalrechnung entsprechen.');
+    var neu = (a.ausgangsrechnungen || []).find(function (x) { return x.fest && x.nummer === orig.nummer; });
+    if (!neu || neu.status !== 'STORNIERT' || neu.stornoDurch !== s.nummer)
+      throw Error('Originalrechnung muss als storniert markiert sein.');
   }
   function pruefeVergabe(alt, a, abschluesse) {
     var vorher = (alt.ausgangsrechnungen || []).filter(function(r){return r.fest;});
@@ -273,6 +311,7 @@
     if (!r.nummer || abschluesse.some(function(j){
       return (j.ausgangsrechnungen || []).some(function(b){return b.fest && b.nummer===r.nummer;});
     })) throw Error('Rechnungsnummer bereits vergeben oder leer.');
+    if (r.art === 'STORNO') pruefeStorno(alt, a, r);
     pruefeRechnung(r, alt);
     var stamp = /^B-AR-(.+)-0$/.exec(r.buchungId);
     if (!stamp) throw Error('Buchungsverweis fehlt.');
@@ -293,6 +332,7 @@
     naechsteNummer: naechsteNummer,
     vergebeNummer: vergebeNummer,
     buchungenAusRechnung: buchungenAusRechnung,
+    stornierbar: stornierbar, erzeugeStorno: erzeugeStorno,
     formatNummer: formatNummer
   };
 });

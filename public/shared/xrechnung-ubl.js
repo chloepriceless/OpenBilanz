@@ -153,7 +153,7 @@
     }
     /* BR-DE-1: Zahlungsanweisungen (BG-16) sind Pflicht. Der Renderer gibt sie
      * als SEPA-Überweisung nur mit IBAN aus, ohne IBAN fehlte BG-16 ganz. */
-    if (!String((e.bank && e.bank.iban) || '').trim()) {
+    if ((rechnung || {}).art !== 'STORNO' && !String((e.bank && e.bank.iban) || '').trim()) {
       out.push('Für XRechnung die IBAN des Ausstellers in den Rechnungs-Angaben ergänzen (BG-16, BR-DE-1).');
     }
     return out;
@@ -167,6 +167,7 @@
     if (!r.nummer) fehler.push('Rechnungsnummer fehlt (BT-1, § 14 Abs. 4 Nr. 4 UStG).');
     if (!r.datum) fehler.push('Rechnungsdatum fehlt (BT-2, § 14 Abs. 4 Nr. 3 UStG).');
     if (!r.positionen || !r.positionen.length) fehler.push('Mindestens eine Position erforderlich (BG-25).');
+    if (r.art === 'STORNO' && !r.stornoVon) fehler.push('Stornorechnung ohne Bezug auf die Originalrechnung (BT-25).');
 
     /* Leistungsdatum oder -zeitraum (BT-72 oder BT-73/74) ist Pflicht. */
     if (!r.leistungsdatum && !(r.leistungszeitraumVon && r.leistungszeitraumBis)) {
@@ -335,7 +336,14 @@
     return tag('cac:LegalMonetaryTotal', body);
   }
 
+  /* Gutschrift und Stornorechnung sind im UBL ein CreditNote-Dokument
+   * (Typ 381). Ein Invoice-Dokument mit Typ 381 verletzt BR-CL-01. */
+  function istGutschriftDokument(rechnung) {
+    return rechnung.art === 'GUTSCHRIFT' || rechnung.art === 'STORNO';
+  }
+
   function renderInvoiceLines(rechnung) {
+    var credit = istGutschriftDokument(rechnung);
     var logik = STEUERLOGIK[rechnung.besonderheit] || STEUERLOGIK.NORMAL;
     var standard = logik.code === 'S';
     return rechnung.positionen.map(function (p, i) {
@@ -351,7 +359,7 @@
       var einheit = String(p.einheit || 'C62');
       var body = '';
       body += tag('cbc:ID', String(i + 1));
-      body += tag('cbc:InvoicedQuantity', f4(menge), { unitCode: esc(einheit) });
+      body += tag(credit ? 'cbc:CreditedQuantity' : 'cbc:InvoicedQuantity', f4(menge), { unitCode: esc(einheit) });
       body += tag('cbc:LineExtensionAmount', f2(nettoP), { currencyID: CURRENCY });
       /* Item */
       var item = '';
@@ -365,7 +373,7 @@
       /* Price */
       body += tag('cac:Price',
         tag('cbc:PriceAmount', f4(preis), { currencyID: CURRENCY }));
-      return tag('cac:InvoiceLine', body);
+      return tag(credit ? 'cac:CreditNoteLine' : 'cac:InvoiceLine', body);
     }).join('');
   }
 
@@ -381,6 +389,14 @@
   }
 
   function renderPayment(rechnung, eigene) {
+    /* CreditNote kennt kein DueDate im Kopf; BT-9 steht dort hier. */
+    var faellig = istGutschriftDokument(rechnung) && rechnung.faelligkeit
+      ? tag('cbc:PaymentDueDate', esc(rechnung.faelligkeit)) : '';
+    /* Stornorechnung: es wird nichts an den Aussteller gezahlt. Code 97
+     * (Verrechnung zwischen den Partnern) erfüllt BR-DE-1 ohne Bankkonto. */
+    if (rechnung.art === 'STORNO') {
+      return tag('cac:PaymentMeans', tag('cbc:PaymentMeansCode', '97') + faellig);
+    }
     var b = eigene.bank || {};
     if (!b.iban) return '';
     var fa = tag('cbc:ID', esc(String(b.iban).replace(/\s+/g, '')));
@@ -388,7 +404,7 @@
       tag('cbc:ID', esc(b.bic)));
     /* PaymentMeansCode 58 = SEPA credit transfer. */
     return tag('cac:PaymentMeans',
-      tag('cbc:PaymentMeansCode', '58') +
+      tag('cbc:PaymentMeansCode', '58') + faellig +
       tag('cac:PayeeFinancialAccount', fa));
   }
 
@@ -397,9 +413,11 @@
     if (!eigene)   throw new Error('Eigene Angaben fehlen.');
     var k = rechnung.kundeSnapshot || {};
     var s = summen(rechnung);
-    var typeCode = rechnung.art === 'GUTSCHRIFT' ? CREDIT_TYPE : INVOICE_TYPE;
+    var credit = istGutschriftDokument(rechnung);
+    var typeCode = credit ? CREDIT_TYPE : INVOICE_TYPE;
+    var root = credit ? 'CreditNote' : 'Invoice';
     var head = '<?xml version="1.0" encoding="UTF-8"?>\n';
-    head += '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"' +
+    head += '<' + root + ' xmlns="urn:oasis:names:specification:ubl:schema:xsd:' + root + '-2"' +
             ' xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"' +
             ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">';
     var body = '';
@@ -407,8 +425,8 @@
     body += tag('cbc:ProfileID',       esc(PROFILE_ID));
     body += tag('cbc:ID',              esc(rechnung.nummer || ''));
     body += tag('cbc:IssueDate',       esc(rechnung.datum || ''));
-    if (rechnung.faelligkeit) body += tag('cbc:DueDate', esc(rechnung.faelligkeit));
-    body += tag('cbc:InvoiceTypeCode', typeCode);
+    if (rechnung.faelligkeit && !credit) body += tag('cbc:DueDate', esc(rechnung.faelligkeit));
+    body += tag(credit ? 'cbc:CreditNoteTypeCode' : 'cbc:InvoiceTypeCode', typeCode);
     /* Verwendungs-/Begründungstext: enthält den Steuerhinweis bei Sonderfällen
      * und freie Nutzer-Notiz. */
     var note = '';
@@ -426,6 +444,12 @@
     if (rechnung.bestellnr) {
       body += tag('cac:OrderReference', tag('cbc:ID', esc(rechnung.bestellnr)));
     }
+    /* BT-25/BT-26 Bezug auf die stornierte Rechnung (BG-3). */
+    if (rechnung.stornoVon) {
+      body += tag('cac:BillingReference', tag('cac:InvoiceDocumentReference',
+        tag('cbc:ID', esc(rechnung.stornoVon)) +
+        (rechnung.stornoVonDatum ? tag('cbc:IssueDate', esc(rechnung.stornoVonDatum)) : '')));
+    }
     body += tag('cac:AccountingSupplierParty', renderSeller(eigene));
     body += tag('cac:AccountingCustomerParty', renderBuyer(k));
     body += renderDelivery(rechnung);
@@ -436,7 +460,7 @@
     body += renderTaxTotal(rechnung);
     body += renderMonetaryTotal(rechnung);
     body += renderInvoiceLines(rechnung);
-    return head + body + '</Invoice>';
+    return head + body + '</' + root + '>';
   }
 
   return {
