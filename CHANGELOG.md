@@ -56,6 +56,19 @@ v3 Hosting, Tresor und Desktop
 - Rechnungseingang per IMAP überspringt Mails mit abweichender Größe statt jeden Abruf zu blockieren.
 - Zahlen auswerten: Fragen nach Zeiträumen, Kurzdaten und Steuerzahlungen werden abgelehnt statt falsch beantwortet.
 
+Nachprüfung der Korrekturen (zweite Runde)
+- UStVA: Ist-Versteuerung sperrt auch Zeiträume mit Zahlungen auf früher gebuchte Forderungen.
+- DATEV-Import: BU 2/3 nur auf Erlöskonten mit passendem UStVA-Satz, Dateien in Windows-1252 werden richtig gelesen, unlesbare Kopfzeilen abgelehnt.
+- E-Rechnung-Eingang bucht den Rechnungsbetrag statt des Zahlbetrags; Bankimport teilt keine USt auf Forderungs-, Verbindlichkeits-, Geld- und Steuerkonten.
+- Salden übernehmen gliedert nur Bank-, Forderungs- und Verbindlichkeitskonten um, keine Wertberichtigungen; eine Kasse im Haben ist ein Fehler.
+- Stornorechnung gesperrt, wenn Rechnungsbuchungen schon einzeln storniert sind; Restore prüft auch Belegverknüpfung und Zeitraum; Journal bleibt bei großen Datenmengen flüssig.
+- v3-Übernahme: keine Stornobelege als Forderung, Zahlungen nur zur vollständig genannten Nummer, V2-Rechnungen nicht erneut ausstellbar, alle V2-Nummern gesperrt, stornierte AfA zählt nicht als gebucht.
+- v3: Skonto auf gebuchte Forderungen/Verbindlichkeiten bucht die Erlösschmälerung mit anteiliger USt; stornierte Auftragsrechnungen geben Leistungen frei; Rabatte mit vierstelligen Listenpreisen exakt; XRechnung mit echtem Land und Käuferreferenz (Leitweg-ID); Pflichttext bei Reverse Charge bleibt erhalten; Filter „Storniert“.
+
+Aufbau
+- Die von OpenBilanz 2 und 3 geteilte Fachlogik (22 Module) liegt nur noch in `v3/packages/fachlogik/`. OpenBilanz 2 ist eingefroren und erhält diese Module als erzeugte Kopien in `public/shared/` (`npm run sync`, automatisch bei `node server.js`, `npm test` und `tools/serve-website.py`). Der Testlauf schlägt fehl, wenn eine Kopie von Hand geändert wurde.
+- Hinweis für Betreiber: Vor dem Ausliefern von `public/` als `/v2/` einmal `npm run sync` ausführen.
+
 ### Arbeitsstand 2.23.0-dev.2
 
 - Beim Aktualisieren lädt der Service Worker die Offline-Dateien neu und prüft beim Online-Start, ob im Browser gespeicherte Skripte und Styles noch aktuell sind.
