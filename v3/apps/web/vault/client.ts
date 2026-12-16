@@ -331,8 +331,24 @@ export function pendingShares(index: Index) {
   )
 }
 
+// A head this device cannot prove on its own. Only the person may accept it, for this exact state.
+export class Unconfirmed extends Error {
+  constructor(
+    readonly kind: 'unsigned' | 'gap',
+    readonly head: Pointer
+  ) {
+    super(
+      kind === 'unsigned'
+        ? 'Stand ohne Signatur. Herkunft prüfen und nur ausdrücklich übernehmen.'
+        : 'Versionsnachweis fehlt. Den signierten Stand nur ausdrücklich neu verankern.'
+    )
+  }
+}
+const headId = (kind: Unconfirmed['kind'], p: Pointer) => JSON.stringify([kind, p.box, p.seq, p.digest])
+
 export class Vault {
   private objectCache = new Map<string, string>()
+  private confirmed = new Set<string>()
   constructor(
     public principal: Principal,
     public call: Call,
@@ -340,6 +356,11 @@ export class Vault {
   ) {}
   list() {
     return this.call<Index>('index')
+  }
+  // Explicit legacy path: accept one unsigned or no longer provable head after a warning.
+  confirmHead(p: Pointer, kind: Unconfirmed['kind']) {
+    if (this.local) throw Error('Nur für Hosting.')
+    this.confirmed.add(headId(kind, p))
   }
   async disableMember(uid: string, remove: boolean) {
     if (!this.principal.owner || this.local) throw Error('Nur Inhaber.')
@@ -387,13 +408,34 @@ export class Vault {
         throw Error('Signatur fehlt oder ist ungültig.')
     }
     const { org, owner } = this.principal
-    if (!this.local && (p.signature || p.policy || p.writer || (last && JSON.parse(last).signed))) {
+    const pinned = last
+      ? (JSON.parse(last) as { seq: number; digest: string; signed?: boolean })
+      : undefined
+    const unsigned = !p.signature && !p.policy && !p.writer
+    if (!this.local && (!unsigned || pinned?.signed)) {
       await verifyLink(org, p)
       if (owner && !historical && (await digest(policyText(p.grants))) !== p.policy)
         throw Error('Freigaben weichen ab.')
-    }
+    } else if (
+      !this.local &&
+      !recovery &&
+      !(pinned && pinned.seq === p.seq && pinned.digest === p.digest) &&
+      !this.confirmed.has(headId('unsigned', p))
+    )
+      // Without a signature a server could replay any older state to a new device.
+      throw new Unconfirmed('unsigned', p)
     if (recovery) return
-    if (prev && p.seq - prev.seq > 129) throw Error('Versionsnachweis fehlt.')
+    // Re-anchoring never moves backwards and requires a verified signature or an accepted legacy head.
+    if (
+      !this.local &&
+      (!prev || p.seq > prev.seq) &&
+      this.confirmed.has(headId(unsigned ? 'unsigned' : 'gap', p))
+    )
+      prev = undefined
+    if (prev && p.seq - prev.seq > 129) {
+      if (this.local || unsigned) throw Error('Versionsnachweis fehlt.')
+      throw new Unconfirmed('gap', p)
+    }
     while (prev && prev.seq + 1 < p.seq) {
       const version: number = prev.seq + 1
       if (this.local) {
@@ -405,6 +447,7 @@ export class Vault {
         prev = link
       } else {
         const link = p.history?.find((h) => h.seq === version)
+        if (!link && !unsigned) throw new Unconfirmed('gap', p)
         if (!link || link.box !== p.box) throw Error('Versionsnachweis fehlt.')
         await verifyLink(org, link)
         checkHistory(prev, { ...link, grants: [] })

@@ -6,7 +6,15 @@ import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
 import { memberKey, signer } from '../../../packages/vault/crypto.ts'
 import { occupiedSeats } from '../../../packages/vault/tariff.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
-import { pendingShares, teamGrants, RetryLater, type Vault, type Login, type Opened } from './client.ts'
+import {
+  pendingShares,
+  teamGrants,
+  RetryLater,
+  Unconfirmed,
+  type Vault,
+  type Login,
+  type Opened,
+} from './client.ts'
 import { Proposals } from './proposals.tsx'
 import Billing from './billing.tsx'
 import { OwnerMail } from './owner-mail.tsx'
@@ -55,6 +63,7 @@ export function Hub({
     confirm('')
   }
   const [blocked, block] = useState<Pointer[]>([])
+  const [doubts, doubt] = useState<Record<string, Unconfirmed['kind']>>({})
   const startKey = 'ob-vault-start:' + org + ':' + uid
   const [entering, waiting] = useState(direct)
   const [receipt, showReceipt] = useState(
@@ -91,6 +100,7 @@ export function Hub({
     }
     const files: FileInfo[] = []
     const failures: Pointer[] = []
+    const reasons: Record<string, Unconfirmed['kind']> = {}
     for (const p of state.files) {
       try {
         const s = await vault.describe(p)
@@ -102,10 +112,12 @@ export function Hub({
           (e instanceof DOMException && e.name === 'TimeoutError')
         )
           throw Error('Verbindung unterbrochen. Bitte später aktualisieren.')
+        if (e instanceof Unconfirmed) reasons[p.box] = e.kind
         failures.push(p)
       }
     }
     block(failures)
+    doubt(reasons)
     display(files)
     show(state)
     edit()
@@ -237,6 +249,40 @@ export function Hub({
                   vergleichen. Die Sperre des Originals bleibt bestehen.
                 </p>
                 <code>{p.digest}</code>
+                {doubts[p.box] && (
+                  <>
+                    <p>
+                      {doubts[p.box] === 'unsigned'
+                        ? 'Dieser Stand trägt keine Signatur, vermutlich ein Altstand vor OpenBilanz 3.3. Ohne Signatur lässt sich nicht ausschließen, dass der Server einen älteren Stand liefert. Nur übernehmen, wenn Stand und Prüfsumme zu deiner letzten bekannten Fassung passen. Die nächste Speicherung wird wieder signiert.'
+                        : 'Die Signatur des aktuellen Stands ist gültig. Seit dem letzten Öffnen auf diesem Gerät fehlen aber Zwischenstände im Versionsnachweis, deshalb ist die lückenlose Kette nicht prüfbar.'}
+                    </p>
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          const kind = doubts[p.box]
+                          if (
+                            window.confirm(
+                              (kind === 'unsigned'
+                                ? 'Altstand ohne Signatur übernehmen? Stand '
+                                : 'Signierten Stand neu verankern? Stand ') +
+                                p.seq +
+                                ' · ' +
+                                p.digest
+                            )
+                          ) {
+                            vault.confirmHead(p, kind)
+                            await reload()
+                          }
+                        })
+                      }
+                    >
+                      {doubts[p.box] === 'unsigned'
+                        ? 'Altstand ohne Signatur übernehmen'
+                        : 'Signierten Stand neu verankern'}
+                    </Button>
+                  </>
+                )}
                 {owner && (
                   <Button
                     disabled={busy}
