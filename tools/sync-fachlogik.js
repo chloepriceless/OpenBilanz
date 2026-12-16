@@ -64,8 +64,8 @@ function kopfzeile(name, quelltext) {
 
 /* Zustand einer Kopie: 'aktuell', 'fehlt', 'veraltet' (Quelle wurde geändert)
  * oder 'bearbeitet' (Kopie passt nicht mehr zu ihrer eigenen Prüfsumme). */
-function zustand(name, quelltext) {
-  var datei = path.join(ZIEL, name);
+function zustand(ziel, name, quelltext) {
+  var datei = path.join(ziel, name);
   if (!fs.existsSync(datei)) return 'fehlt';
   var kopie = fs.readFileSync(datei, 'utf8');
   var m = KOPF.exec(kopie);
@@ -77,8 +77,8 @@ function zustand(name, quelltext) {
   return kopie === kopfzeile(name, quelltext) + quelltext ? 'aktuell' : 'veraltet';
 }
 
-function schreibe(name, quelltext) {
-  var datei = path.join(ZIEL, name);
+function schreibe(ziel, name, quelltext) {
+  var datei = path.join(ziel, name);
   /* Erst vollständig schreiben, dann umbenennen: ein parallel startender
    * Prozess (Server und Tests) liest nie eine halbe Datei. */
   var temp = datei + '.' + process.pid + '.tmp';
@@ -87,14 +87,16 @@ function schreibe(name, quelltext) {
 }
 
 /* Gleicht public/shared mit der Quelle ab. Optionen: check (nur prüfen),
- * force (bearbeitete Kopien überschreiben). Wirft bei einem Problem einen
- * Error mit verständlicher Meldung. */
+ * force (bearbeitete Kopien überschreiben); quelle und ziel ersetzen die
+ * Ordner (nur für Tests). Wirft bei einem Problem einen Error mit
+ * verständlicher Meldung. */
 function sync(optionen) {
   optionen = optionen || {};
+  var quellOrdner = optionen.quelle || QUELLE, ziel = optionen.ziel || ZIEL;
   var ergebnis = { geschrieben: [], aktuell: [], ohneQuelle: false };
 
-  if (!fs.existsSync(QUELLE)) {
-    var fehlend = MODULE.filter(function (name) { return !fs.existsSync(path.join(ZIEL, name)); });
+  if (!fs.existsSync(quellOrdner)) {
+    var fehlend = MODULE.filter(function (name) { return !fs.existsSync(path.join(ziel, name)); });
     if (fehlend.length) {
       throw new Error('Fachlogik fehlt: ' + QUELLE_REL + ' ist nicht vorhanden und in public/shared/ fehlen ' +
         fehlend.join(', ') + '.');
@@ -106,14 +108,14 @@ function sync(optionen) {
 
   var bearbeitet = [], offen = [];
   MODULE.forEach(function (name) {
-    var quelle = path.join(QUELLE, name);
+    var quelle = path.join(quellOrdner, name);
     if (!fs.existsSync(quelle)) throw new Error('Fachlogik fehlt: ' + QUELLE_REL + name);
     var quelltext = fs.readFileSync(quelle, 'utf8');
-    var z = zustand(name, quelltext);
+    var z = zustand(ziel, name, quelltext);
     if (z === 'aktuell') { ergebnis.aktuell.push(name); return; }
     if (z === 'bearbeitet' && !optionen.force) { bearbeitet.push(name); return; }
     if (optionen.check) { offen.push(name + ' (' + z + ')'); return; }
-    schreibe(name, quelltext);
+    schreibe(ziel, name, quelltext);
     ergebnis.geschrieben.push(name);
   });
 
