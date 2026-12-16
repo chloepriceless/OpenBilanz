@@ -107,5 +107,83 @@
     return (Math.round(n * 100) / 100).toFixed(2).replace('.', ',');
   }
 
-  return { salden2werte: salden2werte, ausweis: ausweis };
+  /* Kontensalden eines Abschlusses aus seinen Buchungen: { nr: { soll, haben } }.
+   * Storno-Paare bleiben drin und heben sich auf. */
+  function kontenSalden(a) {
+    var s = {};
+    ((a && a.buchungen) || []).forEach(function (b) {
+      if (!b) return;
+      s[b.soll] = s[b.soll] || { soll: 0, haben: 0 };
+      s[b.haben] = s[b.haben] || { soll: 0, haben: 0 };
+      s[b.soll].soll += Berechnung.num(b.betrag);
+      s[b.haben].haben += Berechnung.num(b.betrag);
+    });
+    return s;
+  }
+
+  /* „Salden übernehmen": schreibt die aus den Buchungen aggregierten Werte und
+   * den Kapitalblock in den Abschluss (mutiert a). Rückgabe wie salden2werte. */
+  function uebernehmen(a) {
+    var w = salden2werte(kontenSalden(a), { guvVerfahren: a.guvVerfahren || 'GKV' });
+    // Kapital aus Buchungen (2900 gezeichnet / 2910 nicht eingefordert) -> SELBSTKONSISTENTER
+    // Kapitalblock, ohne Direkteingabe-Reste. Sonst erzeugen stale eingezahlt/eingefordertOffen
+    // eine falsche bzw. unausgeglichene Bilanz (eingefordertOffen würde als Phantom-Forderung
+    // auf die Aktivseite gehen). Greift auch, wenn nur 2910 (ohne 2900) gebucht wurde.
+    if (w.kapitalGezeichnet !== null || w.kapitalNichtEingefordert > 0) {
+      a.kapital = a.kapital || {};
+      if (w.kapitalGezeichnet !== null) a.kapital.gezeichnet = w.kapitalGezeichnet;
+      var gez = Berechnung.cent(a.kapital.gezeichnet);
+      var nichtEing = w.kapitalNichtEingefordert;
+      if (nichtEing > gez) nichtEing = gez;          // nicht mehr absetzbar als der Nennbetrag
+      a.kapital.nichtEingefordert = nichtEing;        // § 272 Abs. 1: offen abgesetzt
+      a.kapital.eingefordertOffen = 0;                // im Buchungsmodell kein eigenes 2910-Forderungskonto
+      a.kapital.eingezahlt = Berechnung.cent(gez - nichtEing);   // = eingefordertes Kapital
+    }
+    a.werte = a.werte || {};
+    a.werte.aktiva = w.aktiva;
+    a.werte.passiva = w.passiva;
+    a.werte.guv = w.guv;
+    a.erfassungsmodus = 'BUCHHALTUNG';
+    return w;
+  }
+
+  /* Abgleich der gespeicherten Bilanz-/GuV-Werte mit den Kontensalden. Die Werte
+   * entstehen nur per „Salden übernehmen"; jede spätere Buchung (oder eine
+   * Direkteingabe neben dem Journal) lässt sie veralten. Abschlüsse ohne
+   * Buchungen (reine Direkteingabe) gelten als aktuell.
+   * Rückgabe: { pruefbar, aktuell, abweichungen: [{ bereich, pos, gespeichert, gebucht }] } */
+  function werteAbgleich(a) {
+    if (!a || !(a.buchungen || []).length) return { pruefbar: false, aktuell: true, abweichungen: [] };
+    var kopie = { guvVerfahren: a.guvVerfahren, buchungen: a.buchungen,
+      kapital: JSON.parse(JSON.stringify(a.kapital || {})), werte: {} };
+    uebernehmen(kopie);
+    var abw = [], w = a.werte || {};
+    function vergleiche(bereich, alt, neu) {
+      if (bereich === 'guv' && a.art === 'EROEFFNUNGSBILANZ') return;
+      var keys = {};
+      Object.keys(alt || {}).concat(Object.keys(neu || {})).forEach(function (k) { keys[k] = true; });
+      Object.keys(keys).sort().forEach(function (k) {
+        if (k === 'P.A.I' || k === 'P.A.V') return;   // berechnet die Bilanz selbst
+        var x = Berechnung.cent((alt || {})[k]), y = Berechnung.cent((neu || {})[k]);
+        if (Math.abs(x - y) >= 0.005) abw.push({ bereich: bereich, pos: k, gespeichert: x, gebucht: y });
+      });
+    }
+    vergleiche('aktiva', w.aktiva, kopie.werte.aktiva);
+    vergleiche('passiva', w.passiva, kopie.werte.passiva);
+    vergleiche('guv', w.guv, kopie.werte.guv);
+    ['gezeichnet', 'nichtEingefordert', 'eingefordertOffen'].forEach(function (f) {
+      var x = Berechnung.cent((a.kapital || {})[f]), y = Berechnung.cent(kopie.kapital[f]);
+      if (Math.abs(x - y) >= 0.005) abw.push({ bereich: 'kapital', pos: f, gespeichert: x, gebucht: y });
+    });
+    return { pruefbar: true, aktuell: !abw.length, abweichungen: abw };
+  }
+  /* Kurztext einer Abweichung für Meldungen. */
+  function abweichungText(d) {
+    var namen = { aktiva: 'Aktiva', passiva: 'Passiva', guv: 'GuV', kapital: 'Kapital' };
+    return namen[d.bereich] + ' ' + d.pos + ': gespeichert ' + betragText(d.gespeichert) +
+      ' EUR, laut Buchungen ' + betragText(d.gebucht) + ' EUR';
+  }
+
+  return { salden2werte: salden2werte, ausweis: ausweis, kontenSalden: kontenSalden,
+           uebernehmen: uebernehmen, werteAbgleich: werteAbgleich, abweichungText: abweichungText };
 });

@@ -94,8 +94,22 @@
       steuernr = '00000000000';
       warn.push('Keine Steuernummer hinterlegt - im context steht ein Platzhalter. ' +
                 'Vor der Übermittlung die 13-stellige Steuernummer eintragen.');
+    } else if (steuernr.length !== 13) {
+      warn.push('Die Steuernummer hat ' + steuernr.length + ' Ziffern. Die E-Bilanz erwartet ' +
+                'das bundeseinheitliche 13-stellige ELSTER-Format.');
     }
     if (!stichtag) warn.push('Kein Bilanzstichtag gesetzt.');
+    // Bilanz-/GuV-Werte entstehen per „Salden übernehmen" und veralten mit jeder
+    // späteren Buchung. Veraltete Werte widersprechen dem Kontennachweis.
+    if (!options && Abschluss && Abschluss.werteAbgleich) {
+      var abg = Abschluss.werteAbgleich(abschluss);
+      if (!abg.aktuell) {
+        warn.push('Die Bilanz- und GuV-Werte stimmen nicht mit den Kontensalden der Buchungen ' +
+          'überein (' + abg.abweichungen.length + ' Abweichung(en), z. B. ' +
+          Abschluss.abweichungText(abg.abweichungen[0]) + '). Vor der Übermittlung in der ' +
+          'Buchhaltung „Salden übernehmen".');
+      }
+    }
 
     var pre = Taxonomie.NS;
     var L = [];

@@ -1147,9 +1147,10 @@ function renderBuchhaltung(m) {
     if (!confirm('Kontensalden in Bilanz und GuV übernehmen?\n\nBereits direkt ' +
       'eingegebene Bilanz- und GuV-Werte dieses Abschlusses werden dabei ' +
       'überschrieben.')) return;
-    uebernehmeSalden(a);
+    var w = uebernehmeSalden(a);
     speichereStill(function () {
       hinweisToast('Kontensalden in Bilanz und GuV übernommen.');
+      uebernahmeHinweise(w);
       setView('editor');
     });
   };
@@ -1544,14 +1545,7 @@ function eroeffnungAnwenden(a, quelle, m) {
   });
 }
 function kontenSalden(a) {
-  var s = {};
-  (a.buchungen || []).forEach(function (b) {
-    s[b.soll] = s[b.soll] || { soll: 0, haben: 0 };
-    s[b.haben] = s[b.haben] || { soll: 0, haben: 0 };
-    s[b.soll].soll += Berechnung.num(b.betrag);
-    s[b.haben].haben += Berechnung.num(b.betrag);
-  });
-  return s;
+  return Abschluss.kontenSalden(a);   // shared/kontenabschluss.js (testbar)
 }
 function saldenliste(a) {
   var s = kontenSalden(a);
@@ -1624,30 +1618,19 @@ function sparkline(werte) {
 }
 function uebernehmeSalden(a) {
   // Reine Aggregation in shared/kontenabschluss.js (testbar). Vorzeichenrichtig,
-  // damit Kontra-Konten (Skonti/Erlösschmälerungen) ihre Kategorie korrekt mindern.
-  var w = Abschluss.salden2werte(kontenSalden(a), { guvVerfahren: a.guvVerfahren || 'GKV' });
-  // Kapital aus Buchungen (2900 gezeichnet / 2910 nicht eingefordert) -> SELBSTKONSISTENTER
-  // Kapitalblock, ohne Direkteingabe-Reste. Sonst erzeugen stale eingezahlt/eingefordertOffen
-  // eine falsche bzw. unausgeglichene Bilanz (eingefordertOffen würde als Phantom-Forderung
-  // auf die Aktivseite gehen). Greift auch, wenn nur 2910 (ohne 2900) gebucht wurde.
-  if (w.kapitalGezeichnet !== null || w.kapitalNichtEingefordert > 0) {
-    a.kapital = a.kapital || {};
-    if (w.kapitalGezeichnet !== null) a.kapital.gezeichnet = w.kapitalGezeichnet;
-    var gez = Berechnung.cent(a.kapital.gezeichnet);
-    var nichtEing = w.kapitalNichtEingefordert;
-    if (nichtEing > gez) nichtEing = gez;          // nicht mehr absetzbar als der Nennbetrag
-    a.kapital.nichtEingefordert = nichtEing;        // § 272 Abs. 1: offen abgesetzt
-    a.kapital.eingefordertOffen = 0;                // im Buchungsmodell kein eigenes 2910-Forderungskonto
-    a.kapital.eingezahlt = Berechnung.cent(gez - nichtEing);   // = eingefordertes Kapital
-  }
-  a.werte = a.werte || {};
-  a.werte.aktiva = w.aktiva;
-  a.werte.passiva = w.passiva;
-  a.werte.guv = w.guv;
-  a.erfassungsmodus = 'BUCHHALTUNG';
+  // damit Kontra-Konten (Skonti/Erlösschmälerungen) ihre Kategorie korrekt mindern;
+  // Kapitalblock aus 2900/2910, Umgliederung negativer Konten.
+  return Abschluss.uebernehmen(a);
+}
+/* Meldet Umgliederungen und verbleibende negative Posten nach „Salden übernehmen". */
+function uebernahmeHinweise(w) {
+  var t = [];
+  if (w && w.fehler && w.fehler.length) t.push('Fehler:\n' + w.fehler.join('\n'));
+  if (w && w.umgliederungen && w.umgliederungen.length) t.push('Umgegliedert:\n' + w.umgliederungen.join('\n'));
+  if (t.length) alert('Kontensalden übernommen.\n\n' + t.join('\n\n'));
 }
 
-return { kontenSalden: kontenSalden, uebernehmeSalden: uebernehmeSalden,
+return { kontenSalden: kontenSalden, uebernehmeSalden: uebernehmeSalden, uebernahmeHinweise: uebernahmeHinweise,
   render: function (m) {
     BuEditId = null;
     journalFilter = {};

@@ -711,6 +711,36 @@ test('Abschluss: negativer Posten ohne Umgliederungsregel ist ein Fehler', funct
     'Plausibilitätsprüfung meldet negativen Posten als Fehler');
   ok(!p.meldungen.some(function (m) { return /Aktivposten B \(/.test(m.text); }), 'nur der tiefste Posten');
 });
+test('Abschluss: veraltete Werte nach späterer Buchung werden erkannt (Export-Abgleich)', function () {
+  var a = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31',
+    guvVerfahren: 'GKV', kapital: { gezeichnet: 25000, eingezahlt: 25000 },
+    werte: { aktiva: { 'B.IV': 99 }, passiva: {}, guv: {} } };
+  ok(Abschluss.werteAbgleich(a).aktuell && !Abschluss.werteAbgleich(a).pruefbar,
+    'Direkteingabe ohne Buchungen wird nicht gestört');
+  a.buchungen = [{ id: 'B-1', datum: '2025-01-02', soll: '1800', haben: '2900', betrag: 25000 },
+                 { id: 'B-2', datum: '2025-03-01', soll: '1800', haben: '4400', betrag: 1000 }];
+  ok(!Abschluss.werteAbgleich(a).aktuell, 'Buchungen ohne Übernahme sind nicht aktuell');
+  Abschluss.uebernehmen(a);
+  eq(a.werte.aktiva['B.IV'], 26000, 'Übernahme');
+  ok(Abschluss.werteAbgleich(a).aktuell, 'nach Übernahme aktuell');
+  var u = { steuernummer: '1234567890123' };
+  ok(!XBRL.erzeugeXBRL(u, a).warnungen.some(function (w) { return /Kontensalden/.test(w); }), 'keine Warnung');
+  a.buchungen.push({ id: 'B-3', datum: '2025-06-01', soll: '6310', haben: '1800', betrag: 400 });
+  var abg = Abschluss.werteAbgleich(a);
+  ok(!abg.aktuell, 'spätere Buchung macht die Werte veraltet');
+  ok(abg.abweichungen.some(function (d) { return d.bereich === 'aktiva' && d.pos === 'B.IV' &&
+    d.gespeichert === 26000 && d.gebucht === 25600; }), 'Abweichung Bank benannt');
+  ok(abg.abweichungen.some(function (d) { return d.bereich === 'guv'; }), 'Abweichung GuV benannt');
+  ok(XBRL.erzeugeXBRL(u, a).warnungen.some(function (w) { return /Kontensalden der Buchungen/.test(w); }),
+    'E-Bilanz warnt vor veralteten Werten (Server sperrt Download mit Warnungen ohne Bestätigung)');
+  a.werte.aktiva['B.IV'] = 25600;
+  ok(!Abschluss.werteAbgleich(a).aktuell, 'auch die GuV muss stimmen');
+  var stornoPaar = JSON.parse(JSON.stringify(a));
+  Abschluss.uebernehmen(stornoPaar);
+  stornoPaar.buchungen.push({ id: 'B-4', datum: '2025-06-02', soll: '1800', haben: '6310', betrag: 400, stornoVon: 'B-3' });
+  stornoPaar.buchungen[2].storniert = true;
+  ok(!Abschluss.werteAbgleich(stornoPaar).aktuell, 'Storno ändert die Salden ebenfalls');
+});
 test('§ 272: Konto 2910 (ausstehende Einlagen, nicht eingefordert) verpufft NICHT', function () {
   // Gründungsbuchung: Bank 12500 + 2910 12500 an 2900 25000
   var w = Abschluss.salden2werte({
@@ -912,6 +942,12 @@ test('XBRL: Haertefall-Feld bei Direkteingabe ohne Buchungen', function () {
     werte: { aktiva: {}, passiva: {}, guv: {} } };
   var r = XBRL.erzeugeXBRL({ steuernummer: '1234567890123' }, ja);
   ok(r.xml.indexOf('transmissionNotYetPossible') >= 0, 'Haertefall-Feld gesetzt');
+});
+test('XBRL: Steuernummer ohne 13 Ziffern wird gemeldet', function () {
+  var ja = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31', werte: { aktiva: {}, passiva: {}, guv: {} } };
+  ok(XBRL.erzeugeXBRL({ steuernummer: '12/345/67890' }, ja).warnungen.some(function (w) {
+    return /10 Ziffern/.test(w); }), 'Länge gemeldet');
+  ok(XBRL.erzeugeXBRL({}, ja).warnungen.some(function (w) { return /Platzhalter/.test(w); }), 'Platzhalter gemeldet');
 });
 test('XBRL: Härtefall-Feld trägt den GCD-6.9-Elementnamen (Issue #4)', function () {
   // Arelle: elementUnexpected + schemaImportMissing, weil ".reportElement" fehlte.
