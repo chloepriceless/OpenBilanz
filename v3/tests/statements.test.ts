@@ -105,3 +105,19 @@ it('unterscheidet Kontennachweise beider Taxonomien und sperrt abweichende Journ
   changed.buchungen[0].soll = '999999'
   expect(() => statement(u, changed).xml()).toThrow(/Unbekannt/)
 })
+it('weist ein überzogenes Bankkonto im Kontennachweis unter Verbindlichkeiten gegenüber Kreditinstituten aus', () => {
+  const { closing } = journalSource(demo(2026))
+  const before = statement(u, closing, '6.9').balances.find((b) => b.nr === '1800')
+  const bank = before?.amount ?? 0
+  const overdrawn = {
+    ...closing,
+    buchungen: [
+      ...closing.buchungen,
+      { id: 'T-UEBERZUG', datum: closing.gjBis, soll: '6300', haben: '1800', betrag: bank + 1000, text: 'Überziehung' },
+    ],
+  }
+  const row = statement(u, overdrawn, '6.9').balances.find((b) => b.nr === '1800')
+  expect(row?.amount).toBe(-1000)
+  expect(row?.tag).toBe(legacy.taxonomy.bilanzElement('P.C.2'))
+  expect(row?.tag).not.toBe(legacy.taxonomy.bilanzElement(legacy.accounts.kontoFinden('1800')!.pos!))
+})

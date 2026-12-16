@@ -9,7 +9,8 @@ Befunde und Paketzuschnitt: `.planning/handover/FIX-PAKETE-2026-12-16.md`. Merke
 - Erledigt: Review (4 Claude-Prüfer + Codex + Fable), alte Branches gelöscht (lokal+GitHub), Issue #5 beantwortet
   (Peter soll PR auf v2.21.0-Basis öffnen; Code nirgends öffentlich).
 - Paket H: `.gitignore` → `dist/` (lokal geändert, noch nicht committet).
-- Läuft: Pakete A–G als parallele Agenten in eigenen Git-Worktrees (`.claude/worktrees/…` bzw. von Agent gemeldet),
+- In main gemergt (lokal, nicht gepusht): A, B, E, D, C – Tests 417 v2 / 215 v3 grün, Browser-Tests OK.
+- Läuft noch: F, G. Ursprünglich: Pakete A–G als parallele Agenten in eigenen Git-Worktrees (`.claude/worktrees/…` bzw. von Agent gemeldet),
   je eigener Branch, lokal committet, nicht gepusht.
 
 ## Nächste Schritte (Integrator)

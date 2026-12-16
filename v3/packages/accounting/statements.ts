@@ -125,7 +125,7 @@ function ledger(a: Closing, errors: string[]) {
       nr === '2910'
         ? legacy.taxonomy.KAPITAL.nichtEingefordert
         : k.pos
-          ? legacy.taxonomy.bilanzElement(k.pos)
+          ? legacy.taxonomy.bilanzElement(legacy.transfer.ausweis(k, cents / 100)?.pos ?? k.pos)
           : legacy.taxonomy.guvElement(legacy.accounts.KAT_GUV[k.kat ?? '']?.[a.guvVerfahren])
     if (!tag) {
       errors.push('Taxonomiezuordnung fehlt für Konto ' + nr)

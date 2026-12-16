@@ -72,6 +72,10 @@ declare const legacy: {
     KONTEN: Account[]
   }
   transfer: {
+    ausweis(
+      konto: Account,
+      saldo: number
+    ): { seite: string; pos: string; umgegliedert: boolean } | null
     salden2werte(
       s: unknown,
       opts: unknown
