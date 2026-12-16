@@ -1,3 +1,32 @@
+# HANDOVER – Review-Fixes OpenBilanz (16.12.2026)
+
+## Aufgabe und Ziel
+Chrissi: „alle bitte fixen“ – alle Befunde aus dem Code-Review vom 16.12.2026 (HEAD 7f393ef) beheben.
+Befunde und Paketzuschnitt: `.planning/handover/FIX-PAKETE-2026-12-16.md`. Merkel: `openbilanz-code-review-2026-12-16`,
+`xrechnung-3-0-specification-identifier-bt-24`.
+
+## Stand
+- Erledigt: Review (4 Claude-Prüfer + Codex + Fable), alte Branches gelöscht (lokal+GitHub), Issue #5 beantwortet
+  (Peter soll PR auf v2.21.0-Basis öffnen; Code nirgends öffentlich).
+- Paket H: `.gitignore` → `dist/` (lokal geändert, noch nicht committet).
+- Läuft: Pakete A–G als parallele Agenten in eigenen Git-Worktrees (`.claude/worktrees/…` bzw. von Agent gemeldet),
+  je eigener Branch, lokal committet, nicht gepusht.
+
+## Nächste Schritte (Integrator)
+1. Je Paket Bericht lesen, Branch nach `main` mergen (Reihenfolge A, B, C, D, E, F, G), Konflikte in tests/run.js lösen.
+2. Nach jedem Merge: `node tests/run.js` und `cd v3 && npx tsc --noEmit && npx vitest run`.
+3. CHANGELOG `[Unreleased]` aus den Paketberichten zusammenführen, `.gitignore` committen, `npm run stamp`.
+4. `git codex-review --jetzt` (Codex-Sammelreview), Befunde abgleichen.
+5. Push nach GitHub erst nach Chrissis OK (Repo ist öffentlich). Worktrees/Branches danach aufräumen.
+
+## Offene Fragen
+- Untracked `.planning/OPENBILANZ-*` (Marktvergleich, Tarifcheck, Hosting) und HANDOVER-FOERDERUNG: intern lassen? (nicht committen)
+- Paket F (Storno/Skonto/E-Rechnung v3) und E1 (Migration Rechnungen) sind Funktionsumbauten – Ergebnisse genau prüfen.
+
+---
+
+# Älterer Stand (26.10.2026)
+
 # HANDOVER — OpenBilanz (Pfenni / gmbh-verwaltung)
 
 _Letzte Aktualisierung: 2026-10-26 ~02:50 (Mac, geplante Codex-Nachprüfung)._

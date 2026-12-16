@@ -37,7 +37,7 @@ test-backup/
 tools/skr04-erpnext-source.json
 
 # Lokale Anwendungspakete (ohne Nutzerdaten)
-dist/OpenBilanz-*.zip
+dist/
 
 # Lokale Schlüssel und Bereitstellungscodes des Tresors
 support.private
