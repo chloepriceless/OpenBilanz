@@ -56,12 +56,14 @@ import {
   ContactRound,
   UsersRound,
   ChartNoAxesCombined,
+  Percent,
 } from 'lucide-react'
 import { Contacts } from './contacts.tsx'
 import { Team } from './team.tsx'
 import { Scenarios } from './scenarios.tsx'
 import { EntryDetails } from './entry.tsx'
 import { Closing } from './closing.tsx'
+import { Vat } from './vat.tsx'
 import { Button, Panel, money } from '../../packages/ui/index.tsx'
 import { demo } from '../../packages/core/demo.ts'
 import { change, execute } from '../../packages/core/index.ts'
@@ -96,6 +98,7 @@ const pages = [
   ['Anlagen', Monitor, ''],
   ['Verzeichnis', BriefcaseBusiness, ''],
   ['Auswertungen', BarChart3, 'Abschluss'],
+  ['Umsatzsteuer', Percent, ''],
   ['Finanzplanung', ChartNoAxesCombined, ''],
   ['Abschluss', PanelsTopLeft, ''],
   ['Kanzlei', FileArchive, ''],
@@ -802,6 +805,8 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
               month={month}
               select={selectMonth}
             />
+          ) : page === 'Umsatzsteuer' ? (
+            <Vat key={scope} s={s} owner={actor.role === 'owner'} save={save} inspect={inspect} />
           ) : page === 'Integrationen' ? (
             <Integrations
               s={s}
