@@ -65,6 +65,12 @@ Nachprüfung der Korrekturen (zweite Runde)
 - v3-Übernahme: keine Stornobelege als Forderung, Zahlungen nur zur vollständig genannten Nummer, V2-Rechnungen nicht erneut ausstellbar, alle V2-Nummern gesperrt, stornierte AfA zählt nicht als gebucht.
 - v3: Skonto auf gebuchte Forderungen/Verbindlichkeiten bucht die Erlösschmälerung mit anteiliger USt; stornierte Auftragsrechnungen geben Leistungen frei; Rabatte mit vierstelligen Listenpreisen exakt; XRechnung mit echtem Land und Käuferreferenz (Leitweg-ID); Pflichttext bei Reverse Charge bleibt erhalten; Filter „Storniert“.
 
+Umsatzsteuer-Voranmeldung in OpenBilanz 3
+- Neu: eigene Seite „Umsatzsteuer“ unter Abschluss. Kennzahlen je Monat oder Quartal nach dem Vordruck USt 1 A 2026, Frist mit Dauerfristverlängerung (§ 18 UStG, §§ 46–48 UStDV, § 108 Abs. 3 AO), Sondervorauszahlung im Dezember, Buchungen je Kennzahl, Werte zum Übertragen in ELSTER, PDF und „Abgabe festhalten“ mit Hinweis auf eine Berichtigung, wenn sich Werte danach ändern. Eine Übermittlung an das Finanzamt findet nicht statt.
+- Gesperrt mit Begründung, wenn Erlöse offenbar brutto gebucht sind, steuerwirksame Konten keiner Kennzahl zugeordnet sind oder die Ist-Versteuerung Zahlungen auf Forderungen betrifft.
+- Korrektur: Erwerbsteuer auf 3809 wird nach dem Satz des Gegenkontos in Kz 89 (19 %) oder Kz 93 (7 %) gemeldet und gesperrt, wenn der Satz offen ist; bisher pauschal 19 %.
+- Korrektur: Umsätze von Kleinunternehmern stehen in Kz 48 statt in Kz 81/86.
+
 Abgleich mit Primärquellen
 - DATEV: Automatikkonten werden nach dem amtlichen SKR04 2026 samt Kontenbereichen erkannt statt am Kontonamen. Kombikonten (z. B. 5167, 5940) und Sammelkonten ohne festen Satz (z. B. 4730, 5730) werden beim Import ohne BU 40 abgelehnt, statt die Erwerbsteuer still zu verlieren. Der Export setzt BU 40 auf allen Automatikkonten mit Steuer.
 - Bilanz: Umsatzsteuer-, Vorsteuer- und Vorauszahlungskonten werden zu einem Saldo verrechnet (§ 246 Abs. 2 HGB mit Aufrechnungslage nach § 226 AO, § 16 Abs. 2 UStG): Soll-Saldo unter sonstigen Vermögensgegenständen, Haben-Saldo unter sonstigen Verbindlichkeiten. Bestehende Abschlüsse zeigen danach „Werte veraltet“, bis die Salden neu übernommen werden.
