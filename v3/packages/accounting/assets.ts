@@ -142,8 +142,15 @@ export function legacyAssets(s: State) {
     notes: string[] = []
   let finished = 0
   if (!Array.isArray(source)) return { now, later, blocked, notes, finished }
+  // Only effective V2 depreciation counts: both halves of a V2 storno pair are ignored.
+  // stornoVon on the reversal is authoritative, the storniert mark on the original is derived.
+  const rows = Array.isArray(journal) ? journal.map((b) => (b ?? {}) as Record<string, unknown>) : []
+  const reversed = new Set(rows.map((b) => String(b.stornoVon ?? '')).filter(Boolean))
   const quellen = new Set(
-    Array.isArray(journal) ? journal.map((b) => String(b?.afaQuelle ?? '')).filter(Boolean) : []
+    rows
+      .filter((b) => !b.storniert && !b.stornoVon && !reversed.has(String(b.id ?? '')))
+      .map((b) => String(b.afaQuelle ?? ''))
+      .filter(Boolean)
   )
   const skip = corrections(s)
   source.forEach((raw, index) => {
@@ -162,12 +169,13 @@ export function legacyAssets(s: State) {
     const start = +date.slice(0, 4)
     if (start > s.year || (gone && gone < s.year)) return
     const life = years * 12
+    // Check the bound first: schedule allocates one row per year of useful life.
+    if (life > 1200) return block('Nutzungsdauer über 100 Jahre')
     if (!schedule({ date, cents }, life).some((p) => p.year >= s.year)) return void finished++
     if (an.methode === 'degressiv') return block('degressive AfA')
     if (legacy.calc.num(an.teilwertBetrag) > 0 || an.teilwertDatum) return block('Teilwertabschreibung')
     if (gone) return block('Abgang erfasst')
     if (!expense[account]) return block('Konto ' + account + ' ohne lineare AfA in V3')
-    if (life > 1200) return block('Nutzungsdauer über 100 Jahre')
     const key = String(an.id || 'idx' + index)
     const booked = quellen.has(key + ':' + s.year)
     const carried = { date, debit: account, cents }

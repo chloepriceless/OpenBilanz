@@ -150,6 +150,33 @@ it('trägt Anlagen mit bereits in V2 gebuchter AfA erst zum Jahreswechsel vor', 
   expect(n.invoices.map((i) => i.number)).toEqual(['RG-2024-0002'])
 })
 
+it('übernimmt Anlagen mit in V2 stornierter AfA sofort ins Verzeichnis', async () => {
+  const afa = {
+    ...row('B-AfA-1-5', '2024-12-31', '6220', '0650', 1200, 'Abschreibung Büromöbel 2024'),
+    afaQuelle: 'AN1:2024',
+    storniert: true,
+  }
+  const storno = {
+    ...row('B-AfA-1-5-S', '2024-12-31', '0650', '6220', 1200, 'Storno Abschreibung Büromöbel 2024'),
+    afaQuelle: 'AN1:2024',
+    stornoVon: 'B-AfA-1-5',
+  }
+  const [candidate] = await preview(file({}, { buchungen: [...journal, afa, storno] }))
+  const s = candidate.prepare()
+  // Ohne wirksame V2-AfA bleibt die AfA 2024 offen und wird in V3 gebucht.
+  expect(s.assets).toHaveLength(1)
+  expect(assetRegister(s)[0].booking.cents).toBe(120000)
+  expect(openingPlan(s).issues.join(' ')).toContain('offene Abschreibungen')
+})
+
+it('sperrt eine unplausible V2-Nutzungsdauer, bevor ein AfA-Plan entsteht', async () => {
+  const started = Date.now()
+  const [candidate] = await preview(file({ anlagen: [{ ...laptop, nutzungsdauer: '50000000' }] }))
+  expect(candidate.blocked).toBe(true)
+  expect(candidate.title).toContain('Büromöbel (Nutzungsdauer über 100 Jahre)')
+  expect(Date.now() - started).toBeLessThan(1000)
+})
+
 it('sperrt abweichendes Wirtschaftsjahr, eigene Konten und nicht abbildbare Anlagen mit Begründung', async () => {
   const [shifted] = await preview(
     file({}, { gjVon: '2024-07-01', gjBis: '2025-06-30', stichtag: '2025-06-30' })
