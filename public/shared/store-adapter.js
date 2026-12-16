@@ -179,7 +179,7 @@
     return Object.assign(adapter, {
       /* Browser-spezifisch: Voll-Snapshot (mandantenuebergreifend), Backup, Meta */
       leseSnapshot:   function ()       { return S.leseSnapshot(); },
-      schreibeSnapshot: function (snap) { return S.schreibeSnapshot(snap); },
+      schreibeSnapshot: function (snap, opt) { return S.schreibeSnapshot(snap, opt); },
       backupStatus:   function ()       { return S.backupStatus(); },
       markiereExport: function (stand) { return S.markiereExport(stand); },
       getMeta:        function (k)      { return S.getMeta(k); },

@@ -3144,7 +3144,19 @@ function importiereBackup() {
     var v2 = MandantenMigration.migriere(snapshot);
     v2.exportiertAm = snapshot.exportiertAm;
     dialogImportBestaetigen(v2, function () {
-      Store.schreibeSnapshot(snapshot).then(function () {
+      Store.schreibeSnapshot(snapshot).catch(function (e) {
+        /* GoBD: Der Import würde festgeschriebene Buchungen des aktuellen Bestands
+         * verlieren. Nur nach ausdrücklicher Bestätigung (wird protokolliert). */
+        if (!e || e.code !== 'FESTSCHREIBUNG_VERLUST') throw e;
+        var liste = (e.verlust || []).slice(0, 8).map(function (v) {
+          return '• ' + v.abschluss + ': ' + (v.text || v.id) + (v.grund === 'fehlt' ? ' (fehlt)' : ' (verändert)');
+        }).join('\n') + ((e.verlust || []).length > 8 ? '\n…' : '');
+        if (!confirm(e.message + '\n\n' + liste + '\n\nTrotzdem importieren? Der Verlust wird ' +
+          'im Restore-Protokoll vermerkt.')) {
+          var ab = new Error('Import abgebrochen.'); ab.name = 'AbortError'; throw ab;
+        }
+        return Store.schreibeSnapshot(snapshot, { verlustBestaetigt: true });
+      }).then(function () {
         return Store.setMeta('fileHandle', null);   /* nicht die Quelldatei überschreiben */
       }).then(function () {
         BackupHandle = null;

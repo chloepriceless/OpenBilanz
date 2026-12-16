@@ -3844,6 +3844,30 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
     }
     await assertNeu.rejects(OBZ.entpacken(Buffer.from('{"format":"obz","snapshot":{}}')));
   });
+  test('IDB: Restore ohne festgeschriebene Buchungen des Bestands nur nach Bestätigung, protokolliert', async function () {
+    await frischeIDB({ unternehmen: { name: 'GoBD GmbH' }, abschluesse: [{ id: 'ja', stichtag: '2026-12-31', buchungen: [] }] });
+    var alt = await StoreIDB.leseSnapshot();          // älteres Backup ohne die Buchung
+    var a = await StoreIDB.ladeAbschluss('ja', 'standard');
+    a.buchungen = [{ id: 'B-1', datum: '2026-02-01', soll: '6310', haben: '1800', betrag: 500, text: 'Miete', fest: true }];
+    Pruefkette.fortschreiben(a.buchungen);
+    await StoreIDB.speichereAbschluss(a, 'standard');
+    var fehler = null;
+    try { await StoreIDB.schreibeSnapshot(alt); } catch (e) { fehler = e; }
+    ok(fehler && fehler.code === 'FESTSCHREIBUNG_VERLUST', 'Restore ohne Bestätigung abgewiesen');
+    eq(fehler.verlust.length, 1, 'eine verlorene Buchung');
+    eq(fehler.verlust[0].id, 'B-1', ''); eq(fehler.verlust[0].grund, 'fehlt', '');
+    eq((await StoreIDB.ladeAbschluss('ja', 'standard')).buchungen.length, 1, 'Bestand unverändert');
+    // Backup mit derselben Buchung: kein Verlust, keine Rückfrage
+    var aktuell = await StoreIDB.leseSnapshot();
+    await StoreIDB.schreibeSnapshot(aktuell);
+    // Ausdrücklich bestätigt: Import und Protokoll
+    await StoreIDB.schreibeSnapshot(alt, { verlustBestaetigt: true });
+    eq((await StoreIDB.ladeAbschluss('ja', 'standard')).buchungen.length, 0, 'älterer Stand eingespielt');
+    var log = await StoreIDB.getMeta('restoreProtokoll');
+    eq(log.length, 2, 'beide Restores protokolliert');
+    eq(log[0].verloreneFestbuchungen, 0, ''); eq(log[1].verloreneFestbuchungen, 1, '');
+    ok(log[1].bestaetigt && log[1].betroffen[0].id === 'B-1', 'Bestätigung und betroffene Buchung vermerkt');
+  });
 })();
 
 /* ---- Unterschriften-PDF (AcroForm via pdf-lib, optional) -------------- */

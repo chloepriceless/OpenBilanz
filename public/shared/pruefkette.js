@@ -134,6 +134,10 @@
     };
   }
 
+  /* Unveränderliche Felder einer festgeschriebenen Buchung (Vergleich). */
+  function festWerte(b) {
+    return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon]);
+  }
   function pruefeStand(alt, neu, mandant) {
     var vorher = alt && alt.buchungen || [], nachher = neu && neu.buchungen || [];
     if ((alt && alt.mandantId && alt.mandantId !== mandant) ||
@@ -167,9 +171,7 @@
       if (s && !b.storniert) b.storniert = true;
       else if (!s && b.storniert) b.storniert = false;
     });
-    function werte(b) {
-      return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon]);
-    }
+    var werte = festWerte;
     vorher.forEach(function (b) {
       if (!b.fest) return;
       var n = fest.get(b.id);
@@ -199,6 +201,31 @@
     });
     return luecken;
   }
+  /* Backup-Restore ersetzt den ganzen Bestand. Liefert die festgeschriebenen
+   * Buchungen des aktuellen Bestands, die in der Sicherung fehlen oder dort
+   * abweichen (GoBD: festgeschriebene Buchungen dürfen nicht verschwinden).
+   * bestand/sicherung: v2-Snapshots { abschluesse: [{ id, mandantId, buchungen }] }.
+   * Rückgabe: [{ mandantId, abschlussId, abschluss, id, text, grund }] */
+  function importVerlust(bestand, sicherung, standard) {
+    var std = standard || 'standard', neu = {};
+    function schluessel(a) { return (a.mandantId || std) + '\u0000' + a.id; }
+    ((sicherung && sicherung.abschluesse) || []).forEach(function (a) { if (a) neu[schluessel(a)] = a; });
+    var verlust = [];
+    ((bestand && bestand.abschluesse) || []).forEach(function (a) {
+      if (!a) return;
+      var ziel = neu[schluessel(a)], nachId = {};
+      ((ziel && ziel.buchungen) || []).forEach(function (b) { if (b && b.id) nachId[b.id] = b; });
+      (a.buchungen || []).forEach(function (b) {
+        if (!b || !b.fest) return;
+        var n = nachId[b.id];
+        var grund = !n ? 'fehlt' : (!n.fest || festWerte(n) !== festWerte(b) ||
+          (b.hash && n.hash !== b.hash)) ? 'abweichend' : '';
+        if (grund) verlust.push({ mandantId: a.mandantId || std, abschlussId: a.id,
+          abschluss: a.bezeichnung || a.id, id: b.id, text: b.text || '', grund: grund });
+      });
+    });
+    return verlust;
+  }
   function firma(alt,neu,m){
     if(!neu || (neu.mandantId&&neu.mandantId!==m) || ((alt&&alt.obStand)||0)!==(neu.obStand||0))
       throw Error('Unternehmensstand geändert. Bitte neu laden.');
@@ -209,6 +236,6 @@
     return (buchungen || []).some(function (b) { return b && b.stornoVon === id; });
   }
   return { firma:firma, pruefeImport: pruefeImport, pruefeStand: pruefeStand, sha256: sha256, kanonisch: kanonisch,
-           istStorniert: istStorniert,
+           istStorniert: istStorniert, importVerlust: importVerlust,
            fortschreiben: fortschreiben, pruefe: pruefe };
 });
