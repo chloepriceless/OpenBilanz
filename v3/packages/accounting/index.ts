@@ -31,10 +31,13 @@ export function valid(s: State, b: Booking) {
     )
   return result.warnungen
 }
-export function matches(row: { incoming: boolean; cents: number }, b: Booking) {
+// Gemeinsames Prädikat für Bankabgleich und Bankbuchung: gleicher Tag, Betrag und Richtung.
+// So kann ein Umsatz nie eine Buchung aus einem anderen (ggf. gesperrten) Monat decken.
+export function matches(row: { incoming: boolean; cents: number; date: string }, b: Booking) {
   return (
     b.debit !== '9000' &&
     b.credit !== '9000' &&
+    row.date === b.date &&
     row.cents === b.cents &&
     (row.incoming ? b.debit : b.credit) === '1800'
   )

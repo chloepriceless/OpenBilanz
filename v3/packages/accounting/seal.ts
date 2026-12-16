@@ -39,19 +39,24 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
 export const digest = (s: State, seal: Omit<Seal, 'hash'>) =>
   legacy.audit.sha256(JSON.stringify(evidence(s, seal)))
 
-export function corrections(s: State) {
+// Old backups may predate the reversalOf field, so consult their preserved source.
+// Both halves of such a pair arrive together with the import, so skipping them is stable.
+export function legacyCorrections(s: State) {
   const ids = new Set<string>()
+  const source = s.original?.closing.buchungen
+  if (Array.isArray(source)) {
+    const old = new Set(source.filter((b) => b?.storniert || b?.stornoVon).map((b) => b.id))
+    for (const e of s.entries) if (e.legacyId && old.has(e.legacyId)) ids.add(e.id)
+  }
+  return ids
+}
+export function corrections(s: State) {
+  const ids = legacyCorrections(s)
   for (const e of s.entries) {
     if (e.reversalOf) {
       ids.add(e.reversalOf)
       ids.add(e.id)
     }
-  }
-  // Old backups may predate the reversalOf field, so consult their preserved source.
-  const source = s.original?.closing.buchungen
-  if (Array.isArray(source)) {
-    const old = new Set(source.filter((b) => b?.storniert || b?.stornoVon).map((b) => b.id))
-    for (const e of s.entries) if (e.legacyId && old.has(e.legacyId)) ids.add(e.id)
   }
   return ids
 }

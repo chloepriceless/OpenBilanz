@@ -1,16 +1,28 @@
-import { corrections } from '../accounting/seal.ts'
+import { legacyCorrections } from '../accounting/seal.ts'
 import { sum, type State, type Entry } from '../core/schema.ts'
 import { balance, missing, lookup } from '../accounting/index.ts'
 import { open } from '../invoices/index.ts'
+// Each entry counts in the month of its own date. A reversal reduces the flow it corrects
+// in its own month, so a later storno never changes the figures of a sealed month.
 export function cashflow(s: State) {
-  const ignore = corrections(s)
+  const ignore = legacyCorrections(s)
   return Array.from({ length: 12 }, (_, i) => {
     const entries = s.entries.filter(
       (x) =>
         !ignore.has(x.id) && x.credit !== '9000' && x.debit !== '9000' && +x.date.slice(5, 7) === i + 1
     )
     const total = (field: 'debit' | 'credit') =>
-      sum(entries.filter((e) => e[field] === '1800').map((e) => e.cents))
+      sum(
+        entries.flatMap((e) =>
+          e.reversalOf
+            ? e[field === 'debit' ? 'credit' : 'debit'] === '1800'
+              ? [-e.cents]
+              : []
+            : e[field] === '1800'
+              ? [e.cents]
+              : []
+        )
+      )
     return { month: i + 1, incoming: total('debit'), outgoing: total('credit') }
   })
 }

@@ -118,7 +118,11 @@ it('storniert einmal, ohne fiktive Zahlungen, Banktreffer und Beleglücken zu er
   expect(() => apply(next, undo)).toThrow()
   expect(() => apply(next, { ...undo, id: reversed.id })).toThrow()
   expect(dashboard(next)).toMatchObject({ cash: 0, profit: 0, missing: 1 })
-  expect(cashflow(next).every((m) => !m.incoming && !m.outgoing)).toBe(true)
+  // Storno im März lässt den Februar unverändert und mindert die Ausgänge im März.
+  const flows = cashflow(next)
+  expect(flows[1]).toMatchObject({ incoming: 0, outgoing: 10003 })
+  expect(flows[2]).toMatchObject({ incoming: 0, outgoing: -10003 })
+  expect(flows.reduce((t, m) => t + m.incoming - m.outgoing, 0)).toBe(0)
   next.bank.push(bank)
   next.invoices.push({
     id: 'i',

@@ -115,19 +115,28 @@ it('wechselt unterjährig, verarbeitet Schaltjahre und übernimmt nur unbefriste
   })
   expect(report(b, wednesday).scheduled).toBe(1080)
   expect(report(b, '2024-12-31').rows).toHaveLength(366)
-  const next = nextYear(event(work(b), leave), 'Chef')
+  const last = event(work(b), leave)
+  const closing = report(last, '2024-12-31')
+  const next = nextYear(last, 'Chef')
+  // Saldo zum 31.12. und Resturlaub (Anspruch abzüglich genommener halber Tage) werden vorgetragen.
+  expect(closing.balance).not.toBe(0)
+  expect(closing.booked).toBeGreaterThan(0)
   expect(next.timeBook).toEqual({
     events: [],
     accounts: [
       {
         worker,
         id: b.timeBook!.accounts[0].id,
-        opening: 0,
+        opening: closing.balance,
+        leaveHalves: 50 - closing.booked,
         plans: [{ from: '2025-01-01', week: [300, 300, 300, 300, 0, 0, 0] }],
       },
     ],
   })
-  expect(report(next, '2025-01-01', '2025-01-01')).toMatchObject({ balance: -300, actual: 0 })
+  expect(report(next, '2025-01-01', '2025-01-01')).toMatchObject({
+    balance: closing.balance - 300,
+    actual: 0,
+  })
   const until = run(empty('Test', 2024), {
     ...command,
     payload: { ...model, plans: [{ ...plan, until: tuesday }] },

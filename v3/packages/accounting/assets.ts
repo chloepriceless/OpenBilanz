@@ -1,5 +1,6 @@
+import legacy from './legacy.cjs'
 import { corrections, monthOf } from './seal.ts'
-import type { State, Entry, Booking } from '../core/schema.ts'
+import { id, type State, type Entry, type Booking } from '../core/schema.ts'
 
 const expense: Record<string, string> = {
   '0100': '6200',
@@ -112,4 +113,88 @@ export function intactAssets(s: State) {
     )
       return false
   return true
+}
+
+type Asset = State['assets'][number]
+const iso = /^\d{4}-\d{2}-\d{2}$/
+const real = (d: string) => iso.test(d) && new Date(d + 'T00:00:00Z').toISOString().slice(0, 10) === d
+// V2 rounds each linear year to the cent and puts the residue into the last year.
+function v2Linear(cents: number, years: number, date: string, until: number) {
+  let total = 0,
+    rest = years * 12
+  for (let year = +date.slice(0, 4); year < until && rest > 0; year++) {
+    const months = Math.min(rest, year === +date.slice(0, 4) ? 13 - monthOf(date) : 12)
+    total += Math.min(cents - total, Math.round((cents * months) / (years * 12)))
+    rest -= months
+  }
+  return rest > 0 ? total : cents
+}
+
+// Anlagen aus dem V2-Verzeichnis (unternehmensweit gehalten) für das Jahr der Übernahme.
+// now: sofort im Verzeichnis. later: AfA dieses Jahres ist im V2-Journal bereits gebucht,
+// die Anlage kommt erst mit dem Jahreswechsel als Vortrag. blocked: nicht abbildbar.
+export function legacyAssets(s: State) {
+  const source = s.original?.firm.anlagen
+  const journal = s.original?.closing.buchungen
+  const now: Asset[] = [],
+    later: (Asset & { carried: NonNullable<Asset['carried']> })[] = [],
+    blocked: string[] = [],
+    notes: string[] = []
+  let finished = 0
+  if (!Array.isArray(source)) return { now, later, blocked, notes, finished }
+  const quellen = new Set(
+    Array.isArray(journal) ? journal.map((b) => String(b?.afaQuelle ?? '')).filter(Boolean) : []
+  )
+  const skip = corrections(s)
+  source.forEach((raw, index) => {
+    const an = (raw ?? {}) as Record<string, unknown>
+    const name = String(an.bezeichnung || an.konto || 'Anlage ' + (index + 1))
+      .trim()
+      .slice(0, 120)
+    const account = String(an.konto ?? '')
+    const date = String(an.anschaffungsdatum ?? '')
+    const cents = Math.round(legacy.calc.num(an.anschaffungskosten) * 100)
+    const years = parseInt(String(an.nutzungsdauer ?? ''), 10) || 0
+    const gone = parseInt(String(an.abgangDatum ?? '').slice(0, 4), 10) || 0
+    const block = (reason: string) => blocked.push(name + ' (' + reason + ')')
+    if (!real(date) || !(cents > 0) || cents > 100_000_000_000 || years < 1)
+      return block('Angaben unvollständig')
+    const start = +date.slice(0, 4)
+    if (start > s.year || (gone && gone < s.year)) return
+    const life = years * 12
+    if (!schedule({ date, cents }, life).some((p) => p.year >= s.year)) return void finished++
+    if (an.methode === 'degressiv') return block('degressive AfA')
+    if (legacy.calc.num(an.teilwertBetrag) > 0 || an.teilwertDatum) return block('Teilwertabschreibung')
+    if (gone) return block('Abgang erfasst')
+    if (!expense[account]) return block('Konto ' + account + ' ohne lineare AfA in V3')
+    if (life > 1200) return block('Nutzungsdauer über 100 Jahre')
+    const key = String(an.id || 'idx' + index)
+    const booked = quellen.has(key + ':' + s.year)
+    const carried = { date, debit: account, cents }
+    const difference =
+      v2Linear(cents, years, date, s.year + (booked ? 1 : 0)) -
+      (cents -
+        (schedule(carried, life).find((p) => p.year === s.year - (booked ? 0 : 1))?.bookValue ?? cents))
+    if (difference)
+      notes.push(
+        name + ': AfA-Rundung V2/V3 weicht um ' + Math.abs(difference) + ' Cent ab. Buchwert prüfen.'
+      )
+    if (booked) {
+      if (schedule(carried, life).some((p) => p.year > s.year))
+        later.push({ id: id(), name, entry: id(), life, carried })
+      return
+    }
+    if (start < s.year) return void now.push({ id: id(), name, entry: id(), life, carried })
+    const matches = s.entries.filter(
+      (e) =>
+        e.debit === account &&
+        e.credit !== '9000' &&
+        e.date === date &&
+        e.cents === cents &&
+        !skip.has(e.id)
+    )
+    if (matches.length !== 1) return block('Anschaffungsbuchung im Journal nicht eindeutig')
+    now.push({ id: id(), name, entry: matches[0].id, life })
+  })
+  return { now, later, blocked, notes, finished }
 }

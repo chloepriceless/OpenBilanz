@@ -1,9 +1,10 @@
 import { carryBusiness } from '../reporting/business.ts'
 import { completed, billState } from '../invoices/jobs.ts'
 import { balance, lookup } from './index.ts'
-import { assetRegister } from './assets.ts'
+import { assetRegister, legacyAssets } from './assets.ts'
 import { check, empty, id, schema, sum, type State, type Booking } from '../core/schema.ts'
 import { remaining } from '../invoices/index.ts'
+import { accountReport } from '../invoices/time-account.ts'
 import { comparison } from '../database/migration.ts'
 
 export function openingPlan(s: State) {
@@ -37,7 +38,22 @@ export function openingPlan(s: State) {
     issues.push('Bilanz und Saldo auf 9000 prüfen')
   if (s.entries.some((e) => !e.date.startsWith(s.year + '-') || e.credit === e.debit))
     issues.push('Ungültige Buchungen im Journal')
-  if (s.original && !comparison(s)?.equal) issues.push('Abweichung zum importierten Abschluss prüfen')
+  // Die Eröffnung beruht immer auf dem Journal. Eine Abweichung zu den V2-Abschlusswerten
+  // sperrt nicht dauerhaft, sondern muss im Dialog bewusst bestätigt werden.
+  const diff = s.original ? comparison(s) : null
+  const deviation =
+    diff && !diff.equal
+      ? 'Abweichung zum importierten V2-Abschluss: Bilanzsumme V2 ' +
+        euro(diff.previous) +
+        ' € · Journal ' +
+        euro(diff.journal) +
+        ' €, Ergebnis V2 ' +
+        euro(diff.profitBefore) +
+        ' € · Journal ' +
+        euro(diff.profitAfter) +
+        ' €. Die Eröffnung übernimmt die Journalsalden. Nur fortfahren, wenn diese stimmen.'
+      : undefined
+  if (deviation) warnings.push(deviation)
   const openMonths = new Set(
     s.entries.map((e) => Number(e.date.slice(5, 7))).filter((m) => !s.seals.some((x) => x.month === m))
   )
@@ -47,10 +63,21 @@ export function openingPlan(s: State) {
     issues.push('Vor dem Jahreswechsel alle Stempelzeiten übernehmen oder verwerfen.')
   if (s.drafts.length || s.bank.some((r) => !r.entry))
     warnings.push('Offene Entwürfe und Bankumsätze bleiben im Vorjahr.')
-  if (s.timeBook?.accounts.length)
+  if (s.timeBook?.accounts.length) {
     warnings.push(
-      'Nur unbefristete Wochenmodelle werden fortgesetzt. Zeitguthaben, Urlaubsanspruch und Feiertage im neuen Jahr prüfen und eintragen.'
+      'Nur unbefristete Wochenmodelle werden fortgesetzt. Zeitsaldo und Resturlaub werden vorgetragen. Urlaubsanspruch und Feiertage des neuen Jahres ergänzen.'
     )
+    const ended = timeCarry(s)
+      .filter((x) => !x.account && (x.balance || x.rest))
+      .map((x) => x.worker)
+    if (ended.length)
+      warnings.push(
+        'Befristete Zeitkonten mit Saldo oder Resturlaub werden nicht fortgesetzt · ' + ended.join(', ')
+      )
+    for (const x of timeCarry(s))
+      if (x.account && Math.abs(x.balance) > 1000000)
+        issues.push('Zeitsaldo außerhalb der Grenze · ' + x.worker)
+  }
   const assets = assetRegister(s)
   if (assets.some((a) => !a.posted && a.booking.cents))
     issues.push(
@@ -68,11 +95,38 @@ export function openingPlan(s: State) {
     result,
     issues,
     warnings,
-    assets: assets.filter((a) => a.plan.some((p) => p.year === year)).length,
+    assets:
+      assets.filter((a) => a.plan.some((p) => p.year === year)).length + legacyAssets(s).later.length,
     invoices: invoices.length,
     receivables: sum(invoices.filter((i) => i.direction === 'out').map((i) => remaining(s, i))),
     payables: sum(invoices.filter((i) => i.direction === 'in').map((i) => remaining(s, i))),
+    deviation,
   }
+}
+const euro = (value: number) =>
+  value.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+// Zeitsaldo zum 31.12. und nicht genommener Urlaub gehen als Anfangswerte ins Folgejahr.
+function timeCarry(s: State) {
+  return (s.timeBook?.accounts ?? []).map((a) => {
+    const p = a.plans.at(-1)!
+    const r = accountReport(s, a, s.year + '-12-31', s.year + '-12-31')
+    const rest = a.leaveHalves === undefined ? undefined : Math.max(0, a.leaveHalves - r.booked)
+    return {
+      worker: a.worker,
+      balance: r.balance,
+      rest,
+      account: p.until
+        ? undefined
+        : {
+            worker: a.worker,
+            id: a.id,
+            opening: r.balance,
+            ...(rest === undefined ? {} : { leaveHalves: rest }),
+            plans: [{ from: s.year + 1 + '-01-01', week: [...p.week] }],
+          },
+    }
+  })
 }
 
 // Always construct a fresh workspace, never append opening balances to an existing one.
@@ -150,20 +204,10 @@ export function nextYear(s: State, by: string) {
       carried: { date: a.date, debit: a.account, cents: a.cost },
     })
   }
+  // V2-Anlagen, deren AfA im Importjahr schon im V2-Journal stand, kommen erst jetzt hinzu.
+  n.assets.push(...legacyAssets(s).later)
   if (s.timeBook) {
-    const accounts = s.timeBook.accounts.flatMap((a) => {
-      const p = a.plans.at(-1)!
-      return p.until
-        ? []
-        : [
-            {
-              worker: a.worker,
-              id: a.id,
-              opening: 0,
-              plans: [{ from: n.year + '-01-01', week: [...p.week] }],
-            },
-          ]
-    })
+    const accounts = timeCarry(s).flatMap((x) => (x.account ? [x.account] : []))
     if (accounts.length) n.timeBook = { accounts, events: [] }
   }
   carryBusiness(s, n)
@@ -174,6 +218,14 @@ export function nextYear(s: State, by: string) {
     ref: '9000',
     revision: ++n.revision,
   })
+  if (plan.deviation)
+    n.log.push({
+      at: new Date().toISOString(),
+      by,
+      action: ('Bestätigt · ' + plan.deviation).slice(0, 400),
+      ref: '9000',
+      revision: ++n.revision,
+    })
   const b = balance(n),
     before = balance(s)
   check(
