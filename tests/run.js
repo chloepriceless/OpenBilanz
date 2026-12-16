@@ -3928,6 +3928,24 @@ test('Steuer: getrennter Gewerbeverlust (§ 10a GewStG) wird angesetzt', functio
   eq(b.verlustvortrag.eingesetztKst, 50000, 'KSt-Topf bleibt unverändert');
   ok(b.gewst.betrag > a.gewst.betrag, 'kleinerer GewSt-Topf -> mehr Gewerbesteuer');
 });
+test('Steuer: Gewerbeverlust ausdrücklich 0 bleibt 0, leer übernimmt den KSt-Vortrag', function () {
+  var guv = { werte: {}, jahresergebnis: 100000 };
+  function mit(gew) {
+    var st = { hebesatz: 400, verlustvortrag: 50000 };
+    if (gew !== undefined) st.verlustvortragGewSt = gew;
+    return Steuer.berechne({ art: 'JAHRESABSCHLUSS', stichtag: '2026-12-31', werte: {}, steuer: st }, guv);
+  }
+  var null0 = mit(0);
+  eq(null0.verlustvortrag.eingesetztGewSt, 0, 'explizit 0: kein Gewerbeverlust');
+  eq(null0.verlustvortrag.eingesetztKst, 50000, 'KSt-Vortrag unberührt');
+  ok(null0.hinweise.some(function (h) { return /ausdrücklich mit 0/.test(h); }), 'Hinweis bei expliziter 0');
+  [undefined, null, ''].forEach(function (leer) {
+    var r = mit(leer);
+    eq(r.verlustvortrag.eingesetztGewSt, 50000, 'leer (' + leer + '): Näherung KSt-Vortrag');
+    ok(r.hinweise.some(function (h) { return /Feld leer/.test(h); }), 'Näherungs-Hinweis');
+  });
+  ok(null0.gewst.betrag > mit(null).gewst.betrag, 'explizite 0 -> höhere Gewerbesteuer');
+});
 
 test('MT940: zweistelliges Jahr > 50 wird als 19xx gelesen (Fenster-Verfahren)', function () {
   eq(Mt940.isoDatum('991231'), '1999-12-31', 'historischer Auszug 1999');

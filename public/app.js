@@ -1118,8 +1118,12 @@ function renderSteuer(m) {
         (v ? ' checked' : '') + '><span>' + label +
         (sub ? ' <span class="sub">&ndash; ' + sub + '</span>' : '') + '</span></label>';
     }
+    /* typ 'leer0': leer (nicht erfasst) und 0 sind fachlich verschieden ->
+     * eine erfasste 0 anzeigen, leer als null speichern. */
+    var anzeige = (typ === 'leer0' && v != null && v !== '' && Number(v) === 0) ? '0' : eingabeWert(v);
     return feldWrap(label, sub, '<input class="zahl" type="text" inputmode="decimal" ' +
-      'data-st="' + pfad + '" value="' + eingabeWert(v) + '">');
+      'data-st="' + pfad + '"' + (typ === 'leer0' ? ' data-leer0="1"' : '') +
+      ' value="' + anzeige + '">');
   }
   html += '<div class="karte"><h2>Angaben</h2><div class="gitter g2">';
   html += sf('hebesatz', 'Gewerbesteuer-Hebesatz (%)', 'Ihrer Gemeinde, z. B. 400');
@@ -1151,7 +1155,8 @@ function renderSteuer(m) {
   html += sf('verlustvortrag', 'Verlustvortrag aus Vorjahren (EUR)',
     'körperschaftsteuerlich (§ 10d EStG), mit Mindestbesteuerung');
   html += sf('verlustvortragGewSt', 'Gewerbeverlust aus Vorjahren (EUR)',
-    '§ 10a GewStG — eigener Topf; leer = Wert wie KSt-Vortrag');
+    '§ 10a GewStG — eigener Topf; leer = Wert wie KSt-Vortrag, 0 = kein Gewerbeverlust',
+    'leer0');
   html += sf('vga', 'Verdeckte Gewinnausschüttung (EUR)', '§ 8 Abs. 3 KStG');
   html += sf('zinsaufwand', 'Entgelte für Schulden / Zinsaufwand (EUR)',
     '§ 8 Nr. 1a GewStG — zu 100 %');
@@ -1175,6 +1180,7 @@ function renderSteuer(m) {
     var ev = el.type === 'checkbox' ? 'change' : 'input';
     el.addEventListener(ev, function () {
       var wert = el.type === 'checkbox' ? el.checked
+        : (el.dataset.leer0 && !el.value.trim()) ? null
         : (el.classList.contains('zahl') ? Berechnung.num(el.value) : el.value);
       setNested(a, 'steuer.' + el.dataset.st, wert);
       steuerErgebnis(a);
