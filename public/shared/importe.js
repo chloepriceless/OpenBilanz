@@ -18,10 +18,11 @@
  * und Node — damit ist die Funktion in der Node-Test-Suite gegenprüfbar.
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  var node = typeof module !== 'undefined' && module.exports;
+  var api = factory(node ? require('./skr04.js') : root.SKR04, node ? require('./ustva.js') : root.Ustva);
+  if (node) module.exports = api;
   else root.Importe = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (SKR04, Ustva) {
   'use strict';
 
   /* Datumshilfe: extrahiert YYYY-MM-DD aus Datumsfeldern (YYYYMMDD u. a.). */
@@ -503,6 +504,8 @@
     if (satz) {
       stKonto = (t.eingang ? _UST : _VST)[satz];
       if (!stKonto) throw Error('Steuersatz ' + satz + ' % wird nicht unterstützt.');
+      var unpassend = bankSteuerFehler(konto, t.eingang, satz);
+      if (unpassend) throw Error(unpassend);
       st = Math.round(brutto * satz / (100 + satz));
     }
     function satzFuer(gegen, cent, txt) {
@@ -511,6 +514,38 @@
     var out = [satzFuer(konto, brutto - st, text)];
     if (st > 0) out.push(satzFuer(stKonto, st, ((t.eingang ? 'USt ' : 'Vorsteuer ') + satz + ' % · ' + text).slice(0, 90)));
     return out;
+  }
+
+  /* Darf ein Bankumsatz auf diesem Gegenkonto mit satz (7/19) geteilt werden?
+   * Liefert '' oder den Grund der Ablehnung.
+   *   Eingang: nur Erlöskonten, die die UStVA demselben Satz zuordnet — sonst
+   *            fehlte die Steuer in der Voranmeldung oder würde falsch gemeldet.
+   *            Insbesondere nicht auf Forderungen: Die Zahlung gleicht die
+   *            Forderung brutto aus, die Steuer ist mit der Rechnung gebucht.
+   *   Ausgang: nur Aufwand, Anlagevermögen und Vorräte/geleistete Anzahlungen;
+   *            nicht auf Verbindlichkeiten, Forderungen, Geld- oder Steuerkonten. */
+  function bankSteuerFehler(konto, eingang, satz) {
+    if (!(Number(satz) > 0)) return '';
+    var nr = String(konto || '');
+    var k = SKR04 && SKR04.kontoFinden ? SKR04.kontoFinden(nr) : null;
+    var basis = k && k.vorlage ? String(k.vorlage) : nr;
+    var vorlage = basis !== nr ? SKR04.kontoFinden(basis) : k;
+    var art = vorlage || k || {};
+    var name = nr + (k && k.name ? ' (' + k.name + ')' : '');
+    if (eingang) {
+      var liste = Ustva ? (Number(satz) === 19 ? Ustva.ERLOES_19 : Ustva.ERLOES_7) : [];
+      if (liste.indexOf(basis) >= 0) return '';
+      return /^B\.(?:II|IV)$/.test(art.pos || '') || /^P\.C/.test(art.pos || '')
+        ? 'Auf dem Konto ' + name + ' wird ein Zahlungseingang brutto ausgeglichen — die Umsatzsteuer ist ' +
+          'bereits mit der Rechnung gebucht. Bitte „ohne“ USt-Satz wählen.'
+        : 'Der USt-Satz ' + satz + ' % passt nicht zum Gegenkonto ' + name + ': Die Umsatzsteuer-' +
+          'Voranmeldung ordnet nur Erlöskonten mit ' + satz + ' % (z. B. ' + (Number(satz) === 19 ? '4400' : '4300') +
+          ') diesem Satz zu. Bitte ein passendes Erlöskonto oder „ohne“ wählen.';
+    }
+    if (art.seite === 'AUFWAND' || /^(?:A\.|B\.I(?:\.|$))/.test(art.pos || '')) return '';
+    return 'Auf dem Konto ' + name + ' wird keine Vorsteuer abgespalten — eine Zahlung an Lieferanten, ' +
+      'auf Geld-, Steuer- oder Forderungskonten gleicht den Bruttobetrag aus. Bitte „ohne“ USt-Satz wählen ' +
+      'oder ein Aufwandskonto.';
   }
 
   /* Schlägt aus dem Verwendungszweck ein SKR04-Gegenkonto vor (halbautomatisch).
@@ -547,7 +582,7 @@
     return eingang ? '1200' : '6300';
   }
 
-  return { parseCamt: parseCamt, parseIbkrFlex: parseIbkrFlex,
+  return { parseCamt: parseCamt, parseIbkrFlex: parseIbkrFlex, bankSteuerFehler: bankSteuerFehler,
            parseERechnung: parseERechnung,
            parseERechnungPdf: parseERechnungPdf,
            bankKontoVorschlag: bankKontoVorschlag,

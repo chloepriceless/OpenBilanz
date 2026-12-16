@@ -378,6 +378,26 @@ test('Importe.bankBuchungen: brutto in Netto und Steuer teilen, ohne Satz unver�
   var ohne = Importe.bankBuchungen({ betrag: 50, eingang: true }, { konto: '1200' });
   eq(ohne.length, 1); eq(ohne[0].haben, '1200'); eq(ohne[0].betrag, 50);
 });
+test('Importe.bankBuchungen: kein USt-Split auf Forderungen/Verbindlichkeiten, Satz passt zum Erlöskonto', function () {
+  var zahlung = { datum: '2026-03-01', betrag: 119, eingang: true, zweck: 'Zahlung RE-1' };
+  var fehler = '';
+  try { Importe.bankBuchungen(zahlung, { bankKonto: '1800', konto: '1200', satz: 19 }); }
+  catch (e) { fehler = e.message; }
+  ok(/1200/.test(fehler) && /bereits mit der Rechnung gebucht/.test(fehler), 'Forderung 1200 mit 19 % abgelehnt: ' + fehler);
+  ok(Importe.bankSteuerFehler('1200', true, 7), '1200 mit 7 % abgelehnt');
+  eq(Importe.bankSteuerFehler('1200', true, 0), '', 'ohne Satz erlaubt');
+  ok(Importe.bankSteuerFehler('4400', true, 7), '4400 (19 %) mit 7 % abgelehnt');
+  eq(Importe.bankSteuerFehler('4300', true, 7), '', '4300 mit 7 % erlaubt');
+  ok(Importe.bankSteuerFehler('4830', true, 19), 'Ertrag ohne UStVA-Satz abgelehnt');
+  ok(Importe.bankSteuerFehler('3300', false, 19), 'Verbindlichkeit 3300 ohne Vorsteuer-Split');
+  ok(Importe.bankSteuerFehler('1800', false, 19), 'Geldkonto ohne Split');
+  ok(Importe.bankSteuerFehler('4400', false, 19), 'Ausgang auf Erlöskonto ohne Vorsteuer-Split');
+  eq(Importe.bankSteuerFehler('6300', false, 19), '', 'Aufwand mit Vorsteuer');
+  eq(Importe.bankSteuerFehler('0420', false, 19), '', 'Anlagegut mit Vorsteuer');
+  eq(Importe.bankSteuerFehler('1186', false, 19), '', 'geleistete Anzahlung mit Vorsteuer');
+  var ausgleich = Importe.bankBuchungen(zahlung, { bankKonto: '1800', konto: '1200', satz: 0 });
+  eq(ausgleich.length, 1); eq(ausgleich[0].haben, '1200'); eq(ausgleich[0].betrag, 119, 'Forderung brutto ausgeglichen');
+});
 test('ImportProtokoll.dubletten: Bankzeilen über importFp, DATEV über Datum/Betrag/Konten', function () {
   var t = { datum: '2026-03-01', betrag: 50, eingang: false, partner: 'Hetzner', zweck: 'Server  März' };
   var buchungen = [{ datum: '2026-03-01', betrag: 50, soll: '6300', haben: '1800',

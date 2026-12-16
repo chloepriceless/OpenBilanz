@@ -262,7 +262,8 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
     ' Umsatz/-sätze gelesen' + (parsed.uebersprungen ? ', ' + parsed.uebersprungen +
       ' Umsatz/-sätze über 0,00 € übersprungen' : '') + '. Ziel-Bankkonto wählen, Gegenkonto je Zeile prüfen, ' +
     'dann übernehmen. Unbekannte Eingänge gleichen die Forderung (1200) aus; wer einen Erlös oder Aufwand ' +
-    'direkt bucht, wählt den USt-Satz, damit brutto in Netto und Steuer geteilt wird.</div>' +
+    'direkt bucht, wählt den USt-Satz, damit brutto in Netto und Steuer geteilt wird. Auf Forderungs-, ' +
+    'Verbindlichkeits-, Geld- und Steuerkonten ist kein USt-Satz wählbar.</div>' +
     feldWrap('Ziel-Bankkonto', 'der Auszug wird auf dieses Konto gebucht',
       '<select id="impBankkonto">' + bankOpt + '</select>') +
     '<table class="liste"><thead><tr><th></th><th>Datum</th><th>Partner</th>' +
@@ -286,6 +287,27 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
   h += '</tbody></table><div class="btn-reihe"><button class="btn btn-pri" ' +
     'id="camtUebernehmen">Ausgewählte Buchungen übernehmen</button></div>';
   box.innerHTML = h;
+  /* USt-Satz nur anbieten, wo er zum Gegenkonto passt (Importe.bankSteuerFehler):
+   * kein Split auf Forderungen, Verbindlichkeiten, Geld- oder Steuerkonten. */
+  var satzSperre = function (i) {
+    var sel = box.querySelector('.camtSatz[data-i="' + i + '"]');
+    var kSel = box.querySelector('.camtKonto[data-i="' + i + '"]');
+    if (!sel || !kSel) return;
+    var t = tx[i], frei = false, grund = '';
+    Array.prototype.forEach.call(sel.options, function (o) {
+      var f = o.value !== '0' ? Importe.bankSteuerFehler(kSel.value, t.eingang, o.value) : '';
+      o.disabled = !!f;
+      if (o.value !== '0' && !f) frei = true;
+      if (f && !grund) grund = f;
+    });
+    if (sel.options[sel.selectedIndex] && sel.options[sel.selectedIndex].disabled) sel.value = '0';
+    sel.disabled = !frei;
+    sel.title = frei ? '' : grund;
+  };
+  tx.forEach(function (t, i) { satzSperre(i); });
+  box.querySelectorAll('.camtKonto').forEach(function (kSel) {
+    kSel.addEventListener('change', function () { satzSperre(parseInt(kSel.dataset.i, 10)); });
+  });
   // Einzelne Importzeile vor dem Übernehmen entfernen (z.B. Doppelbuchung rausnehmen).
   box.querySelectorAll('.camtDel').forEach(function (btn) {
     btn.onclick = function () {
