@@ -440,8 +440,6 @@ function exportProblem(r, eigene) {
   })) {
     return 'Einzelpreise mit höchstens zwei und Mengen mit höchstens vier Nachkommastellen angeben.';
   }
-  var luecken = XRechnungUBL.exportLuecken(r, eigene);
-  if (luecken.length) return luecken[0];
   if (!String(eigene.ansprechpartner||'').trim() || !String(eigene.telefon||'').trim()) {
     return 'Für XRechnung müssen Ansprechpartner und Telefonnummer des Ausstellers vorliegen.';
   }
@@ -449,6 +447,8 @@ function exportProblem(r, eigene) {
       !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email)) {
     return 'Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.';
   }
+  var luecken = XRechnungUBL.exportLuecken(r, eigene);
+  if (luecken.length) return luecken[0];
   return '';
 }
 function exportErlaubt(r, eigene) {

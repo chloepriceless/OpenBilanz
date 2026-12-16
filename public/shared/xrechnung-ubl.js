@@ -144,6 +144,11 @@
     if (!String(e.ustId || '').trim() && !String(e.hrNummer || '').trim()) {
       out.push('Für XRechnung USt-IdNr. oder Handelsregisternummer des Ausstellers ergänzen (BT-31 / BT-30, BR-CO-26).');
     }
+    /* BR-DE-1: Zahlungsanweisungen (BG-16) sind Pflicht. Der Renderer gibt sie
+     * als SEPA-Überweisung nur mit IBAN aus, ohne IBAN fehlte BG-16 ganz. */
+    if (!String((e.bank && e.bank.iban) || '').trim()) {
+      out.push('Für XRechnung die IBAN des Ausstellers in den Rechnungs-Angaben ergänzen (BG-16, BR-DE-1).');
+    }
     return out;
   }
 

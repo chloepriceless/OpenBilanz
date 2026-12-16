@@ -1930,6 +1930,19 @@ test('XRechnung-UBL: SEPA-PaymentMeans wenn IBAN angegeben', function () {
   ok(/DE89370400440532013000/.test(xml), 'IBAN ohne Leerzeichen im XML');
 });
 
+/* BR-DE-1: Ohne IBAN fehlten die Zahlungsanweisungen (BG-16) im XML ganz.
+ * Pflichtcheck weist darauf hin, der Export in faktura.js sperrt. */
+test('XRechnung: ohne IBAN Hinweis und Exportsperre (BG-16, BR-DE-1)', function () {
+  var e = Object.assign({}, EIGENE_TEST, { bank: {} });
+  ok(!/PaymentMeans/.test(XRechnungUBL.render(basisRechnung(), e)), 'Ausgangslage: kein BG-16 ohne IBAN');
+  var p = XRechnungUBL.pruefe(basisRechnung(), e);
+  ok(p.ok, 'Rechnung selbst bleibt gültig');
+  ok(p.hinweise.some(function (h) { return /BR-DE-1/.test(h); }), 'Hinweis im Pflichtcheck');
+  ok(XRechnungUBL.exportLuecken(basisRechnung(), e).some(function (h) { return /IBAN/.test(h); }), 'Exportsperre');
+  ok(XRechnungUBL.exportLuecken(basisRechnung(), Object.assign({}, e, { bank: { iban: '   ' } })).length === 1, 'Leerzeichen zählen nicht');
+  eq(XRechnungUBL.exportLuecken(basisRechnung(), EIGENE_TEST).length, 0, 'mit IBAN keine Lücke');
+});
+
 /* Seller-Steuer-IDs: USt-IdNr (BT-31, TaxScheme/ID=VAT bzw. schemeID=VA) und
  * Steuernummer (BT-32, ≠VAT bzw. FC) müssen koexistieren können. Diskriminator
  * VAT vs. nicht-VAT gemäß der offiziellen KoSIT-XRechnung-Visualisierung.
