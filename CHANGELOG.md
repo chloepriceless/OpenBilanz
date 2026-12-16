@@ -11,6 +11,51 @@ nachvollziehbar, welcher Programmstand einen Abschluss erzeugt hat.
 
 ## [Unreleased]
 
+### Arbeitsstand 2.23.0-dev.3 – Korrekturen aus dem Code-Review vom 16.12.2026
+
+Umsatzsteuer und Fristen
+- UStVA: Kz 81/86 berücksichtigen alle SKR04-Erlöskonten mit festem Steuersatz, auch Erlösschmälerungen, Skonti, Sachbezüge, Privatnutzung und Anlagenverkäufe. Eigene Konten folgen ihrem Vorlage-Konto, Erlöskonten ohne eindeutigen Satz werden gemeldet.
+- UStVA: Vorsteuer auf 1400 zählt in Kz 66, Einfuhrumsatzsteuer (1433) in Kz 62. Erwerbsteuer ohne Vorsteuerabzug (3809) erhöht die Zahllast und löst die Sonderfrist für Kleinunternehmer aus.
+- UStVA: Bei Ist-Versteuerung mit Erlösen über Forderungen wird die Aufbereitung gesperrt, statt die Steuer nach Rechnungsdatum anzumelden.
+- Neue Steuerlogik „steuerfrei nach § 4 Nr. 8–29 UStG“ (Konto 4100, Kz 48).
+- Ein ausdrücklich mit 0 erfasster Gewerbeverlust wird nicht mehr durch den KSt-Verlustvortrag ersetzt.
+- Fristen: Aufstellungsfrist bei Stichtag am Monatsletzten endet am Monatsletzten; der UStVA-Termin verschiebt sich auf den nächsten Werktag (§ 108 Abs. 3 AO). v3 zeigt Kleinunternehmern keine monatliche UStVA-Frist.
+
+Importe
+- DATEV-Export setzt BU-Schlüssel 40 auf Automatikkonten. Der Import teilt Bruttobeträge auf Automatikkonten und bei BU 2/3/8/9 in Netto und Steuer, übernimmt Debitoren und Kreditoren als 1200/3300 und lehnt nicht unterstützte Schlüssel, Generalumkehr und Fremdwährung mit Zeilenangabe ab.
+- E-Rechnung-Eingang: Gutschriften werden umgekehrt gebucht, Reverse Charge auf 1407/3837, Vorsteuer je Steuersatz. Kleinunternehmer buchen brutto ohne Vorsteuer. Fremdwährung wird abgelehnt.
+- Bankimport: Unbekannte Eingänge auf 1200 statt 4400, Brutto-Aufteilung je Zeile, Schutz vor doppelt importierten Dateien und Zeilen, 0,00-Umsätze werden übersprungen (v2 und v3), MT940 bucht zum Buchungsdatum.
+- Kontovorschlag erkennt Körperschaft-, Gewerbe- und Lohnsteuer vor der allgemeinen Finanzamt-Regel.
+
+Abschluss und E-Bilanz
+- PDF, Druck, Steuerberater-Paket, Offenlegung und E-Bilanz erkennen veraltete Werte nach späteren Buchungen und bieten „Salden übernehmen“ an.
+- E-Bilanz: Negatives Eigenkapital als nicht durch Eigenkapital gedeckter Fehlbetrag, gezeichnetes Kapital mit Nennbetrag, Einstiegsschema nach GuV-Format, Warnungen beim Herunterladen, ohne Steuernummer kein EBilanz-Container.
+- Kontenabschluss: 2908 und 2901–2907 zählen zum gezeichneten Kapital; überzogene Bank, Steuerkonten mit Gegensaldo und debitorische Kreditoren werden umgegliedert (auch im v3-Kontennachweis).
+- AfA, Anlagenspiegel und Abgang rechnen je Geschäftsjahr; Rumpfgeschäftsjahr nach Umstellung wird gesperrt.
+- Je Buchung nur ein Storno, Rechnungsbuchungen nur über eine Stornorechnung. Ein Restore, der festgeschriebene Buchungen entfernen würde, braucht eine Bestätigung und wird protokolliert.
+- Mandanten-IDs dürfen sich nicht nur in der Groß-/Kleinschreibung unterscheiden. GDPdU-index.xml entspricht dem Beschreibungsstandard.
+
+Ausgangsrechnungen und E-Rechnung
+- XRechnung: Spezifikationskennung nach XRechnung 3.0.2 in UBL und CII, Handelsregisternummer (BT-30), Lieferland (BT-80) und eigene USt-IdNr. bei innergemeinschaftlichen Umsätzen. Ohne IBAN oder ohne USt-IdNr. und HR-Nummer wird der Export gesperrt.
+- Stornorechnung für festgeschriebene Rechnungen (v2 und v3): eigene Nummer, Bezug auf das Original, als XRechnung-Gutschrift.
+- Kleinunternehmer können keine Rechnung mit USt-Ausweis festschreiben. Die Wirtschafts-IdNr. erscheint nicht mehr als USt-IdNr. ZUGFeRD-PDF mit Seitenumbruch, Steuersatz und Leistungszeitraum.
+- v3: Positionen mit 0 % brauchen Steuerkategorie und Befreiungsgrund; Kontakte und Briefpapier führen die USt-IdNr.; Pflichthinweise für Reverse Charge und innergemeinschaftliche Lieferung.
+- v3: Fälligkeit wird beim Ausstellen aus dem Zahlungsziel berechnet. Skonto und kleine Zahlungsdifferenzen lassen sich mit anteiliger Umsatzsteuer ausgleichen. XRechnung (UBL) wird beim Ausstellen erzeugt und gespeichert.
+- v3: Rabatte runden erst die Zeilensumme, Arbeitszeit rechnet minutengenau. Stornierte Rechnungen zählen nicht als überfällig.
+
+v3 Übernahme und Buchhaltung
+- Die V2-Übernahme bringt Kunden (mit USt-IdNr.), ausgestellte Rechnungen, den Nummernkreis, den Kleinunternehmerstatus und lineare Anlagen mit. Abweichende Wirtschaftsjahre, unbekannte Konten und nicht abbildbare Anlagen werden mit Begründung abgelehnt.
+- Eine Abweichung zum importierten V2-Abschluss sperrt den Jahreswechsel nicht mehr dauerhaft, sondern wird bestätigt und protokolliert.
+- Ein Storno im Folgemonat ändert festgeschriebene Monate nicht mehr. Bankbuchungen müssen am Tag des Bankumsatzes liegen. Das Tagesdatum richtet sich nach deutscher Zeit. Zeitsaldo und Resturlaub werden vorgetragen.
+
+v3 Hosting, Tresor und Desktop
+- Tresor: Ein neues Gerät übernimmt unsignierte Stände nur nach ausdrücklicher Bestätigung; weit vorausgelaufene Stände lassen sich über die geprüfte Signatur neu verankern. Nach dem Entfernen eines Mitglieds blockiert der doppelte Speicher keine Speicherungen mehr.
+- Passkeys hinzufügen oder entfernen verlangt eine frische Passkey-Bestätigung. Die gepackte Desktop-App verbindet sich nicht mehr per HTTP mit lokalen Servern.
+- Business und Professional begrenzen Einladungen auf die gebuchte Benutzerzahl. Hinweis, dass „Zugang erneuern“ keine Schlüssel erneuert.
+- Stripe-Test-Checkout bleibt nicht mehr hängen; gefälschte Webhooks bremsen echte Ereignisse nicht mehr aus.
+- Rechnungseingang per IMAP überspringt Mails mit abweichender Größe statt jeden Abruf zu blockieren.
+- Zahlen auswerten: Fragen nach Zeiträumen, Kurzdaten und Steuerzahlungen werden abgelehnt statt falsch beantwortet.
+
 ### Arbeitsstand 2.23.0-dev.2
 
 - Beim Aktualisieren lädt der Service Worker die Offline-Dateien neu und prüft beim Online-Start, ob im Browser gespeicherte Skripte und Styles noch aktuell sind.
