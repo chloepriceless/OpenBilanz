@@ -5,13 +5,14 @@ Chrissi: „alle bitte fixen“ – alle Befunde aus dem Code-Review vom 16.12.2
 Befunde und Paketzuschnitt: `.planning/handover/FIX-PAKETE-2026-12-16.md`. Merkel: `openbilanz-code-review-2026-12-16`,
 `xrechnung-3-0-specification-identifier-bt-24`.
 
-## Stand
-- Erledigt: Review (4 Claude-Prüfer + Codex + Fable), alte Branches gelöscht (lokal+GitHub), Issue #5 beantwortet
-  (Peter soll PR auf v2.21.0-Basis öffnen; Code nirgends öffentlich).
-- Paket H: `.gitignore` → `dist/` (lokal geändert, noch nicht committet).
-- In main gemergt (lokal, nicht gepusht): A, B, E, D, C – Tests 417 v2 / 215 v3 grün, Browser-Tests OK.
-- Läuft noch: F, G. Ursprünglich: Pakete A–G als parallele Agenten in eigenen Git-Worktrees (`.claude/worktrees/…` bzw. von Agent gemeldet),
-  je eigener Branch, lokal committet, nicht gepusht.
+## Stand (16.12.2026, ~03:10)
+- Erledigt: Review, alte Branches gelöscht, Issue #5 beantwortet.
+- Alle Pakete A–G in `main` gemergt (lokal, NICHT gepusht), dazu Integrations-Commits:
+  v3-Kontennachweis nach `ausweis()` (8fc2fd5), Migration → Kontakt-`vatId` + Überfällig-Zählung ohne Storno (3fcbbf9),
+  CHANGELOG 2.23.0-dev.3 (d749627), version.js gestempelt (74a0131).
+- Tests grün: v2 417 (UTC/Berlin/LA), tests/browser.js OK; v3 tsc ok, vitest 236/5 skip, bundle, browser, test:vault OK.
+- Läuft: `codex review --base origin/main` → /private/tmp/claude-501/s/757387587408/scratchpad/codex-fixreview.md
+- Worktrees der Agenten: `.claude/worktrees/agent-*` (Branches `worktree-agent-*`), nach Abschluss entfernen.
 
 ## Nächste Schritte (Integrator)
 1. Je Paket Bericht lesen, Branch nach `main` mergen (Reihenfolge A, B, C, D, E, F, G), Konflikte in tests/run.js lösen.
