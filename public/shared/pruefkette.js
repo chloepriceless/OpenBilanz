@@ -138,6 +138,21 @@
   function festWerte(b) {
     return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon]);
   }
+  /* Geschützter Zustand einer festgeschriebenen Buchung b im neuen Stand n:
+   * '' (erhalten) oder der Grund ('fehlt' | 'abweichend' | 'beleg' | 'zeitraum').
+   * Gemeinsam für das Speichern (pruefeStand) und den Backup-Restore
+   * (importVerlust), damit beide dieselben Felder schützen: Buchungssatz,
+   * Ketten-Hash und -Position, Belegverknüpfung (Hash) und den Zeitraum des
+   * Abschlusses (stichtag, gjVon, gjBis). */
+  function festVerlust(b, n, alt, neu) {
+    if (!n) return 'fehlt';
+    if (!n.fest || festWerte(b) !== festWerte(n) ||
+        (b.hash && (n.hash !== b.hash || b.ketteNr !== n.ketteNr))) return 'abweichend';
+    if (b.beleg && b.beleg.sha256 && (!n.beleg || n.beleg.sha256 !== b.beleg.sha256)) return 'beleg';
+    if (alt && neu && (alt.stichtag !== neu.stichtag || alt.gjVon !== neu.gjVon || alt.gjBis !== neu.gjBis))
+      return 'zeitraum';
+    return '';
+  }
   function pruefeStand(alt, neu, mandant) {
     var vorher = alt && alt.buchungen || [], nachher = neu && neu.buchungen || [];
     if ((alt && alt.mandantId && alt.mandantId !== mandant) ||
@@ -171,13 +186,9 @@
       if (s && !b.storniert) b.storniert = true;
       else if (!s && b.storniert) b.storniert = false;
     });
-    var werte = festWerte;
     vorher.forEach(function (b) {
       if (!b.fest) return;
-      var n = fest.get(b.id);
-      if (!n || werte(b) !== werte(n) || (b.hash && (n.hash !== b.hash || b.ketteNr !== n.ketteNr)) ||
-          (b.beleg && b.beleg.sha256 && (!n.beleg||n.beleg.sha256!==b.beleg.sha256)) ||
-          (alt && neu && (alt.stichtag !== neu.stichtag || alt.gjVon !== neu.gjVon || alt.gjBis !== neu.gjBis)))
+      if (festVerlust(b, fest.get(b.id), alt, neu))
         throw Error('Festgeschriebene Buchung muss erhalten bleiben. Bitte stornieren.');
     });
     if(alt)(alt.ausgangsrechnungen||[]).forEach(function(r,i){
@@ -205,6 +216,8 @@
    * Buchungen des aktuellen Bestands, die in der Sicherung fehlen oder dort
    * abweichen (GoBD: festgeschriebene Buchungen dürfen nicht verschwinden).
    * bestand/sicherung: v2-Snapshots { abschluesse: [{ id, mandantId, buchungen }] }.
+   * Geprüft wird dasselbe wie beim Speichern (festVerlust), also auch der
+   * Beleg-Hash und der Zeitraum des Abschlusses.
    * Rückgabe: [{ mandantId, abschlussId, abschluss, id, text, grund }] */
   function importVerlust(bestand, sicherung, standard) {
     var std = standard || 'standard', neu = {};
@@ -217,9 +230,7 @@
       ((ziel && ziel.buchungen) || []).forEach(function (b) { if (b && b.id) nachId[b.id] = b; });
       (a.buchungen || []).forEach(function (b) {
         if (!b || !b.fest) return;
-        var n = nachId[b.id];
-        var grund = !n ? 'fehlt' : (!n.fest || festWerte(n) !== festWerte(b) ||
-          (b.hash && n.hash !== b.hash)) ? 'abweichend' : '';
+        var grund = festVerlust(b, nachId[b.id], a, ziel);
         if (grund) verlust.push({ mandantId: a.mandantId || std, abschlussId: a.id,
           abschluss: a.bezeichnung || a.id, id: b.id, text: b.text || '', grund: grund });
       });

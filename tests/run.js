@@ -2044,6 +2044,36 @@ test('Prüfkette: Storno-Status aus der Referenz, kein zweites Storno nach Daten
   altfall.buchungen.push({ id: 'B-3', datum: '2026-01-12', soll: '4400', haben: '1800', betrag: 100, stornoVon: 'B-1' });
   Pruefkette.pruefeStand(altfall, JSON.parse(JSON.stringify(altfall)), 'm');
 });
+test('Prüfkette: Restore-Abgleich schützt Beleg-Hash und Zeitraum wie das Speichern', function () {
+  function abschluss() {
+    var bu = [{ id: 'B-1', datum: '2026-02-01', soll: '6310', haben: '1800', betrag: 500, text: 'Miete', fest: true }];
+    Pruefkette.fortschreiben(bu);
+    return { id: 'ja', stichtag: '2026-12-31', gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: bu };
+  }
+  var sicherung = abschluss();                       // Sicherung vor der Belegverknüpfung
+  var bestand = JSON.parse(JSON.stringify(sicherung));
+  bestand.buchungen[0].beleg = { name: 'miete.pdf', sha256: 'ab12' };   // Beleg nach Festschreibung angehängt
+  var v = Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [sicherung] });
+  ok(v.length === 1 && v[0].id === 'B-1' && v[0].grund === 'beleg', 'verlorene Belegverknüpfung erkannt');
+  var falsch = JSON.parse(JSON.stringify(bestand));
+  falsch.buchungen[0].beleg.sha256 = 'ff00';
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [falsch] })[0].grund, 'beleg', 'anderer Beleg erkannt');
+  var zeitraum = JSON.parse(JSON.stringify(bestand));
+  zeitraum.gjBis = '2027-06-30'; zeitraum.stichtag = '2027-06-30';
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [zeitraum] })[0].grund, 'zeitraum',
+    'geänderter Zeitraum des Abschlusses erkannt');
+  var kette = JSON.parse(JSON.stringify(bestand));
+  kette.buchungen[0].ketteNr = 7;
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [kette] })[0].grund, 'abweichend', 'Kettenposition');
+  eq(Pruefkette.importVerlust({ abschluesse: [bestand] }, { abschluesse: [JSON.parse(JSON.stringify(bestand))] }).length, 0,
+    'identische Sicherung ohne Verlust');
+  /* Dieselben Fälle weist auch das Speichern ab. */
+  [sicherung, falsch, zeitraum].forEach(function (n) {
+    var alt = Object.assign(JSON.parse(JSON.stringify(bestand)), { mandantId: 'm', geaendertAm: 'x' });
+    var neu = Object.assign(JSON.parse(JSON.stringify(n)), { mandantId: 'm', geaendertAm: 'x' });
+    assertNeu.throws(function () { Pruefkette.pruefeStand(alt, neu, 'm'); }, /erhalten bleiben/);
+  });
+});
 test('Journal: Rechnungsbuchungen B-AR-* ohne Einzelstorno, stornierte ohne Knopf', function () {
   var vm = require('vm'), fs = require('fs'), p = require('path');
   var ctx = { Pruefkette: Pruefkette, esc: function (t) { return String(t); } };
