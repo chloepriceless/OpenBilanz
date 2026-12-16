@@ -16,6 +16,15 @@ export function stripeHeaders(key: string) {
   return { Authorization: 'Bearer ' + key, 'Stripe-Version': '2025-03-31.basil' }
 }
 
+export class StripeRejected extends Error {
+  constructor(readonly status: number) {
+    super('Test-Checkout mit Managed Payments abgelehnt.')
+  }
+  // Stripe stores these answers for the idempotency key. Retrying cannot create a session.
+  get definitive() {
+    return this.status >= 400 && this.status < 500 && this.status !== 409 && this.status !== 429
+  }
+}
 export async function createSession(
   tariff: Tariff,
   ids: Record<string, string>,
@@ -46,7 +55,7 @@ export async function createSession(
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
   })
-  if (!result.ok) throw Error('Test-Checkout mit Managed Payments abgelehnt.')
+  if (!result.ok) throw new StripeRejected(result.status)
   return z
     .object({
       livemode: z.literal(false),

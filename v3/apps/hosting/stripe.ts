@@ -2,7 +2,7 @@ import { queueInvoice } from './owner-mail.ts'
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { readFileSync, existsSync } from 'node:fs'
 import { z } from 'zod'
-import { checkoutUrl, createSession, stripeHeaders, testKey } from './stripe-api.ts'
+import { StripeRejected, checkoutUrl, createSession, stripeHeaders, testKey } from './stripe-api.ts'
 import { type Storage } from './storage.ts'
 import { Failure, requireThat } from './access.ts'
 import { monthly, priceLines, validTariff, type Tariff } from '../../packages/vault/tariff.ts'
@@ -214,6 +214,8 @@ const receipt = z.object({
   invoice_pdf: z.string().nullable(),
 })
 
+// Checkout sessions expire 24 hours after creation. Afterwards no lost session can still be paid.
+const abandoned = 25 * 3600000
 export class StripeSandbox {
   private busy = new Set<string>()
   constructor(
@@ -306,7 +308,12 @@ export class StripeSandbox {
       let attempt = org.stripeTest
       if (tariff) {
         requireThat(validTariff(tariff), 400)
-        if (!attempt || ['expired', 'ended'].includes(attempt.summary.status)) {
+        const stale =
+          attempt &&
+          !attempt.session &&
+          attempt.summary.status === 'preparing' &&
+          Date.now() - attempt.started >= abandoned
+        if (!attempt || stale || ['expired', 'ended'].includes(attempt.summary.status)) {
           attempt = {
             reference: randomUUID(),
             started: Date.now(),
@@ -329,18 +336,38 @@ export class StripeSandbox {
       requireThat(attempt, 409)
       let url: string | undefined
       const { prices, key, request = fetch } = this.config
-      if (!attempt.session) {
+      // Only merge the sandbox record. Never restore a stale contract, key or vault head after I/O.
+      const persist = (a: Attempt) => {
+        const current = this.db.get(domain)
+        requireThat(current?.stripeTest?.reference === a.reference, 409)
+        if (a.lastInvoice && a.lastInvoice !== current.stripeTest.lastInvoice) queueInvoice(current)
+        current.stripeTest = a
+        this.db.save(current)
+      }
+      if (!attempt.session && Date.now() - attempt.started >= abandoned) {
+        attempt.summary.status = 'expired'
+      } else if (!attempt.session) {
         // Stripe can discard an idempotency key after 24 hours. Never blindly retry beyond that.
         requireThat(tariff && Date.now() - attempt.started < 23 * 3600000, 409)
-        const result = await createSession(
-          attempt.summary.tariff,
-          prices,
-          key,
-          attempt.reference,
-          this.landing,
-          this.landing,
-          request
-        )
+        let result: Awaited<ReturnType<typeof createSession>>
+        try {
+          result = await createSession(
+            attempt.summary.tariff,
+            prices,
+            key,
+            attempt.reference,
+            this.landing,
+            this.landing,
+            request
+          )
+        } catch (e) {
+          if (e instanceof StripeRejected && e.definitive) {
+            // A refused request created no session. Release the attempt for a new checkout.
+            attempt.summary = { ...attempt.summary, status: 'expired', checked: Date.now() }
+            persist(attempt)
+          }
+          throw e
+        }
         attempt.session = result.id
         attempt.summary.status = 'open'
         url = result.url
@@ -390,13 +417,7 @@ export class StripeSandbox {
       }
       if (event) attempt.events = [...attempt.events.slice(-63), event]
       attempt.summary.checked = Date.now()
-      // Only merge the sandbox record. Never restore a stale contract, key or vault head after I/O.
-      const current = this.db.get(domain)
-      requireThat(current?.stripeTest?.reference === attempt.reference, 409)
-      if (attempt.lastInvoice && attempt.lastInvoice !== current.stripeTest.lastInvoice)
-        queueInvoice(current)
-      current.stripeTest = attempt
-      this.db.save(current)
+      persist(attempt)
       return { summary: attempt.summary, url }
     } catch (e) {
       if (e instanceof Failure) throw e
