@@ -1,9 +1,13 @@
 import { accountNumber } from './giro.ts'
+import { plusDays } from '../automation/calendar.ts'
 import { giroText } from './giro.ts'
 import { check, type Action, type State } from '../core/schema.ts'
 import { reference, totals, type Invoice, type Line } from './ledger.ts'
 export type Letter = State['letters'][number]
 export type Issue = Extract<Action, { type: 'issue' }>
+// With a payment term the due date starts on the invoice date instead of the draft's estimate.
+export const dueDate = (i: Invoice, a: Pick<Issue, 'date' | 'terms'>) =>
+  a.terms === undefined ? i.due : plusDays(a.date, a.terms)
 export function linesFor(i: Invoice, rate?: number): Line[] {
   if (i.lines) return i.lines
   check(rate !== undefined, 'Steuersatz auswählen')
@@ -27,8 +31,10 @@ export function prepareLetter(s: State, a: Issue): Letter {
     'Für diesen Posten sind bereits Zahlungen erfasst.'
   )
   check(s.stationery, 'Bitte zuerst das Briefpapier einrichten.')
+  check(a.terms === undefined || !i.slot, 'Die Fälligkeit folgt der Rechnungsserie.')
+  const due = dueDate(i, a)
   check(
-    a.date.startsWith(s.year + '-') && a.date <= i.due,
+    a.date.startsWith(s.year + '-') && a.date <= due,
     'Rechnungsdatum muss im Geschäftsjahr und spätestens am Fälligkeitstag liegen.'
   )
   check(!i.number || i.number === a.number, 'Rechnungsnummer nicht veränderbar')
@@ -66,6 +72,8 @@ export function prepareLetter(s: State, a: Issue): Letter {
 }
 export function issue(s: State, a: Issue) {
   const item = prepareLetter(s, a)
-  s.invoices.find((i) => i.id === a.id)!.number = item.number
+  const i = s.invoices.find((i) => i.id === a.id)!
+  i.number = item.number
+  i.due = dueDate(i, a)
   s.letters.push(item)
 }

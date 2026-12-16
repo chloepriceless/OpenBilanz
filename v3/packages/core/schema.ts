@@ -632,7 +632,7 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('stationery'), payload: stationery }),
   letter
     .pick({ number: true, date: true, service: true, address: true, rate: true, giro: true })
-    .extend({ type: z.literal('issue'), id: key }),
+    .extend({ type: z.literal('issue'), id: key, terms: z.int().min(0).max(120).optional() }),
   z.strictObject({ type: z.literal('scenario'), id: key.optional(), payload: scenario }),
   z.strictObject({ type: z.literal('removeScenario'), id: key }),
   z.strictObject({ type: z.literal('pauseRule'), id: key, paused: z.boolean() }),

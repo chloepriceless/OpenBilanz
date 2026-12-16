@@ -73,3 +73,59 @@ it('F7: Arbeitszeit rechnet mit Minuten statt mit gerundeten Stunden', () => {
     })
   ).toThrow(/Arbeitszeit/)
 })
+
+const address = { street: 'Kai 2', zip: '12345', city: 'Hamburg' }
+const paper = {
+  address,
+  email: 'team@example.org',
+  phone: '040 123',
+  tax: '22/123/45678',
+  iban: 'DE89370400440532013000',
+  accent: '#00695c',
+  footer: 'Muster GmbH · Amtsgericht Hamburg HRB 1',
+}
+const buyer = {
+  name: 'Nordlicht',
+  address,
+  email: 'office@example.org',
+  phone: '',
+  kind: 'Kunde',
+  notes: '',
+} as const
+// Kontakt, Briefpapier und ein freigegebener Posten mit Positionen.
+function ready(lines: Line[], extra: Partial<State['contacts'][number]> = {}) {
+  let s = run(empty('Test GmbH', 2026), { type: 'contact', payload: { ...buyer, ...extra } })
+  s = run(s, { type: 'stationery', payload: paper })
+  const payload = {
+    customer: buyer.name,
+    contactId: s.contacts[0].id,
+    direction: 'out',
+    description: 'Beratung',
+    lines,
+    cents: totals(lines)!.gross,
+    due: '2026-01-30',
+  } as const
+  s = run(s, { type: 'invoice', payload })
+  return run(s, { type: 'approve', id: s.drafts[0].id })
+}
+const consulting: Line = { text: 'Beratung', quantity: 1, unitCents: 10000, rate: 19 }
+const issueOf = (s: State, extra: Record<string, unknown> = {}) =>
+  ({
+    type: 'issue',
+    id: s.invoices[0].id,
+    number: 'RE-1',
+    date: '2026-01-03',
+    service: '2026-01-01',
+    address,
+    ...extra,
+  }) as Action
+
+it('F2: Fälligkeit beginnt beim Ausstellen mit dem Rechnungsdatum', () => {
+  const s = ready([consulting])
+  expect(() => run(s, issueOf(s, { date: '2026-02-10' }))).toThrow(/Fälligkeitstag/)
+  const issued = run(s, issueOf(s, { date: '2026-02-10', terms: 14 }))
+  expect(issued.invoices[0].due).toBe('2026-02-24')
+  expect(issued.letters[0].date).toBe('2026-02-10')
+  // Ohne Zahlungsziel bleibt die erfasste Fälligkeit erhalten.
+  expect(run(s, issueOf(s)).invoices[0].due).toBe('2026-01-30')
+})

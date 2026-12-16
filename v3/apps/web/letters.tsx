@@ -6,7 +6,7 @@ import { FileDown, FileText, Image as ImageIcon, ChevronLeft, ChevronRight } fro
 import { Button, Panel, download, money, day } from '../../packages/ui/index.tsx'
 import { action, check, today, type State } from '../../packages/core/schema.ts'
 import type { Invoice } from '../../packages/invoices/ledger.ts'
-import { prepareLetter, type Issue } from '../../packages/invoices/issue.ts'
+import { prepareLetter, dueDate, type Issue } from '../../packages/invoices/issue.ts'
 import type { Save } from './forms.tsx'
 
 type Paper = NonNullable<State['stationery']>
@@ -231,12 +231,16 @@ export function PrintInvoice({
     [error, warn] = useState(''),
     [rendered, ready] = useState(false),
     [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>()
-  const latest = i.due < s.year + '-12-31' ? i.due : s.year + '-12-31'
+  // Series keep their due date. Otherwise the payment term starts on the invoice date.
+  const end = s.year + '-12-31'
+  const latest = i.slot && i.due < end ? i.due : end
   const date = i.slot?.date?.startsWith(s.year + '-')
     ? i.slot.date
     : today() <= latest && today().startsWith(s.year + '-')
       ? today()
       : latest
+  const span = Math.round((Date.parse(i.due) - Date.parse(date)) / 86400000)
+  const terms = span >= 0 && span <= 120 ? span : 14
   function close() {
     show(false)
     set(undefined)
@@ -304,14 +308,16 @@ export function PrintInvoice({
             <b>{money(i.cents)}</b>
           </div>
           <small>
-            {i.description} · Fällig am {day(i.due)}
+            {i.description} · {i.slot ? 'Fällig am ' + day(i.due) : 'Fälligkeit ab Rechnungsdatum'}
           </small>
           <form
             hidden={!!preview}
             style={preview ? { display: 'none' } : undefined}
             onSubmit={async (e) => {
               e.preventDefault()
-              const { street, zip, city, date, service, number, rate, giro } = readForm(e.currentTarget)
+              const { street, zip, city, date, service, number, rate, giro, terms } = readForm(
+                e.currentTarget
+              )
               wait(true)
               warn('')
               try {
@@ -324,9 +330,13 @@ export function PrintInvoice({
                   date,
                   service,
                   rate: rate ? Number(rate) : undefined,
+                  terms: i.slot ? undefined : Number(terms),
                 }) as Issue
                 const letter = prepareLetter(s, issue)
-                const data = await (await import('../../packages/invoices/pdf.ts')).makePDF(i, letter)
+                const data = await (await import('../../packages/invoices/pdf.ts')).makePDF(
+                  { ...i, due: dueDate(i, issue) },
+                  letter
+                )
                 set({ data, issue, revision: s.revision })
               } catch (e) {
                 warn(errorText(e))
@@ -362,6 +372,12 @@ export function PrintInvoice({
                 <input type="date" name="service" required defaultValue={date} />
               </label>
             </div>
+            {!i.slot && (
+              <label>
+                Zahlungsziel in Tagen
+                <input type="number" name="terms" min={0} max={120} required defaultValue={terms} />
+              </label>
+            )}
             {!i.lines && (
               <label>
                 Umsatzsteuer in %
