@@ -113,6 +113,8 @@ export const stationery = z.strictObject({
   phone: z.string().max(60),
   tax: short,
   vatId: vatId.optional(),
+  // Handelsregisternummer, the legal registration identifier on electronic invoices (BT-30).
+  register: short.optional(),
   iban: label.max(46),
   footer: z.string().max(260),
   accent: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -137,6 +139,9 @@ const letter = z.strictObject({
   category: invoiceLine.shape.category,
   exemption: invoiceLine.shape.exemption,
   buyerVat: vatId.optional(),
+  buyerEmail: z.email().max(120).optional(),
+  // XRechnung (UBL) generated at issue and kept unchanged with the letter.
+  einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
 })
 const planAmount = z.int().min(0).max(100_000_000_000)
 export const scenario = z.strictObject({
@@ -656,7 +661,12 @@ export const action = z.discriminatedUnion('type', [
       exemption: true,
       giro: true,
     })
-    .extend({ type: z.literal('issue'), id: key, terms: z.int().min(0).max(120).optional() }),
+    .extend({
+      type: z.literal('issue'),
+      id: key,
+      terms: z.int().min(0).max(120).optional(),
+      einvoice: z.boolean().optional(),
+    }),
   z.strictObject({ type: z.literal('scenario'), id: key.optional(), payload: scenario }),
   z.strictObject({ type: z.literal('removeScenario'), id: key }),
   z.strictObject({ type: z.literal('pauseRule'), id: key, paused: z.boolean() }),
@@ -823,7 +833,14 @@ const snapshot = z.strictObject({
       notices: z.array(notice).max(3).optional(),
       slot: slot.optional(),
       // Stornorechnung with its own number. The original stays issued and unchanged.
-      cancelled: z.strictObject({ number: label.max(60), date, reason: label.max(180) }).optional(),
+      cancelled: z
+        .strictObject({
+          number: label.max(60),
+          date,
+          reason: label.max(180),
+          einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
+        })
+        .optional(),
       // Accepted shortfall of the final payment, e.g. Skonto, with its tax share per rate.
       allowance: z
         .strictObject({

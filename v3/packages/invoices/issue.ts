@@ -5,6 +5,7 @@ import { check, type Action, type State } from '../core/schema.ts'
 import { totals, type Invoice, type Line } from './ledger.ts'
 import { numberTaken } from './cancel.ts'
 import { checkTax } from './tax.ts'
+import { xrechnung } from './xrechnung.ts'
 export type Letter = State['letters'][number]
 export type Issue = Extract<Action, { type: 'issue' }>
 // With a payment term the due date starts on the invoice date instead of the draft's estimate.
@@ -54,7 +55,8 @@ export function prepareLetter(s: State, a: Issue): Letter {
   check(!numberTaken(s, a.number, i.id), 'Rechnungsnummer bereits vergeben')
   check(!i.lines || (!a.category && !a.exemption), 'Steuerkategorie je Position angeben.')
   const rows = linesFor(i, a.rate, a)
-  const buyerVat = s.contacts.find((c) => c.id === i.contactId)?.vatId
+  const buyer = s.contacts.find((c) => c.id === i.contactId)
+  const buyerVat = buyer?.vatId
   checkTax(rows, { small: s.business?.small, buyerVat, sellerVat: s.stationery.vatId })
   check(accountNumber(s.stationery.iban), 'IBAN im Briefpapier prüfen.')
   if (a.giro)
@@ -62,7 +64,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
       giroText(s.company, s.stationery.iban, a.number, i.cents),
       'Für den QR-Code eine gültige deutsche IBAN, einen Firmennamen bis 70 Zeichen und eine einzeilige Rechnungsnummer angeben.'
     )
-  return {
+  const letter: Letter = {
     small: s.business?.small || undefined,
     invoice: i.id,
     ...(a.giro ? { giro: true } : {}),
@@ -78,6 +80,12 @@ export function prepareLetter(s: State, a: Issue): Letter {
     ...(!i.lines && a.exemption ? { exemption: a.exemption } : {}),
     ...(buyerVat ? { buyerVat } : {}),
   }
+  if (a.einvoice) {
+    const email = buyer?.email || undefined
+    letter.einvoice = xrechnung({ ...i, due }, letter, { email })
+    if (email) letter.buyerEmail = email
+  }
+  return letter
 }
 export function issue(s: State, a: Issue) {
   const item = prepareLetter(s, a)

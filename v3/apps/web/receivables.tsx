@@ -15,7 +15,7 @@ import { payments, type Invoice } from '../../packages/invoices/ledger.ts'
 import { Button, money, day } from '../../packages/ui/index.tsx'
 import { Stationery, PrintInvoice, CancelInvoice } from './letters.tsx'
 import type { Save } from './forms.tsx'
-import { InvoiceExport } from './invoice.tsx'
+import { InvoiceExport, EInvoice } from './invoice.tsx'
 import { LineSummary } from './invoice-lines.tsx'
 
 type Props = { save: Save; s: State; approve: boolean; doIt: (a: Action) => void }
@@ -135,13 +135,9 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
         <PrintInvoice s={s} i={i} save={save} approve={approve} setup={setup} />
       )}
       {i.direction === 'out' && <CancelInvoice s={s} i={i} save={save} approve={approve} />}
-      {job && job.bills.some((b) => !b.final) && (
-        <small>
-          Für Abschläge und Restrechnungen steht der allgemeine UBL-Entwurf nicht zur Verfügung.
-        </small>
-      )}
+      {i.direction === 'out' && <EInvoice s={s} i={i} />}
       {i.direction === 'out' &&
-        !i.cancelled &&
+        !s.letters.some((l) => l.invoice === i.id) &&
         !(s.letters.find((l) => l.invoice === i.id)?.small ?? s.business?.small) &&
         !job?.bills.some((b) => !b.final) &&
         approve &&

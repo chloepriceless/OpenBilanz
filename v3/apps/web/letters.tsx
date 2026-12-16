@@ -66,7 +66,7 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
       <form
         onSubmit={async (e) => {
           e.preventDefault()
-          const { street, zip, city, email, phone, tax, vatId, iban, footer } = readForm(
+          const { street, zip, city, email, phone, tax, vatId, register, iban, footer } = readForm(
             e.currentTarget
           )
           wait(true)
@@ -80,6 +80,7 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
                 phone,
                 tax,
                 vatId: vatId.trim() || undefined,
+                register: register?.trim() || undefined,
                 iban,
                 footer,
                 logo,
@@ -143,6 +144,17 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
           USt-IdNr. (optional)
           <input name="vatId" maxLength={20} defaultValue={base?.vatId} />
         </label>
+        {s.profile !== 'solo' && (
+          <label>
+            Handelsregisternummer (optional)
+            <input
+              name="register"
+              maxLength={120}
+              placeholder="z. B. HRB 12345, Amtsgericht Hamburg"
+              defaultValue={base?.register}
+            />
+          </label>
+        )}
         <label>
           Zahlungskonto (IBAN)
           <input name="iban" maxLength={46} required defaultValue={base?.iban} />
@@ -325,9 +337,8 @@ export function PrintInvoice({
             style={preview ? { display: 'none' } : undefined}
             onSubmit={async (e) => {
               e.preventDefault()
-              const { street, zip, city, date, service, number, rate, giro, terms } = readForm(
-                e.currentTarget
-              )
+              const { street, zip, city, date, service, number, rate, giro, terms, einvoice } =
+                readForm(e.currentTarget)
               const free = !i.lines && rate === '0' && !s.business?.small
               wait(true)
               warn('')
@@ -335,6 +346,7 @@ export function PrintInvoice({
                 const issue = action.parse({
                   type: 'issue',
                   giro: giro === 'on' || undefined,
+                  einvoice: einvoice === 'on' || undefined,
                   id: i.id,
                   address: { street, zip, city },
                   number,
@@ -408,6 +420,15 @@ export function PrintInvoice({
             {!i.lines && !s.business?.small && rateText === '0' && (
               <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />
             )}
+            <label className="check">
+              <input type="checkbox" name="einvoice" defaultChecked={!!c?.email} />
+              XRechnung (UBL) erzeugen und mit der Rechnung speichern
+            </label>
+            <small>
+              Pflicht für Rechnungen an Unternehmen ab 2027 bei mehr als 800.000 € Vorjahresumsatz, ab
+              2028 für alle. Braucht die E-Mail-Adresse des Kunden sowie Telefon und USt-IdNr. oder
+              Handelsregisternummer im Briefpapier.
+            </small>
             <label className="check">
               <input type="checkbox" name="giro" />
               Überweisungs-QR-Code auf das PDF drucken

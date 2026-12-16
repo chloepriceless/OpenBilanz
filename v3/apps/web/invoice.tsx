@@ -5,6 +5,58 @@ import { Button, download } from '../../packages/ui/index.tsx'
 import { today, cents, check, type State } from '../../packages/core/schema.ts'
 import { linesFor } from '../../packages/invoices/issue.ts'
 import legacy from '../../packages/accounting/legacy.cjs'
+import { xrechnung } from '../../packages/invoices/xrechnung.ts'
+import { FileCode } from 'lucide-react'
+const safe = (n: string) => n.replace(/[^\p{L}\p{N}_.-]+/gu, '-')
+// XRechnung of an issued invoice: the stored file, or for older letters a new copy from the frozen letter.
+export function EInvoice({ s, i }: { s: State; i: State['invoices'][number] }) {
+  const letter = s.letters.find((l) => l.invoice === i.id)
+  const [error, warn] = useState('')
+  if (!letter) return null
+  const email = letter.buyerEmail ?? s.contacts.find((c) => c.id === i.contactId)?.email
+  function file(make: () => string, name: string) {
+    try {
+      download(make(), name + '.xml', 'application/xml')
+      warn('')
+    } catch (e) {
+      warn(e instanceof Error ? e.message : 'XRechnung prüfen')
+    }
+  }
+  return (
+    <div className="tools">
+      <Button
+        onClick={() =>
+          file(
+            () => letter.einvoice ?? xrechnung(i, letter, { email }),
+            'XRechnung-' + safe(letter.number)
+          )
+        }
+      >
+        <FileCode />
+        {letter.einvoice ? 'XRechnung laden' : 'XRechnung erzeugen'}
+      </Button>
+      {i.cancelled && (
+        <Button
+          onClick={() =>
+            file(
+              () => i.cancelled!.einvoice ?? xrechnung(i, letter, { email, cancel: i.cancelled }),
+              'XRechnung-Storno-' + safe(i.cancelled!.number)
+            )
+          }
+        >
+          <FileCode />
+          Storno als XRechnung
+        </Button>
+      )}
+      {!letter.einvoice && (
+        <small>
+          Bei Ausstellung nicht gespeichert. Die Datei entsteht aus der ausgestellten Rechnung.
+        </small>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
+  )
+}
 export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number] }) {
   const letter = s.letters.find((l) => l.invoice === i.id)
   const paper = letter?.stationery ?? s.stationery

@@ -298,3 +298,53 @@ it('F4: Skonto gleicht die Rechnung mit anteiliger Umsatzsteuer aus', () => {
     schema.parse({ ...settled, invoices: [{ ...i, allowance: { ...i.allowance!, cents: 600 } }] })
   ).toThrow()
 })
+
+it('F5: Ausstellen erzeugt und speichert die XRechnung, Storno als Gutschrift', () => {
+  const precise: Line = {
+    text: 'Schraube',
+    quantity: 1000,
+    rate: 19,
+    discount: { listCents: 5, bps: 1500 },
+    ...discountedPrice(5, 1500),
+  }
+  const base = ready([consulting, precise])
+  // Ohne E-Mail des Kunden und Registerangaben keine XRechnung.
+  const bare = run(base, { type: 'contact', id: base.contacts[0].id, payload: { ...buyer, email: '' } })
+  expect(() => run(bare, issueOf(bare, { einvoice: true }))).toThrow(/BT-49/)
+  expect(() => run(base, issueOf(base, { einvoice: true }))).toThrow(/BR-CO-26/)
+  const s = run(base, { type: 'stationery', payload: { ...paper, register: 'HRB 1' } })
+  const issued = run(s, issueOf(s, { einvoice: true, terms: 14 }))
+  const xml = issued.letters[0].einvoice!
+  expect(issued.letters[0].buyerEmail).toBe('office@example.org')
+  expect(xml).toContain('<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>')
+  expect(xml).toContain('<cbc:DueDate>2026-01-17</cbc:DueDate>')
+  expect(xml).toContain('<cbc:PriceAmount currencyID="EUR">0.0425</cbc:PriceAmount>')
+  expect(xml).toContain('<cbc:LineExtensionAmount currencyID="EUR">42.50</cbc:LineExtensionAmount>')
+  expect(xml).toContain('<cbc:PayableAmount currencyID="EUR">169.58</cbc:PayableAmount>')
+  expect(xml).toContain('<cbc:CompanyID>HRB 1</cbc:CompanyID>')
+  const done = run(issued, {
+    type: 'cancelInvoice',
+    id: issued.invoices[0].id,
+    number: 'RE-2',
+    date: '2026-01-05',
+    reason: 'Doppelt',
+  })
+  const credit = done.invoices[0].cancelled!.einvoice!
+  expect(credit).toContain(
+    '<CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"'
+  )
+  expect(credit).toContain('<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>')
+  expect(credit).toContain(
+    '<cac:InvoiceDocumentReference><cbc:ID>RE-1</cbc:ID><cbc:IssueDate>2026-01-03</cbc:IssueDate>'
+  )
+  // Reverse Charge und 0 %: Kategorie AE mit Pflichttext und beiden USt-IdNrn.
+  const rc = ready([{ text: 'Montage', quantity: 1, unitCents: 10000, rate: 0, category: 'AE' }], {
+    vatId: 'ATU12345678',
+  })
+  const eu = run(rc, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
+  const reverse = run(eu, issueOf(eu, { einvoice: true })).letters[0].einvoice!
+  expect(reverse).toContain(
+    '<cac:TaxCategory><cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent><cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG).</cbc:TaxExemptionReason>'
+  )
+  expect(reverse).toContain('<cbc:IdentificationCode>AT</cbc:IdentificationCode>')
+})

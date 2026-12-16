@@ -1,5 +1,6 @@
 import { check, type Action, type State, type Entry } from '../core/schema.ts'
 import { linesFor } from './issue.ts'
+import { xrechnung } from './xrechnung.ts'
 import { lineNet, payments, reference, type Invoice } from './ledger.ts'
 import { availablePayments, directionFits } from './index.ts'
 
@@ -33,7 +34,14 @@ export function cancelInvoice(s: State, i: Invoice, a: Cancel) {
     'Stornodatum im Geschäftsjahr und nicht vor dem Rechnungsdatum wählen.'
   )
   check(!numberTaken(s, a.number), 'Rechnungsnummer bereits vergeben')
-  i.cancelled = { number: a.number, date: a.date, reason: a.reason }
+  const cancelled = { number: a.number, date: a.date, reason: a.reason }
+  // An electronically issued invoice is cancelled by an electronic credit note as well.
+  i.cancelled = letter.einvoice
+    ? {
+        ...cancelled,
+        einvoice: xrechnung(i, letter, { email: letter.buyerEmail, cancel: cancelled }),
+      }
+    : cancelled
   return 'Stornorechnung ' + a.number + ' zu ' + letter.number
 }
 
