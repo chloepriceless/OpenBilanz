@@ -72,3 +72,9 @@ storage.key
 bootstrap.txt
 Einmalcode.txt
 *.ob3
+
+# interne Planungsunterlagen, nie committen
+.planning/handover/HANDOVER-FOERDERUNG.md
+.planning/OPENBILANZ-*
+.planning/handover/AUFTRAG-*
+.planning/handover/TICKETS-*
