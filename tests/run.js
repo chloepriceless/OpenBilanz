@@ -352,8 +352,43 @@ test('Importe.bankKontoVorschlag: eingebaute Regeln treffen', function () {
 });
 test('Importe.bankKontoVorschlag: Nutzerregel hat Vorrang, sonst Default', function () {
   eq(Importe.bankKontoVorschlag('XY Spezial', false, [{ muster: 'spezial', konto: '6855' }]), '6855', 'Nutzerregel schlägt Default');
-  eq(Importe.bankKontoVorschlag('Komplett unbekannt', true), '4400', 'Default Eingang -> 4400 (Erlös)');
+  eq(Importe.bankKontoVorschlag('Komplett unbekannt', true), '1200', 'Default Eingang -> 1200 (Forderung ausgleichen)');
   eq(Importe.bankKontoVorschlag('Komplett unbekannt', false), '6300', 'Default Ausgang -> 6300');
+});
+test('Importe.bankKontoVorschlag: spezifische Steuerregeln vor Finanzamt und Lohn', function () {
+  eq(Importe.bankKontoVorschlag('Finanzamt Körperschaftsteuer Q1', false), '7600', 'KSt-Vorauszahlung');
+  eq(Importe.bankKontoVorschlag('FINANZAMT KOERPERSCHAFTSTEUER', false), '7600', 'ohne Umlaut');
+  eq(Importe.bankKontoVorschlag('Finanzamt Solidaritätszuschlag', false), '7608', 'Soli');
+  eq(Importe.bankKontoVorschlag('Finanzamt Lohnsteuer 03/2026', false), '3730', 'Lohnsteuer ist kein Gehalt');
+  eq(Importe.bankKontoVorschlag('Finanzamt Gewerbesteuer', false), '7610', 'GewSt');
+  eq(Importe.bankKontoVorschlag('Finanzamt Umsatzsteuer', false), '3700', 'USt bleibt 3700');
+});
+test('Importe.bankBuchungen: brutto in Netto und Steuer teilen, ohne Satz unverändert', function () {
+  var ein = Importe.bankBuchungen({ datum: '2026-03-01', betrag: 119, eingang: true, zweck: 'Bar' },
+    { bankKonto: '1800', konto: '4400', satz: 19 });
+  eq(ein.length, 2);
+  eq(ein[0].soll, '1800'); eq(ein[0].haben, '4400'); eq(ein[0].betrag, 100);
+  eq(ein[1].soll, '1800'); eq(ein[1].haben, '3806'); eq(ein[1].betrag, 19);
+  var aus = Importe.bankBuchungen({ datum: '2026-03-01', betrag: 10.7, eingang: false, zweck: 'Buch' },
+    { bankKonto: '1800', konto: '6300', satz: 7 });
+  eq(aus[0].soll, '6300'); eq(aus[0].haben, '1800'); eq(aus[0].betrag, 10);
+  eq(aus[1].soll, '1401'); eq(aus[1].betrag, 0.7);
+  var klein = Importe.bankBuchungen({ betrag: 119, eingang: false }, { konto: '6300', satz: 19, kleinunternehmer: true });
+  eq(klein.length, 1, '§ 19: kein Vorsteuer-Split'); eq(klein[0].betrag, 119);
+  var ohne = Importe.bankBuchungen({ betrag: 50, eingang: true }, { konto: '1200' });
+  eq(ohne.length, 1); eq(ohne[0].haben, '1200'); eq(ohne[0].betrag, 50);
+});
+test('ImportProtokoll.dubletten: Bankzeilen über importFp, DATEV über Datum/Betrag/Konten', function () {
+  var t = { datum: '2026-03-01', betrag: 50, eingang: false, partner: 'Hetzner', zweck: 'Server  März' };
+  var buchungen = [{ datum: '2026-03-01', betrag: 50, soll: '6300', haben: '1800',
+    importFp: ImportProtokoll.bankFingerabdruck(t) }];
+  var d = ImportProtokoll.dubletten('bank', [t, Object.assign({}, t, { betrag: 51 })], buchungen);
+  ok(d[0] && !d[1], 'gleicher Umsatz erkannt, anderer Betrag nicht');
+  var dv = ImportProtokoll.dubletten('datev', [{ datum: '2026-03-01', betrag: 50, soll: '6300', haben: '1800' },
+    { datum: '2026-03-01', betrag: 50, soll: '6310', haben: '1800' }], buchungen);
+  ok(dv[0] && !dv[1], 'DATEV-Abgleich über Konten');
+  ok(!ImportProtokoll.dubletten('datev', [buchungen[0]], [Object.assign({ storniert: true }, buchungen[0])])[0],
+    'stornierte Buchung zählt nicht');
 });
 
 /* ---- Closing-Checkliste: bisher ungetestete Prüfpunkte --------------- */
@@ -1610,8 +1645,8 @@ test('Bankimport: nutzerdefinierte Kontierungsregel hat Vorrang', function () {
      'eingebaute Regel greift weiterhin');
   eq(Importe.bankKontoVorschlag('Unbekannter Umsatz', false, regeln), '6300',
      'Rückfall auf sonstige Aufwendungen ohne Treffer');
-  eq(Importe.bankKontoVorschlag('Unbekannter Umsatz', true, []), '4400',
-     'Rückfall auf Umsatzerlöse bei einem Eingang');
+  eq(Importe.bankKontoVorschlag('Unbekannter Umsatz', true, []), '1200',
+     'Rückfall auf Forderungen (Zahlungseingang) bei einem Eingang');
 });
 
 /* ---- E-Rechnung (XRechnung / ZUGFeRD) -------------------------------- */
@@ -1741,6 +1776,64 @@ test('E-Rechnung: XML ohne Rechnungsbeträge → Fehlermeldung', function () {
   ok(r.fehler && /Rechnungsbeträge/.test(r.fehler), 'Fehler wegen fehlender Summen');
 });
 
+/* Eingangsrechnung → Buchungssätze (Review 16.12.2026, B3/B4). */
+function ublMit(root, extra) {
+  return FIXTURE_UBL.replace(/<Invoice /, '<' + root + ' ').replace('</Invoice>', '</' + root + '>')
+    .replace('<cbc:ID>RE-2026-0815</cbc:ID>', '<cbc:ID>RE-2026-0815</cbc:ID>' + (extra || ''));
+}
+test('E-Rechnung: UBL-CreditNote wird als Gutschrift erkannt und umgekehrt gebucht', function () {
+  var r = Importe.parseERechnung(ublMit('CreditNote', '<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>')
+    .replace(/InvoiceLine/g, 'CreditNoteLine').replace(/InvoicedQuantity/g, 'CreditedQuantity')).rechnung;
+  ok(r.gutschrift, 'CreditNote-Root');
+  var b = Importe.eRechnungBuchungen(r, { konto: '6300' }).buchungen;
+  eq(b.length, 2);
+  eq(b[0].soll, '3300'); eq(b[0].haben, '6300'); eq(b[0].betrag, 100, 'Aufwand gemindert');
+  eq(b[1].soll, '3300'); eq(b[1].haben, '1406'); eq(b[1].betrag, 19, 'Vorsteuer gemindert');
+  ok(Importe.parseERechnung(ublMit('Invoice', '<cbc:InvoiceTypeCode>381</cbc:InvoiceTypeCode>')).rechnung.gutschrift,
+    'Typcode 381 im Invoice-Root');
+  var cii = Importe.parseERechnung(FIXTURE_CII.replace('<ram:ID>2026-CII-007</ram:ID>',
+    '<ram:ID>2026-CII-007</ram:ID><ram:TypeCode>381</ram:TypeCode>')).rechnung;
+  ok(cii.gutschrift, 'CII TypeCode 381');
+  var normal = Importe.eRechnungBuchungen(Importe.parseERechnung(FIXTURE_UBL).rechnung, { konto: '6300' }).buchungen;
+  eq(normal[0].soll, '6300'); eq(normal[1].soll, '1406'); eq(normal[1].haben, '3300');
+});
+test('E-Rechnung: Fremdwährung, ig. Erwerb und negative Beträge werden abgelehnt', function () {
+  ok(/USD/.test(Importe.parseERechnung(ublMit('Invoice', '<cbc:DocumentCurrencyCode>USD</cbc:DocumentCurrencyCode>')).fehler));
+  ok(!Importe.parseERechnung(ublMit('Invoice', '<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>')).fehler);
+  ok(/CHF/.test(Importe.parseERechnung(FIXTURE_CII.replace('<ram:ApplicableHeaderTradeSettlement>',
+    '<ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>CHF</ram:InvoiceCurrencyCode>')).fehler));
+  ok(/innergemeinschaftlich/.test(Importe.parseERechnung(FIXTURE_UBL.replace('<cbc:Percent>19.00</cbc:Percent>',
+    '<cbc:ID>K</cbc:ID><cbc:Percent>0</cbc:Percent>')).fehler));
+  ok(/Negative/.test(Importe.parseERechnung(FIXTURE_UBL.replace(/>(100|119|19)\.00</g, '>-$1.00<')).fehler));
+});
+test('E-Rechnung: Reverse Charge (AE) bucht 1407/3837 mit 19 %', function () {
+  var xml = FIXTURE_UBL.replace('<cbc:Percent>19.00</cbc:Percent>', '<cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent>')
+    .replace('<cbc:TaxAmount currencyID="EUR">19.00</cbc:TaxAmount>', '<cbc:TaxAmount currencyID="EUR">0.00</cbc:TaxAmount>')
+    .replace(/119\.00/g, '100.00');
+  var r = Importe.parseERechnung(xml).rechnung;
+  ok(r.reverseCharge, 'AE erkannt');
+  var e = Importe.eRechnungBuchungen(r, { konto: '6300' });
+  eq(e.buchungen.length, 2);
+  eq(e.buchungen[0].soll, '6300'); eq(e.buchungen[0].haben, '3300'); eq(e.buchungen[0].betrag, 100);
+  eq(e.buchungen[1].soll, '1407'); eq(e.buchungen[1].haben, '3837'); eq(e.buchungen[1].betrag, 19);
+  ok(/Kz 46\/47/.test(e.hinweise[0]));
+  var k = Importe.eRechnungBuchungen(r, { konto: '6300', kleinunternehmer: true }).buchungen;
+  eq(k[1].soll, '6300', '§ 19: § 13b-Steuer als Aufwand'); eq(k[1].haben, '3837');
+  ok(/Reverse Charge/.test(Importe.parseERechnung(FIXTURE_UBL.replace('<cbc:Percent>19.00</cbc:Percent>',
+    '<cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent>')).fehler), 'AE mit ausgewiesener USt abgelehnt');
+});
+test('E-Rechnung: Kleinunternehmer bucht brutto auf Aufwand, Vorsteuer je Satz aus Aufschlüsselung', function () {
+  var r = Importe.parseERechnung(FIXTURE_UBL).rechnung;
+  var k = Importe.eRechnungBuchungen(r, { konto: '6300', kleinunternehmer: true });
+  eq(k.buchungen.length, 1, 'keine Vorsteuer'); eq(k.buchungen[0].betrag, 119); eq(k.buchungen[0].soll, '6300');
+  ok(/§ 19/.test(k.hinweise[0]));
+  var gemischt = Importe.eRechnungBuchungen({ nummer: 'X', netto: 200, ust: 26, brutto: 226,
+    steuern: [{ kategorie: 'S', satz: 19, basis: 100, steuer: 19 }, { kategorie: 'S', satz: 7, basis: 100, steuer: 7 }] },
+    { konto: '5400' }).buchungen;
+  eq(gemischt.length, 3);
+  eq(gemischt[1].soll, '1406'); eq(gemischt[1].betrag, 19);
+  eq(gemischt[2].soll, '1401'); eq(gemischt[2].betrag, 7);
+});
 test('E-Rechnung: ZUGFeRD-PDF (deflate-komprimierte CII-XML) wird extrahiert', function () {
   var zlib = require('zlib');
   var compressed = zlib.deflateSync(Buffer.from(FIXTURE_CII, 'utf8'));

@@ -14,6 +14,9 @@
  *   eintraegeAus(parsed)           normalisiert {tx} / {buchungen} / Array
  *   anhaengen(protokoll, e, max)   immutables Voranstellen + Längenbegrenzung
  *   istWiederholung(protokoll, h)  Re-Import-Erkennung über Datei-Hash
+ *   bankFingerabdruck(t)           Zeilen-Fingerabdruck eines Bankumsatzes
+ *   buchungsFingerabdruck(b)       Fingerabdruck Datum/Betrag/Soll/Haben
+ *   dubletten(art, zeilen, buchungen)  je Zeile: schon im Journal?
  *
  * Alle Parser liefern datum als 'YYYY-MM-DD' (oder leer). ISO-Daten sortieren
  * lexikalisch = chronologisch, daher String-Vergleich für min/max.
@@ -102,7 +105,41 @@
     });
   }
 
+  function cent(x) { return Math.round(Number(x) * 100); }
+  /* Bankumsatz: Datum, Betrag, Richtung und Text. Das Gegenkonto wählt der
+   * Nutzer erst in der Vorschau, deshalb wird der Abdruck an der Buchung
+   * gespeichert (importFp). */
+  function bankFingerabdruck(t) {
+    t = t || {};
+    return ['bank', String(t.datum || ''), cent(t.betrag), t.eingang ? 'C' : 'D',
+      String((t.partner || '') + ' ' + (t.zweck || '')).toLowerCase().replace(/\s+/g, ' ').trim()]
+      .join('|');
+  }
+  /* Vollständige Buchung (DATEV): Datum, Betrag, Soll und Haben. */
+  function buchungsFingerabdruck(b) {
+    b = b || {};
+    return [String(b.datum || ''), cent(b.betrag), String(b.soll || ''), String(b.haben || '')].join('|');
+  }
+  /* Liefert je Zeile true, wenn sie offenbar schon im Journal steht.
+   *   art 'bank'   Zeilen = Bankumsätze, Abgleich über b.importFp
+   *   art 'datev'  Zeilen = Buchungen, Abgleich über Datum/Betrag/Soll/Haben
+   * Stornierte Buchungen und ihre Stornos zählen nicht als vorhanden. */
+  function dubletten(art, zeilen, buchungen) {
+    var bekannt = new Set();
+    (buchungen || []).forEach(function (b) {
+      if (!b || b.storniert || b.stornoVon) return;
+      if (art === 'bank') { if (b.importFp) bekannt.add(b.importFp); }
+      else bekannt.add(buchungsFingerabdruck(b));
+    });
+    return (zeilen || []).map(function (z) {
+      return bekannt.has(art === 'bank' ? bankFingerabdruck(z) : buchungsFingerabdruck(z));
+    });
+  }
+
   return {
+    bankFingerabdruck: bankFingerabdruck,
+    buchungsFingerabdruck: buchungsFingerabdruck,
+    dubletten: dubletten,
     eintraegeAus: eintraegeAus,
     datumsbereich: datumsbereich,
     eintrag: eintrag,
