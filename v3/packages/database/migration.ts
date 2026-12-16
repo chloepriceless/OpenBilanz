@@ -290,7 +290,10 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
   }
   const skip = legacyCorrections(state),
     used = new Set<string>()
-  const active = issued.filter((r) => r.status !== 'STORNIERT')
+  // A V2 cancellation is a separate STORNO document with a positive amount. Together with
+  // the cancelled original it nets to zero, so neither is an open receivable; both numbers
+  // stay reserved through the preserved original (numberTaken).
+  const active = issued.filter((r) => r.status !== 'STORNIERT' && r.art !== 'STORNO')
   const amounts = new Map<number, number>()
   const cents = (r: V2Record) => Math.round(legacy.calc.num(r.brutto) * 100)
   for (const r of active) amounts.set(cents(r), (amounts.get(cents(r)) ?? 0) + 1)
@@ -350,7 +353,11 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
         ' ohne zugeordnete Zahlung. Zahlungen ggf. unter Offene Posten zuordnen.'
     )
   if (issued.length > active.length)
-    notes.push(issued.length - active.length + ' stornierte Rechnungen nur als vergebene Nummern')
+    notes.push(
+      issued.length -
+        active.length +
+        ' stornierte Rechnungen und Stornorechnungen nur als vergebene Nummern'
+    )
   if (drafts > 0) notes.push(drafts + ' Rechnungsentwürfe bleiben im V2-Original')
   const receivable = state.entries.reduce(
     (t, e) => t + (e.debit === '1200' ? e.cents : 0) - (e.credit === '1200' ? e.cents : 0),

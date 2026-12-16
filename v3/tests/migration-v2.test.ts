@@ -1,7 +1,8 @@
 import { it, expect } from 'vitest'
 import { preview } from '../packages/database/migration.ts'
 import { nextNumber } from '../packages/invoices/sales.ts'
-import { open } from '../packages/invoices/index.ts'
+import { open, validateInvoice } from '../packages/invoices/index.ts'
+import { numberTaken } from '../packages/invoices/cancel.ts'
 import { assetRegister } from '../packages/accounting/assets.ts'
 import { nextYear, openingPlan } from '../packages/accounting/rollover.ts'
 
@@ -131,6 +132,44 @@ it('reserviert Nummern auch bei nicht abbildbarem Schema und ohne Zähler', asyn
   const s = candidate.prepare()
   expect(nextNumber(s, 'invoice')).toBe('RE-2024-008')
   expect(s.log.some((l) => l.action.includes('nicht abbildbar'))).toBe(true)
+})
+
+it('übernimmt V2-Stornorechnung und storniertes Original nicht als offene Forderung', async () => {
+  const [candidate] = await preview(
+    file(
+      {},
+      {
+        buchungen: [
+          ...journal,
+          row('B-AR-3-0', '2024-06-01', '4400', '1200', 500, 'Stornorechnung RG-2024-0003 zu RG-2024-0002'),
+        ],
+        ausgangsrechnungen: [
+          invoice('RG-2024-0001', '2024-03-01', 1190),
+          { ...invoice('RG-2024-0002', '2024-05-01', 500), status: 'STORNIERT', stornoDurch: 'RG-2024-0003' },
+          { ...invoice('RG-2024-0003', '2024-06-01', 500), art: 'STORNO', stornoVon: 'RG-2024-0002' },
+        ],
+      }
+    )
+  )
+  const s = candidate.prepare()
+  expect(s.invoices.map((i) => i.number)).toEqual(['RG-2024-0001'])
+  expect(open(s)).toHaveLength(0)
+  expect(s.log.some((l) => l.action.includes('Konto 1200 zeigt'))).toBe(false)
+  // Beide Nummern bleiben vergeben, auch für manuell erfasste Rechnungen.
+  expect(numberTaken(s, 'RG-2024-0002')).toBe(true)
+  expect(numberTaken(s, 'rg-2024-0003')).toBe(true)
+  expect(numberTaken(s, 'RG-2024-0004')).toBe(false)
+  expect(nextNumber(s, 'invoice')).toBe('RG-2024-0004')
+  expect(() =>
+    validateInvoice(s, {
+      direction: 'out',
+      number: 'RG-2024-0002',
+      customer: 'Kunde B',
+      description: 'Neue Leistung',
+      cents: 10000,
+      due: '2024-07-01',
+    })
+  ).toThrow('Rechnungsnummer bereits vergeben')
 })
 
 it('trägt Anlagen mit bereits in V2 gebuchter AfA erst zum Jahreswechsel vor', async () => {

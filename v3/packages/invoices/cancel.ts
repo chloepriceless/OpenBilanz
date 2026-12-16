@@ -7,10 +7,19 @@ import { availablePayments, directionFits } from './index.ts'
 type Cancel = Extract<Action, { type: 'cancelInvoice' }>
 type Settle = Extract<Action, { type: 'settlePayment' }>
 
-// Every outgoing number in use, including the numbers of Stornorechnungen.
+// Every outgoing number in use, including the numbers of Stornorechnungen and every
+// invoice finalized in V2 (also cancelled ones, which V3 does not carry as receivables).
 export function numberTaken(s: State, number: string, except?: string) {
   const ref = reference({ number, customer: '', direction: 'out' })
+  const v2 = s.original?.closing.ausgangsrechnungen
   return (
+    (Array.isArray(v2) &&
+      v2.some(
+        (r) =>
+          r?.fest &&
+          r.nummer &&
+          reference({ number: String(r.nummer), customer: '', direction: 'out' }) === ref
+      )) ||
     s.invoices.some(
       (x) =>
         (x.id !== except && reference(x) === ref) ||
