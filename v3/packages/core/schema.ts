@@ -49,7 +49,16 @@ const quantity = z
 const discountBps = z.int().min(1).max(9999)
 export const invoiceLine = z.strictObject({
   unitTenThousandths: z.int().min(1).max(10_000_000_000_000).optional(),
-  discount: z.strictObject({ listCents: amount, bps: discountBps }).optional(),
+  discount: z
+    .strictObject({
+      listCents: amount,
+      bps: discountBps,
+      // List price with four decimals when it is not a whole cent.
+      listTenThousandths: z.int().min(1).max(10_000_000_000_000).optional(),
+      // The discount applies to the line total: one rounding after quantity times exact net price.
+      exact: z.literal(true).optional(),
+    })
+    .optional(),
   travel: travel.optional(),
   labor: z.boolean().optional(),
   // Exact working time for hours that do not fit three decimals, e.g. 20 minutes.
@@ -96,13 +105,27 @@ export const article = invoiceLine
   )
 const short = label.max(120)
 const email = z.union([z.email().max(120), z.literal('')])
-export const address = z.strictObject({ street: short, zip: label.max(16), city: short })
+// ISO 3166-1 alpha-2. Older addresses without a country are domestic.
+export const country = z
+  .string()
+  .trim()
+  .transform((v) => v.toUpperCase())
+  .pipe(z.string().regex(/^[A-Z]{2}$/, 'Land als ISO-Code angeben, z. B. DE, AT oder CH'))
+export const address = z.strictObject({
+  street: short,
+  zip: label.max(16),
+  city: short,
+  country: country.optional(),
+})
+// Käuferreferenz (BT-10), for public customers the Leitweg-ID.
+const buyerReference = label.max(200)
 export const contact = z.strictObject({
   discount: z.strictObject({ bps: discountBps, labor: z.boolean() }).optional(),
   name: short,
   kind: z.enum(['Kunde', 'Lieferant', 'Beides']),
   address: address.optional(),
   vatId: vatId.optional(),
+  buyerReference: buyerReference.optional(),
   email,
   phone: z.string().max(60),
   notes: z.string().max(600),
@@ -140,6 +163,8 @@ const letter = z.strictObject({
   exemption: invoiceLine.shape.exemption,
   buyerVat: vatId.optional(),
   buyerEmail: z.email().max(120).optional(),
+  // Routing reference of the electronic invoice, frozen at issue.
+  buyerReference: buyerReference.optional(),
   // XRechnung (UBL) generated at issue and kept unchanged with the letter.
   einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
 })
@@ -660,6 +685,7 @@ export const action = z.discriminatedUnion('type', [
       category: true,
       exemption: true,
       giro: true,
+      buyerReference: true,
     })
     .extend({
       type: z.literal('issue'),
@@ -701,6 +727,8 @@ export const action = z.discriminatedUnion('type', [
     id: key,
     entry: key,
     reason: z.enum(['Skonto', 'Zahlungsdifferenz']),
+    // Only for items without lines or issued letter, e.g. receivables taken over from V2.
+    rate: invoiceLine.shape.rate.optional(),
   }),
   z.strictObject({
     type: z.literal('cancelInvoice'),
@@ -851,6 +879,8 @@ const snapshot = z.strictObject({
           split: z
             .array(z.strictObject({ rate: z.int().min(0).max(100), net: planAmount, tax: planAmount }))
             .max(20),
+          // Postings that write the shortfall off the receivable or payable account.
+          entries: z.array(key).min(1).max(20).optional(),
         })
         .optional(),
     })

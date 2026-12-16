@@ -17,6 +17,14 @@ import {
 import { check } from '../core/schema.ts'
 import { categories, categoryOf, reasonOf, smallText } from './tax.ts'
 
+// Foreign recipients get the country in capitals below the city (DIN 5008).
+const countryName = (code: string) => {
+  try {
+    return (new Intl.DisplayNames(['de'], { type: 'region' }).of(code) ?? code).toUpperCase()
+  } catch {
+    return code
+  }
+}
 const day = (d: string) => d.split('-').reverse().join('.')
 const money = (n: number) =>
   new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
@@ -229,6 +237,7 @@ export async function makePDF(
       for (const value of [
         l.address.street,
         l.address.zip + ' ' + l.address.city,
+        ...(l.address.country && l.address.country !== 'DE' ? [countryName(l.address.country)] : []),
         ...(l.buyerVat ? ['USt-IdNr. ' + l.buyerVat] : []),
       ])
         for (const v of wrap(value, 277)) {

@@ -102,6 +102,25 @@ export function discountedPrice(listCents: number, bps: number) {
     ? { unitCents: Math.round(exact / 100), unitTenThousandths: exact }
     : { unitCents: exact / 100, unitTenThousandths: undefined }
 }
+// List price of a discounted line in 1/10000 EUR.
+export const listPrice = (d: { listCents: number; listTenThousandths?: number }) =>
+  d.listTenThousandths ?? d.listCents * 100
+// Discounted line in the exact form: the list price keeps its four decimals and the line total
+// rounds once after multiplying the quantity with the exact net price. The unit price fields only
+// show the net price rounded to four decimals.
+export function discountLine(listTenThousandths: number, bps: number) {
+  const shown = Math.floor((listTenThousandths * (10000 - bps) + 5000) / 10000)
+  return {
+    discount: {
+      listCents: Math.round(listTenThousandths / 100),
+      bps,
+      ...(listTenThousandths % 100 ? { listTenThousandths } : {}),
+      exact: true as const,
+    },
+    unitCents: Math.max(1, Math.round(shown / 100)),
+    unitTenThousandths: shown % 100 ? shown : undefined,
+  }
+}
 export function discountRate(s: string) {
   const raw = s.trim().replace(',', '.')
   if (!raw) return 0

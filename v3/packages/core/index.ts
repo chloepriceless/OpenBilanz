@@ -9,7 +9,7 @@ import { markNotice } from '../invoices/notices.ts'
 import { automatic } from '../automation/auto.ts'
 import { linkProofs, prepareBank } from '../automation/review.ts'
 import { issue } from '../invoices/issue.ts'
-import { cancelInvoice, settlePayment } from '../invoices/cancel.ts'
+import { cancelInvoice, settlePayment, undoAllowance } from '../invoices/cancel.ts'
 import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
 import { acquisitions, assetRegister } from '../accounting/assets.ts'
 import { applyPayment, validateInvoice } from '../invoices/index.ts'
@@ -252,6 +252,7 @@ export function change(state: State, input: Action, actor: Actor) {
             address: a.payload.address,
             discount: a.payload.discount,
             vatId: a.payload.vatId,
+            buyerReference: a.payload.buyerReference,
           })
         else s.contacts.push({ id: ref, ...a.payload })
         description = (a.id ? 'Kontakt geändert · ' : 'Kontakt angelegt · ') + a.payload.name
@@ -401,7 +402,7 @@ export function change(state: State, input: Action, actor: Actor) {
         const i = get(s.invoices, a.id)
         if (i.paidBy === a.entry) {
           delete i.paidBy
-          delete i.allowance
+          undoAllowance(s, i)
         } else {
           check(
             !i.paidBy && i.instalments?.at(-1) === a.entry,

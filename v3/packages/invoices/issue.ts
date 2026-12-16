@@ -84,6 +84,10 @@ export function prepareLetter(s: State, a: Issue): Letter {
     ...(!i.lines && a.exemption ? { exemption: a.exemption } : {}),
     ...(buyerVat ? { buyerVat } : {}),
   }
+  // The electronic invoice needs a buyer reference (BT-10, BR-DE-15). Without a Leitweg-ID or
+  // order reference from the customer the name is used, as stored with the letter.
+  const reference = a.buyerReference ?? buyer?.buyerReference
+  if (reference || a.einvoice) letter.buyerReference = reference ?? i.customer
   if (a.einvoice) {
     const email = buyer?.email || undefined
     letter.einvoice = xrechnung({ ...i, due }, letter, { email })

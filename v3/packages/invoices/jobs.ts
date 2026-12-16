@@ -11,6 +11,7 @@ export { duration, shiftHours, timerMinutes } from './worktime.ts'
 import { check, id, sum, type State, type Action } from '../core/schema.ts'
 import { totals, remaining, lineNet } from './ledger.ts'
 import { validateInvoice } from './index.ts'
+import { checkTax } from './tax.ts'
 
 export type Job = State['jobs'][number]
 export type Item = Job['items'][number]
@@ -31,17 +32,22 @@ type Command = Extract<
       | 'billJob'
   }
 >
-export const lockedItems = (j: Job) => new Set(j.bills.flatMap((b) => b.items))
-export const settled = (j: Job) => j.bills.some((b) => b.final)
+type Invoices = Pick<State, 'invoices'>
+// A cancelled bill keeps its reference in the job but neither locks its items nor settles the job.
+export const cancelledBill = (s: Invoices, b: Bill) =>
+  !!s.invoices.find((i) => i.id === b.invoice)?.cancelled
+export const activeBills = (s: Invoices, j: Job) => j.bills.filter((b) => !cancelledBill(s, b))
+export const lockedItems = (j: Job, s: Invoices) => new Set(activeBills(s, j).flatMap((b) => b.items))
+export const settled = (j: Job, s: Invoices) => activeBills(s, j).some((b) => b.final)
 export function itemCost(r: Item) {
   if (r.cost === undefined) return undefined
   return r.shift
     ? Math.floor((duration(r.shift) * r.cost + 30) / 60)
-    : lineNet({ ...r.line, unitTenThousandths: undefined, unitCents: r.cost })
+    : lineNet({ ...r.line, discount: undefined, unitTenThousandths: undefined, unitCents: r.cost })
 }
 export function billLabel(j: Job, b: Bill) {
   const type = b.final
-    ? j.bills.length > 1
+    ? j.bills.slice(0, j.bills.indexOf(b)).some((x) => !x.final)
       ? 'Restrechnung'
       : 'Rechnung'
     : 'Abschlagsrechnung ' + (j.bills.indexOf(b) + 1)
@@ -108,7 +114,7 @@ function validJobs(s: State) {
       quotes.add(j.quoteId)
     }
     check(
-      !j.timers?.length || (!settled(j) && j.status === 'In Arbeit' && j.timers.length <= 100),
+      !j.timers?.length || (!settled(j, s) && j.status === 'In Arbeit' && j.timers.length <= 100),
       'Vor Abschluss alle Stempelzeiten übernehmen oder verwerfen.'
     )
     for (const t of j.timers ?? []) {
@@ -186,6 +192,18 @@ function validJobs(s: State) {
         'Rechnungsbezug prüfen.'
       )
       bills.add(b.invoice)
+      const i = s.invoices.find((i) => i.id === b.invoice)
+      if (i?.cancelled) {
+        // The Stornorechnung keeps the original lines. Its items are free for a new bill.
+        check(
+          !b.carried &&
+            i.direction === 'out' &&
+            i.contactId === j.contactId &&
+            !s.drafts.some((d) => d.id === b.invoice),
+          'Rechnungsbezug prüfen.'
+        )
+        continue
+      }
       last = b.final
       const lines = b.items.map((k) => {
         const r = rows.get(k)
@@ -195,7 +213,6 @@ function validJobs(s: State) {
       })
       const gross = totals(lines)?.gross
       check(gross, 'Positionen und Summe prüfen.')
-      const i = s.invoices.find((i) => i.id === b.invoice)
       const d = s.drafts.find((d) => d.id === b.invoice)
       if (b.carried) {
         check(!i && !d && b.carried.year < s.year, 'Vortrag prüfen.')
@@ -283,14 +300,14 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
   } else {
     const j = s.jobs.find((j) => j.id === a.id)
     check(j, 'Auftrag fehlt.')
-    const used = lockedItems(j)
+    const used = lockedItems(j, s)
     const changing =
       a.type === 'removeJobItem' ? a.item : a.type === 'recordJob' ? a.replace : undefined
     check(
       !changing || !j.papers?.some((d) => d.picks.some((p) => p.item === changing)),
       'Bereits auf einem Lieferschein enthalten.'
     )
-    check(a.type === 'costJob' || !settled(j), 'Schlussabrechnung bereits erstellt.')
+    check(a.type === 'costJob' || !settled(j, s), 'Schlussabrechnung bereits erstellt.')
     if (a.type === 'startTimer') {
       check(j.status !== 'Fertig', 'Auftrag vor dem Start wieder öffnen.')
       j.status = 'In Arbeit'
@@ -318,7 +335,7 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
         if (a.next) {
           const next = s.jobs.find((job) => job.id === a.next!.job)
           check(
-            next && next.status !== 'Fertig' && !settled(next),
+            next && next.status !== 'Fertig' && !settled(next, s),
             'Zielauftrag ist bereits abgeschlossen oder fehlt.'
           )
           next.status = 'In Arbeit'
@@ -359,6 +376,8 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
           a.payload.every((x) => !x.line.rate),
           '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
         )
+      // Billable lines must be billable later: 0 % needs its category and reason now.
+      for (const r of a.payload) if (r.billable) checkTax([r.line], { small: s.business?.small }, false)
       check(
         a.payload.every(
           (r) =>
@@ -432,13 +451,13 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
 // A job with no remaining amount can be completed without a zero-value bill.
 export function completed(s: State, j: Job) {
   if (j.bills.some((b) => billState(s, b).draft)) return false
-  if (settled(j)) return true
-  if (j.status !== 'Fertig' || !j.bills.length) return false
-  const used = lockedItems(j)
+  if (settled(j, s)) return true
+  if (j.status !== 'Fertig' || !activeBills(s, j).length) return false
+  const used = lockedItems(j, s)
   return j.items.every((r) => !r.billable || used.has(r.id))
 }
 export function jobReport(s: State, j: Job) {
-  const used = lockedItems(j)
+  const used = lockedItems(j, s)
   const lines = new Map(j.items.map((r) => [r.id, r.line]))
   const parts = ['Material', 'Arbeit', 'Anfahrt'].map((kind) => {
     const rows = j.items.filter(
@@ -462,7 +481,7 @@ export function jobReport(s: State, j: Job) {
   let billed = 0,
     paid = 0,
     outstanding = 0
-  for (const b of j.bills) {
+  for (const b of activeBills(s, j)) {
     const state = billState(s, b)
     if (state.draft) continue
     const amount = totals(b.items.map((k) => lines.get(k)!))!

@@ -1,12 +1,18 @@
 import { chargeMinutes } from './worktime.ts'
 import { duration, lockedItems, type Job } from './jobs.ts'
+import type { State } from '../core/schema.ts'
 import { cell } from '../reporting/index.ts'
 
 type Filter = { kind?: string; worker?: string; from?: string; to?: string; status?: string }
-export function timeRows(jobs: Job[], filter: Filter = {}) {
+// Without the invoices every billed item counts as locked, including cancelled bills.
+export function timeRows(
+  jobs: Job[],
+  filter: Filter = {},
+  s: Pick<State, 'invoices'> = { invoices: [] }
+) {
   return jobs
     .flatMap((j) => {
-      const used = lockedItems(j)
+      const used = lockedItems(j, s)
       return j.items.flatMap((r) => {
         if (
           !r.shift ||

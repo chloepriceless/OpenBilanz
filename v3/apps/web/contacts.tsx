@@ -182,6 +182,8 @@ export function Contacts({
                 discount,
                 includeLabor,
                 vatId,
+                country,
+                reference,
               } = readForm(e.currentTarget)
               warn('')
               try {
@@ -195,8 +197,16 @@ export function Contacts({
                     name,
                     discount: bps ? { bps, labor: includeLabor === 'on' } : undefined,
                     kind: kind as Contact['kind'],
-                    address: street ? { street, zip, city } : undefined,
+                    address: street
+                      ? {
+                          street,
+                          zip,
+                          city,
+                          ...(country?.trim() ? { country: country.trim().toUpperCase() } : {}),
+                        }
+                      : undefined,
                     vatId: vatId?.trim() || undefined,
+                    buyerReference: reference?.trim() || undefined,
                     email,
                     phone,
                     notes,
@@ -251,7 +261,18 @@ export function Contacts({
                 </small>
               </div>
             )}
-            <Address optional value={original?.address} />
+            <Address optional country value={original?.address} />
+            {!supplier && (
+              <label>
+                Käuferreferenz oder Leitweg-ID (optional)
+                <input
+                  name="reference"
+                  maxLength={200}
+                  defaultValue={original?.buyerReference}
+                  placeholder="z. B. 04011000-1234512345-06"
+                />
+              </label>
+            )}
             <label>
               USt-IdNr. (optional)
               <input
