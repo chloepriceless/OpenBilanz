@@ -1741,6 +1741,54 @@ test('Prüfkette: Storno-Markierung bricht die Kette nicht', function () {
   eq(Pruefkette.pruefe(bu).ok, true, 'Storno-Flag zählt nicht zum Buchungsinhalt');
 });
 
+test('Prüfkette: Storno-Status aus der Referenz, kein zweites Storno nach Datenänderung', function () {
+  function stand() {
+    var bu = [
+      { id: 'B-1', datum: '2026-01-10', soll: '1800', haben: '4400', betrag: 100, text: 'a', fest: true, storniert: true },
+      { id: 'B-2', datum: '2026-01-11', soll: '4400', haben: '1800', betrag: 100, text: 'Storno: a', fest: true, stornoVon: 'B-1' }
+    ];
+    Pruefkette.fortschreiben(bu);
+    return { id: 'A', mandantId: 'm', geaendertAm: '2026-01-12T00:00:00.000Z', buchungen: bu };
+  }
+  var alt = stand(), neu = JSON.parse(JSON.stringify(alt));
+  neu.buchungen[0].storniert = false;   // manipulierte Markierung
+  Pruefkette.pruefeStand(alt, neu, 'm');
+  eq(neu.buchungen[0].storniert, true, 'Markierung aus stornoVon wiederhergestellt');
+  ok(Pruefkette.istStorniert(neu.buchungen, 'B-1') && !Pruefkette.istStorniert(neu.buchungen, 'B-2'), 'istStorniert');
+  var doppelt = JSON.parse(JSON.stringify(stand()));
+  doppelt.buchungen[0].storniert = false;
+  doppelt.buchungen.push({ id: 'B-3', datum: '2026-01-12', soll: '4400', haben: '1800', betrag: 100,
+    text: 'Storno: a', stornoVon: 'B-1' });
+  var fehler = '';
+  try { Pruefkette.pruefeStand(stand(), doppelt, 'm'); } catch (e) { fehler = e.message; }
+  ok(/bereits storniert/.test(fehler), 'zweites Storno abgewiesen');
+  // offenes Storno gelöscht -> Original wieder offen
+  var ohne = { id: 'B', mandantId: 'm', buchungen: [{ id: 'B-1', soll: '1', haben: '2', betrag: 1, storniert: true }] };
+  Pruefkette.pruefeStand(null, ohne, 'm');
+  eq(ohne.buchungen[0].storniert, false, 'ohne Gegenbuchung nicht storniert');
+  // Altfall mit zwei vorhandenen Stornos bleibt speicherbar
+  var altfall = stand();
+  altfall.buchungen.push({ id: 'B-3', datum: '2026-01-12', soll: '4400', haben: '1800', betrag: 100, stornoVon: 'B-1' });
+  Pruefkette.pruefeStand(altfall, JSON.parse(JSON.stringify(altfall)), 'm');
+});
+test('Journal: Rechnungsbuchungen B-AR-* ohne Einzelstorno, stornierte ohne Knopf', function () {
+  var vm = require('vm'), fs = require('fs'), p = require('path');
+  var ctx = { Pruefkette: Pruefkette, esc: function (t) { return String(t); } };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(p.join(__dirname, '..', 'public', 'ui', 'buchhaltung.js'), 'utf8') +
+    '\nthis.Buchhaltung = Buchhaltung;', ctx);
+  var a = { buchungen: [
+    { id: 'B-AR-1-0', fest: true, soll: '1200', haben: '4400', betrag: 100 },
+    { id: 'B-AR-1-1', fest: true, soll: '1200', haben: '3806', betrag: 19 },
+    { id: 'B-7', fest: true, soll: '6310', haben: '1800', betrag: 50 },
+    { id: 'B-8', fest: true, soll: '6310', haben: '1800', betrag: 60 },
+    { id: 'B-9', fest: true, soll: '1800', haben: '6310', betrag: 60, stornoVon: 'B-8' } ] };
+  var akt = function (i) { return ctx.Buchhaltung.journalAktion(a, a.buchungen[i], i); };
+  ok(akt(0).indexOf('data-storno') < 0 && /Stornorechnung/.test(akt(0)), 'Erlöszeile ohne Einzelstorno');
+  ok(akt(1).indexOf('data-storno') < 0, 'USt-Zeile ohne Einzelstorno');
+  ok(akt(2).indexOf('data-storno="B-7"') > 0, 'normale Buchung stornierbar');
+  ok(/storniert/.test(akt(3)) && akt(3).indexOf('data-storno') < 0, 'storniert aus Referenz, auch ohne Markierung');
+});
 /* ---- Bankimport-Kontierungsregeln ------------------------------------ */
 test('Bankimport: nutzerdefinierte Kontierungsregel hat Vorrang', function () {
   var regeln = [{ muster: 'Stadtwerke', konto: '6325' }];

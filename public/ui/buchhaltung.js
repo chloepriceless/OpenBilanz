@@ -442,15 +442,7 @@ function renderBuchhaltung(m) {
     html += '<div class="tabelle"><table class="liste"><thead><tr><th>Datum</th><th>Text</th><th>Soll</th>' +
       '<th>Haben</th><th class="rechts">Betrag</th><th>Beleg</th><th></th></tr></thead><tbody>';
     a.buchungen.forEach(function (b, i) {
-      var aktion;
-      if (b.fest) {
-        if (b.storniert) aktion = '<span class="bu-tag">storniert</span>';
-        else if (b.stornoVon) aktion = '<span class="bu-tag">Storno</span>';
-        else aktion = '<button class="btn btn-sm" data-storno="' + esc(b.id) + '">stornieren</button>';
-      } else {
-        aktion = '<button class="btn btn-sm" data-bu-edit="' + esc(b.id) + '">bearbeiten</button> ' +
-          '<button class="btn btn-sm btn-gefahr" data-del="' + i + '">löschen</button>';
-      }
+      var aktion = journalAktion(a, b, i);
       var belegZelle = b.beleg
         ? '<span class="bu-tag" title="' + esc(b.beleg.sha256 || '') + '">📎 ' +
           esc(b.beleg.name || '—') + '</span>'
@@ -1129,6 +1121,13 @@ function renderBuchhaltung(m) {
         if (a.buchungen[k].id === el.dataset.storno) { orig = a.buchungen[k]; break; }
       }
       if (!orig || orig.storniert) return;
+      if (Pruefkette.istStorniert(a.buchungen, orig.id)) {
+        alert('Diese Buchung ist bereits storniert.'); return;
+      }
+      if (istRechnungsbuchung(orig)) {
+        alert('Buchungen einer Ausgangsrechnung werden nicht einzeln storniert. ' +
+          'Die Korrektur erfolgt über eine Stornorechnung.'); return;
+      }
       var tag = prompt('Stornodatum im Geschäftsjahr (JJJJ-MM-TT)',orig.datum);
       if(!tag)return;
       if(tag<orig.datum){alert('Storno vor Originaldatum nicht möglich.');return;}
@@ -1544,6 +1543,24 @@ function eroeffnungAnwenden(a, quelle, m) {
     renderBuchhaltung(m);
   });
 }
+/* Aktionsspalte einer Journalzeile. */
+function journalAktion(a, b, i) {
+  if (!b.fest) {
+    return '<button class="btn btn-sm" data-bu-edit="' + esc(b.id) + '">bearbeiten</button> ' +
+      '<button class="btn btn-sm btn-gefahr" data-del="' + i + '">löschen</button>';
+  }
+  if (b.storniert || Pruefkette.istStorniert(a.buchungen, b.id)) return '<span class="bu-tag">storniert</span>';
+  if (b.stornoVon) return '<span class="bu-tag">Storno</span>';
+  // Rechnungsbuchungen gehören zusammen (Erlös + USt): Korrektur nur über
+  // eine Stornorechnung, kein Einzelstorno einer Zeile.
+  if (istRechnungsbuchung(b)) return '<span class="bu-tag" title="Korrektur über eine ' +
+    'Stornorechnung in der Faktura">Rechnung</span>';
+  return '<button class="btn btn-sm" data-storno="' + esc(b.id) + '">stornieren</button>';
+}
+/* Buchung aus einer Ausgangsrechnung (Ausgangsrechnung.buchungenAusRechnung). */
+function istRechnungsbuchung(b) {
+  return /^B-AR-/.test(String((b && b.id) || ''));
+}
 function kontenSalden(a) {
   return Abschluss.kontenSalden(a);   // shared/kontenabschluss.js (testbar)
 }
@@ -1631,6 +1648,7 @@ function uebernahmeHinweise(w) {
 }
 
 return { kontenSalden: kontenSalden, uebernehmeSalden: uebernehmeSalden, uebernahmeHinweise: uebernahmeHinweise,
+  journalAktion: journalAktion,
   render: function (m) {
     BuEditId = null;
     journalFilter = {};

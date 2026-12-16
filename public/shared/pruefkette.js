@@ -145,6 +145,28 @@
     nachher.forEach(function (b) {
       if(b.fest){if(fest.has(b.id))throw Error('Doppelte festgeschriebene Buchungs-ID.');fest.set(b.id,b);}
     });
+    /* Storno-Status: Die Markierung „storniert“ steht weder im Hash noch im
+     * Vergleich und ließe sich nach einer Datenänderung zurücksetzen (Doppel-
+     * storno). Maßgeblich ist daher die Referenz stornoVon der Gegenbuchung: je
+     * Original höchstens ein Storno, die Markierung wird daraus abgeleitet.
+     * Bestehende Altfälle mit mehreren Stornos bleiben speicherbar, ein weiteres
+     * Storno wird abgewiesen. */
+    function stornoZahl(liste) {
+      var z = {};
+      liste.forEach(function (b) { if (b && b.stornoVon) z[b.stornoVon] = (z[b.stornoVon] || 0) + 1; });
+      return z;
+    }
+    var stornosNeu = stornoZahl(nachher), stornosAlt = stornoZahl(vorher);
+    Object.keys(stornosNeu).forEach(function (id) {
+      if (stornosNeu[id] > 1 && stornosNeu[id] > (stornosAlt[id] || 0))
+        throw Error('Buchung ' + id + ' ist bereits storniert. Je Buchung ist nur ein Storno zulässig.');
+    });
+    if (neu) nachher.forEach(function (b) {
+      if (!b) return;
+      var s = !!stornosNeu[b.id];
+      if (s && !b.storniert) b.storniert = true;
+      else if (!s && b.storniert) b.storniert = false;
+    });
     function werte(b) {
       return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon]);
     }
@@ -182,6 +204,11 @@
       throw Error('Unternehmensstand geändert. Bitte neu laden.');
     neu.obStand=(alt&&alt.obStand||0)+1;
   }
+  /* Ist die Buchung storniert? Aus der Referenz einer Gegenbuchung abgeleitet. */
+  function istStorniert(buchungen, id) {
+    return (buchungen || []).some(function (b) { return b && b.stornoVon === id; });
+  }
   return { firma:firma, pruefeImport: pruefeImport, pruefeStand: pruefeStand, sha256: sha256, kanonisch: kanonisch,
+           istStorniert: istStorniert,
            fortschreiben: fortschreiben, pruefe: pruefe };
 });
