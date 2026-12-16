@@ -338,6 +338,11 @@ export function Hub({
                 </p>
               )}
               <p>Nur das erste Konto kann Teammitglieder einladen, sperren oder entfernen.</p>
+              <p>
+                „Zugang erneuern“ ersetzt nur die Passkeys. Der persönliche Schlüssel bleibt gleich. Ist
+                ein Gerät oder Schlüssel in fremde Hände gelangt, das Konto entfernen und neu einladen.
+                Nur dann werden die Firmenschlüssel erneuert.
+              </p>
               {shared ? (
                 <p>
                   Alle im Team haben vollen Arbeitszugriff auf alle Firmen und Jahre. Individuelle
@@ -386,7 +391,7 @@ export function Hub({
                       run(async () => {
                         if (
                           window.confirm(
-                            'Einmalcode neu ausstellen? Beim Einlösen werden alle bisherigen Passkeys dieses Kontos ersetzt.'
+                            'Einmalcode neu ausstellen? Beim Einlösen werden alle bisherigen Passkeys dieses Kontos ersetzt. Der persönliche Schlüssel und die Firmenschlüssel bleiben gleich. Bei Verlust oder Verdacht auf ein fremdes Gerät stattdessen „Konto entfernen“ wählen und neu einladen.'
                           )
                         )
                           await member(u.uid)
