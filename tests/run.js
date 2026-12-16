@@ -2116,6 +2116,15 @@ test('Ausgangsrechnung: eigeneAusUnternehmen — rechnungsAngaben überschreibt 
   eq(e.stNr, '111/111/11111', 'Steuernummer-Fallback');
 });
 
+test('Ausgangsrechnung: Wirtschafts-IdNr. wird nicht als USt-IdNr. ausgegeben', function () {
+  var u = { name: 'Haupt-GmbH', steuernummer: '111/111/11111', wirtschaftsidnr: 'DE123456789-00001' };
+  var e = Ausgangsrechnung.eigeneAusUnternehmen(u);
+  eq(e.ustId, '', 'keine USt-IdNr. aus der W-IdNr.');
+  ok(!/DE123456789-00001/.test(XRechnungUBL.render(basisRechnung(), e)), 'W-IdNr. nicht im XML');
+  u.rechnungsAngaben = { ustId: 'DE298765432' };
+  eq(Ausgangsrechnung.eigeneAusUnternehmen(u).ustId, 'DE298765432', 'USt-IdNr. aus den Rechnungs-Angaben');
+});
+
 test('Ausgangsrechnung: defaults — kunden und rechnungsnummern werden angelegt', function () {
   var u = { name: 'X' };
   var d = Ausgangsrechnung.defaults(u);

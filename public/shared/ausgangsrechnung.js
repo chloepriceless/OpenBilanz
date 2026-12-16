@@ -104,7 +104,10 @@
       ort:             r.ort             || d.ort             || '',
       land:            r.land            || 'DE',
       stNr:            r.stNr            || d.steuernummer    || '',
-      ustId:           r.ustId           || d.wirtschaftsidnr || '',
+      /* Nur die USt-IdNr. aus den Rechnungs-Angaben. Die Wirtschafts-IdNr.
+       * (§ 139c AO, Form DE123456789-00001) ist keine USt-IdNr. und gehört
+       * nicht als BT-31 auf die Rechnung. */
+      ustId:           r.ustId           || '',
       registergericht: r.registergericht || d.registergericht || '',
       hrNummer:        r.hrNummer        || d.hrNummer        || '',
       ansprechpartner: r.ansprechpartner || (d.geschaeftsfuehrer || [])[0] || '',

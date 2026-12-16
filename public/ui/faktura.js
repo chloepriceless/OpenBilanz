@@ -79,7 +79,7 @@ function renderKunden(m) {
           ev('plz',             'PLZ') +
           ev('ort',             'Ort') + '</div>';
   html += ev('stNr',            'Steuernummer',           'wird ausgewiesen, wenn keine USt-IdNr. vorhanden');
-  html += ev('ustId',           'USt-IdNr.',              'z. B. DE298765432 — Pflicht bei §13b/innergem.');
+  html += ev('ustId',           'USt-IdNr.',              'z. B. DE298765432 — Pflicht bei innergem. Umsätzen; nicht die Wirtschafts-IdNr.');
   html += ev('registergericht', 'Registergericht');
   html += ev('hrNummer',        'HR-Nummer',              'z. B. HRB 38120');
   html += ev('ansprechpartner', 'Ansprechpartner',        'erscheint im Kontaktblock');
