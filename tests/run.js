@@ -1835,6 +1835,25 @@ test('DATEV-Import: BU-Schlüssel 9/3 teilen am Gegenkonto, unbekannte BU und Fr
   ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;5425;;1603;;;;x'])).fehler), 'ig. Erwerb');
   ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;4340;;1603;;;;x'])).fehler), '16 %');
 });
+test('DATEV-Import: BU-Umsatzsteuersatz muss zum Satz des Erlöskontos in der UStVA passen', function () {
+  // BU 2 (7 %) auf 4000 (UStVA: 19 %) würde 19 % statt 7 % melden
+  var r = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4000;2;1503;;;;"Erlös 7 %"']));
+  ok(r.fehler && /BU-Schlüssel 2/.test(r.fehler) && /4000/.test(r.fehler), 'BU 2 auf 4000 abgelehnt: ' + r.fehler);
+  // BU 3 auf einem Ertragskonto ohne Satzzuordnung: Steuer fehlte in der UStVA
+  ok(/BU-Schlüssel 3/.test(Datev.parse(datevStapel(['119,00;S;EUR;;;;1800;4830;3;1503;;;;x'])).fehler),
+     'BU 3 auf Konto ohne Satzzuordnung abgelehnt');
+  // passende Kombination: BU 3 auf 4000 -> UStVA meldet 19 % aus 100 EUR
+  var ok19 = Datev.parse(datevStapel(['119,00;S;EUR;;;;1800;4000;3;1503;;;;"Erlös 19 %"']));
+  ok(!ok19.fehler, ok19.fehler);
+  var u = Ustva.berechne(ok19.buchungen, null, null);
+  eq(u.kz81, 100, 'Kz 81'); eq(u.kz83, 19, 'Zahllast 19 %');
+  // eigenes Konto folgt seiner Vorlage
+  SKR04.setEigene([{ nr: '4301', name: 'Erlöse Bücher', vorlage: '4300' }]);
+  try {
+    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;2;1503;;;;x']));
+    ok(!e.fehler, e.fehler);
+  } finally { SKR04.setEigene([]); }
+});
 test('DATEV-Import: Debitoren/Kreditoren auf 1200/3300 mit Hinweis, führende Nullen ergänzt', function () {
   var r = Datev.parse(datevStapel(['1190,00;S;EUR;;;;10000;4400;40;1503;;;;"AR 1"',
     '500,00;H;EUR;;;;70001;6300;40;1603;;;;"ER 7"', '300,00;S;EUR;;;;420;1800;;1603;;;;"PC"']));

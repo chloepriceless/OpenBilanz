@@ -25,7 +25,8 @@
  *           8/9 (Vorsteuer 7/19 %) werden in Netto- und Steuerbuchung geteilt;
  *           BU 40 bucht ohne Steuer. Andere BU-Schlüssel, Generalumkehr,
  *           Fremdwährung und Automatikkonten mit anderen Sätzen werden mit
- *           Zeilenangabe abgelehnt — kein stilles Falschbuchen.
+ *           Zeilenangabe abgelehnt — kein stilles Falschbuchen. BU 2/3 nur auf
+ *           Erlöskonten, die die UStVA demselben Satz zuordnet.
  *   Personenkonten (Debitoren 10000–69999, Kreditoren 70000–99999) werden auf
  *           1200 bzw. 3300 abgebildet und als Hinweis gemeldet.
  * ========================================================================= */
@@ -33,10 +34,11 @@
   var node = typeof module !== 'undefined' && module.exports;
   var Version = node ? require('./version.js') : root.Version;
   var SKR04 = node ? require('./skr04.js') : root.SKR04;
-  var api = factory(Version, SKR04);
+  var Ustva = node ? require('./ustva.js') : root.Ustva;
+  var api = factory(Version, SKR04, Ustva);
   if (node) module.exports = api;
   else root.Datev = api;
-})(typeof self !== 'undefined' ? self : this, function (Version, SKR04) {
+})(typeof self !== 'undefined' ? self : this, function (Version, SKR04, Ustva) {
   'use strict';
 
   /* Steuerkonten je Art und Satz (SKR04). Nur diese Sätze werden beim Import
@@ -204,6 +206,21 @@
         };
         seite = !zahl(gegen) ? gegen : (!zahl(konto) ? konto : null);
         if (!seite) return ablehnen('BU-Schlüssel ' + bu + ' zwischen zwei Geld- oder Personenkonten.');
+        /* Umsatzsteuer-Schlüssel nur auf Erlöskonten, die die UStVA demselben
+         * Satz zuordnet: Die UStVA rechnet die Steuer aus dem Erlöskonto, nicht
+         * aus dem BU-Schlüssel. BU 2 (7 %) auf 4000 würde sonst als 19 %-Umsatz
+         * gemeldet, BU 3 auf einem Konto ohne Satzzuordnung ganz fehlen. */
+        if (steuer.art === 'USt' && Ustva) {
+          var kSeite = SKR04 && SKR04.kontoFinden(seite);
+          var basis = kSeite && kSeite.vorlage ? String(kSeite.vorlage) : seite;
+          var passend = steuer.satz === 19 ? Ustva.ERLOES_19 : Ustva.ERLOES_7;
+          if (passend.indexOf(basis) < 0)
+            return ablehnen('BU-Schlüssel ' + bu + ' (Umsatzsteuer ' + steuer.satz + ' %) auf Konto ' +
+              seite + ' wird nicht unterstützt — die Umsatzsteuer-Voranmeldung ordnet dieses Konto ' +
+              'nicht dem Satz ' + steuer.satz + ' % zu und würde die Steuer falsch melden. Bitte in ' +
+              'DATEV auf ein Erlöskonto mit ' + steuer.satz + ' % umbuchen (z. B. ' +
+              (steuer.satz === 19 ? '4400' : '4300') + ').');
+        }
       }
       /* Soll/Haben-Kennzeichen bezieht sich auf "Konto". */
       var soll = sh === 'H' ? gegen : konto;
