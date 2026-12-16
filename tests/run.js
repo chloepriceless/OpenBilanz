@@ -818,6 +818,37 @@ test('Abschluss: andere Steuern und Verbindlichkeiten werden nicht mit der Umsat
   kn.forEach(function (g) { g.konten.forEach(function (k) { pos[k.nr] = g.position; }); });
   eq(pos['1406'] + ',' + pos['3806'] + ',' + pos['3730'], 'B.II,B.II,P.C.8', 'Kontennachweis beim verrechneten Saldo');
 });
+test('Abschluss/XBRL: eigene USt-Konten aus den Unternehmensdaten werden ohne Registrierung verrechnet', function () {
+  // Server (v2 /api/xbrl, /api/validate) registriert keine eigenen Konten: die
+  // Fachlogik nimmt sie aus unternehmen.eigeneKonten, ohne globalen Zustand.
+  var eig = [{ nr: '3870', name: 'USt eigen', vorlage: '3806', seite: 'PASSIV', pos: 'P.C.8' }];
+  var a = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31',
+    guvVerfahren: 'GKV', kapital: { gezeichnet: 25000, eingezahlt: 25000 }, buchungen: [
+      { id: 'B-1', datum: '2025-01-02', soll: '1800', haben: '2900', betrag: 25000 },
+      { id: 'B-2', datum: '2025-03-01', soll: '1200', haben: '4400', betrag: 1000 },
+      { id: 'B-3', datum: '2025-03-01', soll: '1200', haben: '3870', betrag: 190 },
+      { id: 'B-4', datum: '2025-03-02', soll: '1406', haben: '1800', betrag: 50 } ] };
+  // Werte wie im Browser (dort sind die eigenen Konten registriert)
+  SKR04.setEigene(eig);
+  try { Abschluss.uebernehmen(a); } finally { SKR04.setEigene([]); }
+  eq(a.werte.passiva['P.C.8'], 140, 'USt 190 - VSt 50 verrechnet');
+  ok(!SKR04.kontoFinden('3870'), 'nicht global registriert');
+  var kn = XBRL.kontennachweis(a, eig), pos = {};
+  kn.forEach(function (g) { g.konten.forEach(function (k) { pos[k.nr] = g.position; }); });
+  eq(pos['1406'] + ',' + pos['3870'], 'P.C.8,P.C.8', 'Kontennachweis beim verrechneten Saldo');
+  eq(Abschluss.ustNetto({ '1406': { soll: 50 }, '3870': { haben: 190 } }, eig), -140, 'ustNetto mit eigenen Konten');
+  eq(Abschluss.salden2werte({ '1406': { soll: 50 }, '3870': { haben: 190 }, '1800': { soll: 140 } },
+    { eigeneKonten: eig }).passiva['P.C.8'], 140, 'salden2werte mit eigenen Konten');
+  ok(Abschluss.werteAbgleich(a, eig).aktuell, 'Abgleich mit eigenen Konten aktuell');
+  var u = { steuernummer: '1234567890123', eigeneKonten: eig };
+  var x = XBRL.erzeugeXBRL(u, a);
+  ok(!x.warnungen.some(function (w) { return /Kontensalden/.test(w); }), 'keine Fehlwarnung: ' + x.warnungen.join(' | '));
+  ok(/Konto 3870 USt eigen = -190\.00 EUR/.test(x.xml), 'eigenes Konto im Kontennachweis');
+  ok(!SKR04.kontoFinden('3870'), 'auch nach dem Export nicht registriert');
+  // ein anderer Mandant ohne dieses Konto sieht es nicht
+  ok(!XBRL.kontennachweis(a, []).some(function (g) {
+    return g.konten.some(function (k) { return k.nr === '3870'; }); }), 'keine Übernahme zwischen Mandanten');
+});
 test('Abschluss: Wertberichtigungen und Kasse werden nicht umgegliedert', function () {
   // 1248 Einzelwertberichtigung im Haben mindert die Forderungen, statt eine Verbindlichkeit zu werden.
   var w = Abschluss.salden2werte({ '1200': { soll: 1000 }, '1248': { haben: 100 }, '4400': { haben: 900 } });

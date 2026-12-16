@@ -237,12 +237,13 @@
    * Eintrag (nr, name, seite, pos|kat) und wird aus einem Vorlage-Konto
    * abgeleitet, damit die Bilanz-/GuV-Zuordnung stimmt. */
   var eigene = [];
-  function setEigene(arr) {
-    eigene = (arr || []).filter(function (k) { return k && k.nr; }).map(function (k) {
+  function eigeneListe(arr) {
+    return (Array.isArray(arr) ? arr : []).filter(function (k) { return k && k.nr; }).map(function (k) {
       return { nr: String(k.nr), name: k.name || String(k.nr), seite: k.seite,
                pos: k.pos, kat: k.kat, vorlage: k.vorlage, eigen: true };
     });
   }
+  function setEigene(arr) { eigene = eigeneListe(arr); }
   /* Eingebaute (kuratiert + voll) + eigene Konten — Basis aller Auswahllisten. */
   function alleKonten() { return KONTEN.concat(VOLL, eigene); }
 
@@ -253,11 +254,23 @@
     for (i = 0; i < eigene.length; i++) if (eigene[i].nr === nr) return eigene[i];
     return null;
   }
+  /* Kontosuche, die zusätzlich die übergebenen eigenen Konten (Unternehmens-
+   * daten.eigeneKonten) kennt — ohne sie global zu registrieren. Für Aufrufer
+   * ohne setEigene(), etwa den Server, der mehrere Mandanten bedient. */
+  function kontoFinderMit(arr) {
+    var liste = eigeneListe(arr);
+    return function (nr) {
+      var k = kontoFinden(nr);
+      if (k) return k;
+      for (var i = 0; i < liste.length; i++) if (liste[i].nr === nr) return liste[i];
+      return null;
+    };
+  }
   function vvKonten() {
     return KONTEN.filter(function (k) { return k.vv; });
   }
 
   return { KONTEN: KONTEN, KAT_GUV: KAT_GUV, EB_KONTO: EB_KONTO,
            kontoFinden: kontoFinden, vvKonten: vvKonten,
-           setEigene: setEigene, alleKonten: alleKonten };
+           setEigene: setEigene, alleKonten: alleKonten, kontoFinderMit: kontoFinderMit };
 });

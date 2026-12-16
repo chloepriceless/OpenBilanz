@@ -47,8 +47,11 @@
   /* Kontennachweis: gruppiert die SKR04-Kontensalden eines Abschlusses nach
    * HGB-Bilanz-/GuV-Position. Grundlage sind die erfassten Buchungssätze;
    * ohne Buchhaltung (Direkteingabe) ist das Ergebnis leer.
+   * eigeneKonten (optional, Unternehmensdaten.eigeneKonten): eigene Konten,
+   * die nicht per SKR04.setEigene() registriert sind (Server), folgen ihrer
+   * Vorlage — Ausweis und USt-Verrechnung wie im Browser.
    * Rückgabe: [{ position, label, konten: [{ nr, name, saldo }] }]. */
-  function kontennachweis(abschluss) {
+  function kontennachweis(abschluss, eigeneKonten) {
     var bu = (abschluss && abschluss.buchungen) || [];
     if (!bu.length || !SKR04) return [];
     var s = {};
@@ -59,9 +62,10 @@
     });
     var grp = {};
     // Umsatzsteuer-/Vorsteuerkonten stehen dort, wo ihr verrechneter Saldo steht.
-    var ust = Abschluss && Abschluss.ustNetto ? Abschluss.ustNetto(s) : undefined;
+    var ust = Abschluss && Abschluss.ustNetto ? Abschluss.ustNetto(s, eigeneKonten) : undefined;
+    var finde = eigeneKonten && SKR04.kontoFinderMit ? SKR04.kontoFinderMit(eigeneKonten) : SKR04.kontoFinden;
     Object.keys(s).forEach(function (nr) {
-      var k = SKR04.kontoFinden(nr);
+      var k = finde(nr);
       if (!k) return;                                  // z. B. EBK 9000 -> kein Ausweis
       var saldo = Math.round((s[nr].soll - s[nr].haben) * 100) / 100;
       if (Math.abs(saldo) < 0.005) return;
@@ -85,7 +89,7 @@
     var u = unternehmen || {};
     var r = Berechnung.berechne(abschluss);
     var istEB = abschluss.art === 'EROEFFNUNGSBILANZ';
-    var kn = options ? [] : kontennachweis(abschluss);
+    var kn = options ? [] : kontennachweis(abschluss, u.eigeneKonten);
 
     var stichtag = abschluss.stichtag || u.gruendungsdatum || '';
     var gjVon = abschluss.gjVon || stichtag;
@@ -104,7 +108,7 @@
     // Bilanz-/GuV-Werte entstehen per „Salden übernehmen" und veralten mit jeder
     // späteren Buchung. Veraltete Werte widersprechen dem Kontennachweis.
     if (!options && Abschluss && Abschluss.werteAbgleich) {
-      var abg = Abschluss.werteAbgleich(abschluss);
+      var abg = Abschluss.werteAbgleich(abschluss, u.eigeneKonten);
       if (!abg.aktuell) {
         warn.push('Die Bilanz- und GuV-Werte stimmen nicht mit den Kontensalden der Buchungen ' +
           'überein (' + abg.abweichungen.length + ' Abweichung(en), z. B. ' +
