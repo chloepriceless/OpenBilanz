@@ -1835,6 +1835,21 @@ test('DATEV-Import: BU-Schlüssel 9/3 teilen am Gegenkonto, unbekannte BU und Fr
   ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;5425;;1603;;;;x'])).fehler), 'ig. Erwerb');
   ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;4340;;1603;;;;x'])).fehler), '16 %');
 });
+test('DATEV-Import: Windows-1252-Datei wird dekodiert, unlesbarer Kopf abgelehnt statt BU still ignoriert', function () {
+  // BU 40 auf dem Automatikkonto 4400: darf NICHT erneut in Netto + USt geteilt werden
+  var text = datevStapel(['1000,00;S;EUR;;;;1800;4400;40;1503;;;;"Erlös Müller"']);
+  var bytes = Uint8Array.from(text, function (c) { return c.charCodeAt(0); }); // Latin-1 = Windows-1252 hier
+  var r = Datev.parse(Datev.dekodiere(bytes));
+  ok(!r.fehler, r.fehler);
+  eq(r.buchungen.length, 1, 'BU 40 erkannt: keine zweite Steuerbuchung');
+  eq(r.buchungen[0].text, 'Erlös Müller', 'Umlaut im Buchungstext');
+  // als UTF-8 gelesen (FileReader-Standard): Ersatzzeichen im Kopf -> Ablehnung
+  var falsch = Datev.parse(new TextDecoder('utf-8').decode(bytes));
+  ok(falsch.fehler && /Zeichenkodierung/.test(falsch.fehler), 'unlesbarer Kopf abgelehnt');
+  // UTF-8-Datei (mit BOM) unverändert
+  var utf8 = Datev.dekodiere(new TextEncoder().encode('\ufeff' + text));
+  eq(Datev.parse(utf8).buchungen.length, 1, 'UTF-8 mit BOM');
+});
 test('DATEV-Import: BU-Umsatzsteuersatz muss zum Satz des Erlöskontos in der UStVA passen', function () {
   // BU 2 (7 %) auf 4000 (UStVA: 19 %) würde 19 % statt 7 % melden
   var r = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4000;2;1503;;;;"Erlös 7 %"']));

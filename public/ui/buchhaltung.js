@@ -1290,10 +1290,11 @@ function renderBuchhaltung(m) {
     if (!f) return;
     var rd = new FileReader();
     rd.onload = function () {
-      mitDateiHash(Datev.parse(rd.result), rd.result, f, function (p) { datevVorschau(m, a, p, '#datevImpVorschau'); });
+      var text = Datev.dekodiere(rd.result);
+      mitDateiHash(Datev.parse(text), text, f, function (p) { datevVorschau(m, a, p, '#datevImpVorschau'); });
     };
     rd.onerror = function () { alert('Die Datei konnte nicht gelesen werden.'); };
-    rd.readAsText(f);
+    rd.readAsArrayBuffer(f);
   };
   var mt940In = m.querySelector('#mt940Datei');
   if (mt940In) mt940In.onchange = function () {

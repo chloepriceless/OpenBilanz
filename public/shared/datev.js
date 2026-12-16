@@ -118,6 +118,12 @@
     if (skl && skl !== '4')
       return { fehler: 'Sachkontenlänge ' + skl + ' wird nicht unterstützt — OpenBilanz arbeitet mit ' +
         'vierstelligen SKR04-Konten.' };
+    /* Ersatzzeichen im Kopf = falsch dekodierte Datei: Spalten wie
+     * „BU-Schlüssel“ wären nicht erkennbar und würden still übergangen. */
+    if (/\uFFFD/.test(zeilen[0] + zeilen[1]))
+      return { fehler: 'Die Spaltenüberschriften enthalten unlesbare Zeichen (Zeichenkodierung nicht ' +
+        'erkannt). Bitte die Datei aus DATEV als UTF-8 oder Windows-1252 (ANSI) exportieren. Es wurde ' +
+        'nichts übernommen.' };
     var spalten = splitCsv(zeilen[1]).map(function (s) { return s.toLowerCase().trim(); });
     function idx(teil) {
       for (var i = 0; i < spalten.length; i++) {
@@ -302,5 +308,16 @@
       zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');
   }
 
-  return { parse: parse, splitCsv: splitCsv, erzeuge: erzeuge, automatik: automatik };
+  /* Dateiinhalt (ArrayBuffer/Uint8Array) in Text: DATEV schreibt EXTF-Dateien
+   * je nach Einstellung als UTF-8 oder Windows-1252 (ANSI). Erst streng als
+   * UTF-8 lesen, sonst als Windows-1252 — sonst würde aus „BU-Schlüssel“ ein
+   * unlesbarer Spaltenname und der Steuerschlüssel ginge verloren. */
+  function dekodiere(daten) {
+    var bytes = daten instanceof Uint8Array ? daten : new Uint8Array(daten || []);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch (e) { return new TextDecoder('windows-1252').decode(bytes); }
+  }
+
+  return { parse: parse, splitCsv: splitCsv, erzeuge: erzeuge, automatik: automatik,
+           dekodiere: dekodiere };
 });
