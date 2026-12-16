@@ -1,9 +1,12 @@
-import { decodeFile, v2Book, firmOf } from './v2.ts'
+import { decodeFile, v2Book, firmOf, type V2Record } from './v2.ts'
 import { isEncryptedBackup, decryptBackup } from './encrypted-backup.ts'
 import { z } from 'zod'
 import legacy from '../accounting/legacy.cjs'
-import { empty, check, id, schema, type State } from '../core/schema.ts'
-import { balance } from '../accounting/index.ts'
+import { empty, check, id, schema, contact, address, type State } from '../core/schema.ts'
+import { balance, lookup } from '../accounting/index.ts'
+import { legacyAssets } from '../accounting/assets.ts'
+import { legacyCorrections } from '../accounting/seal.ts'
+import { defaultRules } from '../invoices/sales.ts'
 
 const raw = z.record(z.string(), z.unknown())
 const legacyRow = z.object({
@@ -57,6 +60,7 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
       const entries = z.array(raw).parse(a.buchungen ?? [])
       const chain = legacy.audit.pruefe(entries)
       check(!chain.bruchId, 'Prüfkette ist unterbrochen')
+      unsupported(firm, a, year, entries)
       const issues = entries.flatMap((e, row) =>
         z.iso.date().safeParse(e.datum).success
           ? []
@@ -117,6 +121,7 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
             }
           })
           state.original = { firm, closing: a }
+          carryOver(state, firm, a)
           return schema.parse(state)
         },
       }
@@ -135,6 +140,253 @@ export async function preview(bytes: Uint8Array, password = ''): Promise<Candida
       }
     }
   })
+}
+// Was V3 (noch) nicht abbilden kann, sperrt die Übernahme mit einer klaren Liste,
+// statt Daten still zu verlieren oder falsch zu rechnen.
+function unsupported(firm: V2Record, a: V2Record, year: number, entries: V2Record[]) {
+  const problems: string[] = []
+  if (a.art !== 'EROEFFNUNGSBILANZ') {
+    const end = String(a.gjBis || a.stichtag),
+      begin = String(a.gjVon || year + '-01-01')
+    if (end !== year + '-12-31' || !begin.startsWith(year + '-') || begin > end)
+      problems.push(
+        'Abweichendes Wirtschaftsjahr ' +
+          begin +
+          ' bis ' +
+          end +
+          '. V3 führt Geschäftsjahre nur als Kalenderjahr.'
+      )
+  }
+  const own = new Map(
+    (Array.isArray(firm.eigeneKonten) ? firm.eigeneKonten : []).map((k) => [
+      String(k?.nr ?? ''),
+      String(k?.name ?? ''),
+    ])
+  )
+  const unknown = [
+    ...new Set(entries.flatMap((e) => [String(e.soll ?? ''), String(e.haben ?? '')])),
+  ].filter((k) => k && !lookup(k))
+  if (unknown.length)
+    problems.push(
+      'Konten ohne V3-Entsprechung: ' +
+        unknown
+          .sort()
+          .map((k) => (own.has(k) ? k + ' (eigenes Konto ' + (own.get(k) || 'ohne Namen') + ')' : k))
+          .join(', ') +
+        '. Eigene Konten werden noch nicht übernommen. In V2 auf SKR04-Konten umbuchen und neu sichern.'
+    )
+  const invoices = Array.isArray(a.ausgangsrechnungen) ? (a.ausgangsrechnungen as V2Record[]) : []
+  for (const r of invoices)
+    if (r?.fest && r.status !== 'STORNIERT') {
+      const cents = Math.round(legacy.calc.num(r.brutto) * 100)
+      if (!(cents >= 1 && cents <= 100_000_000_000) || String(r.nummer ?? '').length > 60)
+        problems.push(
+          'Rechnung ' + String(r.nummer || '?') + ' mit Betrag oder Nummer außerhalb von V3.'
+        )
+    }
+  check(!problems.length, 'Nicht übernehmbar · ' + problems.join(' · '))
+}
+
+type Sequence = NonNullable<State['numbering']>['invoice']
+// Rechnungsnummern aus V2 bleiben vergeben: V3 setzt den Kreis hinter den höchsten V2-Stand.
+function invoiceSequence(firm: V2Record, year: number, numbers: string[]) {
+  const rn = (firm.rechnungsnummern ?? {}) as V2Record
+  const pattern = String(rn.schema || 'RE-{JAHR}-{NR:04}')
+  const yearly = /\{JAHR\}/.test(pattern)
+  const counters = (rn.zaehler && typeof rn.zaehler === 'object' ? rn.zaehler : {}) as V2Record
+  let counter = Number(counters[yearly ? String(year) : '*']) || 0
+  if (!rn.zaehler && Number(rn.naechste) > 0 && (!yearly || Number(rn.jahr) === year))
+    counter = Number(rn.naechste)
+  const match = /^([A-Za-z0-9_-]{1,14})-(?:\{JAHR\}-)?\{NR(?::(\d+))?\}$/.exec(pattern)
+  const prefix = match?.[1]
+  const fits =
+    !!prefix &&
+    Object.entries(defaultRules).every(
+      ([kind, r]) => kind === 'invoice' || r.prefix.toLowerCase() !== prefix.toLowerCase()
+    )
+  const sequence: Sequence = fits
+    ? { prefix, start: 1, digits: Math.min(9, Math.max(1, Number(match?.[2] || 1))) }
+    : { ...defaultRules.invoice }
+  const base = (sequence.prefix + '-' + year + '-').toLowerCase()
+  let start = Math.max(1, fits ? counter : 1)
+  for (const n of numbers) {
+    const tail = n.toLowerCase().startsWith(base) ? n.slice(base.length) : ''
+    if (/^\d{1,9}$/.test(tail)) start = Math.max(start, Number(tail) + 1)
+  }
+  check(start <= 999999999, 'Rechnungsnummernkreis erschöpft')
+  return {
+    sequence: { ...sequence, start },
+    note: fits
+      ? 'Nummernkreis ' + pattern + ' übernommen · nächste Nummer ab ' + start
+      : 'Nummernschema ' +
+        pattern +
+        ' ist in V3 nicht abbildbar. Neue Rechnungen erhalten ' +
+        sequence.prefix +
+        '-' +
+        year +
+        '-…; die V2-Nummern bleiben vergeben.',
+  }
+}
+
+// Kunden, ausgestellte Rechnungen samt erkennbarer Zahlung, Nummernkreis, § 19 und Anlagen.
+function carryOver(state: State, firm: V2Record, a: V2Record) {
+  const year = state.year
+  const notes: string[] = []
+  if (firm.kleinunternehmer === true || firm.kleinunternehmer === 'ja') {
+    state.business = {
+      small: true,
+      minimum: [],
+      moves: [],
+      drives: [],
+      allocations: [],
+      ignored: [],
+    }
+    notes.push('Kleinunternehmer § 19 UStG aus V2 übernommen')
+  }
+  const people = new Map<string, string>()
+  for (const k of Array.isArray(firm.kunden) ? (firm.kunden as V2Record[]) : []) {
+    const name = String(k?.name ?? '')
+      .trim()
+      .slice(0, 120)
+    if (!name) continue
+    const text = (v: unknown) => String(v ?? '').trim()
+    const place = address.safeParse({ street: text(k.strasse), zip: text(k.plz), city: text(k.ort) })
+    const mail = contact.shape.email.safeParse(text(k.email))
+    const extra = [
+      text(k.ustId) && 'USt-IdNr. ' + text(k.ustId),
+      text(k.land) && text(k.land) !== 'DE' && 'Land ' + text(k.land),
+      !place.success && [text(k.strasse), text(k.plz), text(k.ort)].filter(Boolean).join(' '),
+      !mail.success && 'E-Mail ' + text(k.email),
+      'aus V2',
+    ].filter(Boolean)
+    const key = id()
+    people.set(String(k.id ?? ''), key)
+    state.contacts.push({
+      id: key,
+      name,
+      kind: 'Kunde',
+      ...(place.success ? { address: place.data } : {}),
+      email: mail.success ? mail.data : '',
+      phone: '',
+      notes: extra.join(' · ').slice(0, 600),
+    })
+  }
+  if (people.size) notes.push(people.size + ' Kunden übernommen')
+  const issued = (Array.isArray(a.ausgangsrechnungen) ? (a.ausgangsrechnungen as V2Record[]) : [])
+    .filter((r) => r?.fest && r.nummer)
+    .sort((x, y) => String(x.datum).localeCompare(String(y.datum)))
+  const drafts =
+    (Array.isArray(a.ausgangsrechnungen) ? a.ausgangsrechnungen : []).length - issued.length
+  if (firm.rechnungsnummern || issued.length) {
+    const numbering = invoiceSequence(
+      firm,
+      year,
+      issued.map((r) => String(r.nummer))
+    )
+    state.numbering = { ...structuredClone(defaultRules), invoice: numbering.sequence }
+    notes.push(numbering.note)
+  }
+  const skip = legacyCorrections(state),
+    used = new Set<string>()
+  const active = issued.filter((r) => r.status !== 'STORNIERT')
+  const amounts = new Map<number, number>()
+  const cents = (r: V2Record) => Math.round(legacy.calc.num(r.brutto) * 100)
+  for (const r of active) amounts.set(cents(r), (amounts.get(cents(r)) ?? 0) + 1)
+  for (const r of active) {
+    const number = String(r.nummer),
+      value = cents(r),
+      date = String(r.datum)
+    const due = z.iso.date().safeParse(r.faelligkeit).success ? String(r.faelligkeit) : date
+    const customer =
+      String((r.kundeSnapshot as V2Record | undefined)?.name ?? '').trim() || 'Kunde ' + number
+    const lines = Array.isArray(r.positionen) ? (r.positionen as V2Record[]) : []
+    const description =
+      lines
+        .map((p) => String(p?.bezeichnung ?? '').trim())
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 400) || 'Rechnung ' + number
+    // Zahlung nur bei eindeutigem Treffer: Bank an Forderung, gleicher Betrag, nicht vor Rechnungsdatum.
+    const pool = state.entries.filter(
+      (e) =>
+        !used.has(e.id) &&
+        !skip.has(e.id) &&
+        e.debit === '1800' &&
+        e.credit === '1200' &&
+        e.cents === value &&
+        e.date >= date
+    )
+    const named = pool.filter((e) => e.text.toLowerCase().includes(number.toLowerCase()))
+    const paid =
+      named.length === 1
+        ? named[0]
+        : !named.length && pool.length === 1 && amounts.get(value) === 1
+          ? pool[0]
+          : undefined
+    if (paid) used.add(paid.id)
+    const contactId = people.get(String(r.kundeId ?? ''))
+    state.invoices.push({
+      id: id(),
+      direction: 'out',
+      number,
+      customer: customer.slice(0, 400),
+      description,
+      cents: value,
+      due: due < date ? date : due,
+      ...(contactId && state.contacts.find((c) => c.id === contactId)?.name === customer
+        ? { contactId }
+        : {}),
+      ...(paid ? { paidBy: paid.id } : {}),
+    })
+  }
+  const open = state.invoices.filter((i) => !i.paidBy)
+  if (active.length)
+    notes.push(
+      active.length +
+        ' ausgestellte Rechnungen übernommen · ' +
+        open.length +
+        ' ohne zugeordnete Zahlung. Zahlungen ggf. unter Offene Posten zuordnen.'
+    )
+  if (issued.length > active.length)
+    notes.push(issued.length - active.length + ' stornierte Rechnungen nur als vergebene Nummern')
+  if (drafts > 0) notes.push(drafts + ' Rechnungsentwürfe bleiben im V2-Original')
+  const receivable = state.entries.reduce(
+    (t, e) => t + (e.debit === '1200' ? e.cents : 0) - (e.credit === '1200' ? e.cents : 0),
+    0
+  )
+  const outstanding = open.reduce((t, i) => t + i.cents, 0)
+  if (active.length && receivable !== outstanding)
+    notes.push(
+      'Konto 1200 zeigt ' +
+        (receivable / 100).toFixed(2).replace('.', ',') +
+        ' €, offene übernommene Rechnungen ' +
+        (outstanding / 100).toFixed(2).replace('.', ',') +
+        ' €. Offene Posten aus Vorjahren und Zahlungen prüfen.'
+    )
+  const assets = legacyAssets(state)
+  check(
+    !assets.blocked.length,
+    'Nicht übernehmbar · Anlagen ohne V3-Entsprechung: ' +
+      assets.blocked.join(', ') +
+      '. V3 kennt nur lineare AfA ohne Abgang und Teilwert.'
+  )
+  state.assets.push(...assets.now)
+  if (assets.now.length) notes.push(assets.now.length + ' Anlagen ins Verzeichnis übernommen')
+  if (assets.later.length)
+    notes.push(
+      assets.later.length + ' Anlagen mit gebuchter V2-AfA folgen als Vortrag beim Jahreswechsel'
+    )
+  if (assets.finished)
+    notes.push(assets.finished + ' vollständig abgeschriebene Anlagen nicht übernommen')
+  notes.push(...assets.notes)
+  for (const action of notes)
+    state.log.push({
+      at: new Date().toISOString(),
+      by: 'Import',
+      action: action.slice(0, 400),
+      ref: 'V2',
+      revision: ++state.revision,
+    })
 }
 export function comparison(s: State) {
   const source = s.original?.closing
