@@ -41,10 +41,19 @@
     var d = new Date(str);
     return isNaN(d.getTime()) ? null : d;
   }
-  function addMonate(d, m) {
+  function letzterTagImMonat(d) {
+    return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  }
+  function addMonate(d, m, monatsende) {
     // Robust gegen Monatsende: 31.01. + 1 Monat = 28./29.02., nicht 03.03.
     var ziel = new Date(d.getFullYear(), d.getMonth() + m, 1);
-    var letzterTag = new Date(ziel.getFullYear(), ziel.getMonth() + 1, 0).getDate();
+    var letzterTag = letzterTagImMonat(ziel);
+    // monatsende: Liegt d auf dem Monatsletzten, ist das Ergebnis ebenfalls der
+    // Monatsletzte (30.06. + 6 Monate = 31.12., nicht 30.12.) - so enden die
+    // "ersten sechs Monate des Geschäftsjahrs" (§ 264 Abs. 1 HGB).
+    if (monatsende && d.getDate() === letzterTagImMonat(d)) {
+      return new Date(ziel.getFullYear(), ziel.getMonth(), letzterTag);
+    }
     return new Date(ziel.getFullYear(), ziel.getMonth(),
       Math.min(d.getDate(), letzterTag));
   }
@@ -132,7 +141,7 @@
       // (Fremd-Import) fällt bewusst auf die strengeren 3 Monate.
       var istKlein = !a.groessenklasse || a.groessenklasse === 'KLEINST' ||
                      a.groessenklasse === 'KLEIN';
-      var aufstellung = addMonate(stichtag, istKlein ? 6 : 3);
+      var aufstellung = addMonate(stichtag, istKlein ? 6 : 3, true);
       liste.push({
         titel: 'Jahresabschluss aufstellen · ' + bez,
         frist: iso(aufstellung),

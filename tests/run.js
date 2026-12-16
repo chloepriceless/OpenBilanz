@@ -2926,6 +2926,17 @@ test('Fristen: JA-Aufstellung 6 Monate nach Stichtag', function () {
   var auf2 = r2.find(function (x) { return x.art === 'aufstellung'; });
   eq(auf2.ampel, 'gelb', 'innerhalb 30 Tage = gelb');
 });
+test('Fristen: Aufstellung bei Stichtag am Monatsletzten endet am Monatsletzten', function () {
+  function auf(stichtag, klasse) {
+    return Fristen.naechsteFristen({}, [{ id: 'A', art: 'JAHRESABSCHLUSS', stichtag: stichtag,
+      groessenklasse: klasse }], '2026-01-01').find(function (x) { return x.art === 'aufstellung'; }).frist;
+  }
+  eq(auf('2026-06-30'), '2026-12-31', '30.06. + 6 Monate = 31.12.');
+  eq(auf('2026-09-30', 'MITTEL'), '2026-12-31', '30.09. + 3 Monate = 31.12.');
+  eq(auf('2027-02-28'), '2027-08-31', '28.02. + 6 Monate = 31.08.');
+  eq(auf('2026-12-31'), '2027-06-30', '31.12. + 6 Monate = 30.06.');
+  eq(auf('2026-06-15'), '2026-12-15', 'kein Monatsende: gleicher Tag');
+});
 test('Fristen: Offenlegung 12 Monate, verstrichen = rot', function () {
   var u = {}, abs = [{ id: 'A', art: 'JAHRESABSCHLUSS', stichtag: '2024-12-31',
     bezeichnung: 'Jahresabschluss 2024' }];
