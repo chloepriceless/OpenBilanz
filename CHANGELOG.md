@@ -69,6 +69,11 @@ Abgleich mit Primärquellen
 - DATEV: Automatikkonten werden nach dem amtlichen SKR04 2026 samt Kontenbereichen erkannt statt am Kontonamen. Kombikonten (z. B. 5167, 5940) und Sammelkonten ohne festen Satz (z. B. 4730, 5730) werden beim Import ohne BU 40 abgelehnt, statt die Erwerbsteuer still zu verlieren. Der Export setzt BU 40 auf allen Automatikkonten mit Steuer.
 - Bilanz: Umsatzsteuer-, Vorsteuer- und Vorauszahlungskonten werden zu einem Saldo verrechnet (§ 246 Abs. 2 HGB mit Aufrechnungslage nach § 226 AO, § 16 Abs. 2 UStG): Soll-Saldo unter sonstigen Vermögensgegenständen, Haben-Saldo unter sonstigen Verbindlichkeiten. Bestehende Abschlüsse zeigen danach „Werte veraltet“, bis die Salden neu übernommen werden.
 
+- DATEV-Import lehnt Zeilen auf eigenen Konten im Automatikbereich ab, deren Vorlage die UStVA mit einem anderen Steuersatz meldet (z. B. 4301 mit Vorlage 4400), statt die Steuer still falsch aufzuteilen.
+- DATEV: Skonti auf § 13b-Umsätze (4738, 4741, 4742) und auf steuerfreie innergemeinschaftliche Lieferungen (4743) gelten als steuerfreie Automatikkonten.
+- E-Bilanz im Selbsthosting: Eigene Umsatzsteuer- und Vorsteuerkonten werden im Kontennachweis mitverrechnet; der Werteabgleich meldet keine falschen Abweichungen mehr.
+- Der Website-Server ohne Node startet nur mit vollständiger und aktueller Fachlogik in `public/shared/` und nennt sonst die fehlenden Module.
+
 Aufbau
 - Die von OpenBilanz 2 und 3 geteilte Fachlogik (22 Module) liegt nur noch in `v3/packages/fachlogik/`. OpenBilanz 2 ist eingefroren und erhält diese Module als erzeugte Kopien in `public/shared/` (`npm run sync`, automatisch bei `node server.js`, `npm test` und `tools/serve-website.py`). Der Testlauf schlägt fehl, wenn eine Kopie von Hand geändert wurde.
 - Hinweis für Betreiber: Vor dem Ausliefern von `public/` als `/v2/` einmal `npm run sync` ausführen.
