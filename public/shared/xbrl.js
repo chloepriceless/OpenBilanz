@@ -23,13 +23,14 @@
 (function (root, factory) {
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = factory(require('./taxonomie.js'), require('./berechnung.js'),
-      require('./skr04.js'), require('./version.js'), require('./positionen.js'));
+      require('./skr04.js'), require('./version.js'), require('./positionen.js'),
+      require('./kontenabschluss.js'));
   } else {
     root.Xbrl = factory(root.Taxonomie, root.Berechnung, root.SKR04, root.Version,
-      root.Positionen);
+      root.Positionen, root.Abschluss);
   }
 })(typeof self !== 'undefined' ? self : this, function (Standard, Berechnung, SKR04, Version,
-                                                      Positionen) {
+                                                      Positionen, Abschluss) {
   'use strict';
 
   var EBILANZ_NS = 'http://rzf.fin-nrw.de/RMS/EBilanz/2016/XMLSchema';
@@ -62,7 +63,10 @@
       if (!k) return;                                  // z. B. EBK 9000 -> kein Ausweis
       var saldo = Math.round((s[nr].soll - s[nr].haben) * 100) / 100;
       if (Math.abs(saldo) < 0.005) return;
-      var pos = k.pos || k.kat || 'sonstige';
+      // Bilanzkonten unter dem Posten, unter dem sie nach Umgliederung stehen
+      // (z. B. Bank im Haben -> Verbindlichkeiten gegenüber Kreditinstituten).
+      var aw = Abschluss && Abschluss.ausweis ? Abschluss.ausweis(k, saldo) : null;
+      var pos = (aw && aw.pos) || k.pos || k.kat || 'sonstige';
       (grp[pos] = grp[pos] || []).push({ nr: nr, name: k.name, saldo: saldo });
     });
     return Object.keys(grp).sort().map(function (pos) {

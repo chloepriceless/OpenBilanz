@@ -662,6 +662,55 @@ test('Abschluss: 2900 -> kapitalGezeichnet, EBK/P.A.I/P.A.V werden übersprungen
   eq(w.kapitalGezeichnet, 25000, 'gezeichnetes Kapital');
   ok(!w.passiva['P.A.I'], 'P.A.I wird automatisch berechnet, nicht aggregiert');
 });
+test('Abschluss: 2908 und weitere Kapitalkonten (P.A.I) zählen zum gezeichneten Kapital', function () {
+  // Kapitalerhöhung aus Gesellschaftsmitteln: 2960 an 2908 10.000 (§ 57c GmbHG)
+  var w = Abschluss.salden2werte({
+    '1800': { soll: 25000, haben: 0 },
+    '2900': { soll: 0, haben: 25000 },
+    '2960': { soll: 10000, haben: 20000 },
+    '2908': { soll: 0, haben: 10000 }
+  }, { guvVerfahren: 'GKV' });
+  eq(w.kapitalGezeichnet, 35000, '2900 + 2908');
+  eq(w.passiva['P.A.III'], 10000, 'Gewinnrücklage nach Umwandlung');
+  var a = { art: 'JAHRESABSCHLUSS', guvVerfahren: 'GKV', erfassungsmodus: 'BUCHHALTUNG',
+    kapital: { gezeichnet: w.kapitalGezeichnet, nichtEingefordert: 0, eingezahlt: w.kapitalGezeichnet },
+    werte: { aktiva: { 'B.IV': 45000 }, passiva: w.passiva, guv: {} } };
+  ok(Berechnung.berechne(a).bilanz.ausgeglichen, 'Bilanz geht mit 2908 auf');
+  // Vermerkposten 2906/2907 heben sich gegenseitig auf
+  eq(Abschluss.salden2werte({ '2900': { haben: 25000 }, '2906': { soll: 5000 }, '2907': { haben: 5000 } })
+    .kapitalGezeichnet, 25000, 'Vermerk-Paar neutral');
+  eq(Abschluss.salden2werte({ '1800': { soll: 1 } }).kapitalGezeichnet, null, 'ohne Kapitalkonto null');
+});
+test('Abschluss: Bank im Haben und USt im Soll werden umgegliedert', function () {
+  var w = Abschluss.salden2werte({
+    '1800': { soll: 1000, haben: 3000 },   // Kontokorrent überzogen: -2.000
+    '1810': { soll: 500, haben: 0 },       // zweites Bankkonto im Guthaben
+    '3820': { soll: 800, haben: 0 },       // USt-Vorauszahlungen übersteigen die USt
+    '3806': { soll: 0, haben: 300 },
+    '3300': { soll: 100, haben: 0 },       // debitorischer Kreditor
+    '4400': { soll: 0, haben: 1700 }
+  }, { guvVerfahren: 'GKV' });
+  eq(w.aktiva['B.IV'], 500, 'nur das Guthaben unter B.IV');
+  eq(w.passiva['P.C.2'], 2000, 'überzogenes Konto unter Verbindlichkeiten ggü. Kreditinstituten');
+  eq(w.aktiva['B.II'], 900, '3820 (800) und 3300 (100) als sonstige Vermögensgegenstände');
+  eq(w.passiva['P.C.8'], 300, 'USt 3806 bleibt sonstige Verbindlichkeit');
+  ok(w.passiva['P.C.4'] === undefined, 'kein negativer Lieferantenposten');
+  eq(w.umgliederungen.length, 3, 'Umgliederungen werden genannt');
+  eq(w.fehler.length, 0, 'nach Umgliederung kein negativer Posten');
+  var kn = XBRL.kontennachweis({ buchungen: [{ soll: '4400', haben: '1800', betrag: 50 }] });
+  ok(kn.some(function (g) { return g.position === 'P.C.2' && g.konten[0].nr === '1800'; }),
+    'Kontennachweis führt das überzogene Konto unter P.C.2');
+});
+test('Abschluss: negativer Posten ohne Umgliederungsregel ist ein Fehler', function () {
+  var w = Abschluss.salden2werte({ '1000': { soll: 0, haben: 400 }, '4400': { soll: 400 } });
+  eq(w.aktiva['B.I'], -400, 'Vorräte negativ');
+  ok(w.fehler.length === 1 && /B\.I /.test(w.fehler[0]), 'Fehler für B.I');
+  var p = Berechnung.pruefe({ art: 'JAHRESABSCHLUSS', guvVerfahren: 'GKV',
+    werte: { aktiva: { 'B.I': -400 }, passiva: {}, guv: {} } });
+  ok(p.meldungen.some(function (m) { return m.stufe === 'fehler' && /B\.I \(/.test(m.text); }),
+    'Plausibilitätsprüfung meldet negativen Posten als Fehler');
+  ok(!p.meldungen.some(function (m) { return /Aktivposten B \(/.test(m.text); }), 'nur der tiefste Posten');
+});
 test('§ 272: Konto 2910 (ausstehende Einlagen, nicht eingefordert) verpufft NICHT', function () {
   // Gründungsbuchung: Bank 12500 + 2910 12500 an 2900 25000
   var w = Abschluss.salden2werte({
