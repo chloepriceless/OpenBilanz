@@ -1697,6 +1697,49 @@ test('UStVA: generische Erwerbskonten 3802/1402 → Hinweis statt Automatik', fu
   ok(u.hinweise.some(function (h) { return h.indexOf('3802') >= 0; }),
      'Hinweis auf die generischen Erwerbskonten');
 });
+test('UStVA: Eröffnungsbuchungen gegen 9000 sind kein Umsatz und keine Steuer', function () {
+  var u = Ustva.berechne([
+    { datum: '2026-01-01', soll: '1406', haben: '9000', betrag: 19 },
+    { datum: '2026-01-01', soll: '9000', haben: '3806', betrag: 38 },
+    { datum: '2026-01-01', soll: '1200', haben: '9000', betrag: 119 }
+  ], '2026-01-01', '2026-01-31', { versteuerungsart: 'ist' });
+  eq(u.kz66, 0, 'vorgetragene Vorsteuer nicht in Kz 66');
+  eq(u.ustGebucht, 0, 'vorgetragene Umsatzsteuer nicht gebucht');
+  eq(u.gesperrt, false, 'vorgetragene Forderung sperrt die Ist-Versteuerung nicht');
+  eq(Ustva.traegtBei('66', '1406', '9000'), false, 'kein Nachweis aus der Eröffnung');
+});
+test('UStVA: Kz 48 (4185), Kz 21/60, Kz 65/69 und nicht abgebildete Steuerkonten', function () {
+  var ku = Ustva.berechne([{ datum: '2026-02-02', soll: '1800', haben: '4185', betrag: 500 },
+    { datum: '2026-02-03', soll: '1200', haben: '4337', betrag: 50 }], null, null, { kleinunternehmer: true });
+  eq(ku.kz48, 550, 'Kleinunternehmer: 4185 und 4337 in Kz 48');
+  eq(ku.kz60, 0, 'Kleinunternehmer: keine Kz 60');
+  var reg = Ustva.berechne([{ datum: '2026-02-02', soll: '1800', haben: '4185', betrag: 500 }]);
+  eq(reg.nichtZugeordnet.join(), '4185', 'ohne § 19 keine Kennzahl für 4185');
+  var z = Ustva.berechne([{ datum: '2026-03-02', soll: '1200', haben: '4336', betrag: 100 },
+    { datum: '2026-03-02', soll: '1200', haben: '4337', betrag: 40 },
+    { datum: '2026-03-02', soll: '1200', haben: '3852', betrag: 19 },
+    { datum: '2026-03-02', soll: '1800', haben: '3832', betrag: 5 }]);
+  eq(z.kz21, 100, 'Kz 21 aus 4336');
+  eq(z.kz60, 40, 'Kz 60 aus 4337');
+  eq(z.kz69, 19, 'Kz 69 aus 3852');
+  eq(z.kz65, 5, 'Kz 65 aus 3832');
+  eq(z.kz83, 24, 'Kz 65/69 in der Zahllast');
+  eq(z.nichtZugeordnet.length, 0, 'alles zugeordnet');
+  eq(Ustva.berechne([{ datum: '2026-03-02', soll: '1800', haben: '3834', betrag: 5 }]).nichtZugeordnet.join(),
+     '3834', 'Neufahrzeug-Erwerbsteuer ohne Zuordnung gemeldet');
+  var k = Ustva.berechne([{ datum: '2026-03-02', soll: '1800', haben: '3806', betrag: 19 }], null, null,
+    { kleinunternehmer: true });
+  ok(k.gesperrt && k.sperrgrund.indexOf('§ 14c') >= 0, 'Kleinunternehmer mit gebuchter USt gesperrt');
+});
+test('UStVA: Ist-Versteuerung erkennt Forderungen 1210/1221/1270, Nachweise je Buchungspaar', function () {
+  ['1210', '1221', '1270'].forEach(function (nr) {
+    eq(Ustva.berechne([{ datum: '2026-08-03', soll: '1800', haben: nr, betrag: 119 }], null, null,
+      { versteuerungsart: 'ist' }).gesperrt, true, nr + ' sperrt bei Ist-Versteuerung');
+  });
+  eq(Ustva.traegtBei('93', '5430', '3300'), false, 'Einkauf ohne 3809 nicht in Kz 93');
+  eq(Ustva.traegtBei('93', '5430', '3809'), true, 'Erwerbsteuer 7 % in Kz 93');
+  eq(Ustva.traegtBei('84', '1407', '3837'), true, 'Kz 84 aus 3837');
+});
 
 test('UStVA: Kz 81 aus allen 19-%-Erlöskonten inkl. Skonto und Sachbezug (Steuersatz je Konto)', function () {
   var bu = [

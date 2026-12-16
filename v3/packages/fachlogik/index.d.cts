@@ -127,6 +127,7 @@ declare const legacy: {
       hinweise: string[]
     }
     KONTEN_JE_KZ: Record<string, string[]>
+    traegtBei(kz: string, debit: string, credit: string, o?: { kleinunternehmer?: boolean }): boolean
     ERLOES_19: string[]
     ERLOES_7: string[]
   }

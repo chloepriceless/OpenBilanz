@@ -61,8 +61,33 @@
   /* Vorsteuerkonten, die erst aufgeteilt bzw. gesondert gemeldet werden müssen. */
   var VORSTEUER_OHNE_ZUORDNUNG = ['1410', '1411', '1412', '1413', '1416', '1417',
     '1419', '1431', '1432', '1434', '1436'];
-  /* SKR04-Forderungskonten (B.II) - Indiz für eine Soll-typische Buchung. */
-  var FORDERUNGEN = ['1200', '1240', '1340'];
+  /* Kleinunternehmer (§ 19 Abs. 1 UStG): Erlöse und ihre Schmälerungen. SKR04 2026:
+   * 4184 „Steuerfreie Erlöse Kleinunternehmer nach § 19 Abs. 1 UStG“, 4707
+   * „Erlösschmälerungen für steuerfreie Umsätze nach § 19 Abs. 1 UStG“; 4185 „Erlöse
+   * als Kleinunternehmer“ aus dem OpenBilanz-Kontenplan. Nur beim Kleinunternehmer
+   * Kz 48, sonst ohne Vordruckzeile. */
+  var KLEIN = ['4184', '4185', '4707'];
+  /* Vordruck USt 1 A 2026, Zeile 34 (Kz 60): steuerpflichtige Umsätze, für die der
+   * Leistungsempfänger die Steuer nach § 13b Abs. 5 UStG schuldet (4337, Mobilfunkgeräte
+   * u. a. 4335, deren Skonti 4741/4738). Zeile 35 (Kz 21): nicht steuerbare sonstige
+   * Leistungen nach § 18b Satz 1 Nr. 2 UStG (4336 und ihre Skonti 4742). */
+  var KZ60 = ['4337', '4335', '4741', '4738'];
+  var KZ21 = ['4336', '4742'];
+  /* Steuerkonten mit eigener Vordruckzeile, die hier nicht abgebildet ist (Kz 63
+   * Durchschnittssätze, Kz 64 Berichtigung nach § 15a, Kz 94/96 Neufahrzeuge, Kz 69
+   * aus Dreiecksgeschäft und Umsatzsteuerlager, im Inland steuerpflichtige
+   * EU-Lieferungen): ändern die Zahllast, deshalb nie stillschweigend weglassen. */
+  var STEUER_OHNE_ZUORDNUNG = ['1484', '1376', '1377', '1396', '1397', '1398', '1399',
+    '3807', '3808', '3819', '3834', '3839'];
+  /* SKR04-Forderungen (B.II) - Indiz für eine Soll-typische Buchung: Forderungen aus
+   * Lieferungen und Leistungen samt Wechseln, zweifelhaften Forderungen und Forderungen
+   * gegen verbundene Unternehmen und Beteiligungen (1200-1295), dazu 1340. */
+  var FORDERUNGEN = ['1200', '1210', '1221', '1225', '1235', '1240', '1241', '1245',
+    '1260', '1261', '1265', '1266', '1267', '1268', '1269', '1270', '1271', '1275',
+    '1280', '1281', '1285', '1286', '1287', '1288', '1289', '1290', '1291', '1295', '1340'];
+  /* Saldenvorträge (Eröffnungsbuchungen) tragen Bestände aus dem Vorjahr vor - kein
+   * Umsatz und keine Steuer des Zeitraums. */
+  var VORTRAG = ['9000'];
   /* Erwerbsteuer ohne Vorsteuerabzug: Der amtliche SKR04 2026 führt 3809
    * („Umsatzsteuer aus innergemeinschaftlichem Erwerb ohne Vorsteuerabzug“)
    * OHNE Steuersatz - dorthin läuft die Steuer zu 7 % wie zu 19 %. Den Satz
@@ -90,6 +115,7 @@
    *   von, bis:  ISO-Datum (einschließend), leer = unbegrenzt
    *   optionen.eigeneKonten: [ { nr, vorlage } ] - eigene Konten folgen ihrer Vorlage
    * Rückgabe: { kz81, kz86, ust19, ust7, kz84, kz41, kz43, kz48, kz62, kz89, kz93,
+   *             kz21, kz60, kz65, kz69,
    *             ustErwerb19, ustErwerb7, ustBerechnet, ustGebucht, kz66, kz83,
    *             versteuerungsart, kleinunternehmer, gesperrt, sperrgrund,
    *             nichtZugeordnet: [Konto], hinweise: [String] }
@@ -118,6 +144,7 @@
       if (bis && d > bis) return;
       var betrag = Number(b.betrag) || 0;
       var soll = konto(b.soll), haben = konto(b.haben);
+      if (VORTRAG.indexOf(soll) >= 0 || VORTRAG.indexOf(haben) >= 0) return;
       if (soll)  { s[soll]  = s[soll]  || { soll: 0, haben: 0 }; s[soll].soll  += betrag; }
       if (haben) { s[haben] = s[haben] || { soll: 0, haben: 0 }; s[haben].haben += betrag; }
       /* Erlös (Haben) gebucht gegen eine Forderung (Soll) = typische Soll-Buchung */
@@ -200,6 +227,14 @@
      * Die EU-B2B-Leistungen nach § 3a Abs. 2 (Konto 4336) gehören dagegen in
      * Kz 21 + Zusammenfassende Meldung - nur Hinweis, keine Automatik. */
     var kz45 = cent(hs('4338') + hs('4339'));
+    var kz21 = summeHs(KZ21);
+    var kz60 = summeHs(KZ60);
+    var kleinErloese = summeHs(KLEIN);
+    /* Kz 65 (Nachsteuer, Wechsel der Besteuerungsform) und Kz 69 (unrichtig oder
+     * unberechtigt ausgewiesene Steuer, § 14c UStG) - Konten laut SKR04 eigens für
+     * diese Kennzahlen. */
+    var kz65 = hs('3832');
+    var kz69 = hs('3852');
 
     /* Innergemeinschaftlicher Erwerb (§ 1 Abs. 1 Nr. 5 UStG): Warenkauf von
      * EU-Unternehmern. Gebuchtes Paar 1404 an 3804 (Erwerbs-Vorsteuer an
@@ -245,13 +280,31 @@
        * steuerfreien Umsätze gehören in Zeile 23 (Kz 48), nicht als
        * steuerpflichtige Umsätze in Kz 81/86 - relevant, wenn der
        * Kleinunternehmer nach § 18 Abs. 4a UStG anmelden muss. */
-      kz48 = cent(kz48 + kz81 + kz86 + sfKleinRoh);
+      /* Umsätze mit Steuerschuldnerschaft des Kunden (Kz 60) setzen einen
+       * steuerpflichtigen Umsatz voraus (§ 13b Abs. 2, Abs. 5 UStG); beim
+       * Kleinunternehmer sind sie nach § 19 Abs. 1 UStG steuerfrei - ebenfalls Kz 48. */
+      kz48 = cent(kz48 + kz81 + kz86 + sfKleinRoh + kleinErloese + kz60);
+      kz60 = 0;
       kz81 = 0;
       kz86 = 0;
       ust19 = 0;
       ust7 = 0;
       ustBerechnet = 0;
       kz83 = cent(kz85 + kz47 + ustErwerbGebucht);
+      kz65 = 0;
+      kz69 = 0;
+      var kleinUst = cent(hs('3806') + hs('3801') + hs('3832') + hs('3852'));
+      if (kleinUst !== 0) {
+        /* Gesperrt statt weggelassen: Weist ein Kleinunternehmer Umsatzsteuer aus,
+         * schuldet er sie nach § 14c UStG. Ob und wie das in der Voranmeldung steht
+         * (Kz 69), lässt sich aus den Buchungen nicht sicher ableiten. */
+        sperrgruende.push('Kleinunternehmer (§ 19 UStG): Auf den Konten 3806/3801/3832/3852 ' +
+          'sind ' + kontoEuro(kleinUst) + ' EUR Umsatzsteuer gebucht. Als Kleinunternehmer ' +
+          'wird keine Umsatzsteuer ausgewiesen; eine trotzdem in einer Rechnung ausgewiesene ' +
+          'Steuer wird nach § 14c UStG geschuldet. Rechnungen und Buchungen prüfen: Ist die ' +
+          'Steuer zu Unrecht gebucht, umbuchen; ist sie in Rechnungen ausgewiesen, die ' +
+          'Rechnungen berichtigen oder die Voranmeldung (Kz 69) selbst klären.');
+      }
       hinweise.push('Kleinunternehmer (§ 19 UStG): Es wird keine Umsatzsteuer ' +
         'ausgewiesen und kein Vorsteuerabzug geltend gemacht; eine ' +
         'Umsatzsteuer-Voranmeldung ist regelmäßig nicht abzugeben. Umsatzgrenze: ' +
@@ -285,7 +338,8 @@
       kz67 = cent(manuellSteuer + vst13bGebucht);
       kz61 = cent(vstErwerbGebucht);
       kz62 = cent(eustGebucht);
-      kz83 = cent(ustBerechnet + kz85 + kz47 + ustErwerbGebucht - kz66 - kz67 - kz61 - kz62);
+      kz83 = cent(ustBerechnet + kz85 + kz47 + ustErwerbGebucht - kz66 - kz67 - kz61 - kz62 +
+        kz65 + kz69);
       if (art === 'ist' && (erloesUeberForderung > 0 || forderungsAusgleich !== 0)) {
         /* Gesperrt statt umgesetzt: Die Zahlungseingänge (Bank an Forderung)
          * lassen sich ohne Rechnungsbezug weder einer Rechnung noch einem
@@ -367,7 +421,7 @@
       sperrgrund = sperrgruende.join(' ');
       sperrgruende.forEach(function (g) { hinweise.push(g); });
     }
-    var ohneZuordnung = bebucht(OHNE_ZUORDNUNG);
+    var ohneZuordnung = bebucht(klein ? OHNE_ZUORDNUNG : OHNE_ZUORDNUNG.concat(KLEIN));
     if (ohneZuordnung.length) {
       hinweise.push('Erlöskonten ohne eindeutigen Steuersatz bzw. ohne eindeutige ' +
         'Vordruckzeile sind bebucht (Konto ' + ohneZuordnung.join(', ') + ') - diese ' +
@@ -410,13 +464,18 @@
         'bebucht - sie können keiner Vordruckzeile automatisch zugeordnet werden. ' +
         'Auf 3804/1404 (19 %) umbuchen oder in ELSTER manuell ergänzen.');
     }
-    var nichtZugeordnet = ohneZuordnung.concat(vstOhneZuordnung,
-      ['3835', '1408', '3802', '1402', '4336', '4337'].filter(function (nr) { return hs(nr) !== 0; }));
-    if (hs('4337') !== 0) hinweise.push('Inländische § 13b-Umsätze auf Konto 4337 gesondert prüfen und in der Voranmeldung berücksichtigen.');
-    if (hs('4336') !== 0) {
-      hinweise.push('Erlöse auf Konto 4336 (sonstige Leistungen nach § 3a Abs. 2 UStG ' +
-        'an EU-Unternehmer): gehören in Kz 21 und in die Zusammenfassende Meldung ' +
-        '(§§ 18a, 18b UStG) - hier nicht automatisch ausgewiesen.');
+    var steuerOhneZuordnung = bebucht(STEUER_OHNE_ZUORDNUNG);
+    if (steuerOhneZuordnung.length) {
+      hinweise.push('Steuerkonten mit einer hier nicht abgebildeten Vordruckzeile sind ' +
+        'bebucht (Konto ' + steuerOhneZuordnung.join(', ') + ', z. B. Kz 63, 64, 94/96) - ' +
+        'diese Beträge sind in den Kennzahlen NICHT enthalten.');
+    }
+    var nichtZugeordnet = ohneZuordnung.concat(vstOhneZuordnung, steuerOhneZuordnung,
+      ['3835', '1408', '3802', '1402'].filter(function (nr) { return hs(nr) !== 0; }));
+    if (kz21 !== 0) {
+      hinweise.push('Sonstige Leistungen nach § 3a Abs. 2 UStG an Unternehmer in anderen ' +
+        'EU-Staaten (Kz 21: ' + kontoEuro(kz21) + ' EUR) sind zusätzlich in der ' +
+        'Zusammenfassenden Meldung (§ 18a UStG) anzugeben.');
     }
     if (hs('4339') !== 0) {
       hinweise.push('Erlöse auf Konto 4339 (im anderen EU-Land steuerbar) sind in ' +
@@ -439,7 +498,7 @@
     }
     return {
       kz81: kz81, kz86: kz86, ust19: ust19, ust7: ust7,
-      kz45: kz45, kz46: kz46, kz47: kz47,
+      kz45: kz45, kz46: kz46, kz47: kz47, kz21: kz21, kz60: kz60, kz65: kz65, kz69: kz69,
       kz84: kz84, kz85: kz85, kz41: kz41, kz43: kz43, kz48: kz48,
       kz89: kz89, kz93: kz93, kz61: kz61, kz62: kz62,
       ustErwerb19: ustErwerb19, ustErwerb7: ustErwerb7,
@@ -458,11 +517,34 @@
    * Die Berechnung selbst steht in berechne(). */
   var KONTEN_JE_KZ = {
     '81': ERLOES_19, '86': ERLOES_7, '41': KZ41, '43': KZ43, '48': KZ48,
-    '45': ['4338', '4339'], '46': ['3837'], '47': ['3837'], '67': ['1407'],
+    '45': ['4338', '4339'], '46': ['3837'], '47': ['3837'], '84': ['3837'], '85': ['3837'],
+    '67': ['1407'], '21': KZ21, '60': KZ60, '65': ['3832'], '69': ['3852'],
     '89': ['3804'].concat(ERWERB_OHNE_VST_19), '93': ERWERB_OHNE_VST_7, '61': ['1404'], '66': VORSTEUER, '62': EUST
   };
 
-  return { berechne: berechne, cent: cent, KONTEN_JE_KZ: KONTEN_JE_KZ,
+  /* traegtBei(kz, soll, haben, optionen): Trägt eine Buchung zur Kennzahl bei? Gleiche
+   * Regeln wie berechne(): Erwerbe ohne Vorsteuerabzug nur als Paar 3809 gegen das
+   * Erwerbskonto, Eröffnungsbuchungen nie, Kz 48 beim Kleinunternehmer mit allen
+   * § 19-Umsätzen. */
+  function traegtBei(kz, soll, haben, optionen) {
+    var opt = optionen || {};
+    var vorlage = vorlagenAbbildung(opt.eigeneKonten);
+    var s = soll ? (vorlage[String(soll)] || String(soll)) : soll;
+    var h = haben ? (vorlage[String(haben)] || String(haben)) : haben;
+    if (VORTRAG.indexOf(s) >= 0 || VORTRAG.indexOf(h) >= 0) return false;
+    function seite(liste) { return liste.indexOf(s) >= 0 || liste.indexOf(h) >= 0; }
+    function paar(liste) {
+      return (s === '3809' && liste.indexOf(h) >= 0) || (h === '3809' && liste.indexOf(s) >= 0);
+    }
+    if (kz === '93') return paar(ERWERB_OHNE_VST_7);
+    if (kz === '89') return seite(['3804']) || paar(ERWERB_OHNE_VST_19);
+    if (kz === '48' && opt.kleinunternehmer) {
+      return seite([].concat(ERLOES_19, ERLOES_7, KZ41, KZ43, KZ48, KLEIN, KZ60));
+    }
+    return seite(KONTEN_JE_KZ[kz] || []);
+  }
+
+  return { berechne: berechne, cent: cent, KONTEN_JE_KZ: KONTEN_JE_KZ, traegtBei: traegtBei,
            ERLOES_19: ERLOES_19, ERLOES_7: ERLOES_7, FORDERUNGEN: FORDERUNGEN,
            KZ41: KZ41, KZ43: KZ43, KZ48: KZ48, VORSTEUER: VORSTEUER, EUST: EUST };
 });
