@@ -4,11 +4,14 @@ import { schema, empty, type State, type Action } from '../packages/core/schema.
 import { lineNet, totals, type Line } from '../packages/invoices/ledger.ts'
 import { discountedPrice } from '../packages/invoices/pricing.ts'
 import { exactMinutes } from '../packages/invoices/worktime.ts'
-import { makePDF } from '../packages/invoices/pdf.ts'
+import { makePDF, cancelPDF } from '../packages/invoices/pdf.ts'
+import { remaining } from '../packages/invoices/ledger.ts'
+import { open } from '../packages/invoices/index.ts'
+import { nextNumber } from '../packages/invoices/sales.ts'
 import { readFileSync } from 'node:fs'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
-const run = (s: State, a: Action) => schema.parse(change(s, a, owner))
+const run = (s: State, a: Action, actor: typeof owner = owner) => schema.parse(change(s, a, actor))
 async function pdfText(data: Uint8Array) {
   const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const pdf = await getDocument({ data, disableFontFace: true }).promise
@@ -189,4 +192,109 @@ it('F1: 0 % braucht Steuerkategorie und Grund, Reverse Charge die USt-IdNr.', as
   const rc = await pdfText(await makePDF(issued.invoices[0], issued.letters[0], fonts))
   expect(rc).toContain('Steuerschuldnerschaft des Leistungsempfängers')
   expect(rc).toContain('USt-IdNr. DE123456789')
+})
+
+it('F3: Stornorechnung mit eigener Nummer gleicht die ausgestellte Rechnung aus', async () => {
+  const base = ready([consulting])
+  const s = run(base, issueOf(base))
+  const id = s.invoices[0].id
+  const cancel = {
+    type: 'cancelInvoice',
+    id,
+    number: 'RE-2',
+    date: '2026-01-10',
+    reason: 'Auftrag entfallen',
+  } as const
+  expect(() => run(s, { ...cancel, number: 're-1' })).toThrow(/vergeben/)
+  expect(() => run(s, { ...cancel, date: '2026-01-02' })).toThrow(/Stornodatum/)
+  expect(() => run(s, cancel, { ...owner, role: 'draft' } as never)).toThrow()
+  const done = run(s, cancel)
+  expect(done.invoices[0].cancelled).toEqual({
+    number: 'RE-2',
+    date: '2026-01-10',
+    reason: 'Auftrag entfallen',
+  })
+  expect(remaining(done, done.invoices[0])).toBe(0)
+  expect(open(done)).toEqual([])
+  expect(done.letters[0]).toEqual(s.letters[0])
+  expect(nextNumber(done, 'invoice')).not.toBe('RE-2')
+  expect(() => run(done, cancel)).toThrow(/bereits storniert/)
+  // Die Stornonummer ist für neue Rechnungen gesperrt.
+  expect(() =>
+    run(done, {
+      type: 'invoice',
+      payload: {
+        customer: 'X',
+        direction: 'out',
+        description: 'Neu',
+        cents: 100,
+        due: '2026-02-01',
+        number: 'RE-2',
+      },
+    })
+  ).toThrow(/vergeben/)
+  const text = await pdfText(await cancelPDF(done.invoices[0], done.letters[0], fonts))
+  expect(text).toContain('STORNORECHNUNG')
+  expect(text).toContain('Storno zur Rechnung RE-1 vom 03.01.2026')
+  expect(text).toContain('-119,00 €')
+  // Bezahlte Rechnungen erst nach Lösen der Zahlung.
+  const paid = pay(s, 11900)
+  expect(() => run(paid, cancel)).toThrow(/Zahlungszuordnungen/)
+})
+
+function pay(s: State, cents: number, type: 'payment' | 'partialPayment' = 'payment') {
+  const entry = {
+    id: 'pay' + s.revision,
+    date: '2026-01-20',
+    locked: false,
+    debit: '1800',
+    credit: '4000',
+    text: 'Zahlung',
+    cents,
+  }
+  return run({ ...s, entries: [...s.entries, entry] }, { type, id: s.invoices[0].id, entry: entry.id })
+}
+function bank(s: State, cents: number) {
+  const entry = {
+    id: 'pay' + s.revision,
+    date: '2026-01-20',
+    locked: false,
+    debit: '1800',
+    credit: '4000',
+    text: 'Zahlung',
+    cents,
+  }
+  return { ...s, entries: [...s.entries, entry] }
+}
+
+it('F4: Skonto gleicht die Rechnung mit anteiliger Umsatzsteuer aus', () => {
+  const food: Line = { text: 'Catering', quantity: 1, unitCents: 10000, rate: 7 }
+  const base = ready([consulting, food])
+  const s = run(base, issueOf(base))
+  expect(s.invoices[0].cents).toBe(22600)
+  const paid = bank(s, 21922) // 3 % Skonto auf 226,00 €
+  const id = s.invoices[0].id
+  expect(() =>
+    run(bank(s, 20000), { type: 'settlePayment', id, entry: 'pay' + s.revision, reason: 'Skonto' })
+  ).toThrow(/10 %/)
+  const settled = run(paid, { type: 'settlePayment', id, entry: 'pay' + s.revision, reason: 'Skonto' })
+  const i = settled.invoices[0]
+  expect(i.paidBy).toBe('pay' + s.revision)
+  expect(remaining(settled, i)).toBe(0)
+  expect(i.allowance).toEqual({
+    cents: 678,
+    reason: 'Skonto',
+    split: [
+      { rate: 19, net: 300, tax: 57 },
+      { rate: 7, net: 300, tax: 21 },
+    ],
+  })
+  // Zahlung lösen hebt auch den Skontoausgleich auf.
+  const undone = run(settled, { type: 'undoPayment', id, entry: i.paidBy! })
+  expect(undone.invoices[0].allowance).toBeUndefined()
+  expect(remaining(undone, undone.invoices[0])).toBe(22600)
+  // Manipulierte Differenzen fallen in der Konsistenzprüfung auf.
+  expect(() =>
+    schema.parse({ ...settled, invoices: [{ ...i, allowance: { ...i.allowance!, cents: 600 } }] })
+  ).toThrow()
 })

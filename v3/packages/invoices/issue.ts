@@ -2,7 +2,8 @@ import { accountNumber } from './giro.ts'
 import { plusDays } from '../automation/calendar.ts'
 import { giroText } from './giro.ts'
 import { check, type Action, type State } from '../core/schema.ts'
-import { reference, totals, type Invoice, type Line } from './ledger.ts'
+import { totals, type Invoice, type Line } from './ledger.ts'
+import { numberTaken } from './cancel.ts'
 import { checkTax } from './tax.ts'
 export type Letter = State['letters'][number]
 export type Issue = Extract<Action, { type: 'issue' }>
@@ -50,12 +51,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
     'Rechnungsdatum muss im Geschäftsjahr und spätestens am Fälligkeitstag liegen.'
   )
   check(!i.number || i.number === a.number, 'Rechnungsnummer nicht veränderbar')
-  const ref = reference({ ...i, number: a.number })
-  check(
-    !s.invoices.some((x) => x.id !== i.id && reference(x) === ref) &&
-      !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref),
-    'Rechnungsnummer bereits vergeben'
-  )
+  check(!numberTaken(s, a.number, i.id), 'Rechnungsnummer bereits vergeben')
   check(!i.lines || (!a.category && !a.exemption), 'Steuerkategorie je Position angeben.')
   const rows = linesFor(i, a.rate, a)
   const buyerVat = s.contacts.find((c) => c.id === i.contactId)?.vatId

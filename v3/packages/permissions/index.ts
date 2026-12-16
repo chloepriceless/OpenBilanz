@@ -80,6 +80,8 @@ export function needed(a: Action): Role {
     case 'linkProofs':
     case 'undoMatch':
     case 'partialPayment':
+    case 'settlePayment':
+    case 'cancelInvoice':
     case 'autoReconcile':
     case 'reconcile':
     case 'reverseEntry':

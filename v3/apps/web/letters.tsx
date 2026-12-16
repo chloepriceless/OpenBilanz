@@ -471,3 +471,92 @@ export function PrintInvoice({
     </>
   )
 }
+
+// Stornorechnung: own number, reference to the original, full amount negative.
+export function CancelInvoice({ s, i, save, approve }: Props & { i: Invoice; approve: boolean }) {
+  const letter = s.letters.find((l) => l.invoice === i.id)
+  const [busy, wait] = useState(false),
+    [error, warn] = useState('')
+  if (!letter) return null
+  async function file() {
+    wait(true)
+    warn('')
+    try {
+      const { cancelPDF } = await import('../../packages/invoices/pdf.ts')
+      download(
+        (await cancelPDF(i, letter!)).slice(),
+        'Stornorechnung-' + i.cancelled!.number.replace(/[^\p{L}\p{N}_.-]+/gu, '-') + '.pdf',
+        'application/pdf'
+      )
+    } catch (e) {
+      warn(errorText(e))
+    } finally {
+      wait(false)
+    }
+  }
+  if (i.cancelled)
+    return (
+      <div className="tools">
+        <span className="pill">
+          Storniert · {i.cancelled.number} · {day(i.cancelled.date)}
+        </span>
+        <Button disabled={busy} onClick={file}>
+          <FileDown />
+          Stornorechnung laden
+        </Button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    )
+  if (!approve || i.paidBy || i.priorPaid || i.instalments?.length) return null
+  const date = today().startsWith(s.year + '-') && today() >= letter.date ? today() : letter.date
+  return (
+    <details>
+      <summary>Rechnung stornieren</summary>
+      <p>
+        Die Stornorechnung erhält eine eigene Nummer, verweist auf {letter.number} und hebt den gesamten
+        Betrag auf. Die ausgestellte Rechnung bleibt unverändert erhalten.
+      </p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const { number, date, reason } = readForm(e.currentTarget)
+          wait(true)
+          warn('')
+          try {
+            await save({ type: 'cancelInvoice', id: i.id, number, date, reason })
+          } catch (e) {
+            warn(errorText(e))
+          } finally {
+            wait(false)
+          }
+        }}
+      >
+        <div className="pair">
+          <label>
+            Nummer der Stornorechnung
+            <input required maxLength={60} name="number" defaultValue={nextNumber(s, 'invoice')} />
+          </label>
+          <label>
+            Stornodatum
+            <input
+              type="date"
+              name="date"
+              required
+              min={letter.date}
+              max={s.year + '-12-31'}
+              defaultValue={date}
+            />
+          </label>
+        </div>
+        <label>
+          Grund
+          <input required maxLength={180} name="reason" placeholder="z. B. Auftrag entfallen" />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" disabled={busy}>
+          Stornorechnung ausstellen
+        </Button>
+      </form>
+    </details>
+  )
+}

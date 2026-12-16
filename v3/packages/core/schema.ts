@@ -687,6 +687,19 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('undoMatch'), id: key, entry: key }),
   z.strictObject({ type: z.literal('partialPayment'), id: key, entry: key }),
   z.strictObject({
+    type: z.literal('settlePayment'),
+    id: key,
+    entry: key,
+    reason: z.enum(['Skonto', 'Zahlungsdifferenz']),
+  }),
+  z.strictObject({
+    type: z.literal('cancelInvoice'),
+    id: key,
+    number: label.max(60),
+    date,
+    reason: label.max(180),
+  }),
+  z.strictObject({
     type: z.literal('reconcile'),
     rows: z
       .array(z.strictObject({ id: key, entry: key }))
@@ -809,6 +822,18 @@ const snapshot = z.strictObject({
       reminded: date.optional(),
       notices: z.array(notice).max(3).optional(),
       slot: slot.optional(),
+      // Stornorechnung with its own number. The original stays issued and unchanged.
+      cancelled: z.strictObject({ number: label.max(60), date, reason: label.max(180) }).optional(),
+      // Accepted shortfall of the final payment, e.g. Skonto, with its tax share per rate.
+      allowance: z
+        .strictObject({
+          cents: amount,
+          reason: z.enum(['Skonto', 'Zahlungsdifferenz']),
+          split: z
+            .array(z.strictObject({ rate: z.int().min(0).max(100), net: planAmount, tax: planAmount }))
+            .max(20),
+        })
+        .optional(),
     })
   ),
   rules: z.array(rule.safeExtend({ ...record, paused: z.boolean().optional() })),

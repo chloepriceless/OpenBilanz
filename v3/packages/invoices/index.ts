@@ -1,5 +1,6 @@
 import { noticeStatus } from './notices.ts'
 import { checkTax } from './tax.ts'
+import { numberTaken } from './cancel.ts'
 import { remaining } from './ledger.ts'
 export { remaining } from './ledger.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -38,7 +39,8 @@ export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
   if (ref)
     check(
       !s.invoices.some((x) => reference(x) === ref) &&
-        !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref),
+        !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref) &&
+        (i.direction === 'in' || !numberTaken(s, i.number!)),
       'Rechnungsnummer bereits vergeben'
     )
 }
@@ -72,7 +74,7 @@ export function applyPayment(s: State, i: Invoice, e: Entry, partial: boolean) {
 export function open(s: State) {
   const available = availablePayments(s)
   return s.invoices
-    .filter((i) => !i.paidBy)
+    .filter((i) => !i.paidBy && !i.cancelled)
     .map((i) => {
       const outstanding = remaining(s, i)
       const { notices: history, ...data } = i

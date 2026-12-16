@@ -287,6 +287,21 @@ export function consistent(s: State) {
     if (ref && numbers.has(ref)) return false
     if (ref) numbers.add(ref)
     if (i.lines && totals(i.lines)?.gross !== i.cents) return false
+    if (i.cancelled) {
+      // A cancelled invoice keeps its letter, has no payments and is settled by the Stornorechnung.
+      const own = reference({ ...i, number: i.cancelled.number })!
+      if (
+        i.direction !== 'out' ||
+        numbers.has(own) ||
+        !s.letters.some((l) => l.invoice === i.id && l.date <= i.cancelled!.date) ||
+        payments(i).length ||
+        i.allowance ||
+        (i.priorPaid !== undefined && i.priorPaid !== i.cents)
+      )
+        return false
+      numbers.add(own)
+      continue
+    }
     let paid = i.priorPaid ?? 0
     if (paid >= i.cents) return false
     for (const key of payments(i)) {
@@ -304,12 +319,22 @@ export function consistent(s: State) {
       paid += e.cents
       if (paid > i.cents) return false
     }
+    if (i.allowance) {
+      const { cents, split } = i.allowance
+      if (
+        !i.paidBy ||
+        cents * 10 > i.cents ||
+        split.reduce((n, g) => n + g.net + g.tax, 0) !== (split.length ? cents : 0)
+      )
+        return false
+      paid += cents
+    }
     if (!!i.paidBy !== (paid === i.cents)) return false
   }
   return true
 }
 export function remaining(s: State, i: Invoice) {
-  if (i.paidBy) return 0
+  if (i.paidBy || i.cancelled) return 0
   return (
     i.cents -
     (i.priorPaid ?? 0) -
