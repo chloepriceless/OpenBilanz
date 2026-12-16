@@ -241,6 +241,16 @@
       var sfKleinRoh = cent(kz41 + kz43);
       kz41 = 0;
       kz43 = 0;
+      /* Anleitung USt 1 A 2026 (Zeilen 22/23): Die nach § 19 Abs. 1 UStG
+       * steuerfreien Umsätze gehören in Zeile 23 (Kz 48), nicht als
+       * steuerpflichtige Umsätze in Kz 81/86 - relevant, wenn der
+       * Kleinunternehmer nach § 18 Abs. 4a UStG anmelden muss. */
+      kz48 = cent(kz48 + kz81 + kz86 + sfKleinRoh);
+      kz81 = 0;
+      kz86 = 0;
+      ust19 = 0;
+      ust7 = 0;
+      ustBerechnet = 0;
       kz83 = cent(kz85 + kz47 + ustErwerbGebucht);
       hinweise.push('Kleinunternehmer (§ 19 UStG): Es wird keine Umsatzsteuer ' +
         'ausgewiesen und kein Vorsteuerabzug geltend gemacht; eine ' +
@@ -263,8 +273,8 @@
           'innergemeinschaftliche Lieferungen (§ 4 Nr. 1b UStG) nicht anwendbar und ' +
           'es besteht kein Vorsteuerabzug. Auf den Konten 4125/4150 gebuchte Beträge (' +
           sfKleinRoh.toFixed(2).replace('.', ',') + ' EUR) sind reine § 19-Umsätze - ' +
-          'keine Kz-41-/Kz-43-Lieferungen und ohne Zusammenfassende Meldung. Buchung/' +
-          'Zuordnung prüfen.');
+          'keine Kz-41-/Kz-43-Lieferungen und ohne Zusammenfassende Meldung; sie stehen ' +
+          'mit den übrigen § 19-Umsätzen in Kz 48. Buchung/Zuordnung prüfen.');
       }
     } else {
       /* Kz 67 = § 13b-Vorsteuer, getrennt von Kz 66 (nur allgemeine Vorsteuer
@@ -444,7 +454,15 @@
     };
   }
 
-  return { berechne: berechne, cent: cent,
+  /* Konten je Kennzahl - nur zum Nachvollziehen der Beträge (Buchungsliste).
+   * Die Berechnung selbst steht in berechne(). */
+  var KONTEN_JE_KZ = {
+    '81': ERLOES_19, '86': ERLOES_7, '41': KZ41, '43': KZ43, '48': KZ48,
+    '45': ['4338', '4339'], '46': ['3837'], '47': ['3837'], '67': ['1407'],
+    '89': ['3804', '3809'], '93': ['3809'], '61': ['1404'], '66': VORSTEUER, '62': EUST
+  };
+
+  return { berechne: berechne, cent: cent, KONTEN_JE_KZ: KONTEN_JE_KZ,
            ERLOES_19: ERLOES_19, ERLOES_7: ERLOES_7, FORDERUNGEN: FORDERUNGEN,
            KZ41: KZ41, KZ43: KZ43, KZ48: KZ48, VORSTEUER: VORSTEUER, EUST: EUST };
 });

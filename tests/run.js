@@ -1608,6 +1608,20 @@ test('UStVA: Warnung bei gebuchtem 3837 plus manueller § 13b-Eingabe (Doppelerf
   ok(u.hinweise.some(function (h) { return h.indexOf('Doppelerfassung') >= 0; }),
      'Doppelerfassungs-Hinweis vorhanden');
 });
+test('UStVA: Kleinunternehmer-Umsätze stehen in Kz 48, nicht in Kz 81/86 (USt 1 A 2026, Zeile 23)', function () {
+  var bu = [
+    { datum: '2026-02-05', soll: '1800', haben: '4400', betrag: 1000 },
+    { datum: '2026-02-06', soll: '1800', haben: '4300', betrag: 200 },
+    { datum: '2026-02-07', soll: '1200', haben: '4125', betrag: 50 },
+    { datum: '2026-02-08', soll: '1407', haben: '3837', betrag: 19 }
+  ];
+  var u = Ustva.berechne(bu, null, null, { kleinunternehmer: true });
+  eq(u.kz81, 0, 'keine steuerpflichtigen Umsätze 19 %');
+  eq(u.kz86, 0, 'keine steuerpflichtigen Umsätze 7 %');
+  eq(u.ustBerechnet, 0, 'keine Umsatzsteuer auf § 19-Umsätze');
+  eq(u.kz48, 1250, 'Kz 48 = § 19-Umsätze');
+  eq(u.kz83, 19, 'nur die § 13b-Steuer');
+});
 test('UStVA: Kleinunternehmer schuldet die § 13b-Steuer (§ 18 Abs. 4a UStG)', function () {
   var bu = [{ datum: '2026-02-05', soll: '1407', haben: '3837', betrag: 190 }];
   var u = Ustva.berechne(bu, null, null, { kleinunternehmer: true });
