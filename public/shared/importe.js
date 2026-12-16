@@ -309,6 +309,8 @@
       r.netto      = _z(xmlText(xml, 'TaxBasisTotalAmount'));
       r.ust        = _z(xmlText(xml, 'TaxTotalAmount'));
       r.brutto     = _z(xmlText(xml, 'GrandTotalAmount'));
+      r.zahlbetrag = xmlText(xml, 'DuePayableAmount') ? _z(xmlText(xml, 'DuePayableAmount')) : null;
+      r.vorauszahlung = _z(xmlText(xml, 'TotalPrepaidAmount'));
       r.verkaeufer = xmlText(sellerParty, 'Name') || '';
       r.profil     = _profilLabel(xmlText(guideline, 'ID'));
       r.positionen = _ciiPositionen(xml);
@@ -331,8 +333,12 @@
       var legalMon = xmlInner(invInner, 'LegalMonetaryTotal') || '';
       r.netto      = _z(xmlText(legalMon, 'TaxExclusiveAmount'));
       r.ust        = _z(xmlText(xml, 'TaxAmount'));
-      r.brutto     = _z(xmlText(legalMon, 'PayableAmount')) ||
-                     _z(xmlText(legalMon, 'TaxInclusiveAmount'));
+      /* Rechnungsbetrag = TaxInclusiveAmount (BT-112). PayableAmount (BT-115)
+       * ist der Zahlbetrag nach Vorauszahlungen (BT-113) und Rundung. */
+      r.brutto     = _z(xmlText(legalMon, 'TaxInclusiveAmount')) ||
+                     _z(xmlText(legalMon, 'PayableAmount'));
+      r.zahlbetrag = xmlText(legalMon, 'PayableAmount') ? _z(xmlText(legalMon, 'PayableAmount')) : null;
+      r.vorauszahlung = _z(xmlText(legalMon, 'PrepaidAmount'));
       r.verkaeufer = xmlText(legalEnt, 'RegistrationName') ||
                      xmlText(partyName, 'Name') || '';
       r.profil     = _profilLabel(xmlText(invInner, 'CustomizationID'));
@@ -429,6 +435,15 @@
       if (cent > 0) out.push({ soll: soll, haben: haben, betrag: cent / 100, text: text.slice(0, 90) });
     }
     var netto = _c(r.netto), ust = _c(r.ust), brutto = _c(r.brutto);
+    /* Gebucht wird immer der Rechnungsbetrag, nicht der Zahlbetrag: Eine
+     * Vorauszahlung mindert den Aufwand nicht, sie ist gegen 3300 auszugleichen. */
+    if (r.zahlbetrag != null && Math.abs(_c(r.zahlbetrag) - brutto) > 1) {
+      hinweise.push('Der Zahlbetrag (' + (_c(r.zahlbetrag) / 100).toFixed(2).replace('.', ',') +
+        ' €) weicht vom Rechnungsbetrag (' + (brutto / 100).toFixed(2).replace('.', ',') + ' €) ab' +
+        (_c(r.vorauszahlung) > 0 ? ' (Vorauszahlung ' + (_c(r.vorauszahlung) / 100).toFixed(2).replace('.', ',') +
+        ' €)' : '') + '. Gebucht wird der volle Rechnungsbetrag auf 3300 — eine bereits geleistete ' +
+        'Anzahlung gegen 3300 ausgleichen, damit sie nicht doppelt als Aufwand erscheint.');
+    }
     if (r.reverseCharge) {
       var rc = Math.round(netto * 0.19);
       hinweise.push('Reverse Charge (§ 13b UStG): 19 % Steuer ' + (rc / 100).toFixed(2).replace('.', ',') +

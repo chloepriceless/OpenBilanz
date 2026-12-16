@@ -2288,6 +2288,23 @@ test('E-Rechnung: Kleinunternehmer bucht brutto auf Aufwand, Vorsteuer je Satz a
   eq(gemischt[1].soll, '1406'); eq(gemischt[1].betrag, 19);
   eq(gemischt[2].soll, '1401'); eq(gemischt[2].betrag, 7);
 });
+test('E-Rechnung: Kleinunternehmer bucht den Rechnungsbetrag, nicht den Zahlbetrag nach Vorauszahlung', function () {
+  var xml = FIXTURE_UBL.replace('<cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount>',
+    '<cbc:PrepaidAmount currencyID="EUR">50.00</cbc:PrepaidAmount>' +
+    '<cbc:PayableAmount currencyID="EUR">69.00</cbc:PayableAmount>');
+  var r = Importe.parseERechnung(xml).rechnung;
+  eq(r.brutto, 119, 'Bruttobetrag = TaxInclusiveAmount');
+  eq(r.warnungen.length, 0, 'keine Brutto-Plausi-Warnung wegen Vorauszahlung');
+  var k = Importe.eRechnungBuchungen(r, { konto: '6300', kleinunternehmer: true });
+  eq(k.buchungen.length, 1); eq(k.buchungen[0].betrag, 119, '§ 19: voller Rechnungsbetrag als Aufwand');
+  ok(k.hinweise.some(function (h) { return /Vorauszahlung 50,00/.test(h) && /3300/.test(h); }),
+     'Hinweis auf auszugleichende Anzahlung');
+  var n = Importe.eRechnungBuchungen(r, { konto: '6300' });
+  ok(n.hinweise.some(function (h) { return /Zahlbetrag/.test(h); }), 'Hinweis auch mit Vorsteuerabzug');
+  var cii = Importe.parseERechnung(FIXTURE_CII).rechnung;
+  ok(!Importe.eRechnungBuchungen(cii, { konto: '6300' }).hinweise.some(function (h) { return /Zahlbetrag/.test(h); }),
+     'ohne Vorauszahlung kein Hinweis');
+});
 test('E-Rechnung: ZUGFeRD-PDF (deflate-komprimierte CII-XML) wird extrahiert', function () {
   var zlib = require('zlib');
   var compressed = zlib.deflateSync(Buffer.from(FIXTURE_CII, 'utf8'));
