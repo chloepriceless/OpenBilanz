@@ -43,7 +43,7 @@ export function itemCost(r: Item) {
   if (r.cost === undefined) return undefined
   return r.shift
     ? Math.floor((duration(r.shift) * r.cost + 30) / 60)
-    : lineNet({ ...r.line, unitTenThousandths: undefined, unitCents: r.cost })
+    : lineNet({ ...r.line, discount: undefined, unitTenThousandths: undefined, unitCents: r.cost })
 }
 export function billLabel(j: Job, b: Bill) {
   const type = b.final

@@ -14,7 +14,14 @@ import { reasonOf, categories } from '../packages/invoices/tax.ts'
 import { timeInput } from '../apps/web/job-forms.tsx'
 import { parseLines, inputLine } from '../apps/web/invoice-lines.tsx'
 import { writeFileSync } from 'node:fs'
-import { jobReport, completed, settled, lockedItems, billState } from '../packages/invoices/jobs.ts'
+import {
+  itemCost,
+  jobReport,
+  completed,
+  settled,
+  lockedItems,
+  billState,
+} from '../packages/invoices/jobs.ts'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
 const run = (s: State, a: Action) => schema.parse(change(s, a, owner))
@@ -338,6 +345,10 @@ it('P2: Rabatt rundet erst die Zeilensumme und behält Bruchteil-Cent-Listenprei
   })
   expect(inputLine(fine.items[0]).unit).toBe('0,1234')
   expect(linePrice(bulk.items[0])).toBe('0,04375 €')
+  // Interne Kosten rechnen mit dem Einkaufspreis, nicht mit dem Rabatt.
+  expect(itemCost({ id: 'x', date: '2026-01-01', billable: true, line: bulk.items[0], cost: 3 })).toBe(
+    30000
+  )
   // Manipulierte Preisfelder werden nicht akzeptiert.
   expect(lineNet({ ...fine.items[0], unitTenThousandths: 1112 })).toBeNaN()
   // XRechnung: Nettopreis je Basismenge, Menge × Preis ergibt den Zeilenbetrag.
