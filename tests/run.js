@@ -1408,7 +1408,7 @@ test('DATEV: liest EXTF-Buchungsstapel mit Soll/Haben-Richtung', function () {
     'Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;Kurs;Basis-Umsatz;' +
       'WKZ Basis-Umsatz;Konto;Gegenkonto;BU-Schluessel;Belegdatum;Belegfeld 1;' +
       'Belegfeld 2;Skonto;Buchungstext',
-    '1500,00;S;EUR;;;;1800;4400;;1503;;;;"Erloes Maerz"',
+    '1500,00;S;EUR;;;;1800;4400;40;1503;;;;"Erloes Maerz"',
     '250,50;H;EUR;;;;1800;6310;;1603;;;;"Miete"'
   ].join('\r\n');
   var r = Datev.parse(extf);
@@ -1420,6 +1420,66 @@ test('DATEV: liest EXTF-Buchungsstapel mit Soll/Haben-Richtung', function () {
   eq(r.buchungen[0].datum, '2026-03-15', 'Belegdatum TTMM + Jahr');
   eq(r.buchungen[1].soll, '6310', 'H-Kennzeichen: Gegenkonto ist Soll');
   eq(r.buchungen[1].haben, '1800', 'Konto ist Haben');
+});
+/* DATEV-Steuerlogik: Automatikkonten und BU-Schlüssel (Review 16.12.2026, B1/B2). */
+var DATEV_KOPF = '"EXTF";700;21;"Buchungsstapel";13;20260518;;"";"X";"";;;20260101;4;' +
+  '20260101;20261231;;;1;;0;"EUR"';
+var DATEV_SPALTEN = 'Umsatz (ohne Soll/Haben-Kz);Soll/Haben-Kennzeichen;WKZ Umsatz;Kurs;Basis-Umsatz;' +
+  'WKZ Basis-Umsatz;Konto;Gegenkonto (ohne BU-Schlüssel);BU-Schlüssel;Belegdatum;Belegfeld 1;' +
+  'Belegfeld 2;Skonto;Buchungstext';
+function datevStapel(zeilen) { return [DATEV_KOPF, DATEV_SPALTEN].concat(zeilen).join('\r\n'); }
+test('DATEV-Import: Automatikkonto ohne BU teilt brutto in Netto und USt', function () {
+  var r = Datev.parse(datevStapel(['1190,00;S;EUR;;;;1800;4400;;1503;;;;"Erlös"']));
+  ok(!r.fehler, r.fehler);
+  eq(r.buchungen.length, 2, 'Netto- und Steuerbuchung');
+  eq(r.buchungen[0].soll, '1800'); eq(r.buchungen[0].haben, '4400'); eq(r.buchungen[0].betrag, 1000, 'netto');
+  eq(r.buchungen[1].soll, '1800'); eq(r.buchungen[1].haben, '3806'); eq(r.buchungen[1].betrag, 190, 'USt');
+  eq(r.gruppen[0], r.gruppen[1], 'gleiche Quellzeile'); eq(r.gruppen[0], 3, 'Zeilennummer');
+  // 7 % und Erlösschmälerung im Soll (Steuer mindert 3801)
+  var s = Datev.parse(datevStapel(['107,00;H;EUR;;;;1800;4710;;1503;;;;"Rückgabe"']));
+  eq(s.buchungen[0].soll, '4710'); eq(s.buchungen[0].betrag, 100);
+  eq(s.buchungen[1].soll, '3801'); eq(s.buchungen[1].haben, '1800'); eq(s.buchungen[1].betrag, 7);
+  // BU 40 hebt die Automatik auf
+  var t = Datev.parse(datevStapel(['1000,00;S;EUR;;;;1800;4400;40;1503;;;;"netto"']));
+  eq(t.buchungen.length, 1); eq(t.buchungen[0].betrag, 1000);
+});
+test('DATEV-Import: BU-Schlüssel 9/3 teilen am Gegenkonto, unbekannte BU und Fremdwährung abgelehnt', function () {
+  var r = Datev.parse(datevStapel(['119,00;H;EUR;;;;1800;6300;9;1603;;;;"Kauf"']));
+  eq(r.buchungen.length, 2);
+  eq(r.buchungen[0].soll, '6300'); eq(r.buchungen[0].haben, '1800'); eq(r.buchungen[0].betrag, 100);
+  eq(r.buchungen[1].soll, '1406'); eq(r.buchungen[1].haben, '1800'); eq(r.buchungen[1].betrag, 19);
+  // Konto = Aufwand, Gegenkonto = Bank: Steuer am Aufwandskonto
+  var u = Datev.parse(datevStapel(['119,00;S;EUR;;;;6300;1800;9;1603;;;;"Kauf"']));
+  eq(u.buchungen[0].soll, '6300'); eq(u.buchungen[1].soll, '1406'); eq(u.buchungen[1].haben, '1800');
+  ok(/BU-Schlüssel 94/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;6300;94;1603;;;;x'])).fehler), 'unbekannte BU');
+  ok(/BU-Schlüssel 3 auf dem Automatikkonto/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;4400;3;1603;;;;x'])).fehler));
+  ok(/Fremdwährung/.test(Datev.parse(datevStapel(['10;S;USD;;;;1800;6300;;1603;;;;x'])).fehler), 'USD');
+  ok(/Fremdwährung/.test(Datev.parse(datevStapel(['10;S;EUR;1,1;11;EUR;1800;6300;;1603;;;;x'])).fehler), 'Kurs');
+  ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;5425;;1603;;;;x'])).fehler), 'ig. Erwerb');
+  ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;4340;;1603;;;;x'])).fehler), '16 %');
+});
+test('DATEV-Import: Debitoren/Kreditoren auf 1200/3300 mit Hinweis, führende Nullen ergänzt', function () {
+  var r = Datev.parse(datevStapel(['1190,00;S;EUR;;;;10000;4400;40;1503;;;;"AR 1"',
+    '500,00;H;EUR;;;;70001;6300;40;1603;;;;"ER 7"', '300,00;S;EUR;;;;420;1800;;1603;;;;"PC"']));
+  ok(!r.fehler, r.fehler);
+  eq(r.buchungen[0].soll, '1200', 'Debitor'); eq(r.buchungen[1].haben, '3300', 'Kreditor');
+  eq(r.buchungen[2].soll, '0420', 'Sachkonto mit führender Null');
+  eq(r.hinweise.length, 2);
+  ok(/Debitor 10000/.test(r.hinweise[0]) && /Kreditor 70001/.test(r.hinweise[1]));
+  ok(SKR04.kontoFinden(r.buchungen[0].soll) && SKR04.kontoFinden(r.buchungen[1].haben), 'Konten im Rahmen');
+});
+test('DATEV-Export: BU 40 auf Automatikkonten, Rückimport ohne Doppelsteuer', function () {
+  var a = { gjVon: '2026-01-01', gjBis: '2026-12-31', buchungen: [
+    { datum: '2026-03-15', soll: '1200', haben: '4400', betrag: 1000, text: 'Netto' },
+    { datum: '2026-03-15', soll: '1200', haben: '3806', betrag: 190, text: 'USt' },
+    { datum: '2026-03-16', soll: '6300', haben: '1800', betrag: 50, text: 'Büro' } ] };
+  var zeilen = Datev.erzeuge(a, {}).replace(/^﻿/, '').split('\r\n');
+  eq(Datev.splitCsv(zeilen[2])[8], '40', '4400 mit BU 40');
+  eq(Datev.splitCsv(zeilen[3])[8], '', '3806 ohne BU');
+  eq(Datev.splitCsv(zeilen[4])[8], '', '6300 ohne BU');
+  var r = Datev.parse(Datev.erzeuge(a, {}));
+  eq(r.buchungen.length, 3, 'keine zusätzliche Steuerbuchung');
+  eq(r.buchungen[0].betrag, 1000);
 });
 test('DATEV: meldet Fehler ohne EXTF-Kopfzeile', function () {
   ok(Datev.parse('a;b;c\n1;2;3').fehler, 'Fehler ohne EXTF-Kopf');

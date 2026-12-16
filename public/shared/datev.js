@@ -11,17 +11,55 @@
  * Belegdatum (TTMM), Buchungstext. Das Jahr stammt aus dem Kopfsatz
  * (Wirtschaftsjahresbeginn).
  *
- * parse(text) liefert { buchungen: [{ datum, betrag, soll, haben, text }],
- * jahr } oder { fehler: '…' }.
+ * parse(text) liefert { buchungen: [{ datum, betrag, soll, haben, text }], jahr,
+ * gruppen, hinweise } oder { fehler: '…' }. gruppen[i] ist die Quellzeile von
+ * buchungen[i] — eine DATEV-Zeile mit Steuer ergibt zwei Buchungen, die nur
+ * gemeinsam übernommen werden dürfen.
+ *
+ * Steuer: OpenBilanz bucht die Umsatzsteuer immer als eigene Buchung. DATEV
+ * rechnet dagegen auf Automatikkonten (z. B. 4400 „Erlöse 19 % USt“) und bei
+ * BU-Schlüsseln die Steuer selbst aus dem Bruttobetrag heraus. Deshalb:
+ *   Export  BU-Schlüssel 40 (Aufhebung der Automatik) auf Automatikkonten,
+ *           damit DATEV die bereits separat gebuchte Steuer nicht doppelt bildet.
+ *   Import  Automatikkonten ohne BU und die BU-Schlüssel 2/3 (USt 7/19 %) und
+ *           8/9 (Vorsteuer 7/19 %) werden in Netto- und Steuerbuchung geteilt;
+ *           BU 40 bucht ohne Steuer. Andere BU-Schlüssel, Generalumkehr,
+ *           Fremdwährung und Automatikkonten mit anderen Sätzen werden mit
+ *           Zeilenangabe abgelehnt — kein stilles Falschbuchen.
+ *   Personenkonten (Debitoren 10000–69999, Kreditoren 70000–99999) werden auf
+ *           1200 bzw. 3300 abgebildet und als Hinweis gemeldet.
  * ========================================================================= */
 (function (root, factory) {
-  var Version = (typeof module !== 'undefined' && module.exports)
-    ? require('./version.js') : root.Version;
-  var api = factory(Version);
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  var node = typeof module !== 'undefined' && module.exports;
+  var Version = node ? require('./version.js') : root.Version;
+  var SKR04 = node ? require('./skr04.js') : root.SKR04;
+  var api = factory(Version, SKR04);
+  if (node) module.exports = api;
   else root.Datev = api;
-})(typeof self !== 'undefined' ? self : this, function (Version) {
+})(typeof self !== 'undefined' ? self : this, function (Version, SKR04) {
   'use strict';
+
+  /* Steuerkonten je Art und Satz (SKR04). Nur diese Sätze werden beim Import
+   * aufgeteilt; alles andere wird abgelehnt. */
+  var STEUERKONTO = { USt: { 7: '3801', 19: '3806' }, VSt: { 7: '1401', 19: '1406' } };
+  /* DATEV-Steuerschlüssel (BU-Schlüssel ohne Berichtigungsschlüssel). */
+  var BU_STEUER = { '2': { art: 'USt', satz: 7 }, '3': { art: 'USt', satz: 19 },
+    '8': { art: 'VSt', satz: 7 }, '9': { art: 'VSt', satz: 19 } };
+
+  /* Automatikkonto? Im SKR04 tragen die DATEV-Automatikkonten den Steuersatz im
+   * Namen („Erlöse 19 % USt“, „Wareneingang 7 % Vorsteuer“). Liefert null oder
+   * { art: 'USt'|'VSt'|'kombi', satz }. 'kombi' = Vorsteuer und Umsatzsteuer
+   * zugleich (innergemeinschaftlicher Erwerb, § 13b) — beim Import nicht
+   * unterstützt. */
+  function automatik(nr) {
+    var k = SKR04 && SKR04.kontoFinden ? SKR04.kontoFinden(String(nr || '')) : null;
+    if (!k || !k.name) return null;
+    var name = String(k.name);
+    var m = /(\d+(?:,\d+)?)\s?%\s*(USt|Vorsteuer|Vorst)\b/i.exec(name);
+    if (!m) return null;
+    if (/Vorst/i.test(name) && /(?:\bUSt\b|Umsatzsteuer)/i.test(name)) return { art: 'kombi', satz: 0 };
+    return { art: /^Vorst/i.test(m[2]) ? 'VSt' : 'USt', satz: Number(m[1].replace(',', '.')) };
+  }
 
   /* Zerlegt eine DATEV-CSV-Zeile (Trenner ';', Felder optional in "…"). */
   function splitCsv(zeile) {
@@ -74,6 +112,10 @@
     var jahr = start.slice(0,4);
     if (!/^\d{8}$/.test(start) || !gueltig(jahr+'-'+start.slice(4,6)+'-'+start.slice(6)))
       return {fehler:'Ungültiger Geschäftsjahresbeginn im Kopfsatz.'};
+    var skl = String(splitCsv(zeilen[0])[13] || '').trim();
+    if (skl && skl !== '4')
+      return { fehler: 'Sachkontenlänge ' + skl + ' wird nicht unterstützt — OpenBilanz arbeitet mit ' +
+        'vierstelligen SKR04-Konten.' };
     var spalten = splitCsv(zeilen[1]).map(function (s) { return s.toLowerCase().trim(); });
     function idx(teil) {
       for (var i = 0; i < spalten.length; i++) {
@@ -81,42 +123,120 @@
       }
       return -1;
     }
+    function genau(namen) {
+      for (var i = 0; i < spalten.length; i++) {
+        if (namen.indexOf(spalten[i]) >= 0) return i;
+      }
+      return -1;
+    }
     /* "soll/haben-kennzeichen" - das längere Stück trennt die Spalte sicher von
      * der Umsatzspalte "Umsatz (ohne Soll/Haben-Kz)". */
     var iUms = idx('umsatz'), iSH = idx('soll/haben-kennzeichen'), iKto = idx('konto'),
         iGeg = idx('gegenkonto'), iDat = idx('belegdatum'), iTxt = idx('buchungstext');
+    var iBu = genau(['bu-schlüssel', 'bu-schluessel', 'bu']), iWkz = genau(['wkz umsatz']),
+        iKurs = genau(['kurs']), iBasis = genau(['basis-umsatz']), iGu = idx('generalumkehr');
     if (iUms < 0 || iKto < 0 || iGeg < 0 || iDat < 0 || iSH < 0) {
       return { fehler: 'Umsatz, Soll/Haben, Konto, Gegenkonto oder Belegdatum fehlt — kein gültiger ' +
         'DATEV-Buchungsstapel.' };
     }
-    var buchungen = [];
+    function feld(z, i) { return i >= 0 ? String(z[i] || '').trim() : ''; }
+    var buchungen = [], gruppen = [], hinweise = [];
     for (var r = 2; r < zeilen.length; r++) {
       var z = splitCsv(zeilen[r]);
       var problem = {fehler:'Ungültige Buchungsdaten in Zeile ' + (r+1)};
+      var ablehnen = function (grund) {
+        return { fehler: 'DATEV-Zeile ' + (r+1) + ': ' + grund + ' Es wurde nichts übernommen.' };
+      };
       if (z.length < 3) return problem;
       var betrag = betragNum(z[iUms]);
       if (!(betrag > 0) || !isFinite(betrag)) return problem;
       var sh = String(z[iSH] || '').trim().toUpperCase();
       var konto = String(z[iKto] || '').trim(), gegen = String(z[iGeg] || '').trim();
       if (!/^[SH]$/.test(sh) || !/^\d+$/.test(konto) || !/^\d+$/.test(gegen) || konto === gegen) return problem;
-      /* Soll/Haben-Kennzeichen bezieht sich auf "Konto". */
-      var soll = sh === 'H' ? gegen : konto;
-      var haben = sh === 'H' ? konto : gegen;
+      var wkz = feld(z, iWkz).toUpperCase();
+      if ((wkz && wkz !== 'EUR') || feld(z, iKurs) || feld(z, iBasis))
+        return ablehnen('Fremdwährung (WKZ/Kurs/Basis-Umsatz) wird nicht unterstützt — bitte einen ' +
+          'Stapel in EUR verwenden.');
+      if (/^(?:1|ja)$/i.test(feld(z, iGu)))
+        return ablehnen('Generalumkehr wird nicht unterstützt.');
+      /* Personenkonten (fünfstellig) auf Sammelkonten abbilden; führende Nullen
+       * der Sachkonten ergänzen (DATEV schreibt 0420 oft als 420). */
+      var pers = {};
+      var abbild = function (nr) {
+        if (nr.length < 4) return nr.padStart(4, '0');
+        if (nr.length === 5 && /^[1-9]/.test(nr)) {
+          var ziel = /^[1-6]/.test(nr) ? '1200' : '3300';
+          pers[ziel] = nr;
+          hinweise.push('Zeile ' + (r+1) + ': ' + (ziel === '1200' ? 'Debitor ' : 'Kreditor ') + nr +
+            ' als ' + ziel + (ziel === '1200' ? ' (Forderungen aus L+L)' : ' (Verbindlichkeiten aus L+L)') +
+            ' übernommen.');
+          return ziel;
+        }
+        return nr;
+      };
+      konto = abbild(konto); gegen = abbild(gegen);
+      if (konto === gegen) return ablehnen('Konto und Gegenkonto sind nach der Abbildung identisch.');
       var bd = String(z[iDat] || '').trim().padStart(4,'0');
       if (!/^\d{4}$/.test(bd)) return problem;
       var mmdd = bd.slice(2)+bd.slice(0,2);
       var datum = (Number(jahr) + (mmdd < start.slice(4) ? 1 : 0)) + '-' + bd.slice(2) + '-' + bd.slice(0,2);
       if (!gueltig(datum)) return problem;
-      buchungen.push({
-        datum: datum, betrag: Math.round(betrag * 100) / 100,
-        soll: soll, haben: haben,
-        text: String(iTxt >= 0 ? z[iTxt] : '').trim()
-      });
+      var text = String(iTxt >= 0 ? z[iTxt] : '').trim();
+      /* Steuer bestimmen: Automatikkonto (ohne BU bzw. BU 40) oder BU-Schlüssel. */
+      var bu = feld(z, iBu).replace(/^0+(?=\d)/, '');
+      if (bu === '0') bu = '';
+      var amK = automatik(konto), amG = automatik(gegen), steuer = null, seite = null;
+      if (amK && amG && bu !== '40') return ablehnen('Konto und Gegenkonto sind beide Automatikkonten.');
+      if (amK || amG) {
+        if (bu && bu !== '40')
+          return ablehnen('BU-Schlüssel ' + bu + ' auf dem Automatikkonto ' + (amK ? konto : gegen) +
+            ' wird nicht unterstützt.');
+        if (!bu) { steuer = amK || amG; seite = amK ? konto : gegen; }
+      } else if (bu && bu !== '40' && bu !== '1') {
+        steuer = BU_STEUER[bu];
+        if (!steuer)
+          return ablehnen('BU-Schlüssel ' + bu + ' wird nicht unterstützt (unterstützt: 2, 3, 8, 9 und 40).');
+        /* Der BU-Schlüssel gehört zum Gegenkonto. Steht dort ein Geld- oder
+         * Personenkonto, trägt das Konto die Steuer. */
+        var zahl = function (nr) {
+          var k = SKR04 && SKR04.kontoFinden(nr);
+          return !!pers[nr] || nr === '1200' || nr === '3300' || !!(k && k.pos === 'B.IV');
+        };
+        seite = !zahl(gegen) ? gegen : (!zahl(konto) ? konto : null);
+        if (!seite) return ablehnen('BU-Schlüssel ' + bu + ' zwischen zwei Geld- oder Personenkonten.');
+      }
+      /* Soll/Haben-Kennzeichen bezieht sich auf "Konto". */
+      var soll = sh === 'H' ? gegen : konto;
+      var haben = sh === 'H' ? konto : gegen;
+      var brutto = Math.round(betrag * 100) / 100;
+      var gruppe = r + 1;
+      if (!steuer) {
+        buchungen.push({ datum: datum, betrag: brutto, soll: soll, haben: haben, text: text });
+        gruppen.push(gruppe);
+        continue;
+      }
+      var stKonto = (STEUERKONTO[steuer.art] || {})[steuer.satz];
+      if (!stKonto)
+        return ablehnen('Automatikkonto ' + seite + ' (' + (steuer.art === 'kombi' ? 'Vorsteuer und ' +
+          'Umsatzsteuer' : steuer.satz + ' %') + ') wird beim Import nicht unterstützt — bitte in DATEV mit ' +
+          'BU-Schlüssel 40 und separater Steuerbuchung exportieren.');
+      var stCent = Math.round(brutto * 100 * steuer.satz / (100 + steuer.satz));
+      var nettoCent = Math.round(brutto * 100) - stCent;
+      var andere = seite === soll ? haben : soll;
+      buchungen.push({ datum: datum, betrag: nettoCent / 100,
+        soll: seite === soll ? seite : andere, haben: seite === soll ? andere : seite,
+        text: text });
+      gruppen.push(gruppe);
+      if (stCent > 0) { buchungen.push({ datum: datum, betrag: stCent / 100,
+        soll: seite === soll ? stKonto : andere, haben: seite === soll ? andere : stKonto,
+        text: (text ? text + ' · ' : '') + (steuer.art === 'VSt' ? 'Vorsteuer ' : 'USt ') + steuer.satz + ' %' });
+        gruppen.push(gruppe);
+      }
     }
     if (!buchungen.length) {
       return { fehler: 'Keine verwertbaren Buchungszeilen gefunden.' };
     }
-    return { buchungen: buchungen, jahr: jahr };
+    return { buchungen: buchungen, jahr: jahr, gruppen: gruppen, hinweise: hinweise };
   }
 
   /* Erzeugt einen DATEV-Buchungsstapel im EXTF-Format (CSV, semikolongetrennt):
@@ -155,12 +275,15 @@
         throw Error('DATEV – Datum, Konten und Betrag in Buchung ' + (i+1) + ' prüfen.');
       var ttmm = ttmmAus(b.datum);
       var umsatz = wert.toFixed(2).replace('.', ',');
-      zeilen.push([umsatz, '"S"', '"EUR"', '', '', '', b.soll, b.haben, '',
+      /* OpenBilanz bucht die Steuer separat: auf Automatikkonten die DATEV-
+       * Automatik mit BU 40 aufheben, sonst entstünde die Steuer doppelt. */
+      var buSchluessel = automatik(b.soll) || automatik(b.haben) ? '40' : '';
+      zeilen.push([umsatz, '"S"', '"EUR"', '', '', '', b.soll, b.haben, buSchluessel,
         ttmm, '', '', '', q(String(b.text || '').replace(/[\r\n\t]+/g,' ').slice(0, 60))].join(';'));
     });
     return '﻿' + kopf + '\r\n' + spalten + '\r\n' +
       zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');
   }
 
-  return { parse: parse, splitCsv: splitCsv, erzeuge: erzeuge };
+  return { parse: parse, splitCsv: splitCsv, erzeuge: erzeuge, automatik: automatik };
 });
