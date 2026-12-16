@@ -1,4 +1,5 @@
 import { quoteInfo } from '../invoices/sales.ts'
+import { remaining } from '../invoices/ledger.ts'
 import { invoiceDates } from '../invoices/plans.ts'
 import { today, type State } from '../core/schema.ts'
 import { occurrences } from '../automation/recurring.ts'
@@ -23,7 +24,7 @@ export function workload(s: State, asOf = today()) {
     {
       page: 'Rechnungen',
       label: 'Überfällige Posten',
-      count: s.invoices.filter((i) => !i.paidBy && i.due < asOf).length,
+      count: s.invoices.filter((i) => !i.paidBy && i.due < asOf && remaining(s, i) > 0).length,
     },
     {
       page: 'Rechnungen',

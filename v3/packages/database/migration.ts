@@ -2,7 +2,7 @@ import { decodeFile, v2Book, firmOf, type V2Record } from './v2.ts'
 import { isEncryptedBackup, decryptBackup } from './encrypted-backup.ts'
 import { z } from 'zod'
 import legacy from '../accounting/legacy.cjs'
-import { empty, check, id, schema, contact, address, type State } from '../core/schema.ts'
+import { empty, check, id, schema, contact, address, vatId, type State } from '../core/schema.ts'
 import { balance, lookup } from '../accounting/index.ts'
 import { legacyAssets } from '../accounting/assets.ts'
 import { legacyCorrections } from '../accounting/seal.ts'
@@ -252,8 +252,9 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
     const text = (v: unknown) => String(v ?? '').trim()
     const place = address.safeParse({ street: text(k.strasse), zip: text(k.plz), city: text(k.ort) })
     const mail = contact.shape.email.safeParse(text(k.email))
+    const vat = vatId.safeParse(text(k.ustId))
     const extra = [
-      text(k.ustId) && 'USt-IdNr. ' + text(k.ustId),
+      text(k.ustId) && !vat.success && 'USt-IdNr. ' + text(k.ustId),
       text(k.land) && text(k.land) !== 'DE' && 'Land ' + text(k.land),
       !place.success && [text(k.strasse), text(k.plz), text(k.ort)].filter(Boolean).join(' '),
       !mail.success && 'E-Mail ' + text(k.email),
@@ -266,6 +267,7 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
       name,
       kind: 'Kunde',
       ...(place.success ? { address: place.data } : {}),
+      ...(vat.success ? { vatId: vat.data } : {}),
       email: mail.success ? mail.data : '',
       phone: '',
       notes: extra.join(' · ').slice(0, 600),

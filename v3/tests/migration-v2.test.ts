@@ -99,7 +99,8 @@ it('übernimmt Kunden, Rechnungen mit eindeutiger Zahlung, Nummernkreis, § 19 u
     email: 'kunde@example.org',
     address: { street: 'Weg 1', zip: '12345', city: 'Stadt' },
   })
-  expect(s.contacts[0].notes).toContain('USt-IdNr. DE123456789')
+  expect(s.contacts[0].vatId).toBe('DE123456789')
+  expect(s.contacts[0].notes).not.toContain('USt-IdNr.')
   // Bezahlte Rechnung ist ausgeglichen, die zweite bleibt offener Posten.
   expect(s.invoices.map((i) => [i.number, i.cents, !!i.paidBy])).toEqual([
     ['RG-2024-0001', 119000, true],

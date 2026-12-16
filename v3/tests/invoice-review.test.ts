@@ -10,6 +10,7 @@ import { open } from '../packages/invoices/index.ts'
 import { nextNumber } from '../packages/invoices/sales.ts'
 import { nextYear } from '../packages/accounting/rollover.ts'
 import { readFileSync } from 'node:fs'
+import { workload } from '../packages/reporting/tasks.ts'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
 const run = (s: State, a: Action, actor: typeof owner = owner) => schema.parse(change(s, a, actor))
@@ -217,6 +218,11 @@ it('F3: Stornorechnung mit eigener Nummer gleicht die ausgestellte Rechnung aus'
   })
   expect(remaining(done, done.invoices[0])).toBe(0)
   expect(open(done)).toEqual([])
+  // Eine stornierte Rechnung zählt nicht mehr als überfälliger Posten.
+  const overdue = (st: State) =>
+    workload(st, '2027-06-30').work.find((t) => t.label === 'Überfällige Posten')?.count
+  expect(overdue(s)).toBe(1)
+  expect(overdue(done)).toBe(0)
   expect(done.letters[0]).toEqual(s.letters[0])
   expect(nextNumber(done, 'invoice')).not.toBe('RE-2')
   expect(() => run(done, cancel)).toThrow(/bereits storniert/)
