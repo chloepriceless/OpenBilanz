@@ -40,6 +40,33 @@ it('erkennt alle Beispielthemen, lehnt unsichere Bereiche und andere Jahre ab', 
   expect(() => answer(s, 'Kontostand', 13)).toThrow()
   expect(s.revision).toBe(0)
 })
+it('lehnt Zeiträume, Bereiche und Steuerfragen ab, statt einen anderen Monat zu beantworten', () => {
+  const s = demo(2024)
+  for (const q of [
+    'Umsatz seit März',
+    'Umsatz bis März',
+    'Gewinn ohne März',
+    'Kontostand vor April',
+    'Wie hoch war der Umsatz gestern?',
+    'Umsatz diese Woche',
+    'Umsatz in KW 12',
+    'Umsatz 03/26',
+    'Umsatz 03/23',
+    'Umsatz am 12.03.',
+    'Umsatz am 12.03.24',
+    'Gewinn im H1',
+    'Umsatz im ersten Quartal',
+    'Quartalsumsatz',
+    'Wie viel Steuern müssen wir zahlen?',
+    'Was schulden wir dem Finanzamt?',
+    'Gewerbesteuer im März',
+  ])
+    expect(answer(s, q).topic, q).toBe('unknown')
+  expect(answer(s, 'Umsatz 03/24')).toMatchObject({ scope: '2024-03', month: 3 })
+  expect(answer(s, 'Umsatz 3.2024')).toMatchObject({ scope: '2024-03' })
+  expect(answer(s, 'Wie hoch ist der Umsatz im Februar?')).toMatchObject({ scope: '2024-02' })
+  expect(answer(s, 'Was müssen wir noch bezahlen?').topic).toBe('invoices')
+})
 it('sendet nur explizit bestätigte Kennzahlen an das konfigurierte Modell', async () => {
   const provider = Fastify()
   const calls: string[] = []
