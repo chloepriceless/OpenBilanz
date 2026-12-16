@@ -741,6 +741,43 @@ test('Abschluss: veraltete Werte nach späterer Buchung werden erkannt (Export-A
   stornoPaar.buchungen[2].storniert = true;
   ok(!Abschluss.werteAbgleich(stornoPaar).aktuell, 'Storno ändert die Salden ebenfalls');
 });
+test('AfA: Plan je Geschäftsjahr bei abweichendem GJ (01.07.-30.06.), monatsgenau', function () {
+  var an = { anschaffungskosten: 12000, nutzungsdauer: 4, anschaffungsdatum: '2025-10-15', methode: 'linear' };
+  var gj = { gjBeginnMonat: Abschluss.gjBeginnAusEnde('2026-06-30') };
+  eq(gj.gjBeginnMonat, 7, 'GJ-Ende Juni -> Beginn Juli');
+  var p = Abschluss.afaPlan(an, gj);
+  eq(p[0].jahr, 2026, 'erstes GJ endet 2026');
+  eq(p[0].monate, 9, 'Oktober bis Juni');
+  eq(p[0].afa, 2250, '12.000 / 4 * 9/12');
+  eq(Abschluss.afaImJahr(an, 2027, gj).afa, 3000, 'volles GJ 2027');
+  eq(p[p.length - 1].monate, 3, 'Rest im fünften GJ');
+  eq(Abschluss.afaKumuliert(an, 2030, gj), 12000, 'voll abgeschrieben');
+  // Kalenderjahr (Standard) unverändert
+  var k = Abschluss.afaPlan(an);
+  eq(k[0].jahr, 2025, ''); eq(k[0].afa, 750, '3 Monate 2025');
+  // Abgang 10.08.2027 liegt im GJ 2028 (07/2027-06/2028), 2 Monate
+  var ab = Object.assign({}, an, { abgangDatum: '2027-08-10' });
+  eq(Abschluss.abgangsJahr(ab, gj), 2028, 'Abgangs-GJ');
+  var pa = Abschluss.afaPlan(ab, gj), z = pa[pa.length - 1];
+  ok(z.abgang && z.jahr === 2028 && z.monate === 2, 'Plan endet im Abgangs-GJ nach 2 Monaten');
+  eq(z.afa, 500, 'zeitanteilige AfA im Abgangsjahr');
+  eq(Abschluss.restbuchwertAbgang(ab, gj), 12000 - 2250 - 3000 - 500, 'Restbuchwert');
+  // Teilwertabschreibung 01.09.2026 gehört ins GJ 2027
+  var tw = Object.assign({}, an, { teilwertDatum: '2026-09-01', teilwertBetrag: 1000 });
+  eq(Abschluss.afaImJahr(tw, 2027, gj).teilwert, 1000, 'Teilwert-AfA im GJ 2027');
+  eq(Abschluss.afaImJahr(tw, 2026, gj).teilwert, 0, 'nicht im GJ 2026');
+  eq(Abschluss.anschaffungsJahr(an, gj), 2026, 'Anschaffungs-GJ');
+  eq(Abschluss.gjStart(2026, gj), '2025-07-01', 'GJ-Beginn');
+  eq(Abschluss.gjJahr('2026-06-30', gj), 2026, ''); eq(Abschluss.gjJahr('2026-07-01', gj), 2027, '');
+});
+test('AfA: degressiv im Geschäftsjahr, erstes GJ zeitanteilig', function () {
+  var an = { anschaffungskosten: 10000, nutzungsdauer: 10, anschaffungsdatum: '2025-07-01', methode: 'degressiv' };
+  eq(Abschluss.afaPlan(an)[0].afa, 1500, 'Kalenderjahr: 30 % * 6/12');
+  var gj = { gjBeginnMonat: 4 };   // GJ 01.04.-31.03.: Juli 2025 liegt im GJ 2026, 9 Monate
+  var p = Abschluss.afaPlan(an, gj);
+  eq(p[0].jahr, 2026, ''); eq(p[0].monate, 9, ''); eq(p[0].afa, 2250, '30 % * 9/12');
+  eq(p[1].afa, 2325, '30 % vom Restbuchwert 7.750');
+});
 test('§ 272: Konto 2910 (ausstehende Einlagen, nicht eingefordert) verpufft NICHT', function () {
   // Gründungsbuchung: Bank 12500 + 2910 12500 an 2900 25000
   var w = Abschluss.salden2werte({

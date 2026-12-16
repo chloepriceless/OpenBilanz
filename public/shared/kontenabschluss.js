@@ -184,6 +184,126 @@
       ' EUR, laut Buchungen ' + betragText(d.gebucht) + ' EUR';
   }
 
+  /* ---- AfA je Geschäftsjahr ------------------------------------------------
+   * Abschreibungen laufen je Wirtschaftsjahr (§ 7 EStG, § 253 HGB), nicht je
+   * Kalenderjahr. opt.gjBeginnMonat (1-12, Standard 1) legt den Beginn des
+   * Geschäftsjahres fest; ein Geschäftsjahr trägt die Jahreszahl seines Endes
+   * (01.07.2025-30.06.2026 = GJ 2026), wie gjBis des Jahresabschlusses. */
+  function gjBeginnMonat(opt) {
+    var m = parseInt(opt && opt.gjBeginnMonat, 10);
+    return m >= 1 && m <= 12 ? m : 1;
+  }
+  /* Beginnmonat aus dem Ende eines Geschäftsjahres (ISO-Datum gjBis). */
+  function gjBeginnAusEnde(gjBis) {
+    var m = parseInt(String(gjBis || '').slice(5, 7), 10);
+    return m >= 1 && m <= 12 ? (m % 12) + 1 : 1;
+  }
+  /* Geschäftsjahr (Jahreszahl des Endes) und Monatsnummer 1-12 darin. */
+  function gjVon(iso, beginn) {
+    var j = parseInt(String(iso || '').slice(0, 4), 10) || 0;
+    var m = parseInt(String(iso || '').slice(5, 7), 10) || 0;
+    if (!j) return { jahr: 0, monat: 0 };
+    if (!m) m = 1;
+    return { jahr: (beginn > 1 && m >= beginn) ? j + 1 : j, monat: ((m - beginn + 12) % 12) + 1 };
+  }
+
+  /* AfA-Plan einer Anlage: [{ jahr, monate, afa, teilwert, buchwert, abgang }] je
+   * Geschäftsjahr. Degressive AfA: höchstens das Dreifache der linearen, gedeckelt
+   * auf 30 % (bewegliche WG, Anschaffung 01.07.2025-31.12.2027); Wechsel zur
+   * linearen Restwert-AfA, sobald diese höher ist. Erstes Jahr monatsgenau. */
+  function afaPlan(anlage, opt) {
+    var beginn = gjBeginnMonat(opt);
+    var AK = Berechnung.num(anlage.anschaffungskosten);
+    var ND = parseInt(anlage.nutzungsdauer, 10) || 0;
+    var an = gjVon(anlage.anschaffungsdatum, beginn);
+    var jahr0 = an.jahr, monat0 = an.monat || 1;
+    if (!(AK > 0) || !ND || !jahr0) return [];
+    var degressiv = anlage.methode === 'degressiv';
+    var satz = Math.min(3 / ND, 0.30);
+    var linJahr = AK / ND;
+    // außerplanmäßige Teilwertabschreibung (§ 253 Abs. 3 S. 5/6 HGB)
+    var twJahr = gjVon(anlage.teilwertDatum, beginn).jahr;
+    var twBetrag = Berechnung.num(anlage.teilwertBetrag);
+    // Abgang (Verkauf/Verschrottung) - der Plan endet im Geschäftsjahr des Abgangs
+    var ab = gjVon(anlage.abgangDatum, beginn);
+    var abJahr = ab.jahr, abMonat = ab.monat || 12;
+    var plan = [], bw = AK, jahr = jahr0, restMon = ND * 12;
+    while (bw > 0.005 && plan.length < ND + 4 && restMon > 0) {
+      var startM = (jahr === jahr0) ? monat0 : 1;
+      var endM = (abJahr && jahr === abJahr) ? abMonat : 12;
+      var mon = Math.max(0, endM - startM + 1);
+      if (mon > restMon) mon = restMon;
+      var afa;
+      if (degressiv) {
+        afa = Math.max(bw * satz * (mon / 12), restMon > 0 ? bw * mon / restMon : bw);
+      } else {
+        afa = linJahr * (mon / 12);
+      }
+      if (afa > bw) afa = bw;
+      afa = Math.round(afa * 100) / 100;
+      var tw = 0;
+      if (twJahr === jahr && twBetrag > 0) {
+        tw = Math.min(twBetrag, Math.round((bw - afa) * 100) / 100);
+        if (tw < 0) tw = 0;
+      }
+      bw = Math.round((bw - afa - tw) * 100) / 100;
+      var istAbgang = !!(abJahr && jahr === abJahr);
+      plan.push({ jahr: jahr, monate: mon, afa: afa, teilwert: tw,
+                  buchwert: bw, abgang: istAbgang });
+      restMon -= mon;
+      if (istAbgang) break;             // nach dem Abgangsjahr endet der Plan
+      jahr++;
+    }
+    // Rundungsrest in die letzte Zeile (nur ohne Abgang - beim Abgang bleibt
+    // der Restbuchwert stehen und wird über die Abgangsbuchung ausgebucht)
+    if (bw > 0.005 && plan.length && !plan[plan.length - 1].abgang) {
+      var last = plan[plan.length - 1];
+      last.afa = Math.round((last.afa + bw) * 100) / 100;
+      last.buchwert = 0;
+    }
+    return plan;
+  }
+  /* AfA-Zeile eines Geschäftsjahres. */
+  function afaImJahr(anlage, jahr, opt) {
+    var p = afaPlan(anlage, opt), i;
+    for (i = 0; i < p.length; i++) if (p[i].jahr === jahr) return p[i];
+    if (p.length && jahr > p[p.length - 1].jahr)
+      return { jahr: jahr, monate: 0, afa: 0, teilwert: 0, buchwert: 0 };
+    return { jahr: jahr, monate: 0, afa: 0, teilwert: 0,
+             buchwert: Berechnung.num(anlage.anschaffungskosten) };
+  }
+  /* kumulierte Abschreibung (planmäßige AfA + Teilwert) bis Ende des Geschäftsjahres. */
+  function afaKumuliert(anlage, jahr, opt) {
+    var s = 0;
+    afaPlan(anlage, opt).forEach(function (z) {
+      if (z.jahr <= jahr) s += z.afa + (z.teilwert || 0);
+    });
+    return Math.round(s * 100) / 100;
+  }
+  /* Geschäftsjahr der Anschaffung bzw. des Abgangs (0 = keins erfasst). */
+  function gjJahr(iso, opt) { return gjVon(iso, gjBeginnMonat(opt)).jahr; }
+  /* Erster Tag des Geschäftsjahres mit der Jahreszahl jahr (ISO). */
+  function gjStart(jahr, opt) {
+    var b = gjBeginnMonat(opt);
+    return (b > 1 ? jahr - 1 : jahr) + '-' + (b < 10 ? '0' : '') + b + '-01';
+  }
+  function anschaffungsJahr(anlage, opt) {
+    return gjVon(anlage && anlage.anschaffungsdatum, gjBeginnMonat(opt)).jahr;
+  }
+  function abgangsJahr(anlage, opt) {
+    return gjVon(anlage && anlage.abgangDatum, gjBeginnMonat(opt)).jahr;
+  }
+  /* Restbuchwert zum Abgang (Buchwert am Ende des Abgangs-Geschäftsjahres). */
+  function restbuchwertAbgang(anlage, opt) {
+    var p = afaPlan(anlage, opt);
+    var z = p[p.length - 1];
+    return (z && z.abgang) ? z.buchwert : 0;
+  }
+
   return { salden2werte: salden2werte, ausweis: ausweis, kontenSalden: kontenSalden,
+           afaPlan: afaPlan, afaImJahr: afaImJahr, afaKumuliert: afaKumuliert,
+           anschaffungsJahr: anschaffungsJahr, abgangsJahr: abgangsJahr,
+           restbuchwertAbgang: restbuchwertAbgang, gjBeginnAusEnde: gjBeginnAusEnde,
+           gjJahr: gjJahr, gjStart: gjStart,
            uebernehmen: uebernehmen, werteAbgleich: werteAbgleich, abweichungText: abweichungText };
 });
