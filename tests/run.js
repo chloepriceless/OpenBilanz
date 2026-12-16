@@ -378,6 +378,26 @@ test('Importe.bankBuchungen: brutto in Netto und Steuer teilen, ohne Satz unver�
   var ohne = Importe.bankBuchungen({ betrag: 50, eingang: true }, { konto: '1200' });
   eq(ohne.length, 1); eq(ohne[0].haben, '1200'); eq(ohne[0].betrag, 50);
 });
+test('Importe.bankBuchungen: kein USt-Split auf Forderungen/Verbindlichkeiten, Satz passt zum Erlöskonto', function () {
+  var zahlung = { datum: '2026-03-01', betrag: 119, eingang: true, zweck: 'Zahlung RE-1' };
+  var fehler = '';
+  try { Importe.bankBuchungen(zahlung, { bankKonto: '1800', konto: '1200', satz: 19 }); }
+  catch (e) { fehler = e.message; }
+  ok(/1200/.test(fehler) && /bereits mit der Rechnung gebucht/.test(fehler), 'Forderung 1200 mit 19 % abgelehnt: ' + fehler);
+  ok(Importe.bankSteuerFehler('1200', true, 7), '1200 mit 7 % abgelehnt');
+  eq(Importe.bankSteuerFehler('1200', true, 0), '', 'ohne Satz erlaubt');
+  ok(Importe.bankSteuerFehler('4400', true, 7), '4400 (19 %) mit 7 % abgelehnt');
+  eq(Importe.bankSteuerFehler('4300', true, 7), '', '4300 mit 7 % erlaubt');
+  ok(Importe.bankSteuerFehler('4830', true, 19), 'Ertrag ohne UStVA-Satz abgelehnt');
+  ok(Importe.bankSteuerFehler('3300', false, 19), 'Verbindlichkeit 3300 ohne Vorsteuer-Split');
+  ok(Importe.bankSteuerFehler('1800', false, 19), 'Geldkonto ohne Split');
+  ok(Importe.bankSteuerFehler('4400', false, 19), 'Ausgang auf Erlöskonto ohne Vorsteuer-Split');
+  eq(Importe.bankSteuerFehler('6300', false, 19), '', 'Aufwand mit Vorsteuer');
+  eq(Importe.bankSteuerFehler('0420', false, 19), '', 'Anlagegut mit Vorsteuer');
+  eq(Importe.bankSteuerFehler('1186', false, 19), '', 'geleistete Anzahlung mit Vorsteuer');
+  var ausgleich = Importe.bankBuchungen(zahlung, { bankKonto: '1800', konto: '1200', satz: 0 });
+  eq(ausgleich.length, 1); eq(ausgleich[0].haben, '1200'); eq(ausgleich[0].betrag, 119, 'Forderung brutto ausgeglichen');
+});
 test('ImportProtokoll.dubletten: Bankzeilen über importFp, DATEV über Datum/Betrag/Konten', function () {
   var t = { datum: '2026-03-01', betrag: 50, eingang: false, partner: 'Hetzner', zweck: 'Server  März' };
   var buchungen = [{ datum: '2026-03-01', betrag: 50, soll: '6300', haben: '1800',
@@ -1661,6 +1681,21 @@ test('UStVA: Ist-Versteuerung mit Rechnungserlösen über Forderung wird gesperr
     null, null, { versteuerungsart: 'ist' });
   eq(bar.gesperrt, false, 'Ist mit Erlös über Bank: nicht gesperrt');
 });
+test('UStVA: Ist-Versteuerung sperrt Zeiträume mit Zahlungen auf früher gebuchte Forderungen', function () {
+  var bu = [
+    { datum: '2026-01-15', soll: '1200', haben: '4400', betrag: 100 },
+    { datum: '2026-01-15', soll: '1200', haben: '3806', betrag: 19 },
+    { datum: '2026-02-10', soll: '1800', haben: '1200', betrag: 119 }
+  ];
+  var feb = Ustva.berechne(bu, '2026-02-01', '2026-02-28', { versteuerungsart: 'ist' });
+  eq(feb.gesperrt, true, 'Zahlungszeitraum gesperrt');
+  ok(/ausgeglichen/.test(feb.sperrgrund) && /119,00/.test(feb.sperrgrund), 'Meldung nennt den Ausgleich');
+  eq(Ustva.berechne(bu, '2026-02-01', '2026-02-28', { versteuerungsart: 'soll' }).gesperrt, false,
+     'Soll: Zahlung ohne Steuerwirkung, nicht gesperrt');
+  var umbuchung = Ustva.berechne([{ datum: '2026-02-10', soll: '1240', haben: '1200', betrag: 119 }],
+    null, null, { versteuerungsart: 'ist' });
+  eq(umbuchung.gesperrt, false, 'Umbuchung zwischen Forderungskonten sperrt nicht');
+});
 test('UStVA: steuerfreie Umsätze § 4 Nr. 8 ff. (4100/4105) in Kz 48, § 4 Nr. 2-7 (4150) in Kz 43', function () {
   var bu = [
     { datum: '2026-04-01', soll: '1200', haben: '4105', betrag: 1200 },
@@ -1840,6 +1875,40 @@ test('DATEV-Import: BU-Schlüssel 9/3 teilen am Gegenkonto, unbekannte BU und Fr
   ok(/Fremdwährung/.test(Datev.parse(datevStapel(['10;S;EUR;1,1;11;EUR;1800;6300;;1603;;;;x'])).fehler), 'Kurs');
   ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;5425;;1603;;;;x'])).fehler), 'ig. Erwerb');
   ok(/nicht unterstützt/.test(Datev.parse(datevStapel(['10;S;EUR;;;;1800;4340;;1603;;;;x'])).fehler), '16 %');
+});
+test('DATEV-Import: Windows-1252-Datei wird dekodiert, unlesbarer Kopf abgelehnt statt BU still ignoriert', function () {
+  // BU 40 auf dem Automatikkonto 4400: darf NICHT erneut in Netto + USt geteilt werden
+  var text = datevStapel(['1000,00;S;EUR;;;;1800;4400;40;1503;;;;"Erlös Müller"']);
+  var bytes = Uint8Array.from(text, function (c) { return c.charCodeAt(0); }); // Latin-1 = Windows-1252 hier
+  var r = Datev.parse(Datev.dekodiere(bytes));
+  ok(!r.fehler, r.fehler);
+  eq(r.buchungen.length, 1, 'BU 40 erkannt: keine zweite Steuerbuchung');
+  eq(r.buchungen[0].text, 'Erlös Müller', 'Umlaut im Buchungstext');
+  // als UTF-8 gelesen (FileReader-Standard): Ersatzzeichen im Kopf -> Ablehnung
+  var falsch = Datev.parse(new TextDecoder('utf-8').decode(bytes));
+  ok(falsch.fehler && /Zeichenkodierung/.test(falsch.fehler), 'unlesbarer Kopf abgelehnt');
+  // UTF-8-Datei (mit BOM) unverändert
+  var utf8 = Datev.dekodiere(new TextEncoder().encode('\ufeff' + text));
+  eq(Datev.parse(utf8).buchungen.length, 1, 'UTF-8 mit BOM');
+});
+test('DATEV-Import: BU-Umsatzsteuersatz muss zum Satz des Erlöskontos in der UStVA passen', function () {
+  // BU 2 (7 %) auf 4000 (UStVA: 19 %) würde 19 % statt 7 % melden
+  var r = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4000;2;1503;;;;"Erlös 7 %"']));
+  ok(r.fehler && /BU-Schlüssel 2/.test(r.fehler) && /4000/.test(r.fehler), 'BU 2 auf 4000 abgelehnt: ' + r.fehler);
+  // BU 3 auf einem Ertragskonto ohne Satzzuordnung: Steuer fehlte in der UStVA
+  ok(/BU-Schlüssel 3/.test(Datev.parse(datevStapel(['119,00;S;EUR;;;;1800;4830;3;1503;;;;x'])).fehler),
+     'BU 3 auf Konto ohne Satzzuordnung abgelehnt');
+  // passende Kombination: BU 3 auf 4000 -> UStVA meldet 19 % aus 100 EUR
+  var ok19 = Datev.parse(datevStapel(['119,00;S;EUR;;;;1800;4000;3;1503;;;;"Erlös 19 %"']));
+  ok(!ok19.fehler, ok19.fehler);
+  var u = Ustva.berechne(ok19.buchungen, null, null);
+  eq(u.kz81, 100, 'Kz 81'); eq(u.kz83, 19, 'Zahllast 19 %');
+  // eigenes Konto folgt seiner Vorlage
+  SKR04.setEigene([{ nr: '4301', name: 'Erlöse Bücher', vorlage: '4300' }]);
+  try {
+    var e = Datev.parse(datevStapel(['107,00;S;EUR;;;;1800;4301;2;1503;;;;x']));
+    ok(!e.fehler, e.fehler);
+  } finally { SKR04.setEigene([]); }
 });
 test('DATEV-Import: Debitoren/Kreditoren auf 1200/3300 mit Hinweis, führende Nullen ergänzt', function () {
   var r = Datev.parse(datevStapel(['1190,00;S;EUR;;;;10000;4400;40;1503;;;;"AR 1"',
@@ -2305,6 +2374,23 @@ test('E-Rechnung: Kleinunternehmer bucht brutto auf Aufwand, Vorsteuer je Satz a
   eq(gemischt.length, 3);
   eq(gemischt[1].soll, '1406'); eq(gemischt[1].betrag, 19);
   eq(gemischt[2].soll, '1401'); eq(gemischt[2].betrag, 7);
+});
+test('E-Rechnung: Kleinunternehmer bucht den Rechnungsbetrag, nicht den Zahlbetrag nach Vorauszahlung', function () {
+  var xml = FIXTURE_UBL.replace('<cbc:PayableAmount currencyID="EUR">119.00</cbc:PayableAmount>',
+    '<cbc:PrepaidAmount currencyID="EUR">50.00</cbc:PrepaidAmount>' +
+    '<cbc:PayableAmount currencyID="EUR">69.00</cbc:PayableAmount>');
+  var r = Importe.parseERechnung(xml).rechnung;
+  eq(r.brutto, 119, 'Bruttobetrag = TaxInclusiveAmount');
+  eq(r.warnungen.length, 0, 'keine Brutto-Plausi-Warnung wegen Vorauszahlung');
+  var k = Importe.eRechnungBuchungen(r, { konto: '6300', kleinunternehmer: true });
+  eq(k.buchungen.length, 1); eq(k.buchungen[0].betrag, 119, '§ 19: voller Rechnungsbetrag als Aufwand');
+  ok(k.hinweise.some(function (h) { return /Vorauszahlung 50,00/.test(h) && /3300/.test(h); }),
+     'Hinweis auf auszugleichende Anzahlung');
+  var n = Importe.eRechnungBuchungen(r, { konto: '6300' });
+  ok(n.hinweise.some(function (h) { return /Zahlbetrag/.test(h); }), 'Hinweis auch mit Vorsteuerabzug');
+  var cii = Importe.parseERechnung(FIXTURE_CII).rechnung;
+  ok(!Importe.eRechnungBuchungen(cii, { konto: '6300' }).hinweise.some(function (h) { return /Zahlbetrag/.test(h); }),
+     'ohne Vorauszahlung kein Hinweis');
 });
 test('E-Rechnung: ZUGFeRD-PDF (deflate-komprimierte CII-XML) wird extrahiert', function () {
   var zlib = require('zlib');
