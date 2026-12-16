@@ -137,6 +137,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
       {i.direction === 'out' && <CancelInvoice s={s} i={i} save={save} approve={approve} />}
       {i.direction === 'out' && <EInvoice s={s} i={i} />}
       {i.direction === 'out' &&
+        !i.legacy &&
         !s.letters.some((l) => l.invoice === i.id) &&
         !(s.letters.find((l) => l.invoice === i.id)?.small ?? s.business?.small) &&
         !job?.bills.some((b) => !b.final) &&

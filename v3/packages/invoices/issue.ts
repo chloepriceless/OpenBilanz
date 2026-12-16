@@ -41,6 +41,10 @@ export function prepareLetter(s: State, a: Issue): Letter {
     'Ausgangsrechnung prüfen'
   )
   check(
+    !i.legacy,
+    'Diese Rechnung wurde bereits in V2 ausgestellt. Das Original bleibt maßgeblich und wird nicht neu ausgestellt.'
+  )
+  check(
     !i.paidBy && !i.priorPaid && !i.instalments?.length,
     'Für diesen Posten sind bereits Zahlungen erfasst.'
   )

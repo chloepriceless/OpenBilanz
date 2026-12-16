@@ -2,6 +2,7 @@ import { it, expect } from 'vitest'
 import { preview } from '../packages/database/migration.ts'
 import { nextNumber } from '../packages/invoices/sales.ts'
 import { open, validateInvoice } from '../packages/invoices/index.ts'
+import { prepareLetter } from '../packages/invoices/issue.ts'
 import { numberTaken } from '../packages/invoices/cancel.ts'
 import { assetRegister } from '../packages/accounting/assets.ts'
 import { nextYear, openingPlan } from '../packages/accounting/rollover.ts'
@@ -194,6 +195,36 @@ it('ordnet Zahlungen nur der vollständig genannten Rechnungsnummer zu', async (
   // R-1 steckt nicht in R-10; die Sammelzahlung nennt beide und bleibt offen zur Zuordnung.
   expect(paid('R-10')).toBe('B-1')
   expect(paid('R-1')).toBeUndefined()
+})
+
+it('stellt in V2 festgeschriebene Rechnungen in V3 nicht erneut aus', async () => {
+  const [candidate] = await preview(file({ anlagen: [] }))
+  const s = candidate.prepare()
+  const unpaid = s.invoices.find((i) => i.number === 'RG-2024-0002')!
+  expect(unpaid.legacy).toBe(true)
+  s.stationery = {
+    address: { street: 'Weg 2', zip: '12345', city: 'Stadt' },
+    iban: 'DE89370400440532013000',
+    tax: '12/345/67890',
+    email: 'info@example.org',
+    phone: '',
+    footer: '',
+    accent: '#123456',
+  }
+  expect(() =>
+    prepareLetter(s, {
+      type: 'issue',
+      id: unpaid.id,
+      number: 'RG-2024-0002',
+      date: '2024-05-02',
+      service: '2024-05-01',
+      address: { street: 'Weg 1', zip: '12345', city: 'Stadt' },
+      rate: 19,
+    } as Parameters<typeof prepareLetter>[1])
+  ).toThrow('bereits in V2 ausgestellt')
+  // Der Vermerk bleibt über den Jahreswechsel erhalten.
+  const n = nextYear(s, 'Owner')
+  expect(n.invoices.find((i) => i.number === 'RG-2024-0002')?.legacy).toBe(true)
 })
 
 it('trägt Anlagen mit bereits in V2 gebuchter AfA erst zum Jahreswechsel vor', async () => {

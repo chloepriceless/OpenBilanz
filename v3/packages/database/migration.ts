@@ -360,6 +360,7 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
       description,
       cents: value,
       due: due < date ? date : due,
+      legacy: true,
       ...(contactId && state.contacts.find((c) => c.id === contactId)?.name === customer
         ? { contactId }
         : {}),
