@@ -11,6 +11,12 @@
  * ========================================================================= */
 'use strict';
 
+/* Die mit OpenBilanz 3 geteilte Fachlogik liegt in v3/packages/fachlogik/.
+ * Vor dem ersten require die Kopien in public/shared/ erzeugen bzw. prüfen
+ * (siehe tools/sync-fachlogik.js). */
+var FachlogikSync = require('../tools/sync-fachlogik.js');
+FachlogikSync.sync();
+
 var Positionen = require('../public/shared/positionen.js');
 var Berechnung = require('../public/shared/berechnung.js');
 var Taxonomie  = require('../public/shared/taxonomie.js');

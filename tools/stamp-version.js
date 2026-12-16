@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /* ===========================================================================
- * stamp-version.js  -  schreibt public/shared/version.js
+ * stamp-version.js  -  schreibt v3/packages/fachlogik/version.js
  * ---------------------------------------------------------------------------
  * Liest die Version aus package.json und den Git-Kurz-Hash des aktuellen
- * Commits und erzeugt daraus public/shared/version.js. Diese Datei liefert
- * App-Version und Commit-Hash, die in jeden Export (XBRL, DATEV, Journal)
- * geschrieben werden - so bleibt nachvollziehbar, welcher Programmstand einen
- * Abschluss erzeugt hat.
+ * Commits und erzeugt daraus v3/packages/fachlogik/version.js. Diese Datei
+ * liefert App-Version und Commit-Hash, die in jeden Export (XBRL, DATEV,
+ * Journal) geschrieben werden - so bleibt nachvollziehbar, welcher
+ * Programmstand einen Abschluss erzeugt hat. Die Kopie public/shared/version.js
+ * für OpenBilanz 2 wird danach über tools/sync-fachlogik.js neu erzeugt.
  *
  * VOR JEDEM RELEASE ausfuehren:   npm run stamp
  * (danach version.js mitcommitten und den Versions-Tag v* setzen).
@@ -56,6 +57,7 @@ var inhalt = [
   ''
 ].join('\n');
 
-var ziel = path.join(__dirname, '..', 'public', 'shared', 'version.js');
+var ziel = path.join(__dirname, '..', 'v3', 'packages', 'fachlogik', 'version.js');
 fs.writeFileSync(ziel, inhalt);
+require('./sync-fachlogik.js').sync();
 console.log('version.js gestempelt:  OpenBilanz v' + app + ' (' + commit + ')');
