@@ -2944,6 +2944,32 @@ test('Stornorechnung: eigener Beleg mit Bezug, umgekehrte Buchungen, Original ST
   assert.throws(function () { Ausgangsrechnung.pruefeVergabe(x.a, zweimal, []); }, /bereits storniert/);
 });
 
+test('Stornorechnung: früher einzeln stornierte Rechnungsbuchungen werden nicht doppelt umgekehrt', function () {
+  var assert = require('node:assert/strict');
+  /* Vor der Journal-Sperre war ein Einzelstorno von B-AR-Zeilen möglich,
+   * ohne den Rechnungsstatus zu ändern. */
+  var alt = stornoAusgang(), orig = alt.ausgangsrechnungen[0];
+  eq(Ausgangsrechnung.stornierbar(orig, alt.buchungen), '', 'ohne Einzelstorno stornierbar');
+  var erste = alt.buchungen[0];
+  alt.buchungen.push({ id: 'B-9', datum: '2026-06-01', soll: erste.haben, haben: erste.soll,
+    betrag: erste.betrag, text: 'Storno: ' + erste.text, stornoVon: erste.id, fest: true });
+  ok(/einzeln storniert/.test(Ausgangsrechnung.stornierbar(orig, alt.buchungen)), 'Teil-Einzelstorno erkannt');
+  assert.throws(function () { Ausgangsrechnung.erzeugeStorno(orig, '2026-07-01', EIGENE_TEST, 'AR-2', alt.buchungen); },
+    /einzeln storniert/);
+  /* Am UI vorbei: der Speicherpfad lehnt die zweite Umkehrung ab. */
+  var x = stornoAnwenden(alt, 'RE-2026-0002');
+  assert.throws(function () { Ausgangsrechnung.pruefeVergabe(alt, x.a, []); }, /einzeln storniert/);
+  /* Auch das alte storniert-Kennzeichen an der Rechnungsbuchung zählt. */
+  var markiert = stornoAusgang();
+  markiert.buchungen[1].storniert = true;
+  ok(/einzeln storniert/.test(Ausgangsrechnung.stornierbar(markiert.ausgangsrechnungen[0], markiert.buchungen)),
+    'storniert-Kennzeichen erkannt');
+  /* Einzelstorno einer fremden Gruppe mit ähnlichem Präfix stört nicht. */
+  var fremd = stornoAusgang();
+  fremd.buchungen.push({ id: 'B-8', soll: '4400', haben: '1200', betrag: 1, stornoVon: 'B-AR-O-0X' });
+  eq(Ausgangsrechnung.stornierbar(fremd.ausgangsrechnungen[0], fremd.buchungen), '', 'nur die eigene Gruppe zählt');
+});
+
 test('Stornorechnung: XRechnung als CreditNote 381 mit Bezug BT-25/BT-26 in UBL und CII', function () {
   var s = stornoAnwenden(stornoAusgang(), 'RE-2026-0002').s;
   var p = XRechnungUBL.pruefe(s, EIGENE_TEST);

@@ -771,7 +771,7 @@ function arEditor(m, idx) {
    * STORNIERT. Nur im Geschäftsjahr dieses Abschlusses. */
   var stornoBtn = box.querySelector('#arStorno');
   if (stornoBtn) stornoBtn.onclick = async function () {
-    var grund = Ausgangsrechnung.stornierbar(bestehend);
+    var grund = Ausgangsrechnung.stornierbar(bestehend, a.buchungen);
     if (grund) { alert(grund); return; }
     var jetzt = new Date();
     var heute = new Date(jetzt.getTime() - jetzt.getTimezoneOffset()*60000).toISOString().slice(0,10);
@@ -792,7 +792,8 @@ function arEditor(m, idx) {
     try {
       var copy = JSON.parse(JSON.stringify(a));
       var orig = copy.ausgangsrechnungen[idx];
-      var storno = Ausgangsrechnung.erzeugeStorno(orig, heute, Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen));
+      var storno = Ausgangsrechnung.erzeugeStorno(orig, heute, Ausgangsrechnung.eigeneAusUnternehmen(S.unternehmen),
+        undefined, copy.buchungen);
       var un = JSON.parse(JSON.stringify(Ausgangsrechnung.defaults(S.unternehmen)));
       var neueNr = Ausgangsrechnung.vergebeNummer(un, storno.datum);
       if (copy.ausgangsrechnungen.some(function(x){return x.fest&&x.nummer===neueNr;})) throw Error('Rechnungsnummer bereits vergeben.');
