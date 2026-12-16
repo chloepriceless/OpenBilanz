@@ -5,14 +5,13 @@ Chrissi: „alle bitte fixen“ – alle Befunde aus dem Code-Review vom 16.12.2
 Befunde und Paketzuschnitt: `.planning/handover/FIX-PAKETE-2026-12-16.md`. Merkel: `openbilanz-code-review-2026-12-16`,
 `xrechnung-3-0-specification-identifier-bt-24`.
 
-## Stand (16.12.2026, ~03:10)
-- Erledigt: Review, alte Branches gelöscht, Issue #5 beantwortet.
-- Alle Pakete A–G in `main` gemergt (lokal, NICHT gepusht), dazu Integrations-Commits:
-  v3-Kontennachweis nach `ausweis()` (8fc2fd5), Migration → Kontakt-`vatId` + Überfällig-Zählung ohne Storno (3fcbbf9),
-  CHANGELOG 2.23.0-dev.3 (d749627), version.js gestempelt (74a0131).
-- Tests grün: v2 417 (UTC/Berlin/LA), tests/browser.js OK; v3 tsc ok, vitest 236/5 skip, bundle, browser, test:vault OK.
-- Läuft: `codex review --base origin/main` → /private/tmp/claude-501/s/757387587408/scratchpad/codex-fixreview.md
-- Worktrees der Agenten: `.claude/worktrees/agent-*` (Branches `worktree-agent-*`), nach Abschluss entfernen.
+## Stand (16.12.2026)
+- Runde 1 (Pakete A–G) und Runde 2 (Codex-Befunde zu den Fixes, 26 Stück, alle bestätigt+behoben) in `main` (e15a657), NICHT gepusht.
+- Tests grün: v2 425 + browser.js; v3 tsc, vitest 252/5 skip, bundle, browser, test:vault.
+- Entscheidung Chrissi: openbilanz.de/app = v3, v2 eingefroren. Läuft: Fable verschiebt die 17 von v3 genutzten Module
+  aus public/shared nach v3 (eigener Worktree), v2 bekommt sie per Kopierschritt.
+- Offen für Steuerberatung: DATEV-Automatikkonten (Namenserkennung), Skonto-Konten 4736/4731/5736/5731, 3809 mit 19 %,
+  USt-Konten 3820/3830 im Soll als B.II.
 
 ## Nächste Schritte (Integrator)
 1. Je Paket Bericht lesen, Branch nach `main` mergen (Reihenfolge A, B, C, D, E, F, G), Konflikte in tests/run.js lösen.
