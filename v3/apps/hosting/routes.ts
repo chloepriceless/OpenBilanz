@@ -8,6 +8,7 @@ import { issue, organization, hash } from './storage.ts'
 import {
   includedUsers,
   soloSeats,
+  seatLimit,
   occupiedSeats,
   maxCompanies,
   maxUsers,
@@ -139,7 +140,7 @@ export function provider(
         before?.users === after?.users &&
         before?.companies === after?.companies
       const next = unchanged ? params.plan : plan.parse(params.plan)
-      const seats = soloSeats(next.tariff)
+      const seats = seatLimit(next.tariff)
       if (!unchanged && seats !== undefined) requireThat(occupiedSeats(org.users) <= seats, 422)
       org.plan = next
       if (org.plan.status === 'paused') access.expire(org.domain)
@@ -193,6 +194,20 @@ export function tenant(
   const sharedTeam = org.plan.tariff?.tier !== 'Professional'
   const own = () => requireThat(user.owner)
   const persist = () => db.save(org)
+  // Superseded key generations are only older backups. Release them before refusing a save.
+  const room = (reserve = 0) => {
+    if (db.bytes(name) + reserve <= db.limit) return true
+    let released = false
+    for (const p of org.files) {
+      const floor = db.dropSuperseded(name, p)
+      if (floor) {
+        p.floor = floor
+        released = true
+      }
+    }
+    if (released) persist()
+    return db.bytes(name) + reserve <= db.limit
+  }
   switch (op) {
     case 'inboxList':
     case 'inboxSetup':
@@ -209,7 +224,7 @@ export function tenant(
       const data = request.parse(args)
       if (data.tier === 'cancel') delete org.request
       else {
-        const seats = soloSeats(data)
+        const seats = seatLimit(data)
         if (seats !== undefined) requireThat(occupiedSeats(org.users) <= seats, 422)
         const { tier, ...counts } = data
         org.request = { name: tier, ...counts, requested: new Date().toISOString() }
@@ -221,6 +236,7 @@ export function tenant(
       return {
         sharedTeam: user.owner ? sharedTeam : undefined,
         soloSeats: user.owner ? soloSeats(org.plan.tariff) : undefined,
+        seats: user.owner ? seatLimit(org.plan.tariff) : undefined,
         suggestions: user.owner
           ? (org.suggestions ?? [])
           : (org.suggestions ?? []).filter((r) => r.uid === user.uid),
@@ -241,7 +257,7 @@ export function tenant(
     case 'invite': {
       own()
       const { uid, verifier } = z.strictObject({ uid: id, verifier: opaque }).parse(args)
-      const seats = soloSeats(org.plan.tariff)
+      const seats = seatLimit(org.plan.tariff)
       if (seats !== undefined) requireThat(occupiedSeats(org.users) < seats, 422)
       requireThat(!org.users.some((u) => u.uid === uid) && org.users.length < maxUsers)
       const member: Account = { uid, verifier, proof: '', credentials: [], owner: false }
@@ -315,7 +331,7 @@ export function tenant(
           )
         )
       const ids = items.map((data) => db.upload(name, data))
-      requireThat(db.bytes(name) <= 1024 ** 3, 413)
+      requireThat(room(), 413)
       return { ids }
     }
     case 'readObjects': {
@@ -340,7 +356,7 @@ export function tenant(
       own()
       const { data } = z.strictObject({ data: cipher.max(9000000) }).parse(args)
       const id = db.upload(name, data)
-      requireThat(db.bytes(name) <= 1024 ** 3, 413)
+      requireThat(room(), 413)
       return { id }
     }
     case 'readObject': {
@@ -452,6 +468,7 @@ export function tenant(
         digest: hash(s.data),
         grants: grants ?? p?.grants ?? [],
       }
+      if (p?.floor) next.floor = p.floor
       next.signature = sig
       next.policy = hash(policyText(next.grants))
       if (!user.owner) {
@@ -472,7 +489,7 @@ export function tenant(
       }
       requireThat(signed(user.verifier, message(name, next), sig))
       if (p?.signature) {
-        const { grants: _, history = [], ...link } = p
+        const { grants: _, history = [], floor: __, ...link } = p
         next.history = [...history.slice(-127), link]
       }
       org.files = org.files.filter((f) => f !== p).concat(next)
@@ -481,9 +498,24 @@ export function tenant(
         grants && p && p.grants.some((g) => !grants.some((x) => x.uid === g.uid))
           ? 0
           : db.rotationSpace(name, org.files)
-      requireThat(db.bytes(name) + reserve <= 1024 ** 3, 413)
+      requireThat(room(reserve), 413)
       persist()
       return { digest: next.digest }
+    }
+    case 'rotationReserve': {
+      // Checked before a key rotation, so a removal never stops halfway for lack of space.
+      own()
+      const { boxes } = z.strictObject({ boxes: z.array(id).max(200) }).parse(args)
+      const free =
+        db.limit -
+        db.bytes(name) +
+        org.files.reduce((total, p) => total + db.supersededBytes(name, p), 0)
+      const need = Math.max(
+        0,
+        ...org.files.filter((p) => boxes.includes(p.box)).map((p) => db.rotationSize(name, p))
+      )
+      requireThat(need + 65536 <= free, 413)
+      return {}
     }
     case 'report': {
       own()

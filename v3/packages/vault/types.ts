@@ -18,7 +18,8 @@ export type Link = Header & {
   policy?: string
   writer?: { uid: string; verifier: string; certificate: string }
 }
-export type Pointer = Link & { grants: Grant[]; history?: Link[]; fromBox?: string }
+// floor: lowest stored version after older key generations were released on the server.
+export type Pointer = Link & { grants: Grant[]; history?: Link[]; fromBox?: string; floor?: number }
 export const message = (org: string, h: Link) =>
   JSON.stringify([
     'ob-write-1',
@@ -82,6 +83,7 @@ export type Identity = {
 export type Index = {
   sharedTeam?: boolean
   soloSeats?: number
+  seats?: number
   files: Pointer[]
   suggestions?: Suggestion[]
   users: User[]

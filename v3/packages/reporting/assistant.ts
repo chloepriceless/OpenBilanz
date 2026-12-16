@@ -93,10 +93,27 @@ monthByWord.set('sept', 9)
 export function questionPeriod(q: string) {
   const words = normalize(q).split(' ')
   const explicit = words.flatMap((word) => monthByWord.get(word) ?? [])
-  for (const match of q.matchAll(/\b(?:(\d{1,2})[./-]\d{4}|\d{4}[-/.](\d{1,2}))\b/g))
-    explicit.push(Number(match[1] ?? match[2]))
-  return { words, explicit: [...new Set(explicit)] }
+  const years: number[] = []
+  for (const match of q.matchAll(/\b(?:(\d{1,2})[./-](\d{4})|(\d{4})[-/.](\d{1,2}))\b/g)) {
+    explicit.push(Number(match[1] ?? match[4]))
+    years.push(Number(match[2] ?? match[3]))
+  }
+  // Short forms such as 03/26 name a month in a two-digit year, never a day.
+  for (const match of q.matchAll(/(?<![\d./-])(\d{1,2})[./-](\d{2})(?![\d./-])/g)) {
+    explicit.push(Number(match[1]))
+    years.push(2000 + Number(match[2]))
+  }
+  return { words, explicit: [...new Set(explicit)], years: [...new Set(years)] }
 }
+// Periods that a single month or the whole year cannot answer correctly.
+const unsupportedPeriod =
+  /\b(?:q[1-4]|h[12]|hj[12]?|quartal\w*|halbjahr\w*|\w*halbjahr\w*|vorjahr\w*|letzte[nrs]? monat|vormonat\w*|letztes jahr|gestern|vorgestern|morgen|uebermorgen|\w*woche\w*|kw\d*|tag|tage|tagen|tages\w*|\w*tagen?)\b/
+// Range or exclusion words change the meaning of a named month.
+const rangeWords = new Set(
+  'bis seit ab ohne ausser ausgenommen exklusive vor nach zwischen kumuliert kumulativ bisher inklusive einschliesslich ausschliesslich'.split(
+    ' '
+  )
+)
 function requestedMetrics(words: string[]) {
   const revenue = words.some((w) =>
     /^(?:umsatz|umsaetze|monatsumsatz|jahresumsatz|umsatzerloese|nettoumsatz)$/.test(w)
@@ -131,7 +148,7 @@ export function classify(question: string) {
 }
 export function answer(s: State, question: string, chosen?: number) {
   const opts = askSchema.parse({ question, month: chosen })
-  const { words, explicit: named } = questionPeriod(opts.question)
+  const { words, explicit: named, years } = questionPeriod(opts.question)
   const metrics = requestedMetrics(words)
   const month = named[0] ?? opts.month ?? (s.year === +today().slice(0, 4) ? +today().slice(5, 7) : 12)
   const topic =
@@ -140,16 +157,31 @@ export function answer(s: State, question: string, chosen?: number) {
       : classify(words.filter((word) => !monthByWord.has(word) && !/^\d+$/.test(word)).join(' '))
   const context = { year: s.year, revision: s.revision }
   const unknown = (note: string) => ({ ...context, topic: 'unknown' as const, note })
-  if (words.some((x) => /^(?:19|20|21)\d{2}$/.test(x) && +x !== s.year))
+  if (
+    words.some((x) => /^(?:19|20|21)\d{2}$/.test(x) && +x !== s.year) ||
+    years.some((y) => y !== s.year)
+  )
     return unknown('Öffne zuerst das gewünschte Geschäftsjahr unter Firmen.')
   if (
     named.length > 1 ||
-    /\b(?:q[1-4]|quartal|halbjahr|vorjahr|letzte[nrs]? monat|vormonat|letztes jahr)\b/.test(
-      words.join(' ')
-    ) ||
-    /\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b/.test(opts.question)
+    unsupportedPeriod.test(words.join(' ')) ||
+    (named.length > 0 && words.some((w) => rangeWords.has(w))) ||
+    /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b|\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}\.\d{1,2}\.(?!\d)/.test(
+      opts.question
+    )
   )
-    return unknown('Bitte frage einen Monat nach dem anderen ab.')
+    return unknown(
+      'Ich werte nur einen einzelnen Monat oder das ganze Geschäftsjahr aus. Bitte frage einen Monat nach dem anderen ab.'
+    )
+  if (
+    words.some((w) =>
+      /^(?:\w*steuer\w*|finanzamt|mwst|kst|gewst|vorsteuer|ustva|abgaben|steuerlast)$/.test(w)
+    ) &&
+    !words.some((w) => /^(?:umsatzsteuer|ust)/.test(w))
+  )
+    return unknown(
+      'Steuerzahlungen und Steuerschulden werte ich hier nicht aus. Bitte die Steuerauswertungen und die UStVA prüfen.'
+    )
   if (named.some((n) => n < 1 || n > 12))
     return unknown('Bitte gib einen gültigen Monat zwischen 01 und 12 an.')
   if (

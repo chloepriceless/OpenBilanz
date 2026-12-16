@@ -334,3 +334,38 @@ it('reserves Solo places for the owner and invited member, with no silent downgr
     db.close()
   }
 })
+
+it('begrenzt Business- und Professional-Teams auf die gebuchten Plätze einschließlich Inhaber', () => {
+  const db = new Storage(':memory:', randomBytes(32))
+  try {
+    const admin = organization('admin.example.org', plan).org
+    const access = new Access(db, admin.domain)
+    const name = 'k-' + 'b'.repeat(32) + '.kunden.example.org'
+    const tariff = { tier: 'Business', users: 4 } as const
+    const { org } = organization(name, { ...plan, cents: monthly(tariff), tariff })
+    db.save(org)
+    const asOwner = (op: string, args: unknown = {}) => {
+      const current = db.get(name)!
+      return tenant(db, access, current, current.users[0], op, args)
+    }
+    const invite = () => asOwner('invite', { uid: crypto.randomUUID(), verifier: randomKey() })
+    for (let n = 0; n < 3; n++) invite()
+    expect(asOwner('index')).toMatchObject({ seats: 4, soloSeats: undefined })
+    expect(() => invite()).toThrow(expect.objectContaining({ status: 422 }))
+    expect(() => asOwner('requestTier', { tier: 'Professional', users: 3 })).toThrow(
+      expect.objectContaining({ status: 422 })
+    )
+    const assign = (t: { tier: 'Business' | 'Professional'; users: number }) =>
+      provider(db, access, admin, 'kunden.example.org', 'billing', {
+        domain: name,
+        plan: { ...plan, cents: monthly(t), tariff: t },
+      })
+    expect(() => assign({ tier: 'Professional', users: 1 })).toThrow()
+    assign({ tier: 'Professional', users: 5 })
+    invite()
+    expect(() => invite()).toThrow(expect.objectContaining({ status: 422 }))
+    expect(db.get(name)?.users).toHaveLength(5)
+  } finally {
+    db.close()
+  }
+})

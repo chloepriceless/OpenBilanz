@@ -147,23 +147,27 @@ export async function collectMail(m: Mail, state: Progress, env: NodeJS.ProcessE
       .sort((a, b) => a - b)
       .slice(0, 40)) {
       const meta = await client.fetchOne(String(uid), { size: true }, { uid: true })
-      check(meta && meta.size, 'Größe der Nachricht prüfen')
-      if (meta.size > 12000000) state.skip('Mail über 12 MB')
+      // A message that cannot be read consistently must not block every later message.
+      if (!meta || !meta.size) state.skip('Mail ' + uid + ' ohne Größenangabe übersprungen')
+      else if (meta.size > 12000000) state.skip('Mail über 12 MB')
       else {
         const msg = await client.fetchOne(
           String(uid),
           { source: { maxLength: 12000000 } },
           { uid: true }
         )
-        check(msg && msg.source && msg.source.length === meta.size, 'Mail unvollständig')
-        const { documents, skipped, filtered } = await readMail(
-          msg.source,
-          'IMAP',
-          m.senders === '*' ? undefined : m.senders.map((s) => s.toLowerCase())
-        )
-        if (skipped) state.skip('Nicht unterstützte Anhänge')
-        if (!filtered && m.archive && documents.length) await state.archive(msg.source)
-        for (const doc of documents) await state.accept(doc)
+        if (!msg || !msg.source || msg.source.length !== meta.size)
+          state.skip('Mail ' + uid + ' übersprungen: Größe weicht von der Serverangabe ab')
+        else {
+          const { documents, skipped, filtered } = await readMail(
+            msg.source,
+            'IMAP',
+            m.senders === '*' ? undefined : m.senders.map((s) => s.toLowerCase())
+          )
+          if (skipped) state.skip('Nicht unterstützte Anhänge')
+          if (!filtered && m.archive && documents.length) await state.archive(msg.source)
+          for (const doc of documents) await state.accept(doc)
+        }
       }
       // A retry can only repeat a delivery. Never acknowledge a failed batch.
       state.put(key, String(uid))

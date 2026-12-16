@@ -1,6 +1,38 @@
-const { app, protocol, session, BrowserWindow, Menu } = require('electron')
+const electron = require('electron')
 const { join, relative, extname, sep } = require('node:path')
 const { readFile, readdir } = require('node:fs/promises')
+const tenant = 'k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})'
+// Plain-HTTP loopback servers exist only for development and tests, never in a packaged app.
+function policy(packaged) {
+  const targets = packaged
+    ? 'https://*.kunden.openbilanz.de'
+    : 'https://*.kunden.openbilanz.de http://*.localhost:13338'
+  const api = new RegExp(
+    '^(https://' +
+      tenant +
+      '\\.kunden\\.openbilanz\\.de' +
+      (packaged ? '' : '|http://' + tenant + '\\.localhost:13338') +
+      ')/_vault$'
+  )
+  return {
+    csp:
+      "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' " +
+      targets +
+      "; img-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    meta: packaged
+      ? '<meta name="ob-vault" content="desktop">'
+      : '<meta name="ob-vault" content="desktop" data-loopback>',
+    allowed: (url, method) =>
+      url.startsWith('obdesktop://local/') ||
+      url.startsWith('blob:obdesktop://local/') ||
+      url.startsWith('data:') ||
+      (api.test(url) && ['OPTIONS', 'POST'].includes(method)),
+  }
+}
+module.exports = { policy }
+// Plain Node, for example in tests, resolves the package to the binary path only.
+if (typeof electron !== 'object') return
+const { app, protocol, session, BrowserWindow, Menu } = electron
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'obdesktop',
@@ -8,8 +40,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ])
 const root = join(__dirname, app.isPackaged ? 'web' : '../web/dist')
-const csp =
-  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' https://*.kunden.openbilanz.de http://*.localhost:13338; img-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+const { csp, meta, allowed } = policy(app.isPackaged)
 const mime = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css',
@@ -39,8 +70,7 @@ app
       if (req.method !== 'GET' || url.host !== 'local' || !entry)
         return new Response(null, { status: 404 })
       let data = await readFile(entry.file)
-      if (url.pathname === '/index.html')
-        data = data.toString().replace('<head>', '<head><meta name="ob-vault" content="desktop">')
+      if (url.pathname === '/index.html') data = data.toString().replace('<head>', '<head>' + meta)
       return new Response(data, {
         headers: {
           'Content-Type': entry.type,
@@ -53,17 +83,7 @@ app
     const s = session.defaultSession
     s.setPermissionRequestHandler((_, __, cb) => cb(false))
     s.setPermissionCheckHandler(() => false)
-    s.webRequest.onBeforeRequest((req, next) => {
-      const allowed =
-        req.url.startsWith('obdesktop://local/') ||
-        req.url.startsWith('blob:obdesktop://local/') ||
-        req.url.startsWith('data:') ||
-        (/^(https:\/\/k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})\.kunden\.openbilanz\.de|http:\/\/k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})\.localhost:13338)\/_vault$/.test(
-          req.url
-        ) &&
-          ['OPTIONS', 'POST'].includes(req.method))
-      next({ cancel: !allowed })
-    })
+    s.webRequest.onBeforeRequest((req, next) => next({ cancel: !allowed(req.url, req.method) }))
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([{ role: 'editMenu' }, { role: 'windowMenu' }, { role: 'quit' }])
     )

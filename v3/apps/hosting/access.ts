@@ -51,6 +51,16 @@ function lookup(org: Org, invite: string) {
   return user
 }
 const duration = 30 * 60_000
+const passkeyResponse = z
+  .object({
+    id: z.string().min(1).max(2048),
+    type: z.literal('public-key'),
+    rawId: z.string(),
+    response: z.record(z.string(), z.unknown()),
+    clientExtensionResults: z.strictObject({}),
+    authenticatorAttachment: z.string().optional(),
+  })
+  .strict()
 export class Access {
   private challenges = new Map<string, Ceremony>()
   private sessions = new Map<string, Session>()
@@ -216,20 +226,46 @@ export class Access {
       provider: org.domain === this.provider,
     }
   }
+  // Passkey management needs a fresh assertion of the same account, not only a bearer token.
+  async confirm(org: Org, origin: string, uid: string, input: unknown) {
+    const { flow, response } = z.strictObject({ flow: opaque, response: passkeyResponse }).parse(input)
+    const pending = this.challenges.get(flow)
+    this.challenges.delete(flow)
+    requireThat(pending?.domain === org.domain && !pending.invite && pending.expires > Date.now())
+    const c = org.users.find((u) => u.uid === uid)?.credentials.find((c) => c.id === response.id)
+    requireThat(c)
+    const result = await verifyAuthenticationResponse({
+      expectedChallenge: pending.challenge,
+      expectedOrigin: origin,
+      expectedRPID: new URL(origin).hostname,
+      requireUserVerification: true,
+      response: response as unknown as AuthenticationResponseJSON,
+      credential: {
+        id: c.id,
+        counter: c.counter,
+        publicKey: new Uint8Array(Buffer.from(c.key, 'base64url')),
+      },
+    })
+    requireThat(result.verified && result.authenticationInfo.userVerified)
+    const now = this.db.get(org.domain)
+    const user = now?.users.find((u) => u.uid === uid)
+    const key = user?.credentials.find((k) => k.id === c.id)
+    requireThat(
+      now?.plan.status === 'active' &&
+        pending.expires > Date.now() &&
+        user &&
+        key &&
+        key.counter === c.counter &&
+        key.key === c.key
+    )
+    key.counter = result.authenticationInfo.newCounter
+    return now
+  }
   async finish(org: Org, origin: string, input: unknown) {
     const { flow, response, verifier, sig, auth } = z
       .object({
         flow: opaque,
-        response: z
-          .object({
-            id: z.string().min(1).max(2048),
-            type: z.literal('public-key'),
-            rawId: z.string(),
-            response: z.record(z.string(), z.unknown()),
-            clientExtensionResults: z.strictObject({}),
-            authenticatorAttachment: z.string().optional(),
-          })
-          .strict(),
+        response: passkeyResponse,
         verifier: opaque.optional(),
         sig: signature.optional(),
         auth: opaque.optional(),

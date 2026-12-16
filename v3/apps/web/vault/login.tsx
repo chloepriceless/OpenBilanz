@@ -19,6 +19,17 @@ import { localLogin, localExists } from './local.ts'
 import { useTask } from './common.tsx'
 export type Ready = { login: Login; vault?: Vault }
 export const desktop = location.protocol === 'obdesktop:'
+// Only an unpackaged development app marks itself for the plain-HTTP loopback test server.
+export function desktopHost(
+  host: string,
+  loopback = !!document.querySelector('meta[name="ob-vault"][data-loopback]')
+) {
+  return new RegExp(
+    '^k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})\\.(kunden\\.openbilanz\\.de' +
+      (loopback ? '|localhost:13338' : '') +
+      ')$'
+  ).test(host)
+}
 export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; localOnly: boolean }) {
   const [local, choose] = useState(localOnly || desktop)
   const [exists, known] = useState<boolean>()
@@ -129,12 +140,7 @@ export function LoginForm({ enter, localOnly }: { enter: (s: Ready) => void; loc
       return
     }
     if (desktop) {
-      if (
-        !/^k-(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4})\.(kunden\.openbilanz\.de|localhost:13338)$/.test(
-          host
-        )
-      )
-        throw Error('Subdomain prüfen.')
+      if (!desktopHost(host)) throw Error('Subdomain prüfen.')
       const origin = (host.endsWith('.localhost:13338') ? 'http://' : 'https://') + host
       const session = await endpoint(origin)<Identity>('redeem', { secret: deviceSecret })
       authorize({ org: new URL(origin).hostname, session, call: endpoint(origin, session.token) })

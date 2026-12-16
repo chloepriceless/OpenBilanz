@@ -169,7 +169,6 @@ export async function hosting({
         403
       )
       throttle('stripe-hook:' + ip, 120)
-      throttle('stripe-hook-global', 600)
       return
     }
     if (registration && req.hostname === signupHost) {
@@ -274,7 +273,13 @@ export async function hosting({
       )
       hooks.post('/_stripe/webhook', { bodyLimit: 262144 }, async (req, reply) => {
         requireThat(Buffer.isBuffer(req.body), 400)
-        await stripe.webhook(req.body, req.headers['stripe-signature'])
+        try {
+          await stripe.webhook(req.body, req.headers['stripe-signature'])
+        } catch (e) {
+          // Only rejected signatures count globally. Forged traffic must not block real events.
+          if (e instanceof Failure && e.status === 400) throttle('stripe-hook-invalid', 600)
+          throw e
+        }
         return reply.code(204).send()
       })
     })
@@ -492,20 +497,27 @@ export async function hosting({
       access.pair(org, s, opaque.parse(args.challenge))
       return {}
     }
-    if (op === 'extra') {
+    if (op === 'extra' || op === 'forget') {
       requireThat(!desktop)
-      const code = issue(user)
-      user.invite!.extra = true
-      db.save(org)
-      return { code }
-    }
-    if (op === 'forget') {
-      const id = z.string().parse(args.id)
-      requireThat(!desktop && id !== s.device && user.credentials.some((c) => c.id === id))
-      user.credentials = user.credentials.filter((c) => c.id !== id)
-      delete user.invite
-      db.save(org)
-      access.expire(org.domain, user.uid)
+      const { id, confirm } = z
+        .strictObject({ id: z.string().max(2048).optional(), confirm: z.unknown() })
+        .parse(args)
+      requireThat(op === 'forget' ? id !== undefined : id === undefined, 400)
+      // A stolen session alone must not add or remove passkeys.
+      const now = await access.confirm(org, origin, user.uid, confirm)
+      const actor = access.current(now, bearer)
+      requireThat(actor.user.uid === user.uid && !actor.s.desktop)
+      if (op === 'extra') {
+        const code = issue(actor.user)
+        actor.user.invite!.extra = true
+        db.save(now)
+        return { code }
+      }
+      requireThat(id !== actor.s.device && actor.user.credentials.some((c) => c.id === id))
+      actor.user.credentials = actor.user.credentials.filter((c) => c.id !== id)
+      delete actor.user.invite
+      db.save(now)
+      access.expire(now.domain, user.uid)
       return {}
     }
     if (op === 'devices')

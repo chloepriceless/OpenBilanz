@@ -21,7 +21,7 @@ export function deliver(db: Storage, org: Org, bearer: string, input: unknown, p
   if (rows.some((r) => r.id === packet.id)) return {}
   requireThat(rows.length < 100, 429)
   db.enqueue(org.domain, packet)
-  requireThat(db.bytes(org.domain) <= 1024 ** 3 && db.inboxBytes(org.domain) <= 100_000_000, 413)
+  requireThat(db.bytes(org.domain) <= db.limit && db.inboxBytes(org.domain) <= 100_000_000, 413)
   return {}
 }
 

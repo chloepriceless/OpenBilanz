@@ -173,6 +173,45 @@ it('checks raw, signed test events on the public signup host, deduplicates and r
   }
 })
 
+it('counts only invalid signatures globally so forged webhooks cannot block real events', async () => {
+  const { service, db, config, session, sign } = setup()
+  const app = await hosting({
+    db,
+    host: 'kunden.example',
+    registration: 'direct',
+    edge,
+    sandbox: config,
+  })
+  const send = (body: string, sig: string, n: number) =>
+    app.inject({
+      method: 'POST',
+      url: '/_stripe/webhook',
+      headers: {
+        host: signup,
+        'content-type': 'application/json',
+        'stripe-signature': sig,
+        'x-openbilanz-ip': '198.51.100.' + (n % 250),
+      },
+      payload: body,
+    })
+  const body = JSON.stringify({
+    id: 'evt_real',
+    type: 'checkout.session.completed',
+    livemode: false,
+    data: { object: { id: session.id } },
+  })
+  try {
+    await service.run(domain, tariff)
+    session.status = 'complete'
+    const codes = new Set<number>()
+    for (let n = 0; n < 650; n++) codes.add((await send(body, 't=1,v1=00', n)).statusCode)
+    expect([...codes].sort()).toEqual([400, 429])
+    expect((await send(body, sign(body), 7)).statusCode).toBe(204)
+    expect(db.get(domain)?.stripeTest?.summary.status).toBe('paid')
+  } finally {
+    await app.close()
+  }
+})
 it('requires matching test session, subscription lines, invoice and managed payments', async () => {
   const { service, db, session, sub } = setup()
   await service.run(domain, tariff)
@@ -274,6 +313,36 @@ it('expires only the confirmed open checkout and permits another tariff afterwar
   expect(db.get(domain)?.stripeTest?.reference).not.toBe(old)
 })
 
+it('releases a checkout stuck in preparation after a definitive refusal or once it has lapsed', async () => {
+  const { service, db, config } = setup()
+  const original = config.request!
+  config.request = async (input, init) =>
+    init?.method === 'POST'
+      ? new Response('{"error":{"type":"invalid_request_error"}}', { status: 400 })
+      : original(input, init)
+  await expect(service.run(domain, tariff)).rejects.toMatchObject({ status: 502 })
+  expect(db.get(domain)?.stripeTest?.summary.status).toBe('expired')
+  const refused = db.get(domain)!.stripeTest!.reference
+  config.request = async (input, init) => {
+    if (init?.method === 'POST') throw Error('timeout after sending')
+    return original(input, init)
+  }
+  await expect(service.run(domain, { tier: 'Solo', users: 2 })).rejects.toMatchObject({
+    status: 502,
+  })
+  const pending = db.get(domain)!.stripeTest!
+  expect(pending.reference).not.toBe(refused)
+  expect(pending.summary.status).toBe('preparing')
+  await expect(service.run(domain, tariff)).rejects.toMatchObject({ status: 409 })
+  const org = db.get(domain)!
+  org.stripeTest!.started = Date.now() - 26 * 3600000
+  db.save(org)
+  config.request = original
+  expect((await service.run(domain)).summary.status).toBe('expired')
+  const next = await service.run(domain, tariff)
+  expect(next.summary.status).toBe('open')
+  expect(db.get(domain)?.stripeTest?.reference).not.toBe(pending.reference)
+})
 it('keeps webhook and return routes off when the sandbox is not configured', async () => {
   const { db } = setup()
   const app = await hosting({ db, host: 'kunden.example', registration: 'direct', edge })

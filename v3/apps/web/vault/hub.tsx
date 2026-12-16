@@ -6,7 +6,15 @@ import { encryptBackup } from '../../../packages/database/encrypted-backup.ts'
 import { memberKey, signer } from '../../../packages/vault/crypto.ts'
 import { occupiedSeats } from '../../../packages/vault/tariff.ts'
 import type { Access, Index, Pointer } from '../../../packages/vault/types.ts'
-import { pendingShares, teamGrants, RetryLater, type Vault, type Login, type Opened } from './client.ts'
+import {
+  pendingShares,
+  teamGrants,
+  RetryLater,
+  Unconfirmed,
+  type Vault,
+  type Login,
+  type Opened,
+} from './client.ts'
 import { Proposals } from './proposals.tsx'
 import Billing from './billing.tsx'
 import { OwnerMail } from './owner-mail.tsx'
@@ -55,6 +63,7 @@ export function Hub({
     confirm('')
   }
   const [blocked, block] = useState<Pointer[]>([])
+  const [doubts, doubt] = useState<Record<string, Unconfirmed['kind']>>({})
   const startKey = 'ob-vault-start:' + org + ':' + uid
   const [entering, waiting] = useState(direct)
   const [receipt, showReceipt] = useState(
@@ -91,6 +100,7 @@ export function Hub({
     }
     const files: FileInfo[] = []
     const failures: Pointer[] = []
+    const reasons: Record<string, Unconfirmed['kind']> = {}
     for (const p of state.files) {
       try {
         const s = await vault.describe(p)
@@ -102,10 +112,12 @@ export function Hub({
           (e instanceof DOMException && e.name === 'TimeoutError')
         )
           throw Error('Verbindung unterbrochen. Bitte später aktualisieren.')
+        if (e instanceof Unconfirmed) reasons[p.box] = e.kind
         failures.push(p)
       }
     }
     block(failures)
+    doubt(reasons)
     display(files)
     show(state)
     edit()
@@ -156,7 +168,7 @@ export function Hub({
           person.slice(0, 8) +
           ' sofort dauerhaft ' +
           action +
-          '? Betroffene Firmenschlüssel werden erneuert. Offene Vorschläge in diesen Firmen verfallen. Bereits gelesene Daten bleiben beim Empfänger.'
+          '? Betroffene Firmenschlüssel werden erneuert. Offene Vorschläge in diesen Firmen verfallen. Wird der Speicher knapp, gibt das Hosting ältere Sicherungsstände mit dem bisherigen Schlüssel frei. Bereits gelesene Daten bleiben beim Empfänger.'
       )
     )
       return
@@ -169,7 +181,8 @@ export function Hub({
   }
   const team = index?.users.filter((u) => !u.owner) ?? []
   const occupied = occupiedSeats(index?.users ?? [])
-  const seats = index?.soloSeats
+  const soloPlan = index?.soloSeats !== undefined
+  const seats = index?.seats ?? index?.soloSeats
   const full = seats !== undefined && occupied >= seats
   const p = focus?.p
   if (entering) return <p role="status">Arbeitsbereich wird geöffnet …</p>
@@ -236,6 +249,40 @@ export function Hub({
                   vergleichen. Die Sperre des Originals bleibt bestehen.
                 </p>
                 <code>{p.digest}</code>
+                {doubts[p.box] && (
+                  <>
+                    <p>
+                      {doubts[p.box] === 'unsigned'
+                        ? 'Dieser Stand trägt keine Signatur, vermutlich ein Altstand vor OpenBilanz 3.3. Ohne Signatur lässt sich nicht ausschließen, dass der Server einen älteren Stand liefert. Nur übernehmen, wenn Stand und Prüfsumme zu deiner letzten bekannten Fassung passen. Die nächste Speicherung wird wieder signiert.'
+                        : 'Die Signatur des aktuellen Stands ist gültig. Seit dem letzten Öffnen auf diesem Gerät fehlen aber Zwischenstände im Versionsnachweis, deshalb ist die lückenlose Kette nicht prüfbar.'}
+                    </p>
+                    <Button
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          const kind = doubts[p.box]
+                          if (
+                            window.confirm(
+                              (kind === 'unsigned'
+                                ? 'Altstand ohne Signatur übernehmen? Stand '
+                                : 'Signierten Stand neu verankern? Stand ') +
+                                p.seq +
+                                ' · ' +
+                                p.digest
+                            )
+                          ) {
+                            vault.confirmHead(p, kind)
+                            await reload()
+                          }
+                        })
+                      }
+                    >
+                      {doubts[p.box] === 'unsigned'
+                        ? 'Altstand ohne Signatur übernehmen'
+                        : 'Signierten Stand neu verankern'}
+                    </Button>
+                  </>
+                )}
                 {owner && (
                   <Button
                     disabled={busy}
@@ -319,19 +366,29 @@ export function Hub({
                 Team ·{' '}
                 {seats === undefined
                   ? team.length + ' Teamkonten'
-                  : occupied + ' von ' + seats + ' Solo-Plätzen belegt'}
+                  : occupied +
+                    ' von ' +
+                    seats +
+                    (soloPlan ? ' Solo-Plätzen belegt' : ' Plätzen belegt')}
               </summary>
               {seats !== undefined && (
                 <p>
                   Der Inhaber zählt mit. Einladungen reservieren einen Platz bis zur Sperrung oder
                   Entfernung des Kontos. Weitere Passkeys sind kostenlos.
                   {full &&
-                    (seats === 1
-                      ? ' Für die Verwaltung unter „Hosting und Tarif“ den zweiten Platz anfragen.'
-                      : ' Für weitere Personen unter „Hosting und Tarif“ zu Business wechseln.')}
+                    (!soloPlan
+                      ? ' Für weitere Personen unter „Hosting und Tarif“ Zusatzbenutzer anfragen.'
+                      : seats === 1
+                        ? ' Für die Verwaltung unter „Hosting und Tarif“ den zweiten Platz anfragen.'
+                        : ' Für weitere Personen unter „Hosting und Tarif“ zu Business wechseln.')}
                 </p>
               )}
               <p>Nur das erste Konto kann Teammitglieder einladen, sperren oder entfernen.</p>
+              <p>
+                „Zugang erneuern“ ersetzt nur die Passkeys. Der persönliche Schlüssel bleibt gleich. Ist
+                ein Gerät oder Schlüssel in fremde Hände gelangt, das Konto entfernen und neu einladen.
+                Nur dann werden die Firmenschlüssel erneuert.
+              </p>
               {shared ? (
                 <p>
                   Alle im Team haben vollen Arbeitszugriff auf alle Firmen und Jahre. Individuelle
@@ -380,7 +437,7 @@ export function Hub({
                       run(async () => {
                         if (
                           window.confirm(
-                            'Einmalcode neu ausstellen? Beim Einlösen werden alle bisherigen Passkeys dieses Kontos ersetzt.'
+                            'Einmalcode neu ausstellen? Beim Einlösen werden alle bisherigen Passkeys dieses Kontos ersetzt. Der persönliche Schlüssel und die Firmenschlüssel bleiben gleich. Bei Verlust oder Verdacht auf ein fremdes Gerät stattdessen „Konto entfernen“ wählen und neu einladen.'
                           )
                         )
                           await member(u.uid)
@@ -471,6 +528,8 @@ export function Hub({
                 <p>
                   Die letzten 20 gespeicherten Stände sind als Kopie wiederherstellbar. Sichere wichtige
                   Stände zusätzlich außerhalb des Geräts.
+                  {!local &&
+                    ' Reicht der Speicher nach einer Schlüsselerneuerung nicht, gibt das Hosting ältere Stände mit dem vorherigen Firmenschlüssel frei. Der aktuelle Stand bleibt vollständig.'}
                 </p>
                 <label>
                   {!local &&
@@ -482,7 +541,7 @@ export function Hub({
                     )}
                   Arbeitsstand
                   <select value={version} onChange={(e) => select(Number(e.target.value))}>
-                    {Array.from({ length: Math.min(20, p.seq) }, (_, i) => (
+                    {Array.from({ length: Math.min(20, p.seq - (p.floor ?? 1) + 1) }, (_, i) => (
                       <option key={i} value={p.seq - i}>
                         Stand {p.seq - i}
                         {i === 0 ? ' · aktuell' : ''}

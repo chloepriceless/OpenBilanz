@@ -414,6 +414,10 @@ try {
   await click(owner, 'Für weitere Geräte freigeben')
   await owner.getByText(/Für diesen Passkey aktiviert/).waitFor()
   assert.equal(db.get(domain)!.users[0].credentials[0].passkeyWrap?.length, 95)
+  // Another passkey needs a fresh assertion in addition to the session.
+  await click(owner, 'Weiteren Passkey einrichten')
+  await owner.getByText('Auf dem zweiten Gerät mit Einmalcode anmelden').waitFor()
+  assert.equal(db.get(domain)!.users[0].invite?.extra, true)
   // Simulate a new browser with the same passkey and no local copy.
   await owner.evaluate(() => localStorage.clear())
   await click(owner, 'Sperren')
@@ -487,6 +491,26 @@ try {
   db.save(repaired)
   await click(restored, 'Aktualisieren')
   await restored.locator('.vk-company').nth(2).waitFor()
+  // Legacy data from before 3.3 carries no signature. A device without a pin only takes it on request.
+  const legacy = db.get(domain)!
+  legacy.files[0] = { ...high, signature: undefined, policy: undefined, history: undefined }
+  db.save(legacy)
+  await restored.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('ob-head-')) localStorage.removeItem(k)
+  })
+  await click(restored, 'Aktualisieren')
+  await restored.getByText(/Dieser Stand trägt keine Signatur/).waitFor()
+  assert.equal(await restored.locator('.vk-company').count(), 2)
+  restored.once('dialog', (d) => d.accept())
+  await click(restored, 'Altstand ohne Signatur übernehmen')
+  await restored.locator('.vk-company').nth(2).waitFor()
+  assert.equal(await restored.getByText(/Stand gesperrt/).count(), 0)
+  const signedAgain = db.get(domain)!
+  signedAgain.files[0] = high
+  db.save(signedAgain)
+  await click(restored, 'Aktualisieren')
+  await restored.locator('.vk-company').nth(2).waitFor()
+  assert.equal(await restored.getByText(/Stand gesperrt/).count(), 0)
   const local = empty('Transfer Einzelunternehmen', 2025, 'solo')
   local.documents.push({
     id: 'doc',
