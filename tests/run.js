@@ -2091,6 +2091,22 @@ test('Journal: Rechnungsbuchungen B-AR-* ohne Einzelstorno, stornierte ohne Knop
   ok(akt(1).indexOf('data-storno') < 0, 'USt-Zeile ohne Einzelstorno');
   ok(akt(2).indexOf('data-storno="B-7"') > 0, 'normale Buchung stornierbar');
   ok(/storniert/.test(akt(3)) && akt(3).indexOf('data-storno') < 0, 'storniert aus Referenz, auch ohne Markierung');
+  /* Journal-Darstellung: Storno-Referenzen einmal sammeln, nicht je Zeile das
+   * ganze Journal durchsuchen (sonst quadratisch bei großen Journalen). */
+  var ids = ctx.Buchhaltung.stornierteIds(a.buchungen);
+  ok(ids.has('B-8') && !ids.has('B-7') && ids.size === 1, 'stornierte IDs einmal gesammelt');
+  var gross = { buchungen: [] }, n;
+  for (n = 0; n < 20000; n++) gross.buchungen.push({ id: 'G-' + n, fest: true, soll: '6310', haben: '1800', betrag: 1 });
+  gross.buchungen.push({ id: 'G-S', fest: true, soll: '1800', haben: '6310', betrag: 1, stornoVon: 'G-5' });
+  var gIds = ctx.Buchhaltung.stornierteIds(gross.buchungen);
+  ['some', 'forEach', 'filter', 'find'].forEach(function (f) {
+    gross.buchungen[f] = function () { throw Error('Journal je Zeile durchsucht'); };
+  });
+  var tags = gross.buchungen.map(function (b, i) { return ctx.Buchhaltung.journalAktion(gross, b, i, gIds); });
+  ok(/storniert/.test(tags[5]) && tags[6].indexOf('data-storno="G-6"') > 0, 'Zeilen nutzen die gesammelten IDs');
+  var quelle = fs.readFileSync(p.join(__dirname, '..', 'public', 'ui', 'buchhaltung.js'), 'utf8');
+  ok(/stornierteIds\(a\.buchungen\);[^\n]*\n\s*a\.buchungen\.forEach\(function \(b, i\) \{\s*var aktion = journalAktion\(a, b, i, storniertIds\)/.test(quelle),
+    'Journal-Darstellung bildet die Menge einmal vor der Zeilenschleife');
 });
 /* ---- Bankimport-Kontierungsregeln ------------------------------------ */
 test('Bankimport: nutzerdefinierte Kontierungsregel hat Vorrang', function () {

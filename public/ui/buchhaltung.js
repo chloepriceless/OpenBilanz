@@ -511,8 +511,9 @@ function renderBuchhaltung(m) {
     html += journalWerkzeuge(a.buchungen);
     html += '<div class="tabelle"><table class="liste"><thead><tr><th>Datum</th><th>Text</th><th>Soll</th>' +
       '<th>Haben</th><th class="rechts">Betrag</th><th>Beleg</th><th></th></tr></thead><tbody>';
+    var storniertIds = stornierteIds(a.buchungen);   // einmal je Darstellung, nicht je Zeile
     a.buchungen.forEach(function (b, i) {
-      var aktion = journalAktion(a, b, i);
+      var aktion = journalAktion(a, b, i, storniertIds);
       var belegZelle = b.beleg
         ? '<span class="bu-tag" title="' + esc(b.beleg.sha256 || '') + '">📎 ' +
           esc(b.beleg.name || '—') + '</span>'
@@ -1624,13 +1625,23 @@ function eroeffnungAnwenden(a, quelle, m) {
     renderBuchhaltung(m);
   });
 }
-/* Aktionsspalte einer Journalzeile. */
-function journalAktion(a, b, i) {
+/* IDs aller Buchungen, auf die eine Gegenbuchung (stornoVon) verweist. Wird
+ * einmal je Journal-Darstellung gebildet; je Zeile das ganze Journal zu
+ * durchsuchen wäre bei großen Journalen quadratisch. */
+function stornierteIds(buchungen) {
+  var ids = new Set();
+  (buchungen || []).forEach(function (b) { if (b && b.stornoVon) ids.add(b.stornoVon); });
+  return ids;
+}
+/* Aktionsspalte einer Journalzeile. storniertIds: Ergebnis von stornierteIds
+ * (optional; ohne wird es für diesen Aufruf gebildet). */
+function journalAktion(a, b, i, storniertIds) {
   if (!b.fest) {
     return '<button class="btn btn-sm" data-bu-edit="' + esc(b.id) + '">bearbeiten</button> ' +
       '<button class="btn btn-sm btn-gefahr" data-del="' + i + '">löschen</button>';
   }
-  if (b.storniert || Pruefkette.istStorniert(a.buchungen, b.id)) return '<span class="bu-tag">storniert</span>';
+  var weg = storniertIds || stornierteIds(a.buchungen);
+  if (b.storniert || weg.has(b.id)) return '<span class="bu-tag">storniert</span>';
   if (b.stornoVon) return '<span class="bu-tag">Storno</span>';
   // Rechnungsbuchungen gehören zusammen (Erlös + USt): Korrektur nur über
   // eine Stornorechnung, kein Einzelstorno einer Zeile.
@@ -1730,6 +1741,7 @@ function uebernahmeHinweise(w) {
 
 return { kontenSalden: kontenSalden, uebernehmeSalden: uebernehmeSalden, uebernahmeHinweise: uebernahmeHinweise,
   journalAktion: journalAktion,
+  stornierteIds: stornierteIds,
   render: function (m) {
     BuEditId = null;
     journalFilter = {};
