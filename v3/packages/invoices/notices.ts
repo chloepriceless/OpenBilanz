@@ -9,7 +9,7 @@ export function noticeStatus(i: Invoice, asOf = today()) {
   const last = i.notices?.at(-1)
   const level = last?.stage ?? (i.reminded ? 1 : 0)
   const next = last?.followUp ?? (i.reminded ? plusDays(i.reminded, 7) : plusDays(i.due, 1))
-  const late = i.direction === 'out' && !i.paidBy && i.due < asOf
+  const late = i.direction === 'out' && !i.paidBy && !i.cancelled && i.due < asOf
   return {
     level,
     next,

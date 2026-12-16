@@ -52,6 +52,8 @@ export const invoiceLine = z.strictObject({
   discount: z.strictObject({ listCents: amount, bps: discountBps }).optional(),
   travel: travel.optional(),
   labor: z.boolean().optional(),
+  // Exact working time for hours that do not fit three decimals, e.g. 20 minutes.
+  minutes: z.int().min(1).max(6_000_000).optional(),
   workedOn: date.optional(),
   sku: label.max(80).optional(),
   measure: measure.optional(),
@@ -59,9 +61,26 @@ export const invoiceLine = z.strictObject({
   quantity,
   unitCents: amount,
   rate: z.int().min(0).max(100),
+  // EN 16931 VAT category for lines without VAT and the legal reason printed on the invoice.
+  category: z.enum(['S', 'Z', 'E', 'AE', 'K', 'G', 'O']).optional(),
+  exemption: z.string().trim().min(1).max(200).optional(),
 })
+export const vatId = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/[\s.-]/g, '').toUpperCase())
+  .pipe(z.string().regex(/^[A-Z]{2}[0-9A-Z+*]{2,12}$/, 'USt-IdNr. prüfen'))
 export const article = invoiceLine
-  .omit({ unitTenThousandths: true, labor: true, workedOn: true, travel: true, discount: true })
+  .omit({
+    unitTenThousandths: true,
+    labor: true,
+    minutes: true,
+    category: true,
+    exemption: true,
+    workedOn: true,
+    travel: true,
+    discount: true,
+  })
   .partial({ unitCents: true, rate: true })
   .extend({
     purchaseCents: amount.optional(),
@@ -83,6 +102,7 @@ export const contact = z.strictObject({
   name: short,
   kind: z.enum(['Kunde', 'Lieferant', 'Beides']),
   address: address.optional(),
+  vatId: vatId.optional(),
   email,
   phone: z.string().max(60),
   notes: z.string().max(600),
@@ -92,6 +112,9 @@ export const stationery = z.strictObject({
   email,
   phone: z.string().max(60),
   tax: short,
+  vatId: vatId.optional(),
+  // Handelsregisternummer, the legal registration identifier on electronic invoices (BT-30).
+  register: short.optional(),
   iban: label.max(46),
   footer: z.string().max(260),
   accent: z.string().regex(/^#[0-9a-f]{6}$/i),
@@ -113,6 +136,12 @@ const letter = z.strictObject({
   address,
   stationery,
   rate: invoiceLine.shape.rate.optional(),
+  category: invoiceLine.shape.category,
+  exemption: invoiceLine.shape.exemption,
+  buyerVat: vatId.optional(),
+  buyerEmail: z.email().max(120).optional(),
+  // XRechnung (UBL) generated at issue and kept unchanged with the letter.
+  einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
 })
 const planAmount = z.int().min(0).max(100_000_000_000)
 export const scenario = z.strictObject({
@@ -622,8 +651,22 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('archiveContact'), id: key, archived: z.boolean() }),
   z.strictObject({ type: z.literal('stationery'), payload: stationery }),
   letter
-    .pick({ number: true, date: true, service: true, address: true, rate: true, giro: true })
-    .extend({ type: z.literal('issue'), id: key }),
+    .pick({
+      number: true,
+      date: true,
+      service: true,
+      address: true,
+      rate: true,
+      category: true,
+      exemption: true,
+      giro: true,
+    })
+    .extend({
+      type: z.literal('issue'),
+      id: key,
+      terms: z.int().min(0).max(120).optional(),
+      einvoice: z.boolean().optional(),
+    }),
   z.strictObject({ type: z.literal('scenario'), id: key.optional(), payload: scenario }),
   z.strictObject({ type: z.literal('removeScenario'), id: key }),
   z.strictObject({ type: z.literal('pauseRule'), id: key, paused: z.boolean() }),
@@ -653,6 +696,19 @@ export const action = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('undoMatch'), id: key, entry: key }),
   z.strictObject({ type: z.literal('partialPayment'), id: key, entry: key }),
+  z.strictObject({
+    type: z.literal('settlePayment'),
+    id: key,
+    entry: key,
+    reason: z.enum(['Skonto', 'Zahlungsdifferenz']),
+  }),
+  z.strictObject({
+    type: z.literal('cancelInvoice'),
+    id: key,
+    number: label.max(60),
+    date,
+    reason: label.max(180),
+  }),
   z.strictObject({
     type: z.literal('reconcile'),
     rows: z
@@ -776,6 +832,25 @@ const snapshot = z.strictObject({
       reminded: date.optional(),
       notices: z.array(notice).max(3).optional(),
       slot: slot.optional(),
+      // Stornorechnung with its own number. The original stays issued and unchanged.
+      cancelled: z
+        .strictObject({
+          number: label.max(60),
+          date,
+          reason: label.max(180),
+          einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
+        })
+        .optional(),
+      // Accepted shortfall of the final payment, e.g. Skonto, with its tax share per rate.
+      allowance: z
+        .strictObject({
+          cents: amount,
+          reason: z.enum(['Skonto', 'Zahlungsdifferenz']),
+          split: z
+            .array(z.strictObject({ rate: z.int().min(0).max(100), net: planAmount, tax: planAmount }))
+            .max(20),
+        })
+        .optional(),
     })
   ),
   rules: z.array(rule.safeExtend({ ...record, paused: z.boolean().optional() })),

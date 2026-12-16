@@ -1,4 +1,4 @@
-import { tripCost, discountedCents } from './pricing.ts'
+import { tripCost, discountedCents, discountedTenThousandths } from './pricing.ts'
 import { calendar, plusDays } from '../automation/calendar.ts'
 import type { State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -44,17 +44,35 @@ export function lineNet(line: Line) {
     return NaN
   if (line.unitTenThousandths !== undefined) {
     const precise = line.unitTenThousandths
+    // A precise price either comes from the input or is the exact discounted price.
     if (
       !Number.isSafeInteger(precise) ||
       Math.round(precise / 100) !== line.unitCents ||
-      line.discount ||
-      line.travel ||
-      line.labor
+      (line.discount
+        ? precise !== discountedTenThousandths(line.discount.listCents, line.discount.bps)
+        : line.labor) ||
+      line.travel
     )
       return NaN
+    if (line.minutes !== undefined) return minuteNet(line, precise)
     return Number((BigInt(milli) * BigInt(precise) + 50000n) / 100000n)
   }
+  if (line.minutes !== undefined) return minuteNet(line, line.unitCents * 100)
   return Number((BigInt(milli) * BigInt(line.unitCents) + 500n) / 1000n)
+}
+export const hoursOf = (minutes: number) => Math.round((minutes * 1000) / 60) / 1000
+// Labor billed by the minute: one rounding on the line total instead of on three-decimal hours.
+function minuteNet(line: Line, tenThousandths: number) {
+  const minutes = line.minutes!
+  if (
+    !Number.isSafeInteger(minutes) ||
+    !line.labor ||
+    line.measure !== 'HUR' ||
+    line.travel ||
+    hoursOf(minutes) !== line.quantity
+  )
+    return NaN
+  return Number((BigInt(minutes) * BigInt(tenThousandths) + 3000n) / 6000n)
 }
 export function lineUnit(line: Line) {
   return line.travel ? (line.quantity === 1 ? 'Einsatz' : 'Einsätze') : units[line.measure ?? 'C62']
@@ -65,6 +83,7 @@ export function lineLabel(line: Line) {
     line.workedOn?.split('-').reverse().join('.'),
     line.sku,
     line.text,
+    line.minutes ? line.minutes + ' Min.' : undefined,
     line.discount
       ? 'inkl. ' + String(line.discount.bps / 100).replace('.', ',') + ' % Rabatt'
       : undefined,
@@ -89,7 +108,8 @@ export function totals(lines: Line[]) {
     if (
       (line.discount &&
         (line.travel ||
-          discountedCents(line.discount.listCents, line.discount.bps) !== line.unitCents)) ||
+          (line.unitTenThousandths === undefined &&
+            discountedCents(line.discount.listCents, line.discount.bps) !== line.unitCents))) ||
       (line.travel &&
         (line.labor ||
           line.measure !== 'C62' ||
@@ -267,6 +287,21 @@ export function consistent(s: State) {
     if (ref && numbers.has(ref)) return false
     if (ref) numbers.add(ref)
     if (i.lines && totals(i.lines)?.gross !== i.cents) return false
+    if (i.cancelled) {
+      // A cancelled invoice keeps its letter, has no payments and is settled by the Stornorechnung.
+      const own = reference({ ...i, number: i.cancelled.number })!
+      if (
+        i.direction !== 'out' ||
+        numbers.has(own) ||
+        !s.letters.some((l) => l.invoice === i.id && l.date <= i.cancelled!.date) ||
+        payments(i).length ||
+        i.allowance ||
+        (i.priorPaid !== undefined && i.priorPaid !== i.cents)
+      )
+        return false
+      numbers.add(own)
+      continue
+    }
     let paid = i.priorPaid ?? 0
     if (paid >= i.cents) return false
     for (const key of payments(i)) {
@@ -284,12 +319,22 @@ export function consistent(s: State) {
       paid += e.cents
       if (paid > i.cents) return false
     }
+    if (i.allowance) {
+      const { cents, split } = i.allowance
+      if (
+        !i.paidBy ||
+        cents * 10 > i.cents ||
+        split.reduce((n, g) => n + g.net + g.tax, 0) !== (split.length ? cents : 0)
+      )
+        return false
+      paid += cents
+    }
     if (!!i.paidBy !== (paid === i.cents)) return false
   }
   return true
 }
 export function remaining(s: State, i: Invoice) {
-  if (i.paidBy) return 0
+  if (i.paidBy || i.cancelled) return 0
   return (
     i.cents -
     (i.priorPaid ?? 0) -

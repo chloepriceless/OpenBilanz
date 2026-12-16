@@ -170,8 +170,19 @@ export function Contacts({
           <form
             onSubmit={async (e) => {
               e.preventDefault()
-              const { name, kind, street, zip, city, email, phone, notes, discount, includeLabor } =
-                readForm(e.currentTarget)
+              const {
+                name,
+                kind,
+                street,
+                zip,
+                city,
+                email,
+                phone,
+                notes,
+                discount,
+                includeLabor,
+                vatId,
+              } = readForm(e.currentTarget)
               warn('')
               try {
                 if ((street || zip || city) && !(street && zip && city))
@@ -185,6 +196,7 @@ export function Contacts({
                     discount: bps ? { bps, labor: includeLabor === 'on' } : undefined,
                     kind: kind as Contact['kind'],
                     address: street ? { street, zip, city } : undefined,
+                    vatId: vatId?.trim() || undefined,
                     email,
                     phone,
                     notes,
@@ -240,6 +252,18 @@ export function Contacts({
               </div>
             )}
             <Address optional value={original?.address} />
+            <label>
+              USt-IdNr. (optional)
+              <input
+                name="vatId"
+                maxLength={20}
+                placeholder="z. B. ATU12345678"
+                defaultValue={original?.vatId}
+              />
+            </label>
+            <small>
+              Pflicht auf Rechnungen mit Reverse Charge und innergemeinschaftlicher Lieferung.
+            </small>
             <label>
               E-Mail
               <input type="email" name="email" maxLength={120} defaultValue={original?.email} />

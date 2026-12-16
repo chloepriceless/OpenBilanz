@@ -5,8 +5,9 @@ import { useState, useEffect, useRef } from 'react'
 import { FileDown, FileText, Image as ImageIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button, Panel, download, money, day } from '../../packages/ui/index.tsx'
 import { action, check, today, type State } from '../../packages/core/schema.ts'
-import type { Invoice } from '../../packages/invoices/ledger.ts'
-import { prepareLetter, type Issue } from '../../packages/invoices/issue.ts'
+import type { Invoice, Line } from '../../packages/invoices/ledger.ts'
+import { TaxFields } from './invoice-lines.tsx'
+import { prepareLetter, dueDate, type Issue } from '../../packages/invoices/issue.ts'
 import type { Save } from './forms.tsx'
 
 type Paper = NonNullable<State['stationery']>
@@ -65,7 +66,9 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
       <form
         onSubmit={async (e) => {
           e.preventDefault()
-          const { street, zip, city, email, phone, tax, iban, footer } = readForm(e.currentTarget)
+          const { street, zip, city, email, phone, tax, vatId, register, iban, footer } = readForm(
+            e.currentTarget
+          )
           wait(true)
           warn('')
           try {
@@ -76,6 +79,8 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
                 email,
                 phone,
                 tax,
+                vatId: vatId.trim() || undefined,
+                register: register?.trim() || undefined,
                 iban,
                 footer,
                 logo,
@@ -135,6 +140,21 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
           {s.profile === 'solo' ? 'Steuernummer' : 'Steuernummer der Firma'}
           <input required name="tax" maxLength={120} defaultValue={base?.tax} />
         </label>
+        <label>
+          USt-IdNr. (optional)
+          <input name="vatId" maxLength={20} defaultValue={base?.vatId} />
+        </label>
+        {s.profile !== 'solo' && (
+          <label>
+            Handelsregisternummer (optional)
+            <input
+              name="register"
+              maxLength={120}
+              placeholder="z. B. HRB 12345, Amtsgericht Hamburg"
+              defaultValue={base?.register}
+            />
+          </label>
+        )}
         <label>
           Zahlungskonto (IBAN)
           <input name="iban" maxLength={46} required defaultValue={base?.iban} />
@@ -230,13 +250,19 @@ export function PrintInvoice({
     [busy, wait] = useState(false),
     [error, warn] = useState(''),
     [rendered, ready] = useState(false),
-    [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>()
-  const latest = i.due < s.year + '-12-31' ? i.due : s.year + '-12-31'
+    [preview, set] = useState<{ data: Uint8Array; issue: Issue; revision: number }>(),
+    [rateText, setRate] = useState(''),
+    [tax, setTax] = useState<{ category?: Line['category']; exemption?: string }>({})
+  // Series keep their due date. Otherwise the payment term starts on the invoice date.
+  const end = s.year + '-12-31'
+  const latest = i.slot && i.due < end ? i.due : end
   const date = i.slot?.date?.startsWith(s.year + '-')
     ? i.slot.date
     : today() <= latest && today().startsWith(s.year + '-')
       ? today()
       : latest
+  const span = Math.round((Date.parse(i.due) - Date.parse(date)) / 86400000)
+  const terms = span >= 0 && span <= 120 ? span : 14
   function close() {
     show(false)
     set(undefined)
@@ -304,29 +330,37 @@ export function PrintInvoice({
             <b>{money(i.cents)}</b>
           </div>
           <small>
-            {i.description} · Fällig am {day(i.due)}
+            {i.description} · {i.slot ? 'Fällig am ' + day(i.due) : 'Fälligkeit ab Rechnungsdatum'}
           </small>
           <form
             hidden={!!preview}
             style={preview ? { display: 'none' } : undefined}
             onSubmit={async (e) => {
               e.preventDefault()
-              const { street, zip, city, date, service, number, rate, giro } = readForm(e.currentTarget)
+              const { street, zip, city, date, service, number, rate, giro, terms, einvoice } =
+                readForm(e.currentTarget)
+              const free = !i.lines && rate === '0' && !s.business?.small
               wait(true)
               warn('')
               try {
                 const issue = action.parse({
                   type: 'issue',
                   giro: giro === 'on' || undefined,
+                  einvoice: einvoice === 'on' || undefined,
                   id: i.id,
                   address: { street, zip, city },
                   number,
                   date,
                   service,
                   rate: rate ? Number(rate) : undefined,
+                  terms: i.slot ? undefined : Number(terms),
+                  category: free ? tax.category : undefined,
+                  exemption: free ? tax.exemption?.trim() || undefined : undefined,
                 }) as Issue
                 const letter = prepareLetter(s, issue)
-                const data = await (await import('../../packages/invoices/pdf.ts')).makePDF(i, letter)
+                const data = await (
+                  await import('../../packages/invoices/pdf.ts')
+                ).makePDF({ ...i, due: dueDate(i, issue) }, letter)
                 set({ data, issue, revision: s.revision })
               } catch (e) {
                 warn(errorText(e))
@@ -362,6 +396,12 @@ export function PrintInvoice({
                 <input type="date" name="service" required defaultValue={date} />
               </label>
             </div>
+            {!i.slot && (
+              <label>
+                Zahlungsziel in Tagen
+                <input type="number" name="terms" min={0} max={120} required defaultValue={terms} />
+              </label>
+            )}
             {!i.lines && (
               <label>
                 Umsatzsteuer in %
@@ -372,10 +412,31 @@ export function PrintInvoice({
                   name="rate"
                   readOnly={s.business?.small}
                   defaultValue={s.business?.small ? 0 : undefined}
+                  onChange={(e) => setRate(e.target.value)}
                   required
                 />
               </label>
             )}
+            {!i.lines && !s.business?.small && rateText === '0' && (
+              <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />
+            )}
+            <label className="check">
+              <input
+                type="checkbox"
+                name="einvoice"
+                defaultChecked={
+                  !!c?.email &&
+                  !!s.stationery?.phone &&
+                  !!(s.stationery?.vatId || s.stationery?.register)
+                }
+              />
+              XRechnung (UBL) erzeugen und mit der Rechnung speichern
+            </label>
+            <small>
+              Pflicht für Rechnungen an Unternehmen ab 2027 bei mehr als 800.000 € Vorjahresumsatz, ab
+              2028 für alle. Braucht die E-Mail-Adresse des Kunden sowie Telefon und USt-IdNr. oder
+              Handelsregisternummer im Briefpapier.
+            </small>
             <label className="check">
               <input type="checkbox" name="giro" />
               Überweisungs-QR-Code auf das PDF drucken
@@ -437,5 +498,94 @@ export function PrintInvoice({
         </Panel>
       )}
     </>
+  )
+}
+
+// Stornorechnung: own number, reference to the original, full amount negative.
+export function CancelInvoice({ s, i, save, approve }: Props & { i: Invoice; approve: boolean }) {
+  const letter = s.letters.find((l) => l.invoice === i.id)
+  const [busy, wait] = useState(false),
+    [error, warn] = useState('')
+  if (!letter) return null
+  async function file() {
+    wait(true)
+    warn('')
+    try {
+      const { cancelPDF } = await import('../../packages/invoices/pdf.ts')
+      download(
+        (await cancelPDF(i, letter!)).slice(),
+        'Stornorechnung-' + i.cancelled!.number.replace(/[^\p{L}\p{N}_.-]+/gu, '-') + '.pdf',
+        'application/pdf'
+      )
+    } catch (e) {
+      warn(errorText(e))
+    } finally {
+      wait(false)
+    }
+  }
+  if (i.cancelled)
+    return (
+      <div className="tools">
+        <span className="pill">
+          Storniert · {i.cancelled.number} · {day(i.cancelled.date)}
+        </span>
+        <Button disabled={busy} onClick={file}>
+          <FileDown />
+          Stornorechnung laden
+        </Button>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    )
+  if (!approve || i.paidBy || i.priorPaid || i.instalments?.length) return null
+  const date = today().startsWith(s.year + '-') && today() >= letter.date ? today() : letter.date
+  return (
+    <details>
+      <summary>Rechnung stornieren</summary>
+      <p>
+        Die Stornorechnung erhält eine eigene Nummer, verweist auf {letter.number} und hebt den gesamten
+        Betrag auf. Die ausgestellte Rechnung bleibt unverändert erhalten.
+      </p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const { number, date, reason } = readForm(e.currentTarget)
+          wait(true)
+          warn('')
+          try {
+            await save({ type: 'cancelInvoice', id: i.id, number, date, reason })
+          } catch (e) {
+            warn(errorText(e))
+          } finally {
+            wait(false)
+          }
+        }}
+      >
+        <div className="pair">
+          <label>
+            Nummer der Stornorechnung
+            <input required maxLength={60} name="number" defaultValue={nextNumber(s, 'invoice')} />
+          </label>
+          <label>
+            Stornodatum
+            <input
+              type="date"
+              name="date"
+              required
+              min={letter.date}
+              max={s.year + '-12-31'}
+              defaultValue={date}
+            />
+          </label>
+        </div>
+        <label>
+          Grund
+          <input required maxLength={180} name="reason" placeholder="z. B. Auftrag entfallen" />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <Button type="submit" disabled={busy}>
+          Stornorechnung ausstellen
+        </Button>
+      </form>
+    </details>
   )
 }

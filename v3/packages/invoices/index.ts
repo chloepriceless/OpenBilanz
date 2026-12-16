@@ -1,4 +1,6 @@
 import { noticeStatus } from './notices.ts'
+import { checkTax } from './tax.ts'
+import { numberTaken } from './cancel.ts'
 import { remaining } from './ledger.ts'
 export { remaining } from './ledger.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -6,11 +8,11 @@ import { check, today, type State, type Entry } from '../core/schema.ts'
 import { reference, payments, totals, type Invoice } from './ledger.ts'
 
 export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
-  if (s.business?.small && i.direction === 'out')
-    check(
-      !i.lines || i.lines.every((l) => !l.rate),
-      '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
-    )
+  if (i.direction === 'out' && i.lines) checkTax(i.lines, { small: s.business?.small }, false)
+  check(
+    i.direction === 'out' || !i.lines?.some((l) => l.category || l.exemption),
+    'Steuerkategorien gelten nur für Ausgangsrechnungen.'
+  )
   check(
     !i.lines || totals(i.lines)?.gross === i.cents,
     'Rechnungspositionen und Bruttobetrag stimmen nicht überein'
@@ -37,7 +39,8 @@ export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
   if (ref)
     check(
       !s.invoices.some((x) => reference(x) === ref) &&
-        !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref),
+        !s.drafts.some((d) => d.value.type === 'invoice' && reference(d.value.payload) === ref) &&
+        (i.direction === 'in' || !numberTaken(s, i.number!)),
       'Rechnungsnummer bereits vergeben'
     )
 }
@@ -71,7 +74,7 @@ export function applyPayment(s: State, i: Invoice, e: Entry, partial: boolean) {
 export function open(s: State) {
   const available = availablePayments(s)
   return s.invoices
-    .filter((i) => !i.paidBy)
+    .filter((i) => !i.paidBy && !i.cancelled)
     .map((i) => {
       const outstanding = remaining(s, i)
       const { notices: history, ...data } = i

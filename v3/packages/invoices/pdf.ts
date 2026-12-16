@@ -15,6 +15,7 @@ import {
   lineUnit,
 } from './ledger.ts'
 import { check } from '../core/schema.ts'
+import { categories, categoryOf, reasonOf, smallText } from './tax.ts'
 
 const day = (d: string) => d.split('-').reverse().join('.')
 const money = (n: number) =>
@@ -94,14 +95,28 @@ export function jobPDF(p: Paper, fonts?: Uint8Array[]) {
     p
   )
 }
+export function cancelPDF(i: Invoice, l: Letter, fonts?: Uint8Array[]) {
+  check(i.cancelled, 'Rechnung ist nicht storniert.')
+  return makePDF(i, l, fonts, false, undefined, i.cancelled)
+}
 export async function makePDF(
   i: Invoice,
   l: Letter,
   fonts?: Uint8Array[],
   quote = false,
-  issued?: Paper
+  issued?: Paper,
+  cancel?: Invoice['cancelled']
 ) {
-  const titleText = issued ? seriesNames[issued.kind] : quote ? 'Angebot' : 'Rechnung'
+  const titleText = cancel
+    ? 'Stornorechnung'
+    : issued
+      ? seriesNames[issued.kind]
+      : quote
+        ? 'Angebot'
+        : 'Rechnung'
+  // A Stornorechnung repeats the original lines with negative amounts under its own number.
+  const amount = (n: number) => money(cancel ? -n : n)
+  const number = cancel?.number ?? l.number
   const delivery = issued?.kind === 'delivery'
   const doc = await PDFDocument.create()
   doc.registerFontkit(fontkit)
@@ -110,7 +125,7 @@ export async function makePDF(
   )
   const chars = new Set(normal.getCharacterSet())
   const paper = l.stationery
-  doc.setTitle(titleText + ' ' + l.number)
+  doc.setTitle(titleText + ' ' + number)
   doc.setAuthor(l.company)
   doc.setCreator('OpenBilanz')
   const accent = rgb(
@@ -178,7 +193,10 @@ export async function makePDF(
   ]
     .filter(Boolean)
     .join('  ·  ')
-  const legal = [...wrap('Steuernummer ' + paper.tax, 448, 8), ...wrap(paper.footer, 448, 8)]
+  const legal = [
+    ...wrap('Steuernummer ' + paper.tax + (paper.vatId ? '  ·  USt-IdNr. ' + paper.vatId : ''), 448, 8),
+    ...wrap(paper.footer, 448, 8),
+  ]
   const end = 765 - legal.length * 11
   function page(first = false) {
     p = doc.addPage([595, 842])
@@ -208,28 +226,38 @@ export async function makePDF(
         text(value, 44, left, 12, bold)
         left += 15
       }
-      for (const value of [l.address.street, l.address.zip + ' ' + l.address.city])
+      for (const value of [
+        l.address.street,
+        l.address.zip + ' ' + l.address.city,
+        ...(l.buyerVat ? ['USt-IdNr. ' + l.buyerVat] : []),
+      ])
         for (const v of wrap(value, 277)) {
           text(v, 44, left)
           left += 14
         }
-      for (const num of wrap(l.number, 197, 13, bold)) {
+      for (const num of wrap(number, 197, 13, bold)) {
         text(num, 354, right, 13, bold)
         right += 16
       }
       right += 6
-      for (const [name, value] of issued
-        ? [[delivery ? 'Lieferdatum' : 'Bestätigt am', issued.date]]
-        : quote
-          ? [
-              ['Angebotsdatum', l.date],
-              ['Gültig bis', i.due],
-            ]
-          : [
-              ['Rechnungsdatum', l.date],
-              ['Leistungsdatum', l.service],
-              ['Fällig am', i.due],
-            ]) {
+      for (const [name, value] of cancel
+        ? [
+            ['Stornodatum', cancel.date],
+            ['Rechnung vom', l.date],
+            ['Leistungsdatum', l.service],
+          ]
+        : issued
+          ? [[delivery ? 'Lieferdatum' : 'Bestätigt am', issued.date]]
+          : quote
+            ? [
+                ['Angebotsdatum', l.date],
+                ['Gültig bis', i.due],
+              ]
+            : [
+                ['Rechnungsdatum', l.date],
+                ['Leistungsdatum', l.service],
+                ['Fällig am', i.due],
+              ]) {
         text(name, 354, right, 9, normal, gray)
         text(day(value), 551, right, 9, bold, ink, true)
         right += 15
@@ -243,7 +271,7 @@ export async function makePDF(
       y += 14
       check(y < end - 55, 'Anschrift oder Beschreibung zu lang für den Rechnungskopf')
     } else {
-      const ref = wrap(titleText + ' ' + l.number, 500, 11, bold)
+      const ref = wrap(titleText + ' ' + number, 500, 11, bold)
       for (const v of ref) {
         text(v, 44, y, 11, bold)
         y += 14
@@ -270,13 +298,14 @@ export async function makePDF(
   }
   page(true)
   header()
-  const lines = linesFor(i, l.rate)
+  const lines = linesFor(i, l.rate, l)
   const summary = totals(lines)
   check(
     i.direction === 'out' && l.invoice === i.id && (delivery || summary?.gross === i.cents),
     'Rechnungsdaten prüfen'
   )
-  const rates = new Map<number, number>()
+  // VAT breakdown per category and rate, as on the electronic invoice.
+  const rates = new Map<string, number>()
   for (const row of lines) {
     const caption = lineLabel(row) + (row.measure ? ' · ' + lineUnit(row) : '')
     const desc = wrap(caption, delivery ? 385 : 201, 9.5)
@@ -286,15 +315,16 @@ export async function makePDF(
       header()
     }
     const net = lineNet(row)
-    rates.set(row.rate, (rates.get(row.rate) ?? 0) + net)
+    const group = categoryOf(row) + ' ' + row.rate
+    rates.set(group, (rates.get(group) ?? 0) + net)
     desc.forEach((v, k) => text(v, 52, y + 19 + k * 13, 9.5))
     if (delivery) text(String(row.quantity).replace('.', ','), 543, y + 19, 10, bold, ink, true)
     else
       for (const [value, x] of [
-        [String(row.quantity).replace('.', ','), 309],
+        [(cancel ? '−' : '') + String(row.quantity).replace('.', ','), 309],
         [linePrice(row), 400],
-        [l.small ? '' : row.rate + ' %', 445],
-        [money(net), 543],
+        [l.small ? '' : categories[categoryOf(row)].short || row.rate + ' %', 445],
+        [amount(net), 543],
       ] as const)
         text(value, x, y + 19, 9, normal, ink, true)
     y += height
@@ -323,27 +353,39 @@ export async function makePDF(
       driving = travelNet(lines)
     const detail = [
       ...(work.hours
-        ? [['Arbeitslohn (' + String(work.hours).replace('.', ',') + ' Std.)', money(work.net)]]
+        ? [['Arbeitslohn (' + String(work.hours).replace('.', ',') + ' Std.)', amount(work.net)]]
         : []),
-      ...(driving ? [['Anfahrt', money(driving)]] : []),
+      ...(driving ? [['Anfahrt', amount(driving)]] : []),
       ...(work.hours || driving
-        ? [['Material und Sonstiges', money(summary.net - work.net - driving)]]
+        ? [['Material und Sonstiges', amount(summary.net - work.net - driving)]]
         : []),
       ...(l.small
         ? []
         : [
-            ['Nettosumme', money(summary.net)],
-            ...[...rates].map(([rate, base]) => [
-              'USt ' + rate + ' % auf ' + money(base),
-              money(Math.round((base * rate) / 100)),
-            ]),
+            ['Nettosumme', amount(summary.net)],
+            ...[...rates].map(([group, base]) => {
+              const [code, rate] = group.split(' ') as [keyof typeof categories, string]
+              return [
+                (code === 'S' ? 'USt ' + rate + ' %' : categories[code].total) + ' auf ' + amount(base),
+                amount(Math.round((base * Number(rate)) / 100)),
+              ]
+            }),
           ]),
     ]
-    if (y + 120 + detail.length * 18 > end) page()
+    // § 14 Abs. 4 Nr. 8 and § 14a UStG: print every reason for invoicing without VAT.
+    const notes = (
+      l.small
+        ? [smallText]
+        : [...new Set(lines.filter((r) => categoryOf(r) !== 'S').map((r) => reasonOf(r)))]
+    ).flatMap((v) => wrap(v, 507, 10, bold))
+    if (y + 120 + detail.length * 18 + notes.length * 14 > end) page()
     y += 24
-    if (l.small) {
-      text('Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.', 44, y, 10, bold)
-      y += 22
+    if (notes.length) {
+      for (const v of notes) {
+        text(v, 44, y, 10, bold)
+        y += 14
+      }
+      y += 8
     }
     for (const [key, value] of detail) {
       if (y + 18 > end) page()
@@ -355,9 +397,18 @@ export async function makePDF(
     bar(y - 4, 33, pale, 275, 276)
     bar(y - 4, 33, accent, 275, 3)
     text('Gesamtbetrag', 286, y + 17, 11, bold)
-    text(money(summary.gross), 543, y + 17, 13, bold, ink, true)
+    text(amount(summary.gross), 543, y + 17, 13, bold, ink, true)
     y += 56
-    if (issued) text('Vielen Dank für Ihren Auftrag.', 44, y, 10, bold)
+    if (cancel)
+      for (const v of [
+        ...wrap('Storno zur Rechnung ' + l.number + ' vom ' + day(l.date) + '.', 507, 10, bold),
+        ...wrap('Grund: ' + cancel.reason, 507, 9),
+        ...wrap('Der Rechnungsbetrag wird nicht mehr gefordert.', 507, 9),
+      ]) {
+        text(v, 44, y, v.startsWith('Storno') ? 10 : 9, v.startsWith('Storno') ? bold : normal)
+        y += 15
+      }
+    else if (issued) text('Vielen Dank für Ihren Auftrag.', 44, y, 10, bold)
     else if (quote) text('Angebot gültig bis ' + day(i.due), 44, y, 10, bold)
     else {
       if (l.giro) {

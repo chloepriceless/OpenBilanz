@@ -91,6 +91,17 @@ export function matchGroup(
 export function discountedCents(listCents: number, bps: number) {
   return Math.floor((listCents * (10000 - bps) + 5000) / 10000)
 }
+// Net unit price after discount in 1/10000 EUR. Line totals use this instead of the rounded cent price.
+export function discountedTenThousandths(listCents: number, bps: number) {
+  return Math.floor((listCents * (10000 - bps) + 50) / 100)
+}
+// Stored unit price fields for a discounted line: exact cents where possible, otherwise four decimals.
+export function discountedPrice(listCents: number, bps: number) {
+  const exact = discountedTenThousandths(listCents, bps)
+  return exact % 100
+    ? { unitCents: Math.round(exact / 100), unitTenThousandths: exact }
+    : { unitCents: exact / 100, unitTenThousandths: undefined }
+}
 export function discountRate(s: string) {
   const raw = s.trim().replace(',', '.')
   if (!raw) return 0

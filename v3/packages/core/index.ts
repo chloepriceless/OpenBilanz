@@ -9,6 +9,7 @@ import { markNotice } from '../invoices/notices.ts'
 import { automatic } from '../automation/auto.ts'
 import { linkProofs, prepareBank } from '../automation/review.ts'
 import { issue } from '../invoices/issue.ts'
+import { cancelInvoice, settlePayment } from '../invoices/cancel.ts'
 import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
 import { acquisitions, assetRegister } from '../accounting/assets.ts'
 import { applyPayment, validateInvoice } from '../invoices/index.ts'
@@ -250,6 +251,7 @@ export function change(state: State, input: Action, actor: Actor) {
           Object.assign(get(s.contacts, a.id), a.payload, {
             address: a.payload.address,
             discount: a.payload.discount,
+            vatId: a.payload.vatId,
           })
         else s.contacts.push({ id: ref, ...a.payload })
         description = (a.id ? 'Kontakt geändert · ' : 'Kontakt angelegt · ') + a.payload.name
@@ -397,8 +399,10 @@ export function change(state: State, input: Action, actor: Actor) {
       }
       case 'undoPayment': {
         const i = get(s.invoices, a.id)
-        if (i.paidBy === a.entry) delete i.paidBy
-        else {
+        if (i.paidBy === a.entry) {
+          delete i.paidBy
+          delete i.allowance
+        } else {
           check(
             !i.paidBy && i.instalments?.at(-1) === a.entry,
             'Nur die letzte Zahlung kann gelöst werden'
@@ -419,6 +423,12 @@ export function change(state: State, input: Action, actor: Actor) {
         description = 'Bankzuordnung gelöst · ' + entry.id
         break
       }
+      case 'settlePayment':
+        description = settlePayment(s, get(s.invoices, a.id), get(s.entries, a.entry), a)
+        break
+      case 'cancelInvoice':
+        description = cancelInvoice(s, get(s.invoices, a.id), a)
+        break
       case 'partialPayment':
       case 'payment': {
         applyPayment(s, get(s.invoices, a.id), get(s.entries, a.entry), a.type === 'partialPayment')

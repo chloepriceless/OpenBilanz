@@ -1,7 +1,7 @@
 import { check, id, today, type State, type Action } from '../core/schema.ts'
 import type { Job } from './jobs.ts'
 import type { Quote } from './quotes.ts'
-import { totals } from './ledger.ts'
+import { totals, type Invoice } from './ledger.ts'
 import { giroText } from './giro.ts'
 export const seriesNames = {
   quote: 'Angebot',
@@ -39,7 +39,7 @@ export function nextNumber(s: State, kind: Series, rules = s.numbering ?? defaul
               ...s.drafts.flatMap((d) => (d.value.type === 'invoice' ? [d.value.payload] : [])),
             ]
               .filter((i) => i.direction === 'out')
-              .map((i) => i.number)
+              .flatMap((i) => [i.number, (i as Partial<Invoice>).cancelled?.number])
           : s.jobs.flatMap((j) => j.papers?.filter((p) => p.kind === kind).map((p) => p.number) ?? [])
   let next = start
   for (const n of numbers) {

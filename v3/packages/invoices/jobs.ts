@@ -1,4 +1,12 @@
-import { minute, duration, shiftHours, validateShift, checkPauses, tick } from './worktime.ts'
+import {
+  minute,
+  duration,
+  shiftHours,
+  chargeMinutes,
+  validateShift,
+  checkPauses,
+  tick,
+} from './worktime.ts'
 export { duration, shiftHours, timerMinutes } from './worktime.ts'
 import { check, id, sum, type State, type Action } from '../core/schema.ts'
 import { totals, remaining, lineNet } from './ledger.ts'
@@ -52,11 +60,13 @@ export function billState(s: State, b: Bill) {
       ? 'Vorjahr · bezahlt'
       : !i
         ? 'In Prüfung'
-        : !unpaid
-          ? 'Bezahlt'
-          : unpaid < i.cents
-            ? 'Teilbezahlt'
-            : 'Offen',
+        : i.cancelled
+          ? 'Storniert'
+          : !unpaid
+            ? 'Bezahlt'
+            : unpaid < i.cents
+              ? 'Teilbezahlt'
+              : 'Offen',
     draft: !i && !b.carried,
   }
 }
@@ -157,7 +167,10 @@ function validJobs(s: State) {
           'Interne Zeit hat keine Abrechnungsminuten.'
         )
         check(
-          r.line.labor && duration(r.shift) > 0 && shiftHours(r.shift) === r.line.quantity,
+          r.line.labor &&
+            duration(r.shift) > 0 &&
+            shiftHours(r.shift) === r.line.quantity &&
+            (r.line.minutes === undefined || r.line.minutes === chargeMinutes(r.shift)),
           'Arbeitszeit und Pause prüfen.'
         )
         addShift(r.date, r.shift)

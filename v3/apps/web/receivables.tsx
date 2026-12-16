@@ -13,9 +13,9 @@ import { sum, today, type State, type Action } from '../../packages/core/schema.
 import { availablePayments, directionFits, remaining } from '../../packages/invoices/index.ts'
 import { payments, type Invoice } from '../../packages/invoices/ledger.ts'
 import { Button, money, day } from '../../packages/ui/index.tsx'
-import { Stationery, PrintInvoice } from './letters.tsx'
+import { Stationery, PrintInvoice, CancelInvoice } from './letters.tsx'
 import type { Save } from './forms.tsx'
-import { InvoiceExport } from './invoice.tsx'
+import { InvoiceExport, EInvoice } from './invoice.tsx'
 import { LineSummary } from './invoice-lines.tsx'
 
 type Props = { save: Save; s: State; approve: boolean; doIt: (a: Action) => void }
@@ -30,7 +30,8 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
     .sort((a, b) => Number(b.cents === due) - Number(a.cents === due) || b.date.localeCompare(a.date))
   const selected = options.find((e) => e.id === entry)
   const partial = selected && selected.cents < due
-  const status = !due ? 'Bezahlt' : due < i.cents ? 'Teilbezahlt' : 'Offen'
+  const status = i.cancelled ? 'Storniert' : !due ? 'Bezahlt' : due < i.cents ? 'Teilbezahlt' : 'Offen'
+  const gap = selected ? due - selected.cents : 0
   return (
     <div className="block">
       <div className="row">
@@ -55,6 +56,14 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
       {i.slot && <small>Serientermin {day(i.slot.date)}</small>}
       {i.lines && <LineSummary lines={i.lines} />}
       {!!i.priorPaid && <small>Bis zum Vorjahr bezahlt · {money(i.priorPaid)}</small>}
+      {i.allowance && (
+        <small>
+          {i.allowance.reason} · {money(i.allowance.cents)}
+          {i.allowance.split.map(
+            (g) => ' · ' + g.rate + ' %: netto ' + money(g.net) + ', USt ' + money(g.tax)
+          )}
+        </small>
+      )}
       {payments(i).map((key) => {
         const e = s.entries.find((x) => x.id === key)!
         return (
@@ -102,6 +111,22 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
                 </Button>
               </div>
               {selected && <p>Danach offen · {money(due - selected.cents)}</p>}
+              {partial && gap * 10 <= i.cents && (
+                <div className="tools">
+                  <small>
+                    Differenz {money(gap)} als Preisminderung ausgleichen. Die anteilige Umsatzsteuer
+                    wird je Steuersatz ausgewiesen.
+                  </small>
+                  {(['Skonto', 'Zahlungsdifferenz'] as const).map((reason) => (
+                    <Button
+                      key={reason}
+                      onClick={() => doIt({ type: 'settlePayment', id: i.id, entry, reason })}
+                    >
+                      {reason === 'Skonto' ? 'Mit Skonto ausgleichen' : 'Differenz ausgleichen'}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </details>
@@ -109,12 +134,10 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
       {i.direction === 'out' && (
         <PrintInvoice s={s} i={i} save={save} approve={approve} setup={setup} />
       )}
-      {job && job.bills.some((b) => !b.final) && (
-        <small>
-          Für Abschläge und Restrechnungen steht der allgemeine UBL-Entwurf nicht zur Verfügung.
-        </small>
-      )}
+      {i.direction === 'out' && <CancelInvoice s={s} i={i} save={save} approve={approve} />}
+      {i.direction === 'out' && <EInvoice s={s} i={i} />}
       {i.direction === 'out' &&
+        !s.letters.some((l) => l.invoice === i.id) &&
         !(s.letters.find((l) => l.invoice === i.id)?.small ?? s.business?.small) &&
         !job?.bills.some((b) => !b.final) &&
         approve &&
