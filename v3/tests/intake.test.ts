@@ -76,6 +76,29 @@ it('liest IMAP mit UID-Grenzen, ohne Schreibzugriff und ohne Fortschritt bei Feh
   expect(imap.close).toHaveBeenCalledTimes(3)
   expect((await readMail(eml, 'IMAP', ['abc@example.org'])).documents).toEqual([])
 })
+it('überspringt IMAP-Mails mit abweichender Größe, protokolliert sie und quittiert die UID', async () => {
+  const state = progress()
+  imap.fetchOne.mockReset()
+  imap.mailboxOpen.mockResolvedValue({ uidValidity: 12n, uidNext: 10, exists: 3 })
+  imap.search.mockResolvedValue([3, 5, 9])
+  imap.fetchOne.mockImplementation(async (uid: string, query: { size?: boolean }) =>
+    uid === '3'
+      ? { size: eml.length + 7, source: eml }
+      : uid === '5' && query.size
+        ? { size: 0 }
+        : { size: eml.length, source: eml }
+  )
+  await collectMail(mail, state, { OB_PASS: 'test' })
+  expect(state.skip).toHaveBeenCalledWith(expect.stringContaining('Größe weicht'))
+  expect(state.skip).toHaveBeenCalledWith(expect.stringContaining('ohne Größenangabe'))
+  expect(state.accept).toHaveBeenCalledTimes(1)
+  imap.search.mockClear()
+  await collectMail(mail, state, { OB_PASS: 'test' })
+  expect(imap.search).not.toHaveBeenCalled()
+  expect(state.accept).toHaveBeenCalledTimes(1)
+  imap.fetchOne.mockReset()
+  imap.fetchOne.mockResolvedValue({ size: eml.length, source: eml })
+})
 it('verwendet OAuth nur am passenden Anbieter und merkt sich die Rotation', async () => {
   const o = { provider: 'google', clientId: 'client', refreshEnv: 'OB_REFRESH' }
   const raw = { ...mail, passwordEnv: undefined, oauth: o }
