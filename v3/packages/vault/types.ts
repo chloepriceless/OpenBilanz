@@ -82,6 +82,7 @@ export type Identity = {
 export type Index = {
   sharedTeam?: boolean
   soloSeats?: number
+  seats?: number
   files: Pointer[]
   suggestions?: Suggestion[]
   users: User[]

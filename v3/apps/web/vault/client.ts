@@ -68,10 +68,10 @@ export function endpoint(origin: string, token?: string): Call {
     if (result.status === 429 || result.status >= 500)
       throw new RetryLater('Dienst vorübergehend nicht erreichbar. Bitte kurz warten.')
     if (result.status === 422 && op === 'invite')
-      throw Error('Alle Solo-Plätze sind belegt. Team aktualisieren oder Tarif wechseln.')
+      throw Error('Alle gebuchten Plätze sind belegt. Team aktualisieren oder Tarif anpassen.')
     if (result.status === 422 && (op === 'billing' || op === 'requestTier'))
       throw Error(
-        'Zu viele Teamkonten für Solo. Auch offene Einladungen zählen. Bitte Belegung prüfen.'
+        'Zu viele Teamkonten für diesen Tarif. Auch offene Einladungen zählen. Bitte Belegung prüfen.'
       )
     if (result.status === 422 && op === 'verifyAlias')
       throw Error(

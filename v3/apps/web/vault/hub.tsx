@@ -169,7 +169,8 @@ export function Hub({
   }
   const team = index?.users.filter((u) => !u.owner) ?? []
   const occupied = occupiedSeats(index?.users ?? [])
-  const seats = index?.soloSeats
+  const soloPlan = index?.soloSeats !== undefined
+  const seats = index?.seats ?? index?.soloSeats
   const full = seats !== undefined && occupied >= seats
   const p = focus?.p
   if (entering) return <p role="status">Arbeitsbereich wird geöffnet …</p>
@@ -319,16 +320,21 @@ export function Hub({
                 Team ·{' '}
                 {seats === undefined
                   ? team.length + ' Teamkonten'
-                  : occupied + ' von ' + seats + ' Solo-Plätzen belegt'}
+                  : occupied +
+                    ' von ' +
+                    seats +
+                    (soloPlan ? ' Solo-Plätzen belegt' : ' Plätzen belegt')}
               </summary>
               {seats !== undefined && (
                 <p>
                   Der Inhaber zählt mit. Einladungen reservieren einen Platz bis zur Sperrung oder
                   Entfernung des Kontos. Weitere Passkeys sind kostenlos.
                   {full &&
-                    (seats === 1
-                      ? ' Für die Verwaltung unter „Hosting und Tarif“ den zweiten Platz anfragen.'
-                      : ' Für weitere Personen unter „Hosting und Tarif“ zu Business wechseln.')}
+                    (!soloPlan
+                      ? ' Für weitere Personen unter „Hosting und Tarif“ Zusatzbenutzer anfragen.'
+                      : seats === 1
+                        ? ' Für die Verwaltung unter „Hosting und Tarif“ den zweiten Platz anfragen.'
+                        : ' Für weitere Personen unter „Hosting und Tarif“ zu Business wechseln.')}
                 </p>
               )}
               <p>Nur das erste Konto kann Teammitglieder einladen, sperren oder entfernen.</p>

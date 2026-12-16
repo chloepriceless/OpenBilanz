@@ -8,6 +8,7 @@ import { issue, organization, hash } from './storage.ts'
 import {
   includedUsers,
   soloSeats,
+  seatLimit,
   occupiedSeats,
   maxCompanies,
   maxUsers,
@@ -139,7 +140,7 @@ export function provider(
         before?.users === after?.users &&
         before?.companies === after?.companies
       const next = unchanged ? params.plan : plan.parse(params.plan)
-      const seats = soloSeats(next.tariff)
+      const seats = seatLimit(next.tariff)
       if (!unchanged && seats !== undefined) requireThat(occupiedSeats(org.users) <= seats, 422)
       org.plan = next
       if (org.plan.status === 'paused') access.expire(org.domain)
@@ -209,7 +210,7 @@ export function tenant(
       const data = request.parse(args)
       if (data.tier === 'cancel') delete org.request
       else {
-        const seats = soloSeats(data)
+        const seats = seatLimit(data)
         if (seats !== undefined) requireThat(occupiedSeats(org.users) <= seats, 422)
         const { tier, ...counts } = data
         org.request = { name: tier, ...counts, requested: new Date().toISOString() }
@@ -221,6 +222,7 @@ export function tenant(
       return {
         sharedTeam: user.owner ? sharedTeam : undefined,
         soloSeats: user.owner ? soloSeats(org.plan.tariff) : undefined,
+        seats: user.owner ? seatLimit(org.plan.tariff) : undefined,
         suggestions: user.owner
           ? (org.suggestions ?? [])
           : (org.suggestions ?? []).filter((r) => r.uid === user.uid),
@@ -241,7 +243,7 @@ export function tenant(
     case 'invite': {
       own()
       const { uid, verifier } = z.strictObject({ uid: id, verifier: opaque }).parse(args)
-      const seats = soloSeats(org.plan.tariff)
+      const seats = seatLimit(org.plan.tariff)
       if (seats !== undefined) requireThat(occupiedSeats(org.users) < seats, 422)
       requireThat(!org.users.some((u) => u.uid === uid) && org.users.length < maxUsers)
       const member: Account = { uid, verifier, proof: '', credentials: [], owner: false }

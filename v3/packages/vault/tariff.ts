@@ -13,6 +13,11 @@ export const soloMaxUsers = 2
 export function soloSeats(t?: Tariff) {
   return t?.tier === 'Solo' ? Math.min(soloMaxUsers, Math.max(includedUsers.Solo, t.users)) : undefined
 }
+// Booked accounts including the owner. Plans without a tariff keep their individual agreement.
+export function seatLimit(t?: Tariff) {
+  if (!t) return undefined
+  return t.tier === 'Solo' ? soloSeats(t) : Math.min(maxUsers, Math.max(includedUsers[t.tier], t.users))
+}
 export function occupiedSeats(users: readonly { blocked?: boolean }[]) {
   // Invitations reserve a seat until the account is removed or permanently blocked.
   return users.filter((u) => !u.blocked).length
