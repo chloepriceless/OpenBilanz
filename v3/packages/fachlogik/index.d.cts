@@ -108,6 +108,27 @@ declare const legacy: {
       a: unknown,
       today: string
     ): { frist: string; titel: string; restTage: number }[]
+    uebermittlungFuer(art: string): { text: string; link?: string; linkText?: string } | null
+    ustvaFrist(
+      to: string,
+      o: { dauerfrist: boolean }
+    ): { frist: string; verschoben: boolean; paragraph: string } | null
+  }
+  ustva: {
+    berechne(
+      b: { datum: string; soll: string; haben: string; betrag: number }[],
+      from: string | null,
+      to: string | null,
+      o?: object
+    ): Record<string, number> & {
+      gesperrt: boolean
+      sperrgrund: string
+      nichtZugeordnet: string[]
+      hinweise: string[]
+    }
+    KONTEN_JE_KZ: Record<string, string[]>
+    ERLOES_19: string[]
+    ERLOES_7: string[]
   }
   audit: {
     pruefeImport(book: unknown): number

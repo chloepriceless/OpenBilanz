@@ -505,9 +505,31 @@ const savedOrder = order.extend({
     .min(1)
     .max(100),
 })
+// Umsatzsteuer-Voranmeldung: Zeitraum (§ 18 Abs. 2 UStG), Dauerfristverlängerung
+// (§ 46 UStDV), festgesetzte Sondervorauszahlung (§ 47 UStDV, Kz 39) und
+// Ist-Versteuerung (§ 20 UStG).
+export const vatSettings = z.strictObject({
+  period: z.enum(['month', 'quarter']),
+  extension: z.boolean(),
+  special: planAmount.optional(),
+  cash: z.boolean(),
+})
+// Eine übermittelte Voranmeldung: die Werte, wie sie OpenBilanz zum Zeitpunkt aufbereitet hat.
+const vatFiling = z.strictObject({
+  id: key,
+  period: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2]|Q[1-4])$/),
+  at: z.iso.datetime(),
+  by: label,
+  date,
+  values: z.record(z.string().regex(/^\d{2}$/), z.int().min(-100_000_000_000).max(100_000_000_000)),
+  revision: z.int().nonnegative(),
+  corrected: z.boolean().optional(),
+})
 const business = z.strictObject({
   orders: z.array(savedOrder).optional(),
   small: z.boolean(),
+  vat: vatSettings.optional(),
+  filings: z.array(vatFiling).max(200).optional(),
   prior: planAmount.optional(),
   current: planAmount.optional(),
   allocations: z.array(allocation),
@@ -596,6 +618,15 @@ export const action = z.discriminatedUnion('type', [
     enabled: z.boolean(),
     prior: planAmount.optional(),
     current: planAmount.optional(),
+  }),
+  z.strictObject({ type: z.literal('vatSettings'), payload: vatSettings }),
+  z.strictObject({
+    type: z.literal('fileVat'),
+    period: vatFiling.shape.period,
+    date,
+    // Anteil der auf 3837 gebuchten § 13b-Leistungen für Kz 84/85 (Bau, Drittland), netto in Cent.
+    drittland: planAmount.optional(),
+    confirm: z.literal(true),
   }),
   z.strictObject({ type: z.literal('allocate'), payload: allocation }),
   z.strictObject({ type: z.literal('movement'), payload: movement }),
