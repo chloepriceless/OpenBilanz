@@ -208,7 +208,7 @@ export function JobClock({
               Zielauftrag
               <select name="job" defaultValue={j.id}>
                 {s.jobs
-                  .filter((p) => p.status !== 'Fertig' && !settled(p))
+                  .filter((p) => p.status !== 'Fertig' && !settled(p, s))
                   .map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.number} · {p.customer} · {p.title}

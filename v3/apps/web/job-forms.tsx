@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { Button, Panel, money, day } from '../../packages/ui/index.tsx'
 import { cents, check, today, timeKinds, type State, type Action } from '../../packages/core/schema.ts'
 import {
+  activeBills,
   billState,
   lockedItems,
   shiftHours,
@@ -729,11 +730,11 @@ export function CostEditor({ j, item, save, close }: ForJob & { item: Item }) {
   )
 }
 export function BillEditor({ s, j, save, close }: ForJob) {
-  const used = lockedItems(j)
+  const used = lockedItems(j, s)
   const rows = j.items.filter((r) => r.billable && !used.has(r.id))
   const open = j.bills.some((b) => billState(s, b).unpaid)
   const [final, setFinal] = useState(
-    !open && rows.length <= 100 && (!j.bills.length || j.status === 'Fertig')
+    !open && rows.length <= 100 && (!activeBills(s, j).length || j.status === 'Fertig')
   )
   const [selected, pick] = useState<string[]>([])
   const list = final ? rows : rows.filter((r) => selected.includes(r.id))
@@ -764,7 +765,7 @@ export function BillEditor({ s, j, save, close }: ForJob) {
         >
           <option value="partial">Abschlagsrechnung</option>
           <option value="final" disabled={open || rows.length > 100}>
-            {j.bills.length ? 'Restrechnung' : 'Gesamtrechnung'}
+            {j.bills.some((b) => !b.final) ? 'Restrechnung' : 'Gesamtrechnung'}
           </option>
         </select>
       </label>

@@ -338,8 +338,8 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
     )
   const q = s.quotes.find((q) => q.id === j.quoteId)
   const r = jobReport(s, j),
-    used = lockedItems(j)
-  const available = approve && !settled(j)
+    used = lockedItems(j, s)
+  const available = approve && !settled(j, s)
   const draft = j.bills.some((b) => billState(s, b).draft)
   const rows = j.items.filter(
     (r) =>
@@ -436,7 +436,7 @@ export function Jobs({ s, approve, save, focus, go }: Screen & { focus: string }
               ['Offen brutto', money(r.outstanding)],
             ]}
           />
-          {!!j.bills.length && !draft && !settled(j) && !r.unbilled && j.status !== 'Fertig' && (
+          {!!j.bills.length && !draft && !settled(j, s) && !r.unbilled && j.status !== 'Fertig' && (
             <p className="note">
               Alle erfassten Leistungen sind abgerechnet. Wenn keine Leistungen mehr hinzukommen, setze
               den Status im Auftrag auf „Fertig“.

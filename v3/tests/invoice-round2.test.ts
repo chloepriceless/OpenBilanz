@@ -2,6 +2,7 @@ import { it, expect } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
 import { totals, paymentView, showsIn, type Line } from '../packages/invoices/ledger.ts'
+import { jobReport, completed, settled, lockedItems, billState } from '../packages/invoices/jobs.ts'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
 const run = (s: State, a: Action) => schema.parse(change(s, a, owner))
@@ -50,20 +51,6 @@ const issueOf = (s: State, extra: Record<string, unknown> = {}) =>
     address,
     ...extra,
   }) as Action
-function booked(s: State, entry: Partial<State['entries'][number]>) {
-  const e = {
-    id: 'e' + s.entries.length,
-    date: '2026-01-20',
-    locked: false,
-    debit: '1800',
-    credit: '4400',
-    text: 'Zahlung',
-    cents: 100,
-    ...entry,
-  }
-  return { ...s, entries: [...s.entries, e] }
-}
-
 it('P3: Stornierte Rechnungen erscheinen weder als bezahlt noch als überfällig', () => {
   const base = ready([consulting])
   const s = run(base, issueOf(base))
@@ -81,4 +68,59 @@ it('P3: Stornierte Rechnungen erscheinen weder als bezahlt noch als überfällig
   const before = paymentView(s, s.invoices[0], '2026-06-30')
   expect(showsIn(before, 'Überfällig')).toBe(true)
   expect(showsIn(before, 'Storniert')).toBe(false)
+})
+
+it('P1: Stornierte Auftragsrechnung zählt nicht als bezahlt und gibt die Leistungen frei', () => {
+  let s = run(empty('Test GmbH', 2026), { type: 'stationery', payload: paper })
+  s = run(s, {
+    type: 'job',
+    payload: {
+      number: 'AU-1',
+      title: 'Montage',
+      customer: 'Kunde',
+      start: '2026-03-19',
+      status: 'Geplant',
+      rate: 19,
+      notes: '',
+    },
+  })
+  const line = { text: 'Ventil', quantity: 2, unitCents: 5000, rate: 19 }
+  s = run(s, {
+    type: 'recordJob',
+    id: s.jobs[0].id,
+    payload: [{ date: '2026-03-19', billable: true, line }],
+  })
+  const bill = (st: State) =>
+    run(st, {
+      type: 'billJob',
+      id: st.jobs[0].id,
+      items: [st.jobs[0].items[0].id],
+      due: '2026-04-15',
+      milestone: 'Einbau',
+      final: true,
+    })
+  s = bill(s)
+  s = run(s, { type: 'approve', id: s.drafts[0].id })
+  s = run(s, { ...issueOf(s), date: '2026-03-20', service: '2026-03-19' } as Action)
+  const done = run(s, {
+    type: 'cancelInvoice',
+    id: s.invoices[0].id,
+    number: 'RE-2',
+    date: '2026-03-21',
+    reason: 'Falscher Kunde',
+  })
+  const j = done.jobs[0]
+  expect(billState(done, j.bills[0]).status).toBe('Storniert')
+  // Kein Zahlungseingang: weder bezahlt noch offen, keine Schlussabrechnung.
+  expect(jobReport(done, j)).toMatchObject({ billed: 0, paid: 0, outstanding: 0, unbilled: 10000 })
+  expect(settled(j, done)).toBe(false)
+  expect(completed(done, j)).toBe(false)
+  expect(lockedItems(j, done).size).toBe(0)
+  // Die Leistung lässt sich neu abrechnen, der Storno-Bezug bleibt am Auftrag.
+  let again = bill(done)
+  again = run(again, { type: 'approve', id: again.drafts[0].id })
+  expect(again.jobs[0].bills).toHaveLength(2)
+  expect(again.invoices[1].description).toBe(again.invoices[0].description)
+  expect(jobReport(again, again.jobs[0])).toMatchObject({ billed: 10000, outstanding: 11900 })
+  expect(settled(again.jobs[0], again)).toBe(true)
 })

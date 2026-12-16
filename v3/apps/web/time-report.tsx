@@ -23,7 +23,7 @@ export function TimeReport({ s, j }: { s: State; j?: Job }) {
     }
   const [category, choose] = useState('')
   const filter = { worker, from, to, status, kind: category }
-  const rows = timeRows(jobs, filter)
+  const rows = timeRows(jobs, filter, s)
   const days = dailyTime(rows)
   const charged = days.reduce((n, r) => n + r.billed, 0)
   const minutes = rows.reduce((n, r) => n + r.minutes, 0)
