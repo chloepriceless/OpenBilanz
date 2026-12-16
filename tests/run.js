@@ -3505,6 +3505,24 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
     eq(r2.grund, 'existiert', 'Grund Duplikat');
   });
 
+  test('Store: Mandanten-IDs eindeutig ohne Groß-/Kleinschreibung (gemeinsamer Ordner auf macOS)', function () {
+    frischesData();
+    Store.init();
+    eq(Store.mandantAnlegen('Firma GmbH', 'Firma').ok, true, 'erster Mandant');
+    var r = Store.mandantAnlegen('firma GmbH', 'firma');
+    eq(r.ok, false, 'Variante in anderer Schreibweise abgelehnt');
+    eq(r.id, 'Firma', 'Verweis auf den bestehenden Mandanten');
+    Store.speichereUnternehmen({ name: 'Firma GmbH' }, 'Firma');
+    var fehler = '';
+    try { Store.ladeUnternehmen('FIRMA'); } catch (e) { fehler = e.message; }
+    ok(/Groß-\/Kleinschreibung/.test(fehler), 'Zugriff über andere Schreibweise gesperrt (kein Quergriff)');
+    fehler = '';
+    try { Store.speichereAbschluss({ id: 'A-x' }, 'fIRMA'); } catch (e) { fehler = e.message; }
+    ok(/kollidiert/.test(fehler), 'kein Anlegen über Speichern');
+    eq(Store.listeMandanten().length, 1, 'Index unverändert');
+    eq(Store.ladeUnternehmen('Firma').name, 'Firma GmbH', 'exakte ID funktioniert');
+  });
+
   test('Store: ladeAbschluss Feld-Quergriff-Sperre (W4) + mandantId am Satz', function () {
     var d = frischesData();
     Store.init();
