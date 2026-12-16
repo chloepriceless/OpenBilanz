@@ -72,6 +72,12 @@
     var name = p.name || '';
     var body = '';
     body += tag('ram:Name', esc(name));
+    /* BT-30 Handelsregisternummer (SpecifiedLegalOrganization steht laut XSD
+     * zwischen Name und DefinedTradeContact). Ohne USt-IdNr ist sie die
+     * Kennung, die BR-CO-26 verlangt; im UBL steht sie in PartyLegalEntity. */
+    if (isSeller && p.hrNummer) {
+      body += tag('ram:SpecifiedLegalOrganization', tag('ram:ID', esc(p.hrNummer)));
+    }
     if (isSeller) {
       var kontakt = '';
       if (p.ansprechpartner) kontakt += tag('ram:PersonName', esc(p.ansprechpartner));

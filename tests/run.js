@@ -1968,6 +1968,29 @@ test('XRechnung-CII: Seller mit USt-IdNr UND Steuernummer gibt beide aus (VA + F
   ok(/schemeID="FC">231\/123\/12345</.test(seller), 'Steuernummer als FC');
 });
 
+/* BR-CO-26: Ohne USt-IdNr. muss die Handelsregisternummer (BT-30) als
+ * Verkäuferkennung im XML stehen, im CII fehlte sie ganz. */
+test('XRechnung-CII: Handelsregisternummer als BT-30 (SpecifiedLegalOrganization)', function () {
+  var e = Object.assign({}, EIGENE_TEST, { ustId: '', stNr: '231/123/12345', hrNummer: 'HRB 38120' });
+  var seller = ciiSellerBlock(XRechnungCII.render(basisRechnung(), e));
+  ok(/^<ram:Name>[^<]*<\/ram:Name><ram:SpecifiedLegalOrganization><ram:ID>HRB 38120<\/ram:ID><\/ram:SpecifiedLegalOrganization>/.test(seller),
+     'BT-30 direkt nach dem Namen (XSD-Reihenfolge)');
+  ok(/<cbc:CompanyID>HRB 38120<\/cbc:CompanyID>/.test(ublSellerBlock(XRechnungUBL.render(basisRechnung(), e))), 'UBL unverändert mit BT-30');
+  eq(XRechnungUBL.exportLuecken(basisRechnung(), e).length, 0, 'HR-Nummer genügt für BR-CO-26');
+  var buyer = XRechnungCII.render(basisRechnung({ kundeSnapshot: Object.assign({}, basisRechnung().kundeSnapshot, { hrNummer: 'HRB 1' }) }), e)
+    .match(/<ram:BuyerTradeParty>[\s\S]*?<\/ram:BuyerTradeParty>/)[0];
+  ok(!/SpecifiedLegalOrganization/.test(buyer), 'nur beim Verkäufer');
+});
+
+test('XRechnung: ohne USt-IdNr. und HR-Nummer Hinweis und Exportsperre (BR-CO-26)', function () {
+  var e = Object.assign({}, EIGENE_TEST, { ustId: '', hrNummer: '', stNr: '231/123/12345' });
+  var p = XRechnungUBL.pruefe(basisRechnung(), e);
+  ok(p.ok, 'Rechnung nach § 14 UStG weiter gültig (nur StNr)');
+  ok(p.hinweise.some(function (h) { return /BR-CO-26/.test(h); }), 'Hinweis im Pflichtcheck');
+  ok(/BR-CO-26/.test(XRechnungUBL.exportLuecken(basisRechnung(), e)[0] || ''), 'Exportsperre');
+  eq(XRechnungUBL.exportLuecken(basisRechnung(), EIGENE_TEST).length, 0, 'mit USt-IdNr. keine Lücke');
+});
+
 /* ---- Ausgangsrechnung: Nummernkreis + Buchungsautomat ---------------- */
 test('Ausgangsrechnung: Nummernschema RE-{JAHR}-{NR:04} füllt mit Nullen', function () {
   eq(Ausgangsrechnung.formatNummer('RE-{JAHR}-{NR:04}', 2026, 7), 'RE-2026-0007', 'NR:04');

@@ -134,6 +134,19 @@
    * liegt im Modul ustid.js. Hier nur grobe Form. */
   var USTID_FORM = /^[A-Z]{2}[0-9A-Z]{2,12}$/;
 
+  /* Angaben, ohne die eine XRechnung die Geschäftsregeln verletzt. Die
+   * Rechnung selbst bleibt nach § 14 UStG gültig, daher nur Hinweise im
+   * Pflichtcheck; der XML-/PDF-Export in faktura.js sperrt bei Lücken. */
+  function exportLuecken(rechnung, eigene) {
+    var e = eigene || {}, out = [];
+    /* BR-CO-26: Verkäuferkennung BT-29, Registernummer BT-30 oder USt-IdNr.
+     * BT-31. Die Steuernummer (BT-32) allein reicht nicht. */
+    if (!String(e.ustId || '').trim() && !String(e.hrNummer || '').trim()) {
+      out.push('Für XRechnung USt-IdNr. oder Handelsregisternummer des Ausstellers ergänzen (BT-31 / BT-30, BR-CO-26).');
+    }
+    return out;
+  }
+
   function pruefe(rechnung, eigene) {
     var fehler = [], hinweise = [];
     var r = rechnung || {}, e = eigene || {};
@@ -157,6 +170,7 @@
     if (e.ustId && !USTID_FORM.test(String(e.ustId).replace(/\s+/g, ''))) {
       hinweise.push('Eigene USt-IdNr. „' + e.ustId + '" wirkt formal unstimmig.');
     }
+    hinweise.push.apply(hinweise, exportLuecken(r, e));
 
     if (!e.ansprechpartner || !e.telefon)
       hinweise.push('Für XRechnung Ansprechpartner und Telefonnummer des Ausstellers ergänzen.');
@@ -391,7 +405,7 @@
 
   return {
     positionsNetto: positionsNetto, elektronischeAdresse: elektronischeAdresse,
-    render: render, pruefe: pruefe, summen: summen,
+    render: render, pruefe: pruefe, summen: summen, exportLuecken: exportLuecken,
     STEUERLOGIK: STEUERLOGIK, CUSTOMIZATION_ID: CUSTOMIZATION_ID,
     PROFILE_ID: PROFILE_ID
   };
