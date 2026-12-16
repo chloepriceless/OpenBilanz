@@ -262,6 +262,28 @@
     return liste;
   }
 
+  /* ustvaFrist(periodeBis, { dauerfrist }) -> { frist, verschoben, paragraph } | null
+   * Abgabe- und Zahlungstermin der Voranmeldung für einen Voranmeldungszeitraum
+   * (Monat oder Quartal), der am Monatsletzten periodeBis endet:
+   *   § 18 Abs. 1 UStG: bis zum 10. Tag nach Ablauf des Zeitraums,
+   *   § 46 UStDV: mit Dauerfristverlängerung einen Monat später,
+   *   § 108 Abs. 3 AO: Sonnabend, Sonntag oder (bundeseinheitlicher)
+   *   Feiertag -> nächster Werktag. */
+  function ustvaFrist(periodeBis, optionen) {
+    var ende = /^\d{4}-\d{2}-\d{2}$/.test(String(periodeBis || '')) ? parse(periodeBis) : null;
+    if (!ende) return null;
+    var dfv = !!(optionen && optionen.dauerfrist);
+    var regulaer = new Date(ende.getFullYear(), ende.getMonth() + (dfv ? 2 : 1), 10);
+    var frist = naechsterWerktag(regulaer);
+    var verschoben = tagsZwischen(frist, regulaer) !== 0;
+    return {
+      frist: iso(frist),
+      verschoben: verschoben,
+      paragraph: '§ 18 Abs. 1 UStG' + (dfv ? ' · § 46 UStDV (Dauerfristverlängerung)' : '') +
+        (verschoben ? ' · § 108 Abs. 3 AO (Wochenende/Feiertag)' : '')
+    };
+  }
+
   function monatsname(monatIdx0, vormonat) {
     var namen = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
                  'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -269,5 +291,6 @@
     return namen[idx];
   }
 
-  return { naechsteFristen: naechsteFristen, uebermittlungFuer: uebermittlungFuer };
+  return { naechsteFristen: naechsteFristen, uebermittlungFuer: uebermittlungFuer,
+           ustvaFrist: ustvaFrist };
 });

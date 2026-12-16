@@ -4054,6 +4054,19 @@ test('BuchungsPruefung.bearbeite: Eröffnungsbuchung darf 9000 behalten', functi
 });
 
 /* ---- Fristen-Dashboard ----------------------------------------------- */
+test('Fristen: UStVA-Abgabe je Zeitraum, mit Dauerfristverlängerung und § 108 Abs. 3 AO', function () {
+  var q1 = Fristen.ustvaFrist('2026-03-31');
+  eq(q1.frist, '2026-04-10', '§ 18 Abs. 1 UStG: 10. Tag nach Ablauf des Quartals');
+  eq(q1.verschoben, false, 'Freitag bleibt');
+  var q1d = Fristen.ustvaFrist('2026-03-31', { dauerfrist: true });
+  eq(q1d.frist, '2026-05-11', '§ 46 UStDV: einen Monat später, Sonntag → Montag');
+  eq(q1d.verschoben, true, 'verschoben');
+  ok(/§ 46 UStDV/.test(q1d.paragraph) && /§ 108 Abs. 3 AO/.test(q1d.paragraph), q1d.paragraph);
+  eq(Fristen.ustvaFrist('2026-12-31').frist, '2027-01-11', 'Dezember: 10.01.2027 ist Sonntag');
+  eq(Fristen.ustvaFrist('2026-12-31', { dauerfrist: true }).frist, '2027-02-10', 'Dezember mit DFV');
+  eq(Fristen.ustvaFrist('2026-05-31').frist, '2026-06-10', 'Monat Mai');
+  eq(Fristen.ustvaFrist('kein Datum'), null, 'ungültiges Datum');
+});
 test('Fristen: JA-Aufstellung 6 Monate nach Stichtag', function () {
   var u = {}, abs = [{ id: 'A', art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31',
     bezeichnung: 'Jahresabschluss 2025' }];
