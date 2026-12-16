@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
-import { localSlot, syncPasskey, type Login } from './client.ts'
+import { confirmPasskey, localSlot, syncPasskey, type Login } from './client.ts'
 export function useTask() {
   const [busy, wait] = useState(false)
   const [message, warn] = useState('')
@@ -179,7 +179,7 @@ export function Devices({ login, lock, secret }: { login: Login; lock: () => voi
                   onClick={() =>
                     run(async () => {
                       if (window.confirm('Passkey entfernen und alle Sitzungen beenden?')) {
-                        await login.call('forget', { id: d.id })
+                        await login.call('forget', { id: d.id, confirm: await confirmPasskey() })
                         lock()
                       }
                     })
@@ -192,7 +192,14 @@ export function Devices({ login, lock, secret }: { login: Login; lock: () => voi
           ))}
           <Button
             disabled={busy}
-            onClick={() => run(async () => give((await login.call<{ code: string }>('extra')).code))}
+            onClick={() =>
+              run(async () =>
+                give(
+                  (await login.call<{ code: string }>('extra', { confirm: await confirmPasskey() }))
+                    .code
+                )
+              )
+            }
           >
             Weiteren Passkey einrichten
           </Button>

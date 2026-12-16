@@ -150,6 +150,24 @@ async function authenticate(reg?: Flow) {
   }
   return { response, flow: start.flow, prf }
 }
+// Adding or removing passkeys needs a fresh confirmation in addition to the session.
+export async function confirmPasskey() {
+  const start = await endpoint(location.origin)<{
+    flow: string
+    options: PublicKeyCredentialRequestOptionsJSON
+  }>('begin')
+  const result = await startAuthentication({ optionsJSON: start.options })
+  return {
+    flow: start.flow,
+    response: {
+      type: result.type,
+      id: result.id,
+      rawId: result.rawId,
+      response: result.response,
+      clientExtensionResults: {},
+    },
+  }
+}
 export type Login = { org: string; session: Identity; call: Call; prf?: string; device?: string }
 export async function signIn(reg?: Flow, key?: string): Promise<Login> {
   const { flow, response, prf } = await authenticate(reg)

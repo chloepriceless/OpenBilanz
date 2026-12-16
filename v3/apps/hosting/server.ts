@@ -497,20 +497,27 @@ export async function hosting({
       access.pair(org, s, opaque.parse(args.challenge))
       return {}
     }
-    if (op === 'extra') {
+    if (op === 'extra' || op === 'forget') {
       requireThat(!desktop)
-      const code = issue(user)
-      user.invite!.extra = true
-      db.save(org)
-      return { code }
-    }
-    if (op === 'forget') {
-      const id = z.string().parse(args.id)
-      requireThat(!desktop && id !== s.device && user.credentials.some((c) => c.id === id))
-      user.credentials = user.credentials.filter((c) => c.id !== id)
-      delete user.invite
-      db.save(org)
-      access.expire(org.domain, user.uid)
+      const { id, confirm } = z
+        .strictObject({ id: z.string().max(2048).optional(), confirm: z.unknown() })
+        .parse(args)
+      requireThat(op === 'forget' ? id !== undefined : id === undefined, 400)
+      // A stolen session alone must not add or remove passkeys.
+      const now = await access.confirm(org, origin, user.uid, confirm)
+      const actor = access.current(now, bearer)
+      requireThat(actor.user.uid === user.uid && !actor.s.desktop)
+      if (op === 'extra') {
+        const code = issue(actor.user)
+        actor.user.invite!.extra = true
+        db.save(now)
+        return { code }
+      }
+      requireThat(id !== actor.s.device && actor.user.credentials.some((c) => c.id === id))
+      actor.user.credentials = actor.user.credentials.filter((c) => c.id !== id)
+      delete actor.user.invite
+      db.save(now)
+      access.expire(now.domain, user.uid)
       return {}
     }
     if (op === 'devices')
