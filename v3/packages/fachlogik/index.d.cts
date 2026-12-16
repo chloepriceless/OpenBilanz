@@ -74,8 +74,11 @@ declare const legacy: {
   transfer: {
     ausweis(
       konto: Account,
-      saldo: number
+      saldo: number,
+      ustSaldo?: number
     ): { seite: string; pos: string; umgegliedert: boolean } | null
+    ustNetto(s: Record<string, { soll?: number; haben?: number }>): number
+    ustVerrechnung(konto: Account | undefined): boolean
     salden2werte(
       s: unknown,
       opts: unknown

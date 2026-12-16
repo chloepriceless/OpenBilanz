@@ -121,3 +121,51 @@ it('weist ein überzogenes Bankkonto im Kontennachweis unter Verbindlichkeiten g
   expect(row?.tag).toBe(legacy.taxonomy.bilanzElement('P.C.2'))
   expect(row?.tag).not.toBe(legacy.taxonomy.bilanzElement(legacy.accounts.kontoFinden('1800')!.pos!))
 })
+it('verrechnet Umsatzsteuer und Vorsteuer zu einem Saldo und führt die Konten im Kontennachweis dort', () => {
+  const { closing } = journalSource(demo(2026))
+  const tax = (debit: string, credit: string, betrag: number, id: string) => ({
+    id,
+    datum: closing.gjBis,
+    soll: debit,
+    haben: credit,
+    betrag,
+    text: 'USt-Verrechnung',
+  })
+  for (const [extra, pos] of [
+    [
+      [
+        tax('1406', '1800', 500, 'T-V1'),
+        tax('1800', '3806', 800, 'T-V2'),
+        tax('3820', '1800', 100, 'T-V3'),
+      ],
+      'P.C.8',
+    ],
+    [
+      [
+        tax('1406', '1800', 5000, 'T-V1'),
+        tax('1800', '3806', 800, 'T-V2'),
+        tax('3820', '1800', 100, 'T-V3'),
+      ],
+      'B.II',
+    ],
+  ] as const) {
+    // without stored positions the statement derives them from the journal
+    const { werte: _w, kapital: _k, ...rest } = closing
+    const report = statement(u, { ...rest, buchungen: [...closing.buchungen, ...extra] }, '6.9')
+    expect(report.errors).toEqual([])
+    const net = report.balances.filter((b) =>
+      legacy.transfer.ustVerrechnung(legacy.accounts.kontoFinden(b.nr))
+    )
+    expect(net.length).toBeGreaterThanOrEqual(3)
+    expect(new Set(net.map((b) => b.tag))).toEqual(new Set([legacy.taxonomy.bilanzElement(pos)]))
+    const { aktiva, passiva } = report.computed
+    const sum = (p: string) =>
+      Math.round(
+        report.balances
+          .filter((b) => b.tag === legacy.taxonomy.bilanzElement(p))
+          .reduce((s, b) => s + b.amount * 100, 0)
+      ) / 100
+    expect(sum('B.II') + 0).toBe((aktiva['B.II'] ?? 0) + 0)
+    expect(sum('P.C.8') + 0).toBe(-(passiva['P.C.8'] ?? 0) + 0)
+  }
+})
