@@ -21,8 +21,9 @@
  *   .steuerfrei {mitVorsteuer,ohneVorsteuer} - steuerfreie Umsätze § 4 UStG.
  *
  * Die Kennzahlen folgen dem Buchungsdatum. Bei Ist-Versteuerung sind über
- * Forderungskonten gebuchte Erlöse (Rechnungsmodul) nicht nach Zahlungsdatum
- * zuordenbar - die Aufbereitung wird dann gesperrt (Ergebnis .gesperrt).
+ * Forderungskonten gebuchte Erlöse (Rechnungsmodul) und Zahlungseingänge auf
+ * Forderungen nicht nach Zahlungsdatum und Steuersatz zuordenbar - die
+ * Aufbereitung wird dann gesperrt (Ergebnis .gesperrt).
  * ========================================================================= */
 (function (root, factory) {
   var api = factory();
@@ -98,6 +99,7 @@
     function konto(nr) { return nr ? (vorlage[String(nr)] || String(nr)) : nr; }
     var s = {};
     var erloesUeberForderung = 0;
+    var forderungsAusgleich = 0;
     (buchungen || []).forEach(function (b) {
       if (!b) return;
       var d = b.datum || '';
@@ -110,6 +112,12 @@
       /* Erlös (Haben) gebucht gegen eine Forderung (Soll) = typische Soll-Buchung */
       if (haben && istErloeskonto(haben) && FORDERUNGEN.indexOf(soll) >= 0) {
         erloesUeberForderung = cent(erloesUeberForderung + betrag);
+      }
+      /* Forderung im Haben gegen ein anderes Konto = Ausgleich einer (auch
+       * früher gebuchten) Forderung: Zahlungseingang, Ausbuchung oder Storno.
+       * Umbuchungen zwischen Forderungskonten zählen nicht. */
+      if (haben && FORDERUNGEN.indexOf(haben) >= 0 && FORDERUNGEN.indexOf(soll) < 0) {
+        forderungsAusgleich = cent(forderungsAusgleich + betrag);
       }
     });
     function hs(nr) { var k = s[nr]; return k ? cent(k.haben - k.soll) : 0; }
@@ -243,15 +251,26 @@
       kz61 = cent(vstErwerbGebucht);
       kz62 = cent(eustGebucht);
       kz83 = cent(ustBerechnet + kz85 + kz47 + ustErwerbGebucht - kz66 - kz67 - kz61 - kz62);
-      if (art === 'ist' && erloesUeberForderung > 0) {
+      if (art === 'ist' && (erloesUeberForderung > 0 || forderungsAusgleich !== 0)) {
         /* Gesperrt statt umgesetzt: Die Zahlungseingänge (Bank an Forderung)
          * lassen sich ohne Rechnungsbezug weder einer Rechnung noch einem
          * Steuersatz zuordnen (Teilzahlungen, Mischsätze). Eine Zuordnung nach
-         * Rechnungsdatum wäre bei Ist-Versteuerung falsch. */
+         * Rechnungsdatum wäre bei Ist-Versteuerung falsch. Das gilt auch für
+         * Zahlungen auf Forderungen, die in einem früheren Zeitraum gebucht
+         * wurden: Die Steuer entsteht erst im Zahlungszeitraum. */
         gesperrt = true;
-        sperrgrund = 'Ist-Versteuerung (§ 20 UStG): Im Zeitraum wurden Erlöse von ' +
-          kontoEuro(erloesUeberForderung) + ' EUR über ein Forderungskonto gebucht ' +
-          '(z. B. aus dem Rechnungsmodul). Bei Ist-Versteuerung entsteht die ' +
+        var anlass = [];
+        if (erloesUeberForderung > 0) {
+          anlass.push('Erlöse von ' + kontoEuro(erloesUeberForderung) + ' EUR über ein ' +
+            'Forderungskonto gebucht (z. B. aus dem Rechnungsmodul)');
+        }
+        if (forderungsAusgleich !== 0) {
+          anlass.push('Forderungen von ' + kontoEuro(forderungsAusgleich) + ' EUR ' +
+            'ausgeglichen (z. B. Zahlungseingang Bank an Forderung, auch für ' +
+            'Rechnungen aus früheren Zeiträumen)');
+        }
+        sperrgrund = 'Ist-Versteuerung (§ 20 UStG): Im Zeitraum wurden ' +
+          anlass.join(' und ') + '. Bei Ist-Versteuerung entsteht die ' +
           'Umsatzsteuer erst mit dem Zahlungseingang - auch bei Teilzahlungen nur ' +
           'anteilig. Diese Zuordnung nach Zahlungsdatum kann OpenBilanz noch nicht ' +
           'automatisch vornehmen; die Kennzahlen dieses Zeitraums sind deshalb ' +

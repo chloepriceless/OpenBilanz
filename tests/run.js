@@ -1640,6 +1640,21 @@ test('UStVA: Ist-Versteuerung mit Rechnungserlösen über Forderung wird gesperr
     null, null, { versteuerungsart: 'ist' });
   eq(bar.gesperrt, false, 'Ist mit Erlös über Bank: nicht gesperrt');
 });
+test('UStVA: Ist-Versteuerung sperrt Zeiträume mit Zahlungen auf früher gebuchte Forderungen', function () {
+  var bu = [
+    { datum: '2026-01-15', soll: '1200', haben: '4400', betrag: 100 },
+    { datum: '2026-01-15', soll: '1200', haben: '3806', betrag: 19 },
+    { datum: '2026-02-10', soll: '1800', haben: '1200', betrag: 119 }
+  ];
+  var feb = Ustva.berechne(bu, '2026-02-01', '2026-02-28', { versteuerungsart: 'ist' });
+  eq(feb.gesperrt, true, 'Zahlungszeitraum gesperrt');
+  ok(/ausgeglichen/.test(feb.sperrgrund) && /119,00/.test(feb.sperrgrund), 'Meldung nennt den Ausgleich');
+  eq(Ustva.berechne(bu, '2026-02-01', '2026-02-28', { versteuerungsart: 'soll' }).gesperrt, false,
+     'Soll: Zahlung ohne Steuerwirkung, nicht gesperrt');
+  var umbuchung = Ustva.berechne([{ datum: '2026-02-10', soll: '1240', haben: '1200', betrag: 119 }],
+    null, null, { versteuerungsart: 'ist' });
+  eq(umbuchung.gesperrt, false, 'Umbuchung zwischen Forderungskonten sperrt nicht');
+});
 test('UStVA: steuerfreie Umsätze § 4 Nr. 8 ff. (4100/4105) in Kz 48, § 4 Nr. 2-7 (4150) in Kz 43', function () {
   var bu = [
     { datum: '2026-04-01', soll: '1200', haben: '4105', betrag: 1200 },
