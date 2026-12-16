@@ -341,3 +341,40 @@ export function remaining(s: State, i: Invoice) {
     (i.instalments || []).reduce((total, key) => total + s.entries.find((e) => e.id === key)!.cents, 0)
   )
 }
+export const paymentFilters = [
+  'Offen',
+  'Teilbezahlt',
+  'Überfällig',
+  'Bezahlt',
+  'Storniert',
+  'Alle',
+] as const
+export type PaymentFilter = (typeof paymentFilters)[number]
+// A Stornorechnung settles the original without a payment: it is neither paid nor overdue.
+export function paymentView(s: State, i: Invoice, day: string) {
+  const due = remaining(s, i)
+  const cancelled = !!i.cancelled
+  return {
+    due,
+    cancelled,
+    late: !cancelled && !!due && i.due < day,
+    paid: !cancelled && !due,
+    partial: !cancelled && !!due && due < i.cents,
+  }
+}
+export function showsIn(v: ReturnType<typeof paymentView>, filter: string) {
+  switch (filter) {
+    case 'Alle':
+      return true
+    case 'Überfällig':
+      return v.late
+    case 'Teilbezahlt':
+      return v.partial
+    case 'Bezahlt':
+      return v.paid
+    case 'Storniert':
+      return v.cancelled
+    default:
+      return !!v.due
+  }
+}

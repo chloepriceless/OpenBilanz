@@ -11,7 +11,13 @@ import { useState } from 'react'
 import { Plus, ArrowDownLeft, ArrowUpRight, Clock3 } from 'lucide-react'
 import { sum, today, type State, type Action } from '../../packages/core/schema.ts'
 import { availablePayments, directionFits, remaining } from '../../packages/invoices/index.ts'
-import { payments, type Invoice } from '../../packages/invoices/ledger.ts'
+import {
+  payments,
+  paymentFilters,
+  paymentView,
+  showsIn,
+  type Invoice,
+} from '../../packages/invoices/ledger.ts'
 import { Button, money, day } from '../../packages/ui/index.tsx'
 import { Stationery, PrintInvoice, CancelInvoice } from './letters.tsx'
 import type { Save } from './forms.tsx'
@@ -171,20 +177,17 @@ export function Receivables({
     .filter((x) => x.status === 'Fällig').length
   const [filter, set] = useState(focus && !quotes ? 'Alle' : 'Offen'),
     [query, search] = useState('')
-  const rows = s.invoices.map((i) => ({ i, due: remaining(s, i), late: !i.paidBy && i.due < today() }))
+  const day = today()
+  const rows = s.invoices.map((i) => ({ i, ...paymentView(s, i, day) }))
   const visible = rows
     .filter(
-      ({ i, due, late }) =>
-        (!target || i.id === target) &&
-        (filter === 'Alle' ||
-          (filter === 'Überfällig'
-            ? late
-            : filter === 'Teilbezahlt'
-              ? due && due < i.cents
-              : filter === 'Bezahlt'
-                ? !due
-                : due)) &&
-        [i.customer, i.number, i.description].join(' ').toLowerCase().includes(query.toLowerCase())
+      (row) =>
+        (!target || row.i.id === target) &&
+        showsIn(row, filter) &&
+        [row.i.customer, row.i.number, row.i.cancelled?.number, row.i.description]
+          .join(' ')
+          .toLowerCase()
+          .includes(query.toLowerCase())
     )
     .sort((a, b) => a.i.due.localeCompare(b.i.due))
   return (
@@ -281,7 +284,7 @@ export function Receivables({
                 set(e.target.value)
               }}
             >
-              {['Offen', 'Teilbezahlt', 'Überfällig', 'Bezahlt', 'Alle'].map((x) => (
+              {paymentFilters.map((x) => (
                 <option key={x}>{x}</option>
               ))}
             </select>
