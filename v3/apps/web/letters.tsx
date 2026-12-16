@@ -421,7 +421,15 @@ export function PrintInvoice({
               <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />
             )}
             <label className="check">
-              <input type="checkbox" name="einvoice" defaultChecked={!!c?.email} />
+              <input
+                type="checkbox"
+                name="einvoice"
+                defaultChecked={
+                  !!c?.email &&
+                  !!s.stationery?.phone &&
+                  !!(s.stationery?.vatId || s.stationery?.register)
+                }
+              />
               XRechnung (UBL) erzeugen und mit der Rechnung speichern
             </label>
             <small>

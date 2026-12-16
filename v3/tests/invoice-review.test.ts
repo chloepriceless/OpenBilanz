@@ -8,6 +8,7 @@ import { makePDF, cancelPDF } from '../packages/invoices/pdf.ts'
 import { remaining } from '../packages/invoices/ledger.ts'
 import { open } from '../packages/invoices/index.ts'
 import { nextNumber } from '../packages/invoices/sales.ts'
+import { nextYear } from '../packages/accounting/rollover.ts'
 import { readFileSync } from 'node:fs'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
@@ -347,4 +348,26 @@ it('F5: Ausstellen erzeugt und speichert die XRechnung, Storno als Gutschrift', 
     '<cac:TaxCategory><cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent><cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG).</cbc:TaxExemptionReason>'
   )
   expect(reverse).toContain('<cbc:IdentificationCode>AT</cbc:IdentificationCode>')
+})
+
+it('F3/F4: Storno und Skonto überstehen den Jahreswechsel', () => {
+  const base = ready([consulting])
+  const s = run(base, issueOf(base))
+  const done = run(s, {
+    type: 'cancelInvoice',
+    id: s.invoices[0].id,
+    number: 'RE-2',
+    date: '2026-01-10',
+    reason: 'Auftrag entfallen',
+  })
+  const next = schema.parse(nextYear(done, 'Lena'))
+  expect(next.invoices[0].cancelled?.number).toBe('RE-2')
+  expect(remaining(next, next.invoices[0])).toBe(0)
+  const settled = run(bank(s, 11800), {
+    type: 'settlePayment',
+    id: s.invoices[0].id,
+    entry: 'pay' + s.revision,
+    reason: 'Zahlungsdifferenz',
+  })
+  expect(schema.parse(nextYear(settled, 'Lena')).invoices).toEqual([])
 })

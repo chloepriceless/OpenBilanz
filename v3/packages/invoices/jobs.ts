@@ -60,11 +60,13 @@ export function billState(s: State, b: Bill) {
       ? 'Vorjahr · bezahlt'
       : !i
         ? 'In Prüfung'
-        : !unpaid
-          ? 'Bezahlt'
-          : unpaid < i.cents
-            ? 'Teilbezahlt'
-            : 'Offen',
+        : i.cancelled
+          ? 'Storniert'
+          : !unpaid
+            ? 'Bezahlt'
+            : unpaid < i.cents
+              ? 'Teilbezahlt'
+              : 'Offen',
     draft: !i && !b.carried,
   }
 }
