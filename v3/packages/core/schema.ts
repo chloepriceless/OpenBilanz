@@ -837,12 +837,17 @@ export function empty(company: string, year: number, profile: State['profile'] =
     log: [],
   })
 }
+// Fristen und Geschäftsjahre gelten in deutscher Zeit, unabhängig von der Uhr des Hosts.
+const berlin = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Berlin',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
 export function today(d = new Date()) {
-  return [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0'),
-  ].join('-')
+  const parts = berlin.formatToParts(d)
+  const part = (type: string) => parts.find((p) => p.type === type)!.value
+  return part('year') + '-' + part('month') + '-' + part('day')
 }
 export function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw Error(message)

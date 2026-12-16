@@ -1,7 +1,7 @@
 import { purchaseChange, purchases, validatePurchases, carryOrders } from './purchases.ts'
 import { check, today, id, sum, type State, type Action } from '../core/schema.ts'
 import { lookup, valid } from '../accounting/index.ts'
-import { corrections, monthOf } from '../accounting/seal.ts'
+import { legacyCorrections, monthOf } from '../accounting/seal.ts'
 import { review } from '../automation/review.ts'
 
 type Settings = NonNullable<State['business']>
@@ -24,8 +24,10 @@ type Change = Extract<
       | 'learnedBatch'
   }
 >
+// Reversals are reported in their own month with the opposite sign of the original
+// and follow its allocation. Earlier (possibly sealed) months stay unchanged.
 export function incomeReport(s: State, month = 0) {
-  const skip = corrections(s)
+  const skip = legacyCorrections(s)
   const choices = new Map(s.business?.allocations.map((x) => [x.entry, x.kind]))
   const cash = (v: string) => v === '1800' || v === '1600'
   const rows = s.entries.flatMap((e) => {
@@ -41,7 +43,7 @@ export function incomeReport(s: State, month = 0) {
     const other = incoming ? e.credit : e.debit
     const side = lookup(other)?.seite
     const auto = side === 'ERTRAG' ? 'Einnahme' : side === 'AUFWAND' ? 'Ausgabe' : 'Prüfen'
-    const selected = choices.get(e.id)
+    const selected = choices.get(e.reversalOf ?? e.id)
     const kind = selected ?? auto
     const value = incoming ? e.cents : -e.cents
     return [{ e, other, kind, selected, auto, value }]
@@ -250,6 +252,10 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
       check(
         incomeReport(s).rows.some((x) => x.e.id === p.entry),
         'Buchung prüfen'
+      )
+      check(
+        !s.entries.some((e) => e.id === p.entry && e.reversalOf),
+        'Ein Storno folgt der Zuordnung der Originalbuchung.'
       )
       b.allocations = b.allocations.filter((x) => x.entry !== p.entry)
       if (p.kind !== 'Automatisch') b.allocations.push(p)
