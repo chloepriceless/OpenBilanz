@@ -1539,7 +1539,7 @@ var FIXTURE_UBL = [
   '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"',
   ' xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"',
   ' xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">',
-  '<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_3.0</cbc:CustomizationID>',
+  '<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>',
   '<cbc:ID>RE-2026-0815</cbc:ID>',
   '<cbc:IssueDate>2026-05-12</cbc:IssueDate>',
   '<cac:AccountingSupplierParty><cac:Party>',
@@ -1900,6 +1900,22 @@ test('XRechnung-UBL: rendert valides UBL und Roundtrip via parseERechnung stimmt
   eq(rt.warnungen.length, 0, 'keine Plausi-Warnungen');
 });
 
+/* BT-24 laut XRechnung 3.0.2 (xeinkauf.de): in UBL und CII dieselbe Kennung,
+ * '#compliant#' und Namensraum xeinkauf.de. Die alte xoev-de-Kennung und
+ * '#conformant#' (nur für die Extension) dürfen nicht mehr erscheinen. */
+test('XRechnung: Spezifikationskennung BT-24 in UBL und CII nach XRechnung 3.0.2', function () {
+  var soll = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
+  eq(XRechnungUBL.CUSTOMIZATION_ID, soll, 'UBL-Konstante');
+  eq(XRechnungCII.GUIDELINE_ID, soll, 'CII-Konstante');
+  var ubl = XRechnungUBL.render(basisRechnung(), EIGENE_TEST);
+  var cii = XRechnungCII.render(basisRechnung(), EIGENE_TEST);
+  ok(ubl.indexOf('<cbc:CustomizationID>' + soll + '</cbc:CustomizationID>') >= 0, 'UBL-CustomizationID');
+  ok(cii.indexOf('<ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>' + soll + '</ram:ID>') >= 0, 'CII-Guideline-ID');
+  [ubl, cii].forEach(function (xml) {
+    ok(!/xoev-de|#conformant#/.test(xml), 'keine veraltete Kennung');
+  });
+});
+
 test('XRechnung-UBL: Reverse-Charge-Hinweis als TaxExemptionReason im XML', function () {
   var r = basisRechnung(); r.besonderheit = 'REVERSE_CHARGE_13b';
   var xml = XRechnungUBL.render(r, EIGENE_TEST);
@@ -2119,8 +2135,8 @@ test('Ausgangsrechnung: Buchungssatz Mix 19/7 — getrennte Buchungen pro Satz',
 test('XRechnung-CII: rendert CrossIndustryInvoice mit Guideline-ID', function () {
   var xml = XRechnungCII.render(basisRechnung(), EIGENE_TEST);
   ok(/<rsm:CrossIndustryInvoice/.test(xml), 'Root-Element');
-  ok(/<ram:ID>urn:cen\.eu:en16931:2017#conformant#urn:xoev-de:kosit:standard:xrechnung_3\.0<\/ram:ID>/.test(xml),
-     'Guideline-ID auf XRechnung 3.0');
+  ok(/<ram:ID>urn:cen\.eu:en16931:2017#compliant#urn:xeinkauf\.de:kosit:xrechnung_3\.0<\/ram:ID>/.test(xml),
+     'Guideline-ID auf XRechnung 3.0 (xeinkauf.de, compliant)');
   ok(/<ram:TypeCode>380<\/ram:TypeCode>/.test(xml), 'TypeCode 380');
 });
 

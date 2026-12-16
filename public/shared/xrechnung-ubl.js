@@ -36,8 +36,11 @@
 
   /* ---- Konstanten ------------------------------------------------------ */
 
-  /* CIUS-/Profile-IDs für XRechnung 3.x (KoSIT 2024-12 / 2025). */
-  var CUSTOMIZATION_ID = 'urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_3.0';
+  /* Spezifikationskennung BT-24 für XRechnung 3.0.x, laut Spezifikation
+   * XRechnung 3.0.2 (xeinkauf.de) für UBL UND CII identisch. Die Form
+   * '#conformant#…' gilt nur für die XRechnung-Extension, die alte Kennung
+   * 'urn:xoev-de:kosit:standard:xrechnung_3.0' ist veraltet. */
+  var CUSTOMIZATION_ID = 'urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0';
   var PROFILE_ID       = 'urn:fdc:peppol.eu:2017:poacc:billing:01:1.0';
   var INVOICE_TYPE     = '380';   /* Commercial invoice */
   var CREDIT_TYPE      = '381';   /* Credit note */

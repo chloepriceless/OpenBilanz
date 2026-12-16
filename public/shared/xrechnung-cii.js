@@ -23,10 +23,13 @@
 })(typeof self !== 'undefined' ? self : this, function (UBL) {
   'use strict';
 
-  /* CII-Customization für XRechnung 3.x: dieselbe Conformance wie UBL,
-   * üblicherweise mit 'conformant' (statt 'compliant'). Mustang akzeptiert
-   * beides; die KoSIT-Testsuite zeigt 'conformant' für CII-Beispiele. */
-  var GUIDELINE_ID = 'urn:cen.eu:en16931:2017#conformant#urn:xoev-de:kosit:standard:xrechnung_3.0';
+  /* BT-24 (GuidelineSpecifiedDocumentContextParameter) ist für CII dieselbe
+   * Kennung wie die UBL-CustomizationID: XRechnung 3.0.2 schreibt
+   * '#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0' für beide Syntaxen vor.
+   * '#conformant#' wäre nur für die XRechnung-Extension richtig. Die PDF aus
+   * zugferd-pdf.js bettet genau diese XML ein und setzt keine eigene
+   * Profilkennung, also ist sie ein ZUGFeRD-Hybrid im Profil XRECHNUNG. */
+  var GUIDELINE_ID = UBL.CUSTOMIZATION_ID;
   var INVOICE_TYPE = '380';
   var CREDIT_TYPE  = '381';
   var CURRENCY     = 'EUR';
