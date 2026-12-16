@@ -1,9 +1,9 @@
 name: OpenBilanz 3
 on:
   push:
-    paths: ['v3/**', 'public/shared/**', '.github/workflows/next.yml']
+    paths: ['v3/**', '.github/workflows/next.yml']
   pull_request:
-    paths: ['v3/**', 'public/shared/**', '.github/workflows/next.yml']
+    paths: ['v3/**', '.github/workflows/next.yml']
 permissions:
   contents: read
 jobs:
