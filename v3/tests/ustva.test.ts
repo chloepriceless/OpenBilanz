@@ -86,7 +86,8 @@ it('sperrt Konten ohne Kennzahl und meldet nachrichtliche Konten nur', () => {
   const r = vatReturn(s, '2026-01')
   expect(r.blocked.join()).toMatch(/4200/)
   expect(r.blocked.join()).not.toMatch(/4336/)
-  expect(r.warnings.join()).toMatch(/Kz 21/)
+  expect(r.values['21']).toBe(5000)
+  expect(r.notes.join()).toMatch(/Kz 21/)
   expect(vatReturn(book([at('2026-01-03', '1800', '3800', 19)]), '2026-01').blocked.join()).toMatch(
     /3800/
   )

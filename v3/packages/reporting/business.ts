@@ -3,7 +3,7 @@ import { check, today, id, sum, type State, type Action } from '../core/schema.t
 import { lookup, valid } from '../accounting/index.ts'
 import { legacyCorrections, monthOf } from '../accounting/seal.ts'
 import { review } from '../automation/review.ts'
-import { vatReturn } from '../tax/ustva.ts'
+import { sameFiling, settings, vatReturn } from '../tax/ustva.ts'
 
 type Settings = NonNullable<State['business']>
 type Change = Extract<
@@ -216,13 +216,28 @@ export function businessIntact(s: State) {
   }
 }
 export function carryBusiness(s: State, n: State) {
-  if (!s.business) return
+  // Das Folgejahr hat keine V2-Stammdaten mehr: Was daraus galt (§ 19, Ist-Versteuerung), wird
+  // ausdrücklich vorgetragen.
+  const o = settings(s)
+  if (!s.business) {
+    if (o.small || o.cash)
+      n.business = {
+        small: o.small,
+        ...(o.cash ? { cash: true } : {}),
+        minimum: [],
+        moves: [],
+        drives: [],
+        allocations: [],
+        ignored: [],
+      }
+    return
+  }
   const { small, minimum, templates, vat } = s.business
   // Die Sondervorauszahlung wird jedes Jahr neu festgesetzt und nicht vorgetragen.
   const { special: _, ...carried } = vat ?? { special: 0 }
   n.business = {
     small,
-    ...(vat ? { vat: carried as typeof vat } : {}),
+    ...(vat ? { vat: carried as typeof vat } : o.cash ? { cash: true } : {}),
     minimum: structuredClone(minimum),
     templates: structuredClone(templates),
     allocations: [],
@@ -274,11 +289,13 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
     case 'fileVat': {
       const r = vatReturn(s, a.period, a.drittland ?? 0)
       check(!r.blocked.length, 'Voranmeldung gesperrt. ' + r.blocked[0])
-      check(r.required, 'Für diesen Zeitraum ist keine Voranmeldung abzugeben.')
-      check(a.date >= r.period.from && a.date <= today(), 'Übermittlungsdatum prüfen.')
       const prior = (b.filings ?? []).filter((f) => f.period === a.period).at(-1)
+      // Eine abgegebene Voranmeldung lässt sich auch dann berichtigen, wenn danach keine mehr
+      // abzugeben wäre (z. B. Kleinunternehmer nach Storno der § 13b-Leistung).
+      check(r.required || prior, 'Für diesen Zeitraum ist keine Voranmeldung abzugeben.')
+      check(a.date >= r.period.from && a.date <= today(), 'Übermittlungsdatum prüfen.')
       check(
-        !prior || JSON.stringify(prior.values) !== JSON.stringify(r.values),
+        !prior || !sameFiling(prior.values, r.values),
         'Diese Werte sind für den Zeitraum bereits als übermittelt erfasst.'
       )
       ;(b.filings ??= []).push({
