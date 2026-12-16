@@ -54,3 +54,32 @@ it('heute richtet sich nach deutscher Zeit statt nach der Uhr des Hosts', () => 
   expect(today(new Date('2026-06-30T22:30:00Z'))).toBe('2026-07-01')
   expect(today(new Date('2026-03-01T22:59:00Z'))).toBe('2026-03-01')
 })
+
+it('Storno einer AfA hebt die Ausgabe in der Einnahmenübersicht auf', () => {
+  let s = empty('AfA GmbH', 2024)
+  s.profile = 'solo'
+  s.assets.push({
+    id: 'regal',
+    name: 'Regal',
+    entry: 'regal-kauf',
+    life: 60,
+    carried: { date: '2023-01-01', debit: '0650', cents: 60000 },
+  })
+  s.entries.push({
+    id: 'afa',
+    date: '2024-12-31',
+    text: 'AfA · Regal',
+    cents: 12000,
+    debit: '6220',
+    credit: '0650',
+    locked: false,
+    depreciation: 'regal',
+  })
+  s = schema.parse(s)
+  expect(incomeReport(s).expenses).toBe(12000)
+  s = apply(s, { type: 'reverseEntry', id: 'afa', date: '2024-12-31', reason: 'Falscher Betrag' })
+  // Der Storno wirkt mit umgekehrtem Vorzeichen auf demselben Aufwandskonto.
+  const reversal = incomeReport(s).rows.find((r) => r.e.reversalOf === 'afa')
+  expect(reversal).toMatchObject({ other: '6220', kind: 'Ausgabe', value: 12000 })
+  expect(incomeReport(s)).toMatchObject({ expenses: 0, open: 0 })
+})
