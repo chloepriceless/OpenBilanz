@@ -26,6 +26,14 @@ Befunde und Paketzuschnitt: `.planning/handover/FIX-PAKETE-2026-12-16.md`. Merke
 
 ---
 
+
+## Stand 16.12.2026 abends
+- main lokal 104 Commits vor origin/main, NICHT gepusht (wartet auf Christins OK). Alle Tests grün: v2 436 (UTC/LA), browser.js; v3 tsc, vitest 253/5 skip, bundle, browser, test:vault.
+- Fachlogik liegt in v3/packages/fachlogik (Fable-Zusammenführung), v2 eingefroren, public/shared-Kopien per `npm run sync`.
+- Danach in main: DATEV-Automatikkonten nach amtlichem SKR04 2026 (+Bereiche), USt/VSt-Verrechnung in der Bilanz, Schlussreview-Codex-Befunde (4/4 bestätigt + behoben). CHANGELOG 2.23.0-dev.3 nachgeführt.
+- T2-Tickets an Taktgeber zurückgegeben (Ledger + herdr-Nachricht), nicht mehr Thema hier.
+- Offen: Push-OK; Tag v2.22.0 fehlt weiter; AM-Konten ohne UStVA-Zuordnung (z. B. 4410–4419) werden geteilt, aber nicht in der UStVA gemeldet (v2-UStVA, eingefroren); v3 hat keine UStVA.
+
 # Älterer Stand (26.10.2026)
 
 # HANDOVER — OpenBilanz (Pfenni / gmbh-verwaltung)
