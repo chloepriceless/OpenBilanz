@@ -832,6 +832,22 @@ test('XBRL: ist wohlgeformtes XML', function () {
   } catch (e) { fs.unlinkSync(tmp); throw new Error('XML nicht wohlgeformt'); }
   fs.unlinkSync(tmp);
 });
+test('XBRL: Einstiegsschema folgt dem GuV-Format, Kleinst-GuV meldet Format GKV', function () {
+  function inst(guv, opts) {
+    return XBRL.erzeugeXBRL({ steuernummer: '1234567890123' }, { art: 'JAHRESABSCHLUSS',
+      stichtag: '2025-12-31', gjVon: '2025-01-01', gjBis: '2025-12-31', groessenklasse: 'KLEINST',
+      guvVerfahren: guv, kapital: { gezeichnet: 25000, eingezahlt: 25000 },
+      werte: { aktiva: { 'B.IV': 25000 }, passiva: {}, guv: {} } }, opts).xml;
+  }
+  var v3 = { taxonomy: '6.9', balances: [], legal: 'GmbH', version: '3.0.0' };
+  var gkv = inst('GKV', v3), kst = inst('KLEINST', v3);
+  ok(gkv.indexOf('-shell-fiscal.xsd') > 0 && gkv.indexOf('microbilg') < 0,
+    'Kleinst-GmbH mit GKV nutzt das reguläre Schema (MicroBilG-Schema kennt nur ismi.*)');
+  ok(kst.indexOf('-shell-fiscal-microbilg.xsd') > 0, 'Kleinst-GuV nutzt das MicroBilG-Schema');
+  ok(kst.indexOf('incomeStatementFormat.incomeStatementFormat.GKV') > 0,
+    'Pflichtangabe GuV-Format auch bei Kleinst-GuV (verkürztes GKV)');
+  ok(inst('GKV').indexOf('microbilg') < 0, 'auch ohne Optionen (v2)');
+});
 test('XBRL: Kontennachweis gruppiert die Kontensalden nach HGB-Position', function () {
   var ja = { art: 'JAHRESABSCHLUSS', stichtag: '2025-12-31',
     buchungen: [ { soll: '1800', haben: '4400', betrag: 1000 },

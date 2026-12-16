@@ -104,8 +104,13 @@
       ' xmlns:de-gcd="' + pre['de-gcd'] + '"' +
       ' xmlns:de-gaap-ci="' + pre['de-gaap-ci'] + '">');
 
-    var gaapSchema = abschluss.groessenklasse === 'KLEINST'
-      ? Taxonomie.SCHEMA.gaapMicro : Taxonomie.SCHEMA.gaap;
+    /* Das MicroBilG-Einstiegsschema bindet nur die Rechen-/Darstellungsregeln der
+     * verkürzten Kleinst-GuV (ismi.*) ein, nicht die reguläre GuV (is.*). Es
+     * richtet sich daher nach dem GuV-Format, nicht nach der Größenklasse:
+     * eine Kleinst-GmbH mit Gesamtkostenverfahren nutzt das reguläre Schema. */
+    var microSchema = istEB ? abschluss.groessenklasse === 'KLEINST'
+                            : abschluss.guvVerfahren === 'KLEINST';
+    var gaapSchema = microSchema ? Taxonomie.SCHEMA.gaapMicro : Taxonomie.SCHEMA.gaap;
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(Taxonomie.SCHEMA.gcd) + '"/>');
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(gaapSchema) + '"/>');
 
@@ -149,7 +154,9 @@
       choice('genInfo.report.id.accountingStandard', 'accountingStandard', ['HGBM']);
       if (options.legal === 'UG' || options.legal === 'GmbH')
         choice('genInfo.company.id.legalStatus', 'legalStatus', [options.legal === 'UG' ? 'UG' : 'GMBH']);
-      if (!istEB && abschluss.guvVerfahren !== 'KLEINST')
+      // Pflichtangabe GuV-Format: zulässig sind nur GKV und UKV (de-gcd-Guidance).
+      // Die Kleinst-GuV (§ 275 Abs. 5 HGB) ist ein verkürztes Gesamtkostenverfahren.
+      if (!istEB)
         choice('genInfo.report.id.incomeStatementFormat', 'incomeStatementFormat',
                [abschluss.guvVerfahren === 'UKV' ? 'UKV' : 'GKV']);
       // No automatic hardship declaration. Account balances are real XBRL tuples.
