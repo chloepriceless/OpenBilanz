@@ -6,13 +6,23 @@ import {
   current,
   elster,
   elsterText,
+  frequencyHint,
   periods,
+  sameFiling,
   settings,
   sources,
   vatReturn,
 } from '../../packages/tax/ustva.ts'
 
-const euroInput = (c: number) => (c / 100).toFixed(2).replace('.', ',')
+const euroInput = (c: number) => (c < 0 ? '-' : '') + (Math.abs(c) / 100).toFixed(2).replace('.', ',')
+// Drittlandsanteil in Cent; ein Minus gilt, wenn ein Storno den 3837-Saldo umkehrt.
+function share(text: string) {
+  const t = text.trim()
+  const minus = t.startsWith('-')
+  const rest = minus ? t.slice(1).trim() : t
+  const c = /^0+(?:,0{1,2})?$/.test(rest) ? 0 : cents(rest)
+  return minus ? -c : c
+}
 
 export function Vat({
   s,
@@ -30,22 +40,31 @@ export function Vat({
   const key = list.some((p) => p.key === chosen) ? chosen : list[0].key
   const [third, setThird] = useState(''),
     [kz, open] = useState(''),
+    [shownKey, setShownKey] = useState(key),
     [error, setError] = useState(''),
     [copied, copy] = useState(false),
     [filedOn, setFiledOn] = useState(today())
+  // Eingaben gehören zu einem Zeitraum. Wechselt er (Auswahl oder neuer Abgaberhythmus), verfallen sie.
+  if (shownKey !== key) {
+    setShownKey(key)
+    setThird('')
+    open('')
+  }
   const filings = (s.business?.filings ?? []).filter((f) => f.period === key)
   const last = filings.at(-1)
   // Ohne Eingabe gilt der Drittlandsanteil der zuletzt festgehaltenen Abgabe.
   let drittland = last?.drittland ?? 0
   let inputError = ''
   try {
-    if (third.trim()) drittland = /^0+(?:,0{1,2})?$/.test(third.trim()) ? 0 : cents(third)
+    if (third.trim() && shownKey === key) drittland = share(third)
   } catch (e) {
     inputError = (e as Error).message
   }
   const r = useMemo(() => vatReturn(s, key, drittland), [s, key, drittland])
   const o = settings(s)
-  const changed = last && JSON.stringify(last.values) !== JSON.stringify(r.values)
+  const changed = !!last && !sameFiling(last.values, r.values)
+  // Freigestellt ist nur, wer nichts abgeben muss und nichts zu berichtigen hat.
+  const exempt = o.small && !r.required && !last
   const shown = r.lines.filter((l) => l.sum || l.line === 50 || l.base?.cents || l.tax?.cents)
   const run = (a: Action) => {
     setError('')
@@ -106,7 +125,7 @@ export function Vat({
           </p>
         )}
       </section>
-      {o.small && !r.required ? (
+      {exempt ? (
         <section className="stack">
           <h2>Kleinunternehmer · § 19 UStG</h2>
           <p>
@@ -131,7 +150,7 @@ export function Vat({
       ) : (
         <section className="stack">
           <h2>Kennzahlen · {r.period.label}</h2>
-          {o.small && (
+          {o.small && r.required && (
             <p role="alert">
               Als Kleinunternehmer schuldest du in diesem Zeitraum Steuer nach § 13b UStG oder auf
               innergemeinschaftliche Erwerbe. Die Voranmeldung ist insoweit abzugeben (§ 18 Abs. 4a
@@ -199,17 +218,20 @@ export function Vat({
               ))}
             </div>
           )}
-          {(r.values['46'] || r.values['84'] || third || last?.drittland) && (
-            <label>
-              Davon Bauleistungen oder Leistungen aus dem Drittland, netto in € (Kz 84/85)
-              <input
-                inputMode="decimal"
-                value={third}
-                placeholder={last?.drittland ? euroInput(last.drittland) : ''}
-                onChange={(e) => setThird(e.target.value)}
-              />
-            </label>
-          )}
+        </section>
+      )}
+      {!exempt && (r.values['46'] || r.values['84'] || third || last?.drittland) && (
+        // Auch bei gesperrter Aufbereitung erreichbar: Eine zu große Eingabe sperrt selbst.
+        <section className="stack">
+          <label>
+            Davon Bauleistungen oder Leistungen aus dem Drittland, netto in € (Kz 84/85)
+            <input
+              inputMode="decimal"
+              value={third}
+              placeholder={last?.drittland ? euroInput(last.drittland) : ''}
+              onChange={(e) => setThird(e.target.value)}
+            />
+          </label>
           {inputError && <p role="alert">{inputError}</p>}
         </section>
       )}
@@ -226,7 +248,7 @@ export function Vat({
           ))}
         </section>
       )}
-      {r.required && !r.blocked.length && (
+      {(r.required || changed) && !r.blocked.length && !inputError && (
         <section className="stack">
           <h2>Für ELSTER</h2>
           <small>
@@ -348,10 +370,7 @@ function VatSettings({ s, run }: { s: State; run: (a: Action) => void }) {
             <option value="quarter">Kalendervierteljahr</option>
           </select>
         </label>
-        <small>
-          Regelfall ist das Kalendervierteljahr. Monatlich bei mehr als 9.000 € Steuer im Vorjahr sowie
-          im Jahr der Gründung und im Folgejahr (§ 18 Abs. 2 UStG).
-        </small>
+        <small>{frequencyHint(s.year)}</small>
         <label className="check">
           <input type="checkbox" checked={extension} onChange={(e) => setExtension(e.target.checked)} />
           Dauerfristverlängerung (§ 46 UStDV, Abgabe einen Monat später)

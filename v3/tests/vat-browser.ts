@@ -13,6 +13,7 @@ export function vatState(): State {
   add('erl7', '2026-03-05', '1800', '4300', 200)
   add('ust7', '2026-03-05', '1800', '3801', 14)
   add('vst', '2026-03-09', '1406', '1800', 38)
+  add('rc', '2026-05-04', '1407', '3837', 19)
   return s
 }
 
@@ -31,7 +32,11 @@ export async function vat(page: Page, db: Store) {
   assert.equal(await page.getByText('Für ELSTER', { exact: true }).count(), 0)
 
   await nav('Firmen')
-  await page.locator('.company-card').filter({ hasText: 'Zypresse Handel GmbH' }).getByText('Öffnen').click()
+  await page
+    .locator('.company-card')
+    .filter({ hasText: 'Zypresse Handel GmbH' })
+    .getByText('Öffnen')
+    .click()
   await page.locator('.firm').filter({ hasText: 'Zypresse Handel GmbH' }).waitFor()
   await nav('Umsatzsteuer')
   await page.getByRole('combobox', { name: /^Voranmeldungszeitraum/ }).selectOption('2026-03')
@@ -64,6 +69,20 @@ export async function vat(page: Page, db: Store) {
     '66': 3800,
     '83': 16600,
   })
+  // Drittlandsanteil: bleibt bei gesperrter oder ungültiger Eingabe bearbeitbar, ELSTER-Werte ruhen.
+  const period = page.getByRole('combobox', { name: /^Voranmeldungszeitraum/ })
+  const third = page.getByLabel(/Davon Bauleistungen oder Leistungen aus dem Drittland/)
+  await period.selectOption('2026-05')
+  await page.getByText('Kennzahlen · Mai 2026').waitFor()
+  await third.fill('200')
+  await page.getByText('Aufbereitung gesperrt').waitFor()
+  await third.fill('abc')
+  await page.getByText('Betrag mit höchstens zwei Nachkommastellen eingeben.').waitFor()
+  assert.equal(await page.getByText('Für ELSTER', { exact: true }).count(), 0)
+  await third.fill('100')
+  await page.getByText('Für ELSTER', { exact: true }).waitFor()
+  assert.equal(await value('84'), '100')
+  await third.fill('50')
   // Einstellungen: Quartal mit Dauerfristverlängerung
   await page.getByRole('combobox', { name: /^Abgaberhythmus/ }).selectOption('quarter')
   await page.getByLabel(/Dauerfristverlängerung \(§ 46 UStDV/).check()
@@ -74,7 +93,10 @@ export async function vat(page: Page, db: Store) {
     extension: true,
     cash: false,
   })
-  await page.getByRole('combobox', { name: /^Voranmeldungszeitraum/ }).selectOption('2026-Q1')
+  // Der Mai-Anteil gilt nicht für das 1. Quartal: Mit dem neuen Rhythmus ist die Eingabe leer.
+  await page.getByText('Kennzahlen · 1. Quartal 2026').waitFor()
+  assert.equal(await third.count(), 0)
+  await period.selectOption('2026-Q1')
   await page.getByText('11.05.2026', { exact: true }).waitFor()
   assert.ok(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
