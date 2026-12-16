@@ -4,6 +4,7 @@ import { balance, lookup } from './index.ts'
 import { assetRegister } from './assets.ts'
 import { check, empty, id, schema, sum, type State, type Booking } from '../core/schema.ts'
 import { remaining } from '../invoices/index.ts'
+import { accountReport } from '../invoices/time-account.ts'
 import { comparison } from '../database/migration.ts'
 
 export function openingPlan(s: State) {
@@ -47,10 +48,21 @@ export function openingPlan(s: State) {
     issues.push('Vor dem Jahreswechsel alle Stempelzeiten übernehmen oder verwerfen.')
   if (s.drafts.length || s.bank.some((r) => !r.entry))
     warnings.push('Offene Entwürfe und Bankumsätze bleiben im Vorjahr.')
-  if (s.timeBook?.accounts.length)
+  if (s.timeBook?.accounts.length) {
     warnings.push(
-      'Nur unbefristete Wochenmodelle werden fortgesetzt. Zeitguthaben, Urlaubsanspruch und Feiertage im neuen Jahr prüfen und eintragen.'
+      'Nur unbefristete Wochenmodelle werden fortgesetzt. Zeitsaldo und Resturlaub werden vorgetragen. Urlaubsanspruch und Feiertage des neuen Jahres ergänzen.'
     )
+    const ended = timeCarry(s)
+      .filter((x) => !x.account && (x.balance || x.rest))
+      .map((x) => x.worker)
+    if (ended.length)
+      warnings.push(
+        'Befristete Zeitkonten mit Saldo oder Resturlaub werden nicht fortgesetzt · ' + ended.join(', ')
+      )
+    for (const x of timeCarry(s))
+      if (x.account && Math.abs(x.balance) > 1000000)
+        issues.push('Zeitsaldo außerhalb der Grenze · ' + x.worker)
+  }
   const assets = assetRegister(s)
   if (assets.some((a) => !a.posted && a.booking.cents))
     issues.push(
@@ -73,6 +85,29 @@ export function openingPlan(s: State) {
     receivables: sum(invoices.filter((i) => i.direction === 'out').map((i) => remaining(s, i))),
     payables: sum(invoices.filter((i) => i.direction === 'in').map((i) => remaining(s, i))),
   }
+}
+
+// Zeitsaldo zum 31.12. und nicht genommener Urlaub gehen als Anfangswerte ins Folgejahr.
+function timeCarry(s: State) {
+  return (s.timeBook?.accounts ?? []).map((a) => {
+    const p = a.plans.at(-1)!
+    const r = accountReport(s, a, s.year + '-12-31', s.year + '-12-31')
+    const rest = a.leaveHalves === undefined ? undefined : Math.max(0, a.leaveHalves - r.booked)
+    return {
+      worker: a.worker,
+      balance: r.balance,
+      rest,
+      account: p.until
+        ? undefined
+        : {
+            worker: a.worker,
+            id: a.id,
+            opening: r.balance,
+            ...(rest === undefined ? {} : { leaveHalves: rest }),
+            plans: [{ from: s.year + 1 + '-01-01', week: [...p.week] }],
+          },
+    }
+  })
 }
 
 // Always construct a fresh workspace, never append opening balances to an existing one.
@@ -151,19 +186,7 @@ export function nextYear(s: State, by: string) {
     })
   }
   if (s.timeBook) {
-    const accounts = s.timeBook.accounts.flatMap((a) => {
-      const p = a.plans.at(-1)!
-      return p.until
-        ? []
-        : [
-            {
-              worker: a.worker,
-              id: a.id,
-              opening: 0,
-              plans: [{ from: n.year + '-01-01', week: [...p.week] }],
-            },
-          ]
-    })
+    const accounts = timeCarry(s).flatMap((x) => (x.account ? [x.account] : []))
     if (accounts.length) n.timeBook = { accounts, events: [] }
   }
   carryBusiness(s, n)
