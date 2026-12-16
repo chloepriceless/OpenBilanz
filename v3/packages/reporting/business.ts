@@ -3,6 +3,7 @@ import { check, today, id, sum, type State, type Action } from '../core/schema.t
 import { lookup, valid } from '../accounting/index.ts'
 import { legacyCorrections, monthOf } from '../accounting/seal.ts'
 import { review } from '../automation/review.ts'
+import { vatReturn } from '../tax/ustva.ts'
 
 type Settings = NonNullable<State['business']>
 type Change = Extract<
@@ -10,6 +11,8 @@ type Change = Extract<
   {
     type:
       | 'smallBusiness'
+      | 'vatSettings'
+      | 'fileVat'
       | 'allocate'
       | 'purchase'
       | 'receivePurchase'
@@ -214,9 +217,12 @@ export function businessIntact(s: State) {
 }
 export function carryBusiness(s: State, n: State) {
   if (!s.business) return
-  const { small, minimum, templates } = s.business
+  const { small, minimum, templates, vat } = s.business
+  // Die Sondervorauszahlung wird jedes Jahr neu festgesetzt und nicht vorgetragen.
+  const { special: _, ...carried } = vat ?? { special: 0 }
   n.business = {
     small,
+    ...(vat ? { vat: carried as typeof vat } : {}),
     minimum: structuredClone(minimum),
     templates: structuredClone(templates),
     allocations: [],
@@ -251,6 +257,44 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
       b.current = a.current
       note = '§ 19 UStG ' + (b.small ? 'aktiviert' : 'deaktiviert')
       break
+    case 'vatSettings': {
+      const v = a.payload
+      check(
+        !v.special || (v.period === 'month' && v.extension),
+        'Eine Sondervorauszahlung gibt es nur bei monatlicher Abgabe mit Dauerfristverlängerung (§ 47 UStDV).'
+      )
+      b.vat = v
+      note =
+        'Voranmeldung · ' +
+        (v.period === 'month' ? 'monatlich' : 'vierteljährlich') +
+        (v.extension ? ' · Dauerfristverlängerung' : '') +
+        (v.cash ? ' · Ist-Versteuerung' : ' · Soll-Versteuerung')
+      break
+    }
+    case 'fileVat': {
+      const r = vatReturn(s, a.period, a.drittland ?? 0)
+      check(!r.blocked.length, 'Voranmeldung gesperrt. ' + r.blocked[0])
+      check(r.required, 'Für diesen Zeitraum ist keine Voranmeldung abzugeben.')
+      check(a.date >= r.period.from && a.date <= today(), 'Übermittlungsdatum prüfen.')
+      const prior = (b.filings ?? []).filter((f) => f.period === a.period).at(-1)
+      check(
+        !prior || JSON.stringify(prior.values) !== JSON.stringify(r.values),
+        'Diese Werte sind für den Zeitraum bereits als übermittelt erfasst.'
+      )
+      ;(b.filings ??= []).push({
+        id: ref,
+        period: a.period,
+        at: new Date().toISOString(),
+        by,
+        date: a.date,
+        values: r.values,
+        revision: s.revision,
+        ...(a.drittland ? { drittland: a.drittland } : {}),
+        ...(prior ? { corrected: true } : {}),
+      })
+      note = 'Voranmeldung ' + r.period.label + (prior ? ' berichtigt' : ' übermittelt')
+      break
+    }
     case 'allocate': {
       const p = a.payload
       check(

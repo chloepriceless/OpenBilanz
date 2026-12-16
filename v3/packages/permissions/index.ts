@@ -20,6 +20,8 @@ export function needed(a: Action): Role {
       return 'draft'
     case 'mailTemplate':
     case 'smallBusiness':
+    case 'vatSettings':
+    case 'fileVat':
     case 'profile':
     case 'finalizeMonth':
     case 'reopenMonth':

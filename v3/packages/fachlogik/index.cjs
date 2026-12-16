@@ -13,6 +13,7 @@ module.exports = {
   audit: require('./pruefkette.js'),
   tax: require('./steuer.js'),
   dates: require('./fristen.js'),
+  ustva: require('./ustva.js'),
   mt940: require('./mt940.js'),
   files: require('./importe.js'),
   backup: require('./obz.js'),

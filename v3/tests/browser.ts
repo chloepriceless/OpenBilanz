@@ -3,6 +3,7 @@ import { nativeStatements } from './statements-browser.ts'
 import { receiptBytes } from './receipt.ts'
 import { business } from './business-browser.ts'
 import { sales } from './sales-browser.ts'
+import { vat, vatState } from './vat-browser.ts'
 import { unzipSync, strFromU8 } from 'fflate'
 import { chromium } from 'playwright'
 import { strict as assert } from 'node:assert'
@@ -66,13 +67,17 @@ first.invoices.push({
 })
 await db.save('tests', null, { ...first, company: 'Server GmbH' })
 await db.save('second', null, { ...demo(), company: 'Zweite GmbH' })
+await db.save('ust', null, vatState())
 const app = await createServer(db, [
   {
     name: 'Tests',
     token,
     role: 'owner',
     tenant: 'tests',
-    workspaces: [{ tenant: 'second', role: 'read' }],
+    workspaces: [
+      { tenant: 'second', role: 'read' },
+      { tenant: 'ust', role: 'owner' },
+    ],
   },
 ])
 const base = await app.listen({ host: '127.0.0.1', port: 0 })
@@ -598,6 +603,7 @@ try {
     'Anlagen',
     'Verzeichnis',
     'Auswertungen',
+    'Umsatzsteuer',
     'Abschluss',
     'Firmen',
     'Kanzlei',
@@ -719,10 +725,11 @@ try {
     await page.locator('.stock-row').filter({ hasText: 'Fehlen 7' }).waitFor()
     await click('Einkauf')
     await page.getByText(/1 Stk. fehlen/).waitFor()
+    await vat(page, db)
   }
   assert.deepEqual(errors, [])
   console.log(
-    'Monatsanalyse, Kontakte, Szenarien, Rechnungs-PDF, Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, Finanzfragen, Regeleditor, Belegvorschau, Monatsführung und Speicherung OK'
+    'Monatsanalyse, Kontakte, Szenarien, Rechnungs-PDF, Desktop, mobile Navigation, OCR, Freigabe, Storno, Monats- und Jahresprüfung, DATEV, UBL, Anlagen, Bankabgleich, PDF, Aufgaben, Serien, Jahreswechsel, Firmenwechsel, Dashboard, Kanzleipaket, Finanzfragen, Regeleditor, Belegvorschau, Monatsführung, Umsatzsteuer-Voranmeldung und Speicherung OK'
   )
 } finally {
   await browser.close()

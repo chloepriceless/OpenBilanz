@@ -130,6 +130,8 @@ export function change(state: State, input: Action, actor: Actor) {
         break
       }
       case 'smallBusiness':
+      case 'vatSettings':
+      case 'fileVat':
       case 'allocate':
       case 'purchase':
       case 'receivePurchase':
