@@ -3,6 +3,7 @@ import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
 import { totals, paymentView, showsIn, type Line } from '../packages/invoices/ledger.ts'
 import { balance } from '../packages/accounting/index.ts'
+import { reasonOf, categories } from '../packages/invoices/tax.ts'
 import { jobReport, completed, settled, lockedItems, billState } from '../packages/invoices/jobs.ts'
 
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
@@ -229,4 +230,28 @@ it('P2: Ohne Positionen und Rechnungsbrief verlangt der Ausgleich den Steuersatz
       rate: 7,
     })
   ).toThrow(/ergibt sich/)
+})
+
+it('P2: Reverse Charge behält den Pflichttext auch mit eigenem Hinweis', () => {
+  const rc: Line = {
+    text: 'Montage',
+    quantity: 1,
+    unitCents: 10000,
+    rate: 0,
+    category: 'AE',
+    exemption: 'Bauleistung nach § 13b Abs. 2 Nr. 4 UStG',
+  }
+  expect(reasonOf(rc)).toBe(
+    'Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG). Bauleistung nach § 13b Abs. 2 Nr. 4 UStG'
+  )
+  // Ein bereits vollständiger Text wird nicht verdoppelt, die Befreiung E bleibt frei formuliert.
+  expect(reasonOf({ ...rc, exemption: categories.AE.text })).toBe(categories.AE.text)
+  expect(reasonOf({ ...rc, category: 'E', exemption: 'Steuerfrei nach § 4 Nr. 14 UStG' })).toBe(
+    'Steuerfrei nach § 4 Nr. 14 UStG'
+  )
+  const base = ready([rc], { vatId: 'DE123456789' })
+  const xml = run(base, issueOf(base, { einvoice: true })).letters[0].einvoice!
+  expect(xml).toContain(
+    '<cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG). Bauleistung'
+  )
 })

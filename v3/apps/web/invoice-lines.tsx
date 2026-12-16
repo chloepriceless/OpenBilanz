@@ -81,9 +81,11 @@ export function TaxFields({
           required
           name="category"
           value={category ?? ''}
-          onChange={(e) =>
-            change({ category: (e.target.value || undefined) as Line['category'], exemption })
-          }
+          onChange={(e) => {
+            const next = (e.target.value || undefined) as Line['category']
+            // A reason belongs to its category. Switching drops it instead of keeping a stale text.
+            change({ category: next, exemption: next === category ? exemption : undefined })
+          }}
         >
           <option value="">Bitte wählen</option>
           {(['Z', 'E', 'AE', 'K', 'G', 'O'] as const).map((k) => (
@@ -94,17 +96,20 @@ export function TaxFields({
         </select>
       </label>
       <label>
-        {category === 'E' ? 'Befreiungsvorschrift' : 'Hinweis auf der Rechnung'}
+        {category === 'E'
+          ? 'Befreiungsvorschrift'
+          : category
+            ? 'Zusätzlicher Hinweis (optional, ergänzt den Pflichttext)'
+            : 'Hinweis auf der Rechnung'}
         <input
           name="exemption"
           maxLength={200}
           required={category === 'E'}
-          placeholder={
-            category ? categories[category].text || 'z. B. Steuerfrei nach § 4 Nr. 14 UStG' : ''
-          }
+          placeholder={category === 'E' ? 'z. B. Steuerfrei nach § 4 Nr. 14 UStG' : ''}
           value={exemption ?? ''}
           onChange={(e) => change({ category, exemption: e.target.value })}
         />
+        {category && category !== 'E' && <small>Pflichttext: {categories[category].text}</small>}
       </label>
     </div>
   )
