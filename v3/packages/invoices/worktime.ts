@@ -6,6 +6,11 @@ export const minute = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice
 export const duration = (v: Shift) => minute(v.to) - minute(v.from) - v.pause + (v.clockChange ?? 0)
 export const chargeMinutes = (v: Shift) => v.billedMinutes ?? duration(v)
 export const shiftHours = (v: Shift) => Math.round((chargeMinutes(v) * 1000) / 60) / 1000
+// Minutes are stored on the line only where three-decimal hours would round the amount.
+export const exactMinutes = (v: Shift) => {
+  const n = chargeMinutes(v)
+  return (n * 1000) % 60 ? n : undefined
+}
 export const followingDay = (date: string, other: string) =>
   date.slice(0, 4) === other.slice(0, 4) && plusDays(date, 1) === other
 export type Break = NonNullable<Shift['breaks']>[number]

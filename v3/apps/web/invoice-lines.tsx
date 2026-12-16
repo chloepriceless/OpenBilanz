@@ -6,7 +6,7 @@ import {
   MaterialCalculator,
   type TravelInput,
 } from './pricing.tsx'
-import { tripCost, discountRate, discountedCents, matchGroup } from '../../packages/invoices/pricing.ts'
+import { tripCost, discountRate, discountedPrice, matchGroup } from '../../packages/invoices/pricing.ts'
 import { Distance } from './distance.tsx'
 import { CartImport } from './cart-import.tsx'
 import { measures, numberText } from './articles.tsx'
@@ -22,6 +22,7 @@ import {
   lineNet,
   units,
   lineUnit,
+  hoursOf,
   type Line,
 } from '../../packages/invoices/ledger.ts'
 import { Button, money } from '../../packages/ui/index.tsx'
@@ -39,6 +40,7 @@ export type Input = ReturnType<typeof newLine> & {
   cost?: string
   rebate?: string
   labor?: boolean
+  minutes?: number
   workedOn?: string
   travel?: TravelInput
 }
@@ -52,6 +54,7 @@ export function inputLine(l: Line): Input {
     sku: l.sku ?? '',
     measure: l.measure ?? 'C62',
     labor: l.labor,
+    minutes: l.minutes,
     workedOn: l.workedOn,
     travel: l.travel ? travelInput(l.travel) : undefined,
   }
@@ -95,19 +98,24 @@ export function parseLines(lines: Input[], discount?: Discount, outgoing = true,
         : precise !== undefined
           ? Math.round(precise / 100)
           : cents(r.unit)
+      const quantity = /^\d+([.,]\d{1,3})?$/.test(r.quantity.trim())
+        ? Number(r.quantity.replace(',', '.'))
+        : NaN
       return invoiceLine.parse({
+        // Exact minutes stay only while the hours shown still belong to them.
+        minutes:
+          r.labor && r.measure === 'HUR' && r.minutes && hoursOf(r.minutes) === quantity
+            ? r.minutes
+            : undefined,
         discount: bps ? { bps, listCents } : undefined,
         travel,
         text: r.text,
         labor: r.labor || undefined,
         workedOn: r.workedOn || undefined,
-        quantity: /^\d+([.,]\d{1,3})?$/.test(r.quantity.trim())
-          ? Number(r.quantity.replace(',', '.'))
-          : NaN,
+        quantity,
         sku: r.sku.trim() || undefined,
         measure: r.measure,
-        unitCents: discountedCents(listCents, bps),
-        unitTenThousandths: bps ? undefined : precise,
+        ...(bps ? discountedPrice(listCents, bps) : { unitCents: listCents, unitTenThousandths: precise }),
         rate: small && outgoing ? 0 : r.rate === '' ? NaN : Number(r.rate),
       })
     })

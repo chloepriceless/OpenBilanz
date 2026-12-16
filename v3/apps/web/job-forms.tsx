@@ -13,6 +13,7 @@ import {
 } from '../../packages/invoices/jobs.ts'
 import { totals, lineLabel, lineNet, lineUnit } from '../../packages/invoices/ledger.ts'
 import { plusDays } from '../../packages/automation/calendar.ts'
+import { exactMinutes } from '../../packages/invoices/worktime.ts'
 import { nextNumber } from '../../packages/invoices/sales.ts'
 import type { Quote } from '../../packages/invoices/quotes.ts'
 import { Address, readForm, errorText } from './letters.tsx'
@@ -389,7 +390,7 @@ export function TimeEditor({
           timer: timer?.id,
           payload: workers.flatMap((worker) =>
             sections.map(({ date, shift }, i) => ({
-              line: parsed.items[i],
+              line: internal ? parsed.items[i] : { ...parsed.items[i], minutes: exactMinutes(shift) },
               date,
               billable: !internal,
               cost: value(f.wage),

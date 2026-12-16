@@ -52,6 +52,8 @@ export const invoiceLine = z.strictObject({
   discount: z.strictObject({ listCents: amount, bps: discountBps }).optional(),
   travel: travel.optional(),
   labor: z.boolean().optional(),
+  // Exact working time for hours that do not fit three decimals, e.g. 20 minutes.
+  minutes: z.int().min(1).max(6_000_000).optional(),
   workedOn: date.optional(),
   sku: label.max(80).optional(),
   measure: measure.optional(),
@@ -61,7 +63,14 @@ export const invoiceLine = z.strictObject({
   rate: z.int().min(0).max(100),
 })
 export const article = invoiceLine
-  .omit({ unitTenThousandths: true, labor: true, workedOn: true, travel: true, discount: true })
+  .omit({
+    unitTenThousandths: true,
+    labor: true,
+    minutes: true,
+    workedOn: true,
+    travel: true,
+    discount: true,
+  })
   .partial({ unitCents: true, rate: true })
   .extend({
     purchaseCents: amount.optional(),

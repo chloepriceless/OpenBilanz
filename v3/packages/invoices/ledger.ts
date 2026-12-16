@@ -1,4 +1,4 @@
-import { tripCost, discountedCents } from './pricing.ts'
+import { tripCost, discountedCents, discountedTenThousandths } from './pricing.ts'
 import { calendar, plusDays } from '../automation/calendar.ts'
 import type { State } from '../core/schema.ts'
 import { corrections } from '../accounting/seal.ts'
@@ -44,17 +44,35 @@ export function lineNet(line: Line) {
     return NaN
   if (line.unitTenThousandths !== undefined) {
     const precise = line.unitTenThousandths
+    // A precise price either comes from the input or is the exact discounted price.
     if (
       !Number.isSafeInteger(precise) ||
       Math.round(precise / 100) !== line.unitCents ||
-      line.discount ||
-      line.travel ||
-      line.labor
+      (line.discount
+        ? precise !== discountedTenThousandths(line.discount.listCents, line.discount.bps)
+        : line.labor) ||
+      line.travel
     )
       return NaN
+    if (line.minutes !== undefined) return minuteNet(line, precise)
     return Number((BigInt(milli) * BigInt(precise) + 50000n) / 100000n)
   }
+  if (line.minutes !== undefined) return minuteNet(line, line.unitCents * 100)
   return Number((BigInt(milli) * BigInt(line.unitCents) + 500n) / 1000n)
+}
+export const hoursOf = (minutes: number) => Math.round((minutes * 1000) / 60) / 1000
+// Labor billed by the minute: one rounding on the line total instead of on three-decimal hours.
+function minuteNet(line: Line, tenThousandths: number) {
+  const minutes = line.minutes!
+  if (
+    !Number.isSafeInteger(minutes) ||
+    !line.labor ||
+    line.measure !== 'HUR' ||
+    line.travel ||
+    hoursOf(minutes) !== line.quantity
+  )
+    return NaN
+  return Number((BigInt(minutes) * BigInt(tenThousandths) + 3000n) / 6000n)
 }
 export function lineUnit(line: Line) {
   return line.travel ? (line.quantity === 1 ? 'Einsatz' : 'Einsätze') : units[line.measure ?? 'C62']
@@ -65,6 +83,7 @@ export function lineLabel(line: Line) {
     line.workedOn?.split('-').reverse().join('.'),
     line.sku,
     line.text,
+    line.minutes ? line.minutes + ' Min.' : undefined,
     line.discount
       ? 'inkl. ' + String(line.discount.bps / 100).replace('.', ',') + ' % Rabatt'
       : undefined,
@@ -89,7 +108,8 @@ export function totals(lines: Line[]) {
     if (
       (line.discount &&
         (line.travel ||
-          discountedCents(line.discount.listCents, line.discount.bps) !== line.unitCents)) ||
+          (line.unitTenThousandths === undefined &&
+            discountedCents(line.discount.listCents, line.discount.bps) !== line.unitCents))) ||
       (line.travel &&
         (line.labor ||
           line.measure !== 'C62' ||
