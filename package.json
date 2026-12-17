@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/run.js",
+    "test": "node tests/run.js && node --test tests/bookkeeping.test.js",
     "stamp": "node tools/stamp-version.js"
   },
   "keywords": [

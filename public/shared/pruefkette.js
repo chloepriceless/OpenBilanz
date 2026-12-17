@@ -92,7 +92,7 @@
       b.id || '', b.datum || '', b.soll || '', b.haben || '',
       (Math.round((Number(b.betrag) || 0) * 100) / 100).toFixed(2),
       String(b.text || '')
-    ].join('|');
+    ].join('|') + ((b.belegnummer || b.belegposition) ? '\nBeleg:' + JSON.stringify([b.belegnummer || '', b.belegposition || '']) : '');
   }
   function hashFuer(vorHash, b) {
     return sha256(vorHash + '\n' + kanonisch(b));

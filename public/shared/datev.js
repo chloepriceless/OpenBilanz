@@ -17,10 +17,11 @@
 (function (root, factory) {
   var Version = (typeof module !== 'undefined' && module.exports)
     ? require('./version.js') : root.Version;
-  var api = factory(Version);
+  var ReceiptFields = (typeof module !== 'undefined' && module.exports) ? require('./receipt-fields.js') : root.ReceiptFields;
+  var api = factory(Version, ReceiptFields);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Datev = api;
-})(typeof self !== 'undefined' ? self : this, function (Version) {
+})(typeof self !== 'undefined' ? self : this, function (Version, ReceiptFields) {
   'use strict';
 
   /* Zerlegt eine DATEV-CSV-Zeile (Trenner ';', Felder optional in "…"). */
@@ -46,7 +47,8 @@
     return isNaN(v) ? 0 : v;
   }
 
-  function parse(text) {
+  function parse(text, options) {
+    options = ReceiptFields.options(options);
     var roh = String(text || '').replace(/^﻿/, '')
       .replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     var zeilen = roh.split('\n').filter(function (l) { return l.length > 0; });
@@ -57,8 +59,10 @@
       return { fehler: 'Die Datei enthält keine Buchungszeilen.' };
     }
     /* Jahr aus dem Kopfsatz: erstes 8-stellige Datum 20YYMMDD. */
-    var jahr = '';
-    splitCsv(zeilen[0]).forEach(function (f) {
+    var kopfFelder=splitCsv(zeilen[0]);
+    var wjDatum=String(kopfFelder[12]||'');
+    var jahr = /^20\d{6}$/.test(wjDatum) ? wjDatum.slice(0,4) : '';
+    kopfFelder.forEach(function (f) {
       var d = String(f).replace(/\D/g, '');
       if (!jahr && d.length === 8 && d.slice(0, 2) === '20') jahr = d.slice(0, 4);
     });
@@ -72,8 +76,8 @@
     }
     /* "soll/haben-kennzeichen" - das längere Stück trennt die Spalte sicher von
      * der Umsatzspalte "Umsatz (ohne Soll/Haben-Kz)". */
-    var iUms = idx('umsatz'), iSH = idx('soll/haben-kennzeichen'), iKto = idx('konto'),
-        iGeg = idx('gegenkonto'), iDat = idx('belegdatum'), iTxt = idx('buchungstext');
+    var iUms = idx('umsatz'), iSH = idx('soll/haben-kennzeichen'), iKto = spalten.indexOf('konto'),
+        iGeg = idx('gegenkonto'), iDat = idx('belegdatum'), iTxt = idx('buchungstext'), iBeleg = idx('belegfeld 1');
     if (iUms < 0 || iKto < 0 || iGeg < 0) {
       return { fehler: 'Die Spalten Umsatz/Konto/Gegenkonto fehlen — kein gültiger ' +
         'DATEV-Buchungsstapel.' };
@@ -91,14 +95,20 @@
       /* Soll/Haben-Kennzeichen bezieht sich auf "Konto". */
       var soll = sh === 'H' ? gegen : konto;
       var haben = sh === 'H' ? konto : gegen;
-      var bd = String(iDat >= 0 ? z[iDat] : '').replace(/\D/g, '');
+      var bd = String(iDat >= 0 ? z[iDat] : '').replace(/\D/g, ''); if(bd.length===3)bd='0'+bd;
       var datum = (bd.length >= 4 && jahr)
-        ? jahr + '-' + bd.slice(2, 4) + '-' + bd.slice(0, 2) : '';
-      buchungen.push({
+        ? String(Number(jahr)+(/^20\d{6}$/.test(wjDatum)&&bd.slice(2,4)+bd.slice(0,2)<wjDatum.slice(4)?1:0)) + '-' + bd.slice(2, 4) + '-' + bd.slice(0, 2) : ''; 
+      var rawText = String(iTxt >= 0 ? z[iTxt] || '' : '');
+      var bt = rawText.trim();
+      var pos = options.receiptPosition === false ? null : /^(\d+)\. (.*)$/.exec(rawText); 
+      var beleg = String(iBeleg >= 0 ? z[iBeleg] || '' : '').trim();
+      if (options.receiptNumber !== false && beleg && !/^\d+$/.test(beleg)) return {fehler: 'Nichtnumerisches Belegfeld 1 in Zeile ' + (r+1) + '.'};
+      buchungen.push(ReceiptFields.project({
         datum: datum, betrag: Math.round(betrag * 100) / 100,
         soll: soll, haben: haben,
-        text: String(iTxt >= 0 ? z[iTxt] : '').trim()
-      });
+        text: pos ? pos[2] : bt,
+        belegnummer: beleg, belegposition: pos ? pos[1] : ''
+      }, options));
     }
     if (!buchungen.length) {
       return { fehler: 'Keine verwertbaren Buchungszeilen gefunden.' };
@@ -111,7 +121,8 @@
    * Buchungsstapel, Version 13). Spaltenreihenfolge nach DATEV-Format-
    * beschreibung; vor Übergabe an den Steuerberater dessen DATEV-Import
    * gegenprüfen. */
-  function erzeuge(a, u) {
+  function erzeuge(a, u, options) {
+    options = ReceiptFields.options(options);
     a = a || {}; u = u || {};
     var bu = a.buchungen || [];
     var jahr = String(a.gjBis || a.stichtag || '').slice(0, 4) ||
@@ -140,8 +151,11 @@
       var ttmm = dd.slice(8, 10) + dd.slice(5, 7);
       var umsatz = (Math.round(Math.abs(Number(b.betrag)) * 100) / 100).toFixed(2)
         .replace('.', ',');
+      var text=(options.receiptPosition && b.belegposition ? b.belegposition + '. ' : '') + String(b.text || '');
+      if(text.length>60||/[\r\n]/.test(text)) throw Error('DATEV-Buchungstext (inkl. Belegposition) ist zu lang oder mehrzeilig: '+(b.id||b.datum));
+      if(options.receiptNumber && String(b.belegnummer||'').length>36) throw Error('DATEV-Belegfeld 1 ist länger als 36 Zeichen: '+(b.id||b.datum));
       zeilen.push([umsatz, '"S"', '"EUR"', '', '', '', b.soll, b.haben, '',
-        ttmm, '', '', '', q(String(b.text || '').slice(0, 60))].join(';'));
+        ttmm, q(options.receiptNumber ? b.belegnummer || '' : ''), '', '', q(text)].join(';'));
     });
     return '﻿' + kopf + '\r\n' + spalten + '\r\n' +
       zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');

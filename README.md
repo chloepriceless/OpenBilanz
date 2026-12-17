@@ -499,3 +499,7 @@ Rechenregeln nach bestem Wissen von KI/CLaude um. Dennoch gilt:
   Abgabe bleibt allein die **Geschäftsführung**.
 
 Mit der Nutzung von OpenBilanz erkennst du diesen Haftungsausschluss an.
+
+## Konfiguration, Buchhaltungsfunktionen und externe Schnittstelle
+
+OpenBilanz bietet eine zentrale lokale Konfiguration, individuelle Kontenverwaltung, DATEV-Zeichensatzauswahl und Belegfelder, eine geschäftsjahrübergreifende Schnellsuche, Buchungs-PDF-Berichte und eine optionale externe Buchungs-API. Diese Funktionen gehören zu OpenBilanz und sind unabhängig von der Organisation und den eingesetzten externen Anwendungen. Die HTTP-/JSON-Schnittstelle ist sprach- und herstellerneutral; OpenBilanz kennt weder die Identität noch die interne Architektur des aufrufenden Systems. Siehe [Konfiguration](doc/CONFIGURATION.md), [Funktionsbeschreibung und Teststand](doc/BUCHHALTUNGSFUNKTIONEN.md) und [Java-/HTTP-API](doc/BOOKING-API.md).

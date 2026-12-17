@@ -15,13 +15,13 @@
  *   erzeuge(u, a)     -> Promise<Uint8Array>   (PDF-Bytes mit Formularfeldern)
  *   istVerfuegbar()   -> Boolean (pdf-lib schon geladen ODER nachladbar)
  *   gfNamen(u)        -> [String]  (Geschäftsführer-Namen, mind. 1 Eintrag)
- *   titelFuer(a)      -> String    (z. B. "Eröffnungsbilanz zum 2024-01-01")
+ *   titelFuer(a)      -> String    (z. B. "Eröffnungsbilanz zum 01.01.2024")
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./date-ui') : root.DateUI);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.UnterschriftPdf = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (DateUI) {
   'use strict';
 
   function getPdfLib() {
@@ -59,7 +59,7 @@
   }
   function titelFuer(a) {
     var art = (a && a.art) === 'JAHRESABSCHLUSS' ? 'Jahresabschluss' : 'Eröffnungsbilanz';
-    return art + (a && a.stichtag ? ' zum ' + a.stichtag : '');
+    return art + (a && a.stichtag ? ' zum ' + DateUI.format(a.stichtag) : '');
   }
 
   /* Baut das einseitige Formular-PDF. Reine Funktion (kein DOM-Seiteneffekt

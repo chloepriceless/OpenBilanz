@@ -134,22 +134,22 @@ Vorgängerbuchung die Reihenfolge und Unverändertheit (`pruefkette.js`).
 Export eines einzelnen Abschlusses über die Buchhaltungsansicht.
 
 - **CSV** (`text/csv`, Semikolon, BOM): Kopfzeile
-  `Datum;Soll;Haben;Betrag;Text;Festgeschrieben`, danach eine Zeile je Buchung.
+  `Datum;Soll;Haben;Betrag;Text;Festgeschrieben`, gefolgt von `Belegnummer` und `Belegposition` nur wenn die jeweiligen Features aktiv sind, danach eine Zeile je Buchung.
 - **JSON**: `{ format: "openbilanz-journal", version: 1, exportiertAm,
-  abschluss: {id,bezeichnung,art,stichtag}, buchungen: [...] }`.
+  abschluss: {id,bezeichnung,art,stichtag}, buchungen: [...] }`. Nicht aktive Belegfelder fehlen in den Buchungsobjekten. Die Position setzt eine aktivierte Belegnummer voraus. Interne JSON-Dateien und vollständige Sicherungen behalten vorhandene Belegangaben unabhängig von der Konfiguration.
 
 ## 3. DATEV-Buchungsstapel (EXTF)
 
 Im-/Export im DATEV-Format EXTF (Format 700, Kategorie 21 „Buchungsstapel",
 Versionszeile 13). Semikolon-CSV mit Kopfsatz und Spaltenzeile. Im-/Export für
-den Austausch mit dem Steuerberater.
+den Austausch mit dem Steuerberater. `Belegfeld 1` bleibt bei deaktivierter Belegnummer leer; ein Positionspräfix im Buchungstext wird nur bei aktiver Belegposition erzeugt. Das EXTF-Spaltenschema bleibt unverändert.
 
 ## 4. GDPdU-Datenträgerüberlassung (Z3)
 
 Export für die Betriebsprüfung: das Buchungsjournal als CSV (reine Datenzeilen)
 plus eine beschreibende `index.xml` nach GDPdU-Beschreibungsstandard
 (`gdpdu-01-09-2004.dtd`), einlesbar in die Prüfsoftware der Finanzverwaltung.
-Beide Dateien gehören in denselben Ordner.
+Beide Dateien gehören in denselben Ordner. Deaktivierte Belegspalten fehlen in CSV und `index.xml` gleichermaßen. Für die vollständige Datenüberlassung die tatsächlich verwendeten Beleg-Features aktivieren; bei ausgeblendeten historischen Angaben warnt die Oberfläche.
 
 ## 5. Bankdaten-Import
 

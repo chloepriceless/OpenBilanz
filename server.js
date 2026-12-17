@@ -14,20 +14,23 @@ var path = require('path');
 var store = require('./lib/store.js');
 var xbrl = require('./public/shared/xbrl.js');
 
-var PORT = parseInt(process.env.PORT, 10) || 3000;
+var Config = require('./lib/config.js');
+var config = Config.get();
+store.setDataDir(config['storage.data-directory']);
+var PORT = config['server.port'];
 /* Standardmäßig nur auf der Loopback-Adresse lauschen: Das Tool hat KEINE
  * Authentifizierung und im Selbst-Hosting-Modus liegen die Steuerdaten
  * serverseitig (./data). Eine Bindung auf alle Interfaces (0.0.0.0) würde sie
  * jedem im selben Netz zugänglich machen. Für einen bewussten Netzwerk-Zugriff
  * HOST=0.0.0.0 setzen — nur in einem vertrauenswürdigen Netz tun. */
-var HOST = process.env.HOST || '127.0.0.1';
+var HOST = config['server.host'];
 /* "Netzwerk-Betrieb" = an eine nicht-lokale Adresse gebunden. Der Server hat
  * keine Authentifizierung; im Netz erreichbar heisst daher: jeder mit Zugriff
  * auf den Port kann die Buchhaltungsdaten lesen und ändern. Dieser Modus ist
  * nur mit ausdrücklicher Bestätigung (OPENBILANZ_UNSAFE_NETWORK=1) erlaubt und
  * blendet zusätzlich eine Warnleiste in die Oberfläche ein. */
 var NETZBETRIEB = !(HOST === '127.0.0.1' || HOST === 'localhost' || HOST === '::1');
-var NETZ_FREIGEGEBEN = process.env.OPENBILANZ_UNSAFE_NETWORK === '1';
+var NETZ_FREIGEGEBEN = config['server.unsafe-network'];
 var PUBLIC = path.join(__dirname, 'public');
 
 /* Rote Warnleiste für den Netzwerk-Betrieb. Reines HTML mit Inline-Style — die
@@ -85,9 +88,10 @@ function leseBody(req, cb) {
   req.on('end', function () {
     if (fertig) return;
     fertig = true;
-    var data = Buffer.concat(chunks).toString('utf8');
-    if (!data) return cb(null, {});
-    try { cb(null, JSON.parse(data)); } catch (e) { cb(e); }
+    var parsed;
+    try { var data = new TextDecoder('utf-8', {fatal:true}).decode(Buffer.concat(chunks)); parsed = data ? JSON.parse(data) : {}; }
+    catch (e) { return cb(e); }
+    cb(null, parsed);
   });
   req.on('error', function () { if (!fertig) { fertig = true; cb(new Error('Anfrage fehlerhaft')); } });
 }
@@ -132,6 +136,11 @@ function statisch(res, urlPfad) {
 function api(req, res, pfad, query) {
   // Aktiver Mandant aus der Query (Default 'standard') - Welle 7.
   var mandant = (query && query.mandant) || store.STANDARD;
+  if (pfad === '/api/navigation-context') return require('./lib/navigation-context').handle(req, res, config, sendJSON, leseBody);
+  if (pfad === '/api/config' && req.method === 'GET') return sendJSON(res, 200, Config.frontend(config));
+  if (pfad === '/api/buchungen' || pfad === '/api/buchungen/upsert') {
+    return require('./lib/booking-api.js').handle(req, res, pfad, query, config, sendJSON, leseBody);
+  }
   // Mandanten-Index
   if (pfad === '/api/mandanten' && req.method === 'GET') {
     return sendJSON(res, 200, { mandanten: store.listeMandanten() });
@@ -139,7 +148,8 @@ function api(req, res, pfad, query) {
   if (pfad === '/api/mandanten' && req.method === 'POST') {
     return leseBody(req, function (e, body) {
       if (e) return sendJSON(res, 400, { fehler: 'Ungueltige Daten' });
-      sendJSON(res, 200, store.mandantAnlegen((body && body.name) || '', body && body.id));
+      try { sendJSON(res, 200, store.mandantAnlegen((body && body.name) || '', body && body.id)); }
+      catch (ex) { sendJSON(res, 500, {fehler: ex.message}); }
     });
   }
   // Zustand laden (je Mandant)
@@ -158,7 +168,8 @@ function api(req, res, pfad, query) {
   if (pfad === '/api/unternehmen' && req.method === 'PUT') {
     return leseBody(req, function (e, body) {
       if (e) return sendJSON(res, 400, { fehler: 'Ungueltige Daten' });
-      sendJSON(res, 200, store.speichereUnternehmen(body, mandant));
+      try { sendJSON(res, 200, store.speichereUnternehmen(body, mandant)); }
+      catch (ex) { sendJSON(res, 500, {fehler: ex.message}); }
     });
   }
   // Einzelnen Abschluss laden
@@ -170,7 +181,11 @@ function api(req, res, pfad, query) {
   if (pfad === '/api/abschluss' && req.method === 'PUT') {
     return leseBody(req, function (e, body) {
       if (e) return sendJSON(res, 400, { fehler: 'Ungueltige Daten' });
-      sendJSON(res, 200, store.speichereAbschluss(body, mandant));
+      try {
+        var alt = body.id && store.ladeAbschluss(body.id, mandant);
+        if (alt && alt.geaendertAm !== body.geaendertAm) return sendJSON(res, 409, { fehler: 'Abschluss wurde zwischenzeitlich geändert. Bitte neu laden.' });
+        sendJSON(res, 200, store.speichereAbschluss(body, mandant));
+      } catch (ex) { sendJSON(res, 400, {fehler: ex.message}); }
     });
   }
   // Abschluss löschen

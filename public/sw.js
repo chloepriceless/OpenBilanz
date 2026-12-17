@@ -15,19 +15,19 @@
  * ========================================================================= */
 'use strict';
 
-var CACHE = 'openbilanz-v6';
+var CACHE = 'openbilanz-v11';
 
 var SHELL = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
   './pyodide-worker.js',
   './shared/positionen.js', './shared/berechnung.js', './shared/taxonomie.js',
   './shared/skr04.js', './shared/steuer.js', './shared/ustva.js',
-  './shared/mt940.js', './shared/datev.js', './shared/importe.js',
+  './shared/mt940.js', './shared/receipt-fields.js', './shared/datev.js', './shared/importe.js',
   './shared/import-protokoll.js',
-  './shared/journalexport.js',
+  './shared/journalexport.js', './shared/booking-utils.js', './shared/booking-reports.js', './shared/date-ui.js',
   './shared/gdpdu.js', './shared/pruefkette.js', './shared/xbrl.js',
   './shared/mandanten-migration.js',
-  './shared/store-idb.js', './shared/store-adapter.js',
+  './shared/store-idb.js', './shared/store-adapter.js', './shared/navigation-context.js',
   './shared/validate-browser.js', './shared/obz.js', './shared/fileio.js',
   './assets/marke.png', './assets/favicon.png', './assets/apple-touch-icon.png',
   './assets/icon-192.png', './assets/icon-512.png'
@@ -62,6 +62,7 @@ function nachcachen(req, resp) {
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   var pfad = new URL(e.request.url).pathname;
+  if (pfad.startsWith('/api/')) return; // niemals Buchhaltungsdaten cachen
   /* App-Code: Verzeichnis-/Navigationsanfragen und HTML/JS/CSS/Manifest. */
   var istCode = /(\/|\.html|\.js|\.css|\.webmanifest)$/.test(pfad);
 

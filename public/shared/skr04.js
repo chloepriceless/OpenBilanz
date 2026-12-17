@@ -236,28 +236,28 @@
    * den Unternehmensdaten). Jeder Eintrag hat dieselbe Form wie ein KONTEN-
    * Eintrag (nr, name, seite, pos|kat) und wird aus einem Vorlage-Konto
    * abgeleitet, damit die Bilanz-/GuV-Zuordnung stimmt. */
-  var eigene = [];
-  function setEigene(arr) {
+  var eigene = [], namen = Object.create(null);
+  function standardKonto(nr) { return KONTEN.concat(VOLL).find(function(k){return k.nr===nr;}) || null; }
+  function setEigene(arr, aliases) {
+    namen = Object.assign(Object.create(null), aliases || {});
     eigene = (arr || []).filter(function (k) { return k && k.nr; }).map(function (k) {
-      return { nr: String(k.nr), name: k.name || String(k.nr), seite: k.seite,
-               pos: k.pos, kat: k.kat, vorlage: k.vorlage, eigen: true };
+      return Object.assign({}, k, {nr:String(k.nr), name:k.name || String(k.nr), eigen:true,
+        rahmenKonflikt: !!standardKonto(String(k.nr))});
     });
   }
-  /* Eingebaute (kuratiert + voll) + eigene Konten — Basis aller Auswahllisten. */
-  function alleKonten() { return KONTEN.concat(VOLL, eigene); }
-
-  function kontoFinden(nr) {
-    var i;
-    for (i = 0; i < KONTEN.length; i++) if (KONTEN[i].nr === nr) return KONTEN[i];
-    for (i = 0; i < VOLL.length; i++) if (VOLL[i].nr === nr) return VOLL[i];
-    for (i = 0; i < eigene.length; i++) if (eigene[i].nr === nr) return eigene[i];
-    return null;
+  function benenne(k) { return k && Object.hasOwn(namen,k.nr) && namen[k.nr] ? Object.assign({},k,{name:namen[k.nr]}) : k; }
+  /* Eigene Konten bleiben bei neuen Standardnummern maßgeblich; gespeicherte
+   * Bilanz-/GuV-Zuordnung bleibt unverändert. Keine Duplikate in Auswahllisten. */
+  function alleKonten() {
+    var m = new Map(); KONTEN.concat(VOLL).forEach(function(k){if(!m.has(k.nr))m.set(k.nr,k);});
+    eigene.forEach(function(k){m.set(k.nr,k);}); return Array.from(m.values()).map(benenne).sort(function(a,b){return a.nr.localeCompare(b.nr);});
   }
+  function kontoFinden(nr) { return benenne(eigene.find(function(k){return k.nr===nr;}) || standardKonto(nr)); }
   function vvKonten() {
-    return KONTEN.filter(function (k) { return k.vv; });
+    return alleKonten().filter(function (k) { return k.vv; });
   }
 
   return { KONTEN: KONTEN, KAT_GUV: KAT_GUV, EB_KONTO: EB_KONTO,
            kontoFinden: kontoFinden, vvKonten: vvKonten,
-           setEigene: setEigene, alleKonten: alleKonten };
+           setEigene: setEigene, alleKonten: alleKonten, standardKonto: standardKonto };
 });

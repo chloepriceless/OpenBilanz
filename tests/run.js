@@ -1196,7 +1196,7 @@ test('Journal-Export: CSV mit Kopfzeile und einer Zeile je Buchung', function ()
   ] };
   var zeilen = JournalExport.csv(a).replace(/^﻿/, '').replace(/\r\n$/, '').split('\r\n');
   eq(zeilen.length, 3, 'Kopfzeile + 2 Buchungen');
-  eq(zeilen[0], 'Datum;Soll;Haben;Betrag;Text;Festgeschrieben', 'Kopfzeile');
+  eq(zeilen[0], 'Datum;Soll;Haben;Betrag;Text;Festgeschrieben;Belegnummer;Belegposition', 'Kopfzeile');
   ok(zeilen[1].indexOf('1190,00') >= 0, 'Betrag mit Dezimalkomma');
   ok(zeilen[1].indexOf(';ja') >= 0 && zeilen[2].indexOf(';nein') >= 0, 'Festschreibungs-Spalte');
 });
@@ -2825,7 +2825,7 @@ test('Importprotokoll: istWiederholung erkennt bekannten Datei-Hash', function (
     eq(UnterschriftPdf.gfNamen({ geschaeftsfuehrerText: 'A, B' }).length, 2, 'zwei GF');
     eq(UnterschriftPdf.gfNamen({}).length, 1, 'Fallback: ein (leeres) Feld');
     eq(UnterschriftPdf.titelFuer({ art: 'EROEFFNUNGSBILANZ', stichtag: '2024-01-01' }),
-      'Eröffnungsbilanz zum 2024-01-01', 'Titel EB');
+      'Eröffnungsbilanz zum 01.01.2024', 'Titel EB');
   });
 })();
 

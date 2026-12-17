@@ -41,9 +41,9 @@
 
   var STD = (root.MandantenMigration && root.MandantenMigration.STANDARD_ID) || 'standard';
 
-  function jfetch(p, opt) {
+  function jfetch(p, opt, strict) {
     return fetch(p, opt).then(function (r) {
-      return r.json().then(function (j) { return j; }, function () { return {}; });
+      return r.json().then(function (j) { if (strict && !r.ok) throw Error(j.fehler || ('HTTP '+r.status)); return j; });
     });
   }
   function kurzinfo(a) {
@@ -74,7 +74,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: name, id: id }) });
       },
-      ladeState: function () { return jfetch('/api/state?' + mq()); },
+      ladeState: function () { return jfetch('/api/state?' + mq(), undefined, true); },
       speichereUnternehmen: function (o) {
         return jfetch('/api/unternehmen?' + mq(), { method: 'PUT',
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
@@ -85,7 +85,7 @@
       },
       speichereAbschluss: function (o) {
         return jfetch('/api/abschluss?' + mq(), { method: 'PUT',
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) });
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }, true);
       },
       loescheAbschluss: function (id) {
         return fetch('/api/abschluss?id=' + encodeURIComponent(id) + '&' + mq(), { method: 'DELETE' })

@@ -35,3 +35,5 @@ test-backup/
 
 # GPL-Quelldatei (ERPNext SKR04) - nur Build-Input, nicht distribuieren
 tools/skr04-erpnext-source.json
+
+/config/openbilanz.conf

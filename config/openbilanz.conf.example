@@ -1,0 +1,24 @@
+# Kopieren nach openbilanz.conf; nur abweichende Werte eintragen.
+
+# python.executable = "<Pfad zu>/python.exe"
+
+# datev.import.encoding = "utf-8"
+# booking-search.max-results = 20
+
+# api.enabled = true
+# api.token = "HIER-EIN-LANGES-ZUFAELLIGES-GEHEIMOWRT-EINTRAGEN"
+
+# display.date-format = "dd-MM-yyyy"
+
+#  server.port = 8080
+
+# features.booking-search = true
+# features.light-blue-buttons = true
+# features.light-pink-buttons = true
+
+# features.bulk-delete-bookings = true
+# features.persistent-context= true
+# features.booking-search = true
+
+# features.receipt-number = true
+# features.receipt-position = true

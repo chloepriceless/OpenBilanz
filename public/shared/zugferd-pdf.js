@@ -27,10 +27,10 @@
  * fremden Netzen).
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./date-ui') : root.DateUI);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ZugferdPdf = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (DateUI) {
   'use strict';
 
   /* ---- pdf-lib-Verfügbarkeit prüfen / lazy laden ----------------------- */
@@ -150,9 +150,9 @@
     }
     rs('Rechnung', 0, { bold: true, size: 14 });
     rs('Nummer:        ' + (rechnung.nummer || '(Entwurf)'), 24);
-    rs('Datum:         ' + (rechnung.datum || ''),           38);
-    if (rechnung.leistungsdatum) rs('Leistungsdatum: ' + rechnung.leistungsdatum, 52);
-    if (rechnung.faelligkeit)    rs('Fällig bis:    ' + rechnung.faelligkeit,    66);
+    rs('Datum:         ' + DateUI.format(rechnung.datum),           38);
+    if (rechnung.leistungsdatum) rs('Leistungsdatum: ' + DateUI.format(rechnung.leistungsdatum), 52);
+    if (rechnung.faelligkeit)    rs('Fällig bis:    ' + DateUI.format(rechnung.faelligkeit),    66);
     /* Positionen-Tabelle */
     y -= 6;
     schreibe('Pos  Bezeichnung                                Menge   Einzelpreis   Betrag', { bold: true });
