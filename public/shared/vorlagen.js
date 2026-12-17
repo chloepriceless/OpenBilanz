@@ -62,13 +62,24 @@
   var MONATE = { monatlich: 1, quartalsweise: 3, jaehrlich: 12 };
 
   function iso(d) {
-    // toISOString -> 'YYYY-MM-DD'; lokal/UTC unkritisch fuer reine Tagesvergleiche.
-    return d.toISOString().slice(0, 10);
+    if (!(d instanceof Date) || isNaN(d.getTime())) return '';
+    return String(d.getFullYear()).padStart(4, '0') + '-' +
+      String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0');
   }
   function parseDatum(s) {
     if (!s) return null;
     if (s instanceof Date) return isNaN(s.getTime()) ? null : s;
-    var d = new Date(String(s));
+    var text = String(s);
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    if (m) {
+      var y = Number(m[1]), mon = Number(m[2]), day = Number(m[3]);
+      var local = new Date(y, mon - 1, day);
+      if (local.getFullYear() !== y || local.getMonth() !== mon - 1 ||
+          local.getDate() !== day) return null;
+      return local;
+    }
+    var d = new Date(text);
     return isNaN(d.getTime()) ? null : d;
   }
 
