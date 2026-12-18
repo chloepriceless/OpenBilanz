@@ -130,7 +130,7 @@ function renderStart(m) {
     '</p><div class="btn-reihe"><button class="btn btn-pri" id="weiter">' +
     (neu ? 'Unternehmen einrichten' : aktuell ? 'Abschluss öffnen' : 'Eröffnungsbilanz anlegen') +
     symbol('pfeil') + '</button>' +
-    (neu ? '<button class="btn" id="beispiel">Zur Übersicht</button>' :
+    (neu ? '<button class="btn" id="beispiel">Mit Beispieldaten testen</button>' :
       '<button class="btn" data-neu="JAHRESABSCHLUSS">' + symbol('neu') + 'Jahresabschluss</button>') +
     '</div></div>';
 
@@ -194,7 +194,7 @@ function renderStart(m) {
     else dialogNeuerAbschluss('EROEFFNUNGSBILANZ');
   };
   if (neu) {
-    m.querySelector('#beispiel').onclick = function () { leave(); };
+    m.querySelector('#beispiel').onclick = function () { window.open('?beispiel', '_blank', 'noopener'); };
     m.querySelector('#startTour').onclick = function () { zeigeOnboarding(function () { setView('stammdaten'); }); };
 
     return;

@@ -560,7 +560,6 @@ function renderStammdaten(m) {
       if (!loeschToggle.isConnected) return;
       S.unternehmen = g;
       renderStammdaten(m);
-      nachSpeichern();
     }).catch(function (e) {
       loeschToggle.disabled = false;
       loeschToggle.checked = !loeschToggle.checked;
@@ -609,7 +608,6 @@ function renderStammdaten(m) {
       stammdatenGeaendert = false;
       renderNav();
       hinweisToast('Stammdaten gespeichert.');
-      nachSpeichern();
       if (!S.abschluesse.length) dialogNeuerAbschluss('EROEFFNUNGSBILANZ');
       else setView('start');
     }).finally(function () { speichern.disabled = false; });
@@ -719,7 +717,6 @@ function dialogNeuerAbschluss(vorgabeArt) {
     Store.speichereAbschluss(a).then(function (gesp) {
       if (gesp.mandantId !== Store.getMandant()) return;
       dialogZu();
-      nachSpeichern();
       S.abschluesse.push(Journal.kurzinfo(gesp));
       S.abschluesse.sort(function (a,b) { return String(a.stichtag || '').localeCompare(b.stichtag || ''); });
       S.aktiv = gesp;
@@ -941,7 +938,6 @@ async function speichereStill(beiErfolg) {
   a.geaendertAm = g.geaendertAm;
   S.abschluesse = S.abschluesse.map(function (x) { return x.id === a.id ? Journal.kurzinfo(a) : x; });
   renderNav();
-  nachSpeichern().catch(fehlerToast);
   if (beiErfolg) beiErfolg();
 }
 

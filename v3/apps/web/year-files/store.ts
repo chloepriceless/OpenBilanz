@@ -1,5 +1,11 @@
 import { numberTaken } from '../../../packages/invoices/cancel.ts'
-import { fileView, protectedRows, type FileAction } from '../../../packages/accounting/year-files.ts'
+import {
+  fileView,
+  protectedRows,
+  rowId,
+  sealablePair,
+  type FileAction,
+} from '../../../packages/accounting/year-files.ts'
 import type { State } from '../../../packages/core/schema.ts'
 import legacy from '../../../packages/fachlogik/index.cjs'
 import type { V2Record } from '../../../packages/database/v2.ts'
@@ -7,15 +13,19 @@ import type { V2Record } from '../../../packages/database/v2.ts'
 // This adapter never accesses the old IndexedDB or the V2 server. Every mutation
 // passes through the active V3 store with the expected revision and actor.
 export function fileStore(s: State, label: string, commit: (a: FileAction) => Promise<State>) {
+  const sealablePairs = (state: State) =>
+    new Set(state.entries.filter((e) => sealablePair(state, e)).map(rowId))
   let current = s
   let book = fileView(s)
   let locked = protectedRows(current)
+  let pairs = sealablePairs(current)
   let active = String(
     book.abschluesse.find((c) => c.id === book.connected)?.mandantId ??
       book.mandanten[0]?.id ??
       'standard'
   )
   let busy = false
+  let afterSave: (() => void) | undefined
   const company = () => book.unternehmen.find((u) => u.mandantId === active)
   const closings = () => book.abschluesse.filter((a) => a.mandantId === active)
   const get = (id: unknown) => closings().find((a) => a.id === id)
@@ -27,11 +37,16 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
       current = next
       book = fileView(next)
       locked = protectedRows(current)
+      pairs = sealablePairs(current)
     } finally {
       busy = false
     }
+    if (op !== 'export') afterSave?.()
   }
   return {
+    onSave: (listener: () => void) => {
+      afterSave = listener
+    },
     fontkit: async () => (await import('@pdf-lib/fontkit')).default,
     connected: book.connected,
     modus: 'website',
@@ -39,6 +54,8 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
     unterstuetztExport: true,
     saving: () => busy,
     protectedRow: (closing: string, key: string) => closing === book.connected && locked.has(key),
+    canSeal: (closing: string, key: string) =>
+      closing !== book.connected || !locked.has(key) || pairs.has(key),
     reserved: (value: string) => book.connected && get(book.connected) && numberTaken(current, value),
     backupStatus: async () => ({
       exportiertAm: book.exported?.at,

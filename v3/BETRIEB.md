@@ -88,6 +88,8 @@ Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyod
 
 ### Auf dem Server
 
+Der lokale V2-Server speichert seine Daten in einem Verzeichnis. Verwende eine vollständige Kopie von `data` bei gestopptem V2-Server. Du kannst diesen Ordner im Browser unter **V2-Datei öffnen** auswählen oder den Pfad bei `inspect` und `restore` anstelle der Datei angeben. Beide Verfahren lesen den Ordner ausschließlich. Ist `mandanten.json` vorhanden, zählen die Daten unter `mandanten/<kennung>/`. Die zurückbehaltene Einfirmenkopie im Hauptverzeichnis und alte Sicherungsordner bleiben außen vor. Ohne Index liest V3 das ältere Layout mit `unternehmen.json` und `abschluesse/`. Bei gleichen Abschlusskennungen verschiedener Firmen erhält die weitere Kennung ein Firmenpräfix. Der Vorjahresverweis wird angepasst. Bei einer offenen `rechnung.pending` muss zuerst der Speichervorgang in V2 abgeschlossen oder eine vollständige Sicherung gewählt werden.
+
 `inspect` zeigt die verfügbaren Abschlüsse. Bei einer OBZ steht der Gesamtbestand als **Jahresakten** hinter den einzelnen Abschlüssen. Ersetze die `0` beim Wiederherstellen durch den passenden Index und wähle eine freie Mandantenkennung. `backup` schreibt in eine neue Datei.
 
 ```sh

@@ -1019,7 +1019,17 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
 }
 const root = createRoot(document.getElementById('root')!)
 const hosted = !!document.querySelector('meta[name=ob-vault]')
-if (hosted || new URLSearchParams(location.search).has('tresor')) {
+const params = new URLSearchParams(location.search)
+if (!fragment && !share && !params.has('tresor') && (params.has('beispiel') || params.has('demo'))) {
+  const Example = React.lazy(() =>
+    import('./year-files/index.tsx').then((m) => ({ default: m.Example }))
+  )
+  root.render(
+    <React.Suspense fallback={<p>Beispiel wird geladen …</p>}>
+      <Example multi={params.has('demo')} />
+    </React.Suspense>
+  )
+} else if (hosted || params.has('tresor')) {
   const Secure = React.lazy(() => import('./vault/index.tsx'))
   root.render(
     <React.Suspense fallback={<p>Tresor wird geladen …</p>}>

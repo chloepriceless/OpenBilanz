@@ -1,3 +1,4 @@
+import { folderBook } from '../../packages/database/v2-folder.ts'
 import { useEffect, useState } from 'react'
 import {
   browserV2,
@@ -263,6 +264,37 @@ export function V2Workspace({
                 Datei öffnen
               </Button>
             </form>
+            <details>
+              <summary>Datenordner des lokalen V2-Servers öffnen</summary>
+              <p>
+                Wähle die vollständige Kopie des Ordners <code>data</code> mit allen Mandanten. V3 liest
+                die Dateien lokal auf diesem Gerät.
+              </p>
+              <label>
+                V2-Datenordner
+                <input
+                  type="file"
+                  multiple
+                  {...{ webkitdirectory: '' }}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const list = Array.from(e.currentTarget.files ?? [])
+                    e.currentTarget.value = ''
+                    if (list.length)
+                      run(async () =>
+                        set(
+                          await folderBook(
+                            list.map((f) => ({
+                              path: f.webkitRelativePath.split('/').slice(1).join('/'),
+                              read: async () => new Uint8Array(await f.arrayBuffer()),
+                            }))
+                          )
+                        )
+                      )
+                  }}
+                />
+              </label>
+            </details>
             <Button disabled={busy} onClick={() => run(async () => set(await browserV2()))}>
               V2-Daten aus diesem Browser lesen
             </Button>

@@ -519,12 +519,14 @@ function renderBuchhaltung(m) {
   html += '</section><section data-panel="buchen">';
   /* Journal */
   var offeneBu = a.buchungen.filter(function (b) { return !b.fest; }).length;
+  var festMoeglich = a.buchungen.filter(function (b) { return !b.fest && Store.canSeal(a.id,b.id); }).length;
   html += '<div class="karte" id="journal"><div class="karte-kopf"><div><h2>Buchungsjournal</h2>' +
     '<div class="karte-hint">' + a.buchungen.length + (a.buchungen.length === 1 ? ' Buchung' : ' Buchungen') +
     (a.buchungen.length ? (offeneBu ? ', davon ' + offeneBu + ' nicht festgeschrieben'
                                     : ' &middot; alle festgeschrieben') : '') +
     '</div></div><div class="btn-reihe">' +
-    (offeneBu ? '<button class="btn" id="buFest">Alle ' + offeneBu + ' offenen festschreiben</button>' : '') +
+    (offeneBu > festMoeglich ? '<span class="karte-hint">' + (offeneBu-festMoeglich) + ' über den V3-Monatsabschluss festschreiben</span>' : '') +
+    (festMoeglich ? '<button class="btn" id="buFest">' + (offeneBu===festMoeglich ? 'Alle ' + offeneBu + ' offenen' : festMoeglich + ' offene') + ' festschreiben</button>' : '') +
     '<button class="btn" id="buUebernehmen">Salden in Bilanz/GuV übernehmen</button>' +
     '</div></div>';
   if (!a.buchungen.length) {
@@ -1174,11 +1176,11 @@ function renderBuchhaltung(m) {
   });
   var buFest = m.querySelector('#buFest');
   if (buFest) buFest.onclick = function () {
-    if (!confirm('Alle noch nicht festgeschriebenen Buchungen festschreiben? ' +
+    if (!confirm(festMoeglich + ' offene Buchung(en) festschreiben? ' +
       'Danach sind sie unveränderlich — Korrekturen nur noch per Stornobuchung.')) return;
     var n = 0;
     a.buchungen.forEach(function (b) {
-      if (!b.fest && !Store.protectedRow(a.id,b.id)) { b.fest = true; b.festAm = new Date().toISOString(); n++; }
+      if (!b.fest && Store.canSeal(a.id,b.id)) { b.fest = true; b.festAm = new Date().toISOString(); n++; }
     });
     var kopf = Pruefkette.fortschreiben(a.buchungen);
     a.protokoll.push({ zeit: new Date().toISOString(),
@@ -1658,14 +1660,17 @@ function stornierteIds(buchungen) {
 /* Aktionsspalte einer Journalzeile. storniertIds: Ergebnis von stornierteIds
  * (optional; ohne wird es für diesen Aufruf gebildet). */
 function journalAktion(a, b, i, storniertIds) {
-  if (Store.protectedRow(a.id,b.id)) return '<span class="bu-tag">Im V3-Journal prüfen</span>';
+  var linked = Store.protectedRow(a.id,b.id);
+  if (b.fest || linked) {
+    var weg = storniertIds || stornierteIds(a.buchungen);
+    if (b.storniert || weg.has(b.id)) return '<span class="bu-tag">storniert</span>';
+    if (b.stornoVon) return '<span class="bu-tag">Storno</span>';
+    if (linked && !istRechnungsbuchung(b)) return '<span class="bu-tag">Im V3-Journal prüfen</span>';
+  }
   if (!b.fest) {
     return '<button class="btn btn-sm" data-bu-edit="' + esc(b.id) + '">bearbeiten</button> ' +
       '<button class="btn btn-sm btn-gefahr" data-del="' + i + '">löschen</button>';
   }
-  var weg = storniertIds || stornierteIds(a.buchungen);
-  if (b.storniert || weg.has(b.id)) return '<span class="bu-tag">storniert</span>';
-  if (b.stornoVon) return '<span class="bu-tag">Storno</span>';
   // Rechnungsbuchungen gehören zusammen (Erlös + USt): Korrektur nur über
   // eine Stornorechnung, kein Einzelstorno einer Zeile.
   if (istRechnungsbuchung(b)) return '<span class="bu-tag" title="Korrektur über eine ' +

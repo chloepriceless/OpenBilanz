@@ -19,6 +19,7 @@ function nachSpeichern() {
   if(!BackupHandle || !FileIO.unterstuetztPicker)return aktualisiereBackup()
   return schreibeBackup(BackupHandle).then(aktualisiereBackup,fehlerToast)
 }
+Store.onSave(() => nachSpeichern().catch(fehlerToast))
 async function boot(){
   await ladeMandantState(Store.getMandant(),'start')
   if(initial && initial!=='start'){
@@ -28,6 +29,10 @@ async function boot(){
   }
 }
 document.getElementById('leave').onclick=()=>mitSpeichern(leave)
+if(Store.beispiel){
+  document.getElementById('beispielHinweis').hidden=false
+  document.getElementById('beenden').onclick=()=>mitSpeichern(leave)
+}
 document.getElementById('appVersion').textContent='OpenBilanz '+version+' · Jahresakten'
 document.getElementById('datenHinweis').textContent=Store.label
 const tools=document.getElementById('backupLeiste')

@@ -54,7 +54,8 @@ export function validateBank(s: State, rows: Omit<Row, 'id'>[]) {
   }
 }
 export function reversalBlock(s: State, e: Entry) {
-  if (e.fileRow) return 'Diese Buchung in den Jahresakten stornieren.'
+  if (String(e.fileRow?.id ?? e.legacyId ?? '').startsWith('B-AR-'))
+    return 'Rechnungsbuchungen in den Jahresakten über die Stornorechnung aufheben.'
   if (e.invoice) return 'Rechnungsbuchungen nur gemeinsam über die Stornorechnung aufheben.'
   if (e.taxOf) return 'Steuer und Nettobetrag gemeinsam über die Nettobuchung stornieren.'
   if (e.debit === '9000' || e.credit === '9000') return 'Eröffnungsbuchungen im Vorjahr prüfen.'

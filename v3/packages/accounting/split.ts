@@ -89,3 +89,53 @@ export function intactSplits(entries: Map<string, Entry>) {
   }
   return true
 }
+
+// V2 gab einer aufgeteilten Bankzeile dieselbe importFp und der Steuerzeile
+// die ID der Nettozeile mit Suffix -1. Nur eindeutige, unveränderte Beträge
+// zusammenfassen. Alle Originalzeilen und ihre Prüfwerte bleiben erhalten.
+export function bankPairs(entries: Entry[], rows: Record<string, unknown>[]) {
+  const index = new Map<string, number>()
+  for (const [i, row] of rows.entries()) {
+    if (typeof row.id === 'string') index.set(row.id, index.has(row.id) ? -1 : i)
+  }
+  let count = 0
+  for (const [i, e] of entries.entries()) {
+    const key = rows[i].id
+    if (typeof key !== 'string' || !/^B-(CAMT|IBKR|MT940)-\d+-\d+$/.test(key) || index.get(key) !== i)
+      continue
+    const j = index.get(key + '-1')
+    if (j === undefined || j < 0) continue
+    const t = entries[j]
+    const fp = rows[i].importFp
+    const cents = e.cents + t.cents
+    const incoming = bankAccount(e.debit)
+    if (
+      typeof fp !== 'string' ||
+      fp !== rows[j].importFp ||
+      !fp.startsWith(['bank', e.date, cents, incoming ? 'C' : 'D', ''].join('|')) ||
+      t.date !== e.date ||
+      t.locked !== e.locked ||
+      cents > 100_000_000_000 ||
+      rows[i].storniert ||
+      rows[j].storniert ||
+      rows[i].stornoVon ||
+      rows[j].stornoVon
+    )
+      continue
+    for (const rate of rates(e)) {
+      const expected = splitBooking({ ...e, cents, taxRate: rate }, false).tax
+      if (
+        expected &&
+        expected.debit === t.debit &&
+        expected.credit === t.credit &&
+        expected.cents === t.cents
+      ) {
+        e.split = { rate, tax: t.cents }
+        t.taxOf = e.id
+        count++
+        break
+      }
+    }
+  }
+  return count
+}

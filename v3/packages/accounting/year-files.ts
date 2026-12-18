@@ -2,6 +2,7 @@ import { z } from 'zod'
 import legacy from '../fachlogik/index.cjs'
 import { check, empty, id, schema, type Action, type Entry, type State } from '../core/schema.ts'
 import { nativeBook, type V2Book, type V2Record as RecordData } from '../database/v2.ts'
+import { bankPairs } from './split.ts'
 import { balance, oldBooking } from './index.ts'
 import { corrections, monthOf } from './seal.ts'
 import { numberTaken } from '../invoices/cancel.ts'
@@ -84,6 +85,16 @@ function initial(s: State): Files {
   return { connected, mandanten: [{ id: m, name: s.company }], unternehmen: [firm], abschluesse: [a] }
 }
 export const rowId = (e: Entry) => String(e.fileRow?.id || e.legacyId || 'V3-' + e.id)
+// Imported bank pairs may be sealed together in the year file. The native
+// bank workflow keeps its own links and is finalized in the monthly journal.
+export function sealablePair(s: State, e: Entry) {
+  return !!(
+    (e.fileRow || e.legacyId) &&
+    (e.split || e.taxOf) &&
+    !e.locked &&
+    !s.closed.includes(monthOf(e.date))
+  )
+}
 // Build the lookup once per snapshot, even for large imported journals.
 export function protectedRows(s: State) {
   const links = corrections(s)
@@ -113,7 +124,9 @@ export function protectedRows(s: State) {
 function project(s: State) {
   const originals = new Map(rows(s.original?.closing.buchungen).map((b) => [b.id, b]))
   const keys = new Map(s.entries.map((e) => [e.id, rowId(e)]))
-  return s.entries.map((e) => {
+  const docs = new Map(s.documents.map((d) => [d.id, d]))
+  const reversed = new Set(s.entries.map((e) => e.reversalOf).filter(Boolean))
+  const projected = s.entries.map((e): RecordData => {
     const saved = e.fileRow ?? (e.legacyId ? originals.get(e.legacyId) : undefined)
     const native = {
       ...oldBooking(e),
@@ -121,8 +134,23 @@ function project(s: State) {
       ...(e.reversalOf ? { stornoVon: keys.get(e.reversalOf) } : {}),
     }
     const row = saved ? { ...saved, datum: e.date, id: keys.get(e.id) } : native
-    return e.locked ? { ...row, fest: true } : row
+    const doc = e.document && docs.get(e.document)
+    return {
+      ...row,
+      ...(doc && !saved?.beleg ? { beleg: { name: doc.name, sha256: doc.hash } } : {}),
+      ...(reversed.has(e.id) ? { storniert: true } : {}),
+      ...(e.locked ? { fest: true } : {}),
+    }
   })
+  // Append seals in their original order. A later seal for an earlier month
+  // must never renumber an existing proof in a subsequent OBZ export.
+  if (s.seals.length) {
+    const order = new Map(s.seals.map((seal, i) => [seal.month, i]))
+    const sealed = projected.filter((b, i) => b.hash || order.has(monthOf(s.entries[i].date)))
+    const rank = (r: RecordData) => order.get(monthOf(String(r.datum))) ?? -1
+    legacy.audit.fortschreiben(sealed.sort((a, b) => rank(a) - rank(b)))
+  }
+  return projected
 }
 
 // The current journal is materialized only for the editor and OBZ export.
@@ -188,22 +216,33 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
     if (!keys.has(key))
       check(!hasLink(e), 'Verknüpfte oder gesperrte Buchung kann nicht gelöscht werden.')
   const pending = new Map<string, string>()
-  const entries = next.map((b) => {
+  const entries: Entry[] = next.map((b) => {
     check(typeof b.id === 'string' && b.id, 'Buchungskennung fehlt.')
     const previous = old.get(b.id)
     const e = previous?.e
-    if (e && same(previous.r, b)) return e
-    const locked = !!(e && hasLink(e))
+    if (e && same(previous.r, b)) {
+      // A new V2 hash may point at this seal. Keep its assigned chain position.
+      if (e.locked && b.hash && !e.fileRow?.hash && s.closed.includes(monthOf(e.date)))
+        return { ...e, fileRow: b }
+      return e
+    }
     const postingChanged =
       !previous ||
       ['soll', 'haben', 'betrag', 'datum', 'text', 'stornoVon'].some((k) => previous.r[k] !== b[k])
-    if (locked) {
+    if (e && hasLink(e)) {
       check(!postingChanged, 'Gesperrte oder verknüpfte Buchung im V3-Journal prüfen.')
+      if (
+        sealablePair(s, e) &&
+        b.fest &&
+        b.hash &&
+        same({ ...previous.r, fest: true, festAm: b.festAm, hash: b.hash, ketteNr: b.ketteNr }, b)
+      )
+        return { ...e, locked: true, fileRow: b }
       // Only the derived flag changes on the original. The actual reversal is
       // a new row checked below, including its amount, date and direction.
-      if (same({ ...previous!.r, storniert: b.storniert }, b)) {
-        if (!e!.fileRow && !e!.legacyId) return e!
-        return { ...e!, fileRow: b }
+      if (same({ ...previous.r, storniert: b.storniert }, b)) {
+        if (!e.fileRow && !e.legacyId) return e
+        return { ...e, fileRow: b }
       }
     }
     const date = String(b.datum),
@@ -242,6 +281,13 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
       ...(proof ? { proof: String(proof) } : {}),
     }
   })
+  // Only link two rows arriving together. Never change existing assignments
+  // or a sealed month when an unrelated closing field is saved.
+  const added = entries.filter((_, i) => !old.has(next[i].id))
+  bankPairs(
+    added,
+    added.map((e) => e.fileRow!)
+  )
   const byKey = new Map(next.map((r, k) => [r.id, entries[k]]))
   for (const e of entries)
     if (pending.has(e.id)) {

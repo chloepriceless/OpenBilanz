@@ -137,3 +137,31 @@ it('trennt ausgestellte Rechnungskopien von Belegoriginalen und weist Teilzahlun
   expect(strFromU8(files['Zahlungen.csv'])).toContain('"r";"z";43,80')
   expect(files['EUER.csv']).toBeUndefined()
 })
+
+it('übernimmt Belegverweise aus den Jahresakten und zeigt Archivbelege in den Jahresakten', async () => {
+  const { fileView } = await import('../packages/accounting/year-files.ts')
+  const s = empty('Test GmbH', 2026)
+  s.documents.push(doc)
+  s.entries.push(entry)
+  const closing = fileView(s).abschluesse[0]
+  const [booked] = closing.buchungen as Record<string, unknown>[]
+  expect(booked.beleg).toMatchObject({ name: doc.name, sha256: doc.hash })
+  const invoice = { ...booked, id: 'B-ER-1', beleg: undefined, eRechnungHash: doc.hash }
+  const added = { ...booked, id: 'B-12', beleg: { name: 'Beleg.pdf', sha256: doc.hash.toUpperCase() } }
+  const n = change(
+    s,
+    {
+      type: 'yearFile',
+      mandant: 'standard',
+      op: 'save',
+      closing: { ...closing, buchungen: [booked, added, invoice] },
+    },
+    owner
+  )
+  expect(auditSelection(n).rows[1]).toMatchObject({ document: doc.id, hash: doc.hash })
+  expect(auditSelection(n).rows[2]).toMatchObject({ document: doc.id, hash: doc.hash })
+  expect(auditSelection(n).documents).toHaveLength(1)
+  const files = unzipSync(await auditZip(n))
+  expect(strFromU8(files['Journal.csv'])).toContain('B-12')
+  expect(sha(files['Belege/000001.pdf'])).toBe(doc.hash)
+})

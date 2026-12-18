@@ -13,6 +13,8 @@
 
 ## Eigene Firma
 
+Mit [einem Beispieljahr](https://openbilanz.de/app/?beispiel) oder [drei verknüpften Beispieljahren](https://openbilanz.de/app/?demo) kannst du die Jahresakten getrennt von deinen eigenen Daten ausprobieren. **Beispiel beenden** führt zur App zurück. Beim Neuladen beginnt die Übung von vorn.
+
 Die App beginnt beim ersten Start mit der fiktiven Hafenblick GmbH. Gespeicherte Änderungen an der Beispielfirma gehen beim Neuladen verloren. Wähle **Eigene Firma öffnen**, um eine eigene Firma mit Kalenderjahr anzulegen oder eine [Sicherung als Kopie zu importieren](BETRIEB.md#sicherung-und-migration).
 
 Unter **Arbeitsbereich → Profil für neuen Arbeitsbereich** die Option **Einzelunternehmen / selbstständig** auswählen und den vollständigen Namen oder Geschäftsnamen eintragen. Im laufenden Arbeitsbereich können Inhaber das Profil über den Namen links oben ändern. Die Umstellung verändert weder Buchungen noch ausgestellte Dokumente. Der Jahreswechsel übernimmt das Profil.
@@ -238,6 +240,8 @@ Unter **SKR04-Konten und Buchungshilfe** kannst du nach Kontonummer, Name oder E
 
 ### Beim Wechsel aus V2
 
+**Vom lokalen V2-Server wechseln.** Wähle **V2-Datei öffnen → Datenordner des lokalen V2-Servers öffnen**. Verwende eine vollständige Kopie des Ordners `data`, die du bei gestopptem V2-Server erstellt hast. Die Vorschau zeigt Firmen und Abschlüsse zur Kontrolle. Zum Übernehmen wähle **Als V3-Jahresakten übernehmen**. Hinweise zu älteren Verzeichnisstrukturen stehen in der [Betriebsanleitung](BETRIEB.md#sicherung-und-migration).
+
 **Den gesamten Bestand weiterführen.** Wähle **V2-Datei öffnen → Datei öffnen → Als V3-Jahresakten übernehmen**. Du kannst im ursprünglichen Browserprofil auch **V2-Daten aus diesem Browser lesen** wählen. V3 legt eine eigene lokale Kopie an. In einem Tresor wählst du beim Einlesen der Sicherung den Eintrag **Jahresakten**. Alle Mandanten im selben Bestand haben denselben Zugriffskreis. Übernimm sie nur gemeinsam, wenn dieser Zugriff gewünscht ist.
 
 Öffne **Alle Jahresakten** und vergleiche Mandanten, Zeiträume, Kontensalden, Rechnungsnummern und Anlagen mit der Quelle. Prüfe bei festgeschriebenen Buchungen auch die Prüfkette. Sichere den neuen Arbeitsbereich als OB3 und bewahre die ursprüngliche Datei auf. Die Kopien werden unabhängig voneinander fortgeführt.
@@ -373,11 +377,11 @@ Im Profil für Kapitalgesellschaften öffnest du als Inhaberin oder Inhaber **Ja
 | Ausgeben | **E-Bilanz**, **Offenlegung** und **Druckansicht** mit ausfüllbarem Abschluss-PDF und Steuerberaterpaket. Unter **Buchhaltung → Export** findest du Journal und GDPdU. |
 | Dokumentieren und nachschlagen | **Verfahrensdokumentation**, **Gesellschafterbeschlüsse**, **Buchungshilfe**, **Glossar** und **Währungsrechner**. |
 
-**So hängen die Daten zusammen.** In einem regulären Firmenjahr verwendet der verbundene Abschluss dasselbe Journal wie die V3-Buchhaltung. Jede bestätigte Buchung in den Jahresakten wirkt direkt im Journal. Erfasse sie nur einmal. Geschlossene Monate und Verknüpfungen bleiben geschützt. Korrigiere einen verknüpften Vorgang dort, wo du ihn erfasst hast. Dasselbe gilt für Rechnungsentwürfe und Stornos. Weitere Abschlüsse führen jeweils eigene Buchungen.
+**So hängen die Daten zusammen.** In einem regulären Firmenjahr verwendet der verbundene Abschluss dasselbe Journal wie die V3-Buchhaltung. Jede bestätigte Buchung in den Jahresakten wirkt direkt im Journal. Erfasse sie nur einmal. Geschlossene Monate und Verknüpfungen bleiben geschützt. Bei Bankimporten mit getrennten Zeilen für Netto und Steuer erfasst das V3-Journal beide Beträge als eine Zahlung. Zum Stornieren die Nettozeile im V3-Journal öffnen. Wenn der Ausgangsmonat gesperrt ist, wähle ein erlaubtes Datum in einem offenen Folgemonat. Ausgangsrechnungen korrigierst du über die Stornorechnung in der Ansicht, in der du sie erstellt hast. Weitere Abschlüsse führen jeweils eigene Buchungen.
 
 Bei einer vollständigen Übernahme bleibt der Bestand mit allen Firmen und Jahren zusammen. In diesem Arbeitsbereich stehen **Jahresakten** und **Protokoll** zur Verfügung. Lege Folgejahre direkt in den Jahresakten an. Für den Wechsel zum separaten V3-Kalenderjahr exportiere eine OBZ und importiere den gewünschten Abschluss als neue Kopie. Wähle vor dem Weiterbuchen, welche Kopie du künftig führst.
 
-**Sicherung.** Eine OBZ enthält die Jahresakten einschließlich der dort gespeicherten Belegverweise. Originalbelege musst du aufbewahren. Für den gesamten Arbeitsbereich einschließlich der im V3-Belegarchiv abgelegten Dateien nutze die verschlüsselte OB3-Sicherung. [Sicherung und Migration](BETRIEB.md#sicherung-und-migration)
+**Sicherung.** Wenn der Browser die direkte Dateiauswahl unterstützt, schreibt V3 nach bestätigten Änderungen in den Jahresakten automatisch in die gewählte OBZ-Datei. Diese Auswahl endet beim Verlassen der Jahresakten oder Neuladen. Bei einem normalen Download musst du erneut sichern. Eine OBZ enthält die Jahresakten einschließlich der dort gespeicherten Belegverweise. Originalbelege musst du aufbewahren. Für den gesamten Arbeitsbereich einschließlich der im V3-Belegarchiv abgelegten Dateien nutze die verschlüsselte OB3-Sicherung. [Sicherung und Migration](BETRIEB.md#sicherung-und-migration)
 
 ## Jahresabschluss und E-Bilanz
 

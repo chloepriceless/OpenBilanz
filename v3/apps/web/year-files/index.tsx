@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../../packages/ui/index.tsx'
 import { version } from '../../../packages/core/version.ts'
 import type { State } from '../../../packages/core/schema.ts'
-import { independent, type FileAction } from '../../../packages/accounting/year-files.ts'
+import { demo } from '../../../packages/core/demo.ts'
+import { change } from '../../../packages/core/index.ts'
+import {
+  archiveWorkspace,
+  fileView,
+  independent,
+  type FileAction,
+} from '../../../packages/accounting/year-files.ts'
 import { fileStore } from './store.ts'
 import layout from './layout.html?raw'
 import style from './layout.css?raw'
@@ -30,7 +37,39 @@ const links = [
   ['glossar', 'Glossar'],
   ['fx', 'Währungsrechner'],
 ]
+// Demo links must never activate the last company, connect to a server, or
+// overwrite the user's workspace selection. All changes live in this component.
+export function Example({ multi }: { multi: boolean }) {
+  const [s, set] = useState(() => {
+    const year = new Date().getFullYear() - 1
+    const files = fileView(demo(year))
+    const count = multi ? 3 : 1
+    files.abschluesse = Array.from({ length: count }, (_, i) => {
+      const current = year - i
+      const closing = i ? fileView(demo(current)).abschluesse[0] : files.abschluesse[0]
+      if (i + 1 < count) closing.vorjahrId = 'JA-' + (current - 1)
+      return closing
+    })
+    return archiveWorkspace(files)
+  })
+  return (
+    <Files
+      s={s}
+      initial="start"
+      example
+      label="Beispiel · flüchtig"
+      exit={() => location.assign(location.pathname)}
+      save={async (a, done) => {
+        const next = change(s, a, { name: 'Beispiel', tenant: 'demo', role: 'owner' })
+        set(next)
+        done(next)
+      }}
+    />
+  )
+}
+
 type Props = {
+  example?: boolean
   vies?: (ustid: string) => Promise<unknown>
   s: State
   label: string
@@ -61,7 +100,7 @@ export function FileLauncher({ s, open }: { s: State; open: (key: string) => voi
   )
 }
 
-export function Files({ s, label, save, exit, initial, vies }: Props & { initial: string }) {
+export function Files({ s, label, save, exit, initial, vies, example }: Props & { initial: string }) {
   const host = useRef<HTMLDivElement>(null)
   const latest = useRef({ s, save, exit })
   latest.current = { s, save, exit }
@@ -102,7 +141,7 @@ export function Files({ s, label, save, exit, initial, vies }: Props & { initial
     const stop = () => {
       if (!store.saving() && !signal.aborted) latest.current.exit()
     }
-    mount(scope, { ...store, vies }, stop, signal, version, initial).catch((e) => {
+    mount(scope, { ...store, vies, beispiel: example }, stop, signal, version, initial).catch((e) => {
       if (!signal.aborted) warn(e.message)
     })
     return () => {

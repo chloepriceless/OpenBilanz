@@ -1,5 +1,6 @@
 import { nextYear, openingPlan } from '../../packages/accounting/rollover.ts'
-import { readFile, writeFile } from 'node:fs/promises'
+import { importSource } from './import-source.ts'
+import { writeFile } from 'node:fs/promises'
 import { database } from '../../packages/database/server.ts'
 import { preview, comparison } from '../../packages/database/migration.ts'
 import { empty, key, check, profile } from '../../packages/core/schema.ts'
@@ -8,7 +9,7 @@ process.umask(0o077)
 const [cmd, tenantInput, arg, option, profileInput] = process.argv.slice(2)
 const tenant = key.parse(tenantInput)
 if (cmd === 'inspect' || cmd === 'restore') {
-  const candidates = await preview(await readFile(arg), process.env.OB_PASSWORD, 'last')
+  const candidates = await preview(await importSource(arg), process.env.OB_PASSWORD, 'last')
   const states = candidates.map((c, index) => {
     if (c.blocked) {
       console.warn('Index', index, c.title)

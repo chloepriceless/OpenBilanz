@@ -1,5 +1,5 @@
 import legacy from '../fachlogik/index.cjs'
-import { balance } from '../accounting/index.ts'
+import { balance, fileFirm } from '../accounting/index.ts'
 import { today, type State } from '../core/schema.ts'
 import { periods, vatReturn } from './ustva.ts'
 export function estimate(s: State) {
@@ -9,7 +9,7 @@ export function estimate(s: State) {
 }
 export function deadlines(s: State, day = today()) {
   if (s.profile === 'solo') return []
-  const firm = s.original?.firm || {}
+  const firm = fileFirm(s) ?? {}
   // Die v3-Einstellung (§ 19 UStG) hat Vorrang vor den übernommenen v2-Stammdaten.
   const small = s.business ? s.business.small : firm.kleinunternehmer
   const list = legacy.dates.naechsteFristen(

@@ -13,6 +13,8 @@ nachvollziehbar, welcher Programmstand einen Abschluss erzeugt hat.
 
 ### OpenBilanz 3 – Jahresakten
 
+- Die Webanwendung und die Serververwaltung lesen auch komplette V2-Datenordner. Die Links `?beispiel` und `?demo` öffnen ein oder drei Übungsjahre.
+- Bankimport, Storno, Belegverweise und Monatsabschluss sind mit dem V3-Journal abgestimmt. Eine direkt gewählte OBZ-Datei wird auch bei Änderungen an Anlagen und Vorlagen aktualisiert.
 - Die bisherigen 20 Arbeitsbereiche sind unter **Jahresakten** verfügbar. Dazu gehören die Direkteingabe, DATEV-Import, zusätzliche Bankkonten, Eingangsrechnungen und Gutschriften, Anlagenabgänge, Steuerauswertungen, Offenlegung, Beschlüsse und Verfahrensdokumentation.
 - Die vollständige Übernahme erhält Mandanten, abweichende Geschäftsjahre, Entwürfe, Verweise und Prüfketten. Im regulären Firmenjahr arbeitet die zugehörige Akte mit dem V3-Journal. Eigene Konten werden beim Jahresvortrag berücksichtigt.
 - Hybrid-PDF, CII, Steuerberaterpaket und die optionale lokale Arelle-Prüfung sind in der V3-Anwendung erreichbar. [Hinweise zum Wechsel](v3/HANDBUCH.md#jahresakten)

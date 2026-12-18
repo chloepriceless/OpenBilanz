@@ -31,7 +31,7 @@ function register(
   const doc = (id?: string) => (id ? link(paths.get(id)!, names.get(id)!) : '–')
   const journal = a.rows.map(
     ({ e, document, hash }) =>
-      `<tr><td>${e.date}</td><td>${esc(e.text)}<br><small>${esc(e.id)}</small></td><td>${(e.cents / 100).toFixed(2).replace('.', ',')}</td><td>${document ? doc(document) : esc(e.proof || (e.reversalOf ? 'Storno' : 'Keine Datei'))}${hash && !document ? '<br>V2-Original fehlt' : ''}</td></tr>`
+      `<tr><td>${e.date}</td><td>${esc(e.text)}<br><small>${esc(e.id)}</small></td><td>${(e.cents / 100).toFixed(2).replace('.', ',')}</td><td>${document ? doc(document) : esc(e.proof || (e.reversalOf ? 'Storno' : 'Keine Datei'))}${hash && !document ? '<br>Originaldatei fehlt' : ''}</td></tr>`
   )
   return strToU8(`<!doctype html><html lang="de"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
@@ -118,7 +118,7 @@ export async function auditZip(
       document && paths.get(document),
       e.proof,
       e.reversalOf,
-      e.legacyId,
+      e.legacyId ?? (e.fileRow?.id ? String(e.fileRow.id) : undefined),
       hash,
       e.depreciation,
     ])

@@ -2,21 +2,25 @@ import { intact, monthOf } from '../accounting/seal.ts'
 import type { State } from '../core/schema.ts'
 import { incomeReport, trips } from './business.ts'
 
+function fileHash(row?: Record<string, unknown>) {
+  const sha = (row?.beleg as { sha256?: unknown } | undefined)?.sha256 ?? row?.eRechnungHash
+  return typeof sha === 'string' && /^[a-f0-9]{64}$/i.test(sha) ? sha.toLowerCase() : undefined
+}
+
 function legacyHashes(s: State) {
   const hashes = new Map<string, string>()
   const seen = new Set<string>()
   const rows = s.original?.closing.buchungen
   if (Array.isArray(rows)) {
     for (const row of rows) {
-      const hash = row?.beleg?.sha256
+      const hash = fileHash(row)
       if (typeof row?.id !== 'string') continue
       if (seen.has(row.id)) {
         hashes.delete(row.id)
         continue
       }
       seen.add(row.id)
-      if (typeof hash === 'string' && /^[a-f0-9]{64}$/i.test(hash))
-        hashes.set(row.id, hash.toLowerCase())
+      if (hash) hashes.set(row.id, hash)
     }
   }
   return hashes
@@ -33,7 +37,7 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
   const old = s.original?.closing.buchungen
   const sourceIds = new Set(Array.isArray(old) ? old.map((b) => b?.id) : [])
   const rows = entries.map((e) => {
-    const hash = e.legacyId ? legacy.get(e.legacyId) : undefined
+    const hash = fileHash(e.fileRow) ?? (e.legacyId ? legacy.get(e.legacyId) : undefined)
     const document = e.document ?? (hash ? byHash.get(hash) : undefined)
     const origin =
       e.legacy || (e.legacyId && sourceIds.has(e.legacyId))

@@ -1,6 +1,6 @@
 import { archiveWorkspace, independent } from '../accounting/year-files.ts'
 import { mentions } from '../invoices/ledger.ts'
-import { bankAccount, rates, splitBooking } from '../accounting/split.ts'
+import { bankAccount, bankPairs } from '../accounting/split.ts'
 import { fileCount, decodeFile, v2Book, firmOf, type V2Record } from './v2.ts'
 import { isEncryptedBackup, decryptBackup } from './encrypted-backup.ts'
 import { z } from 'zod'
@@ -287,60 +287,11 @@ function invoiceSequence(firm: V2Record, year: number, numbers: string[]) {
   }
 }
 
-// V2 gab einer aufgeteilten Bankzeile dieselbe importFp und der Steuerzeile
-// die ID der Nettozeile mit Suffix -1. Nur eindeutige, unveränderte Beträge
-// zusammenfassen. Alle Originalzeilen und ihre Prüfwerte bleiben erhalten.
-function bankPairs(state: State, rows: V2Record[]) {
-  const index = new Map<string, number>()
-  for (const [i, e] of state.entries.entries()) {
-    if (e.legacyId) index.set(e.legacyId, index.has(e.legacyId) ? -1 : i)
-  }
-  let count = 0
-  for (const [i, e] of state.entries.entries()) {
-    const key = e.legacyId
-    if (!key || !/^B-(CAMT|IBKR|MT940)-\d+-\d+$/.test(key) || index.get(key) !== i) continue
-    const j = index.get(key + '-1')
-    if (j === undefined || j < 0) continue
-    const t = state.entries[j]
-    const fp = rows[i].importFp
-    const cents = e.cents + t.cents
-    const incoming = bankAccount(e.debit)
-    if (
-      typeof fp !== 'string' ||
-      fp !== rows[j].importFp ||
-      !fp.startsWith(['bank', e.date, cents, incoming ? 'C' : 'D', ''].join('|')) ||
-      t.date !== e.date ||
-      t.locked !== e.locked ||
-      cents > 100_000_000_000 ||
-      rows[i].storniert ||
-      rows[j].storniert ||
-      rows[i].stornoVon ||
-      rows[j].stornoVon
-    )
-      continue
-    for (const rate of rates(e)) {
-      const expected = splitBooking({ ...e, cents, taxRate: rate }, false).tax
-      if (
-        expected &&
-        expected.debit === t.debit &&
-        expected.credit === t.credit &&
-        expected.cents === t.cents
-      ) {
-        e.split = { rate, tax: t.cents }
-        t.taxOf = e.id
-        count++
-        break
-      }
-    }
-  }
-  return count
-}
-
 // Kunden, ausgestellte Rechnungen samt erkennbarer Zahlung, Nummernkreis, § 19 und Anlagen.
 function carryOver(state: State, firm: V2Record, a: V2Record) {
   const year = state.year
   const notes: string[] = []
-  const pairs = bankPairs(state, (a.buchungen ?? []) as V2Record[])
+  const pairs = bankPairs(state.entries, (a.buchungen ?? []) as V2Record[])
   if (pairs) notes.push('Bankumsätze aus V2 mit zugehöriger Steuerbuchung verknüpft · ' + pairs)
   if (firm.kleinunternehmer === true || firm.kleinunternehmer === 'ja') {
     state.business = {

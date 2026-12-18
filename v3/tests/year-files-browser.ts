@@ -1,7 +1,9 @@
 import { unzipSync } from 'fflate'
 import { PDFDocument, PDFName, PDFDict } from 'pdf-lib'
 import { openV2 } from '../packages/database/v2.ts'
-import { readFile } from 'node:fs/promises'
+import { readFile, mkdir, writeFile, rm, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import legacy from '../packages/fachlogik/index.cjs'
 import { fileView } from '../packages/accounting/year-files.ts'
 import { chromium } from 'playwright'
@@ -91,6 +93,11 @@ try {
       .waitFor()
     assert.ok((await page.locator('#main').innerText()).length > 25, key!)
   }
+  await page.keyboard.press('Control+k')
+  await page.locator('#palQuery').fill('6310')
+  await page.locator('#palErgebnisse').getByText(/6310/).first().waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('#dialog').waitFor({ state: 'hidden' })
   await nav('buchhaltung')
   const field = (id: string) => page.locator('#' + id)
   const press = async (id: string) => field(id).click()
@@ -163,6 +170,9 @@ try {
       ['1406', second, 1900],
     ]
   )
+  const [net, part] = (await state()).entries.slice(-2)
+  assert.deepEqual(net.split, { rate: 19, tax: 1900 })
+  assert.equal(part.taxOf, net.id)
   await nav('rechnungen')
   await press('arNeu')
   await page.locator('[data-r=kundeId]').selectOption('k1')
@@ -280,10 +290,17 @@ try {
   assert.match((await download('ofXbrl')).toString(), /xbrli:xbrl/)
   await nav('buchhaltung')
   await write('buFest')
+  assert.ok(
+    (await state()).entries.filter((e) => e.id === net.id || e.id === part.id).every((e) => e.locked)
+  )
   await press('buPruef')
   await page.locator('#pruefErgebnis .box-gut').waitFor()
   await tab('export')
   assert.match((await download('journalCsv')).toString(), /Miete/)
+  assert.match((await download('journalJson')).toString(), /Miete/)
+  const indexDownload = page.waitForEvent('download', (d) => d.suggestedFilename() === 'index.xml')
+  assert.match((await download('gdpduExport')).toString(), /Miete/)
+  assert.match((await readFile(await (await indexDownload).path())).toString(), /DataSet/)
   assert.deepEqual(errors, [])
   await click('Zurück zu OpenBilanz 3')
   await page.getByRole('heading', { name: 'Jahresakten', exact: true }).waitFor()
@@ -384,6 +401,99 @@ try {
     ]
   )
   assert.equal(legacy.audit.pruefe(journal).bruchId, null)
+  assert.deepEqual(errors, [])
+  const selection = () => page.evaluate(() => localStorage.getItem('ob3.active'))
+  const active = await selection()
+  for (const [url, years] of [
+    ['?beispiel', 1],
+    ['?demo', 3],
+  ] as const) {
+    await page.goto(base + '/' + url)
+    await field('verlauf').waitFor()
+    assert.match(await field('main').innerText(), /Hafenblick/)
+    assert.equal(await field('abschlussWahl').locator('option').count(), years)
+    await page.locator('#nav [data-akt=neu]').click()
+    await field('naStichtag').fill('2020-05-01')
+    await press('naOk')
+    await page.locator('[data-assi-feld]').first().fill('50000')
+    await page.locator('[data-assi-weiter]').click()
+    await page.locator('[data-assi-zurueck]').click()
+    assert.equal(await page.locator('[data-assi-feld]').first().inputValue(), '50000')
+    await page.reload()
+    await field('verlauf').waitFor()
+    assert.equal(await field('abschlussWahl').locator('option').count(), years)
+    await press('beenden')
+    await page.getByRole('button', { name: 'Alle Jahresakten' }).waitFor()
+    assert.equal(await selection(), active)
+  }
+  const folder = await mkdtemp(join(tmpdir(), 'ob-v2-folder-'))
+  try {
+    await mkdir(join(folder, 'abschluesse'))
+    await writeFile(join(folder, 'unternehmen.json'), JSON.stringify({ name: 'Ordner GmbH' }))
+    await writeFile(join(folder, 'abschluesse/alt.json'), JSON.stringify(alt))
+    await page.goto(base + '/?open=v2')
+    await page.getByText('Datenordner des lokalen V2-Servers öffnen').click()
+    await page.getByLabel('V2-Datenordner').setInputFiles(folder)
+    await page.getByText('Vollständig in V3 weiterarbeiten').waitFor()
+    await click('Als V3-Jahresakten übernehmen')
+    // Use only an in-memory writable handle. Changing a company record must
+    // refresh the selected backup, even when no journal action is involved.
+    await page.evaluate(() => {
+      Object.assign(window, {
+        copies: [] as number[][],
+        async showOpenFilePicker() {
+          return []
+        },
+        async showSaveFilePicker() {
+          return {
+            async queryPermission() {
+              return 'granted'
+            },
+            async createWritable() {
+              return {
+                async write(bytes: Uint8Array) {
+                  Reflect.get(window, 'copies').push(Array.from(bytes))
+                },
+                async close() {},
+              }
+            },
+          }
+        },
+      })
+    })
+    await click('Alle Jahresakten')
+    await field('verlauf').waitFor()
+    assert.match(await field('main').innerText(), /Ordner GmbH/)
+    await press('btnSichern')
+    await field('bpPw').fill(pass)
+    await press('bpOk')
+    await page.getByText(/OBZ vom .*0 Änderungen/).waitFor()
+    await nav('anlagen')
+    await field('anBez').fill('Schreibtisch')
+    await field('anDatum').fill('2025-01-02')
+    await field('anAK').fill('1100')
+    await press('anAdd')
+    await page.waitForFunction(() => Reflect.get(window, 'copies').length === 2)
+    const copies: number[][] = await page.evaluate(() => Reflect.get(window, 'copies'))
+    const before = await openV2(new Uint8Array(copies[0]), pass)
+    const after = await openV2(new Uint8Array(copies[1]), pass)
+    assert.equal(before.unternehmen[0].anlagen, undefined)
+    assert.equal(
+      (after.unternehmen[0].anlagen as { bezeichnung: string }[])[0].bezeichnung,
+      'Schreibtisch'
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    await press('menue')
+    await nav('fristen')
+    assert.equal(await field('menue').getAttribute('aria-expanded'), 'false')
+    await page
+      .getByRole('heading', { name: /Fristen/ })
+      .first()
+      .waitFor()
+    assert.deepEqual(JSON.parse(await readFile(join(folder, 'abschluesse/alt.json'), 'utf8')), alt)
+  } finally {
+    await rm(folder, { recursive: true, force: true })
+  }
   assert.deepEqual(errors, [])
   console.log('Jahresakten · 20 Ansichten, DATEV, MT940, ZUGFeRD, Storno, E-Bilanz und OBZ geprüft')
 } catch (e) {

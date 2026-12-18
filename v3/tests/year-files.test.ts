@@ -233,3 +233,78 @@ it('führt einen versiegelten Monat bei neuen Buchungen und einer OBZ-Sicherung 
   expect(copy.yearFiles?.exported?.revision).toBe(copy.revision)
   expect(schema.parse(copy).seals).toEqual(sealed.seals)
 })
+
+it('erkennt neue Bankpaare im verbundenen Journal und storniert beide Zeilen gemeinsam', async () => {
+  const { reconciliation } = await import('../packages/banking/index.ts')
+  const base = { ...row, soll: '1800', id: 'B-CAMT-42-0', importFp: 'bank|2026-01-02|11900|C|test' }
+  const s = save(
+    start(),
+    { ...base, betrag: 100, haben: '4400' },
+    { ...base, betrag: 19, haben: '3806', id: base.id + '-1' }
+  )
+  const [net, tax] = s.entries
+  expect(net.split).toEqual({ rate: 19, tax: 1900 })
+  expect(tax.taxOf).toBe(net.id)
+  const withBank = structuredClone(s)
+  withBank.bank.push({ id: 'b', date: row.datum, incoming: true, cents: 11900, text: 'Test' })
+  expect(reconciliation(withBank)[0].entry).toBe(net.id)
+  const entries = closing(s).buchungen as V2Record[]
+  expect(() => save(s, entries[0])).toThrow()
+  const posted = entries.map((e) => ({ ...e, fest: true, festAm: '2026-02-01T10:00:00Z' }))
+  legacy.audit.fortschreiben(posted)
+  const locked = save(s, ...posted)
+  expect(locked.entries.every((e) => e.locked)).toBe(true)
+  const reversal = { type: 'reverseEntry', date: '2026-02-02', reason: 'Doppelimport' } as const
+  expect(() => change(locked, { ...reversal, id: tax.id }, owner)).toThrow(/gemeinsam/)
+  const n = schema.parse(change(locked, { ...reversal, id: net.id }, owner))
+  const result = closing(n).buchungen as V2Record[]
+  expect(result.slice(0, 2).every((e) => e.storniert)).toBe(true)
+  expect(result.slice(2).map((e) => e.stornoVon)).toEqual([base.id, base.id + '-1'])
+  expect(balance(n).guv.jahresergebnis).toBe(0)
+  expect(() => change(n, { ...reversal, id: net.id }, owner)).toThrow()
+})
+
+it('erhält die Prüfkette bei Storno nach Monatsabschluss und weiterer Festschreibung', () => {
+  const s = save(start(), row)
+  const locked = change(s, { type: 'finalizeMonth', month: 1, confirm: true }, owner)
+  const n = change(
+    locked,
+    { type: 'reverseEntry', id: s.entries[0].id, date: '2026-02-03', reason: 'Korrektur' },
+    owner
+  )
+  const rows = closing(n).buchungen as V2Record[]
+  expect(rows[0]).toMatchObject({ storniert: true, fest: true, ketteNr: 1 })
+  expect(rows[1].stornoVon).toBe(row.id)
+  const more = [...rows, { ...row, datum: '2026-03-01', fest: true, id: 'M' }]
+  legacy.audit.fortschreiben(more)
+  const next = save(n, ...more)
+  const both = change(next, { type: 'finalizeMonth', month: 2, confirm: true }, owner)
+  const result = closing(schema.parse(both)).buchungen as V2Record[]
+  expect(legacy.audit.pruefe(result).ok).toBe(true)
+  expect(result.map((b) => b.ketteNr)).toEqual([1, 3, 2])
+  expect(result[0].hash).toBe(rows[0].hash)
+  expect(result[2].hash).toBe(more[2].hash)
+})
+
+it('schützt einzelne Rechnungszeilen in beiden Journalansichten gegen Einzelstorno', () => {
+  const s = save(start(), { ...row, id: 'B-AR-2-0', fest: true })
+  const reversal = {
+    type: 'reverseEntry',
+    id: s.entries[0].id,
+    date: row.datum,
+    reason: 'Fehler',
+  } as const
+  expect(() => change(s, reversal, owner)).toThrow(/Stornorechnung/)
+  const imported = start()
+  imported.entries.push({ ...s.entries[0], fileRow: undefined, legacyId: 'B-AR-2-0' })
+  expect(() => change(imported, reversal, owner)).toThrow(/Stornorechnung/)
+})
+
+it('aktualisiert die Fristen im V3-Journal sofort bei Änderung der Unternehmensdaten', async () => {
+  const { deadlines } = await import('../packages/tax/index.ts')
+  const s = start()
+  const upcoming = (v: State) => deadlines(v, '2026-03-01').some((d) => d.titel.startsWith('UStVA'))
+  expect(upcoming(s)).toBe(true)
+  const n = run(s, { op: 'company', firm: { ...company(s), kleinunternehmer: 'ja' } })
+  expect(upcoming(n)).toBe(false)
+})

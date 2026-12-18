@@ -178,7 +178,7 @@ function renderKunden(m) {
     var un = JSON.parse(JSON.stringify(u));
     un.rechnungsAngaben = neu;
     Store.speichereUnternehmen(un).then(function (g) {
-      if (g && !g.fehler) { S.unternehmen = g; u = Ausgangsrechnung.defaults(g); hinweisToast('Rechnungs-Angaben gespeichert.'); nachSpeichern(); }
+      if (g && !g.fehler) { S.unternehmen = g; u = Ausgangsrechnung.defaults(g); hinweisToast('Rechnungs-Angaben gespeichert.'); }
     }).catch(fehlerToast);
   };
 
@@ -205,7 +205,7 @@ function renderKunden(m) {
     var key = /\{JAHR\}/.test(schema) ? String(new Date().getFullYear()) : '*';
     un.rechnungsnummern.zaehler[key] = n;
     Store.speichereUnternehmen(un).then(function (g) {
-      if (g && !g.fehler) { S.unternehmen = g; u = Ausgangsrechnung.defaults(g); hinweisToast('Nummernkreis gespeichert.'); nachSpeichern(); }
+      if (g && !g.fehler) { S.unternehmen = g; u = Ausgangsrechnung.defaults(g); hinweisToast('Nummernkreis gespeichert.'); }
     }).catch(fehlerToast);
   };
 
@@ -771,7 +771,6 @@ function arEditor(m, idx) {
     abschlussGeaendert=false;
     hinweisToast(meldung);
     renderNav();renderRechnungen(m);
-    nachSpeichern().catch(fehlerToast);
   }
 
   /* Stornorechnung: eigener Beleg mit neuer Nummer und Bezug auf das
