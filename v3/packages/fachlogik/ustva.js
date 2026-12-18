@@ -26,10 +26,10 @@
  * Aufbereitung wird dann gesperrt (Ergebnis .gesperrt).
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./berechnung.js') : root.Berechnung);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Ustva = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Berechnung) {
   'use strict';
 
   function cent(v) {
@@ -155,7 +155,7 @@
     // Das Original kann außerhalb des gerade betrachteten Monats liegen.
     var originalNetto = new Map();
     (buchungen || []).forEach(function (b) {
-      if (b && b.id && Number.isFinite(b.euNetto)) originalNetto.set(b.id, b.euNetto);
+      if (b && b.id && b.euNetto != null && b.euNetto !== '') originalNetto.set(b.id, Berechnung.buchungsbetrag(b.euNetto));
     });
     var erwerbOhneVst = { 7: 0, 19: 0, offen: 0 };
     (buchungen || []).forEach(function (b) {
@@ -163,14 +163,15 @@
       var d = b.datum || '';
       if (von && d < von) return;
       if (bis && d > bis) return;
-      var betrag = Number(b.betrag) || 0;
+      var betrag = Berechnung.buchungsbetrag(b.betrag);
       var soll = konto(b.soll), haben = konto(b.haben);
       if (VORTRAG.indexOf(soll) >= 0 || VORTRAG.indexOf(haben) >= 0) return;
       if (soll)  { s[soll]  = s[soll]  || { soll: 0, haben: 0 }; s[soll].soll  += betrag; }
       if (haben) { s[haben] = s[haben] || { soll: 0, haben: 0 }; s[haben].haben += betrag; }
       if ((soll === '3837') !== (haben === '3837')) {
         var sign = haben === '3837' ? 1 : -1;
-        var basis = b.stornoVon ? originalNetto.get(b.stornoVon) : b.euNetto;
+        var basis = b.stornoVon ? originalNetto.get(b.stornoVon) :
+          b.euNetto == null || b.euNetto === '' ? undefined : Berechnung.buchungsbetrag(b.euNetto);
         if (Number.isFinite(basis) && basis > 0 &&
             Math.round(Math.round(basis * 100) * 19 / 100) === Math.round(betrag * 100)) {
           euNetto = cent(euNetto + sign * basis);

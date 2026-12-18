@@ -361,7 +361,7 @@ export async function createServer(
         if (req.method === 'GET') return team(db.directory, actor.tenant, auth, !!external)
         const input = teamAction.parse(req.body)
         if (input.tenant !== actor.tenant) return reply.code(403).send({ error: 'Firma prüfen' })
-        return modifyTeam(db.directory, input, !!external, actor.name)
+        return modifyTeam(db.directory, input, !!external, actor.accessId)
       }
       if (route === 'workspaces' && req.method === 'GET') {
         const results = []

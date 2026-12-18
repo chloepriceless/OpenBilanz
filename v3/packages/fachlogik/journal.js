@@ -1,8 +1,8 @@
 /* Gemeinsame, rein lesende Journalabfragen für Browser und Node. */
 (function (root, factory) {
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory();
-  else root.Journal = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./berechnung.js'));
+  else root.Journal = factory(root.Berechnung);
+})(typeof self !== 'undefined' ? self : this, function (Berechnung) {
   'use strict';
 
   // Für die Startseite genügen Zähler und Meldezeiträume. Keine Buchungstexte
@@ -46,12 +46,12 @@
       if (f.monat && String(b.datum || '').slice(0, 7) !== f.monat) return;
       if (!worte[0]) { treffer.push(i); return; }
       var text = [b.datum, b.text, b.soll, b.haben, b.beleg && b.beleg.name, b.betrag,
-        zahl.format(b.betrag), Number(b.betrag).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
+        zahl.format(Berechnung.num(b.betrag)), Berechnung.num(b.betrag).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
       if (worte.every(function (w) { return text.indexOf(w) !== -1; })) treffer.push(i);
     });
     if (f.sortierung === 'datum' || f.sortierung === 'betrag') {
       treffer.sort(function (i,j) {
-        return f.sortierung === 'betrag' ? buchungen[j].betrag - buchungen[i].betrag :
+        return f.sortierung === 'betrag' ? Berechnung.buchungsbetrag(buchungen[j].betrag) - Berechnung.buchungsbetrag(buchungen[i].betrag) :
           String(buchungen[j].datum).localeCompare(String(buchungen[i].datum));
       });
     }
@@ -76,5 +76,28 @@
       return {monat:monat, offen:m.offen, fest:m.fest, anzahl:m.fest + m.offen};
     });
   }
-  return { kurzinfo: kurzinfo, filter: filter, verlauf: verlauf };
+  // Original und Gegenbuchung wirken ab dem jeweiligen Buchungsmonat.
+  function monatsTrend(a) {
+    var trends = {}, konten = new Map(), monate = verlauf(a);
+    function add(konto, monat, cents) {
+      if (!konten.has(konto)) konten.set(konto, {});
+      var salden = konten.get(konto);
+      salden[monat] = (salden[monat] || 0) + cents;
+    }
+    (a.buchungen || []).forEach(function (b) {
+      if (!b.datum) return;
+      var monat = String(b.datum).slice(0, 7), cents = Math.round(Berechnung.buchungsbetrag(b.betrag) * 100);
+      add(b.soll, monat, cents);
+      add(b.haben, monat, -cents);
+    });
+    konten.forEach(function (salden, konto) {
+      var saldo = 0;
+      trends[konto] = monate.map(function (m) {
+        saldo += salden[m.monat] || 0;
+        return saldo / 100;
+      });
+    });
+    return trends;
+  }
+  return { kurzinfo: kurzinfo, filter: filter, verlauf: verlauf, monatsTrend: monatsTrend };
 });

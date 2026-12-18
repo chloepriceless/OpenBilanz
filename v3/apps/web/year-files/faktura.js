@@ -451,25 +451,11 @@ function renderRechnungen(m) {
 
 /* Inline-Editor für eine Rechnung. idx === -1 → neuer Entwurf. */
 function exportProblem(r, eigene) {
-  if (r.fest && !r.ausstellerSnapshot) {
-    return 'Altbeleg ohne gespeicherte Ausstellerdaten. Bitte die archivierte Originaldatei verwenden.';
-  }
-  if ((r.positionen || []).some(function(p){
-    var preis = Number(p.einzelpreis), menge = Number(p.menge);
-    return Math.round(preis*100)/100 !== preis || Math.round(menge*10000)/10000 !== menge;
-  })) {
-    return 'Einzelpreise mit höchstens zwei und Mengen mit höchstens vier Nachkommastellen angeben.';
-  }
-  if (!String(eigene.ansprechpartner||'').trim() || !String(eigene.telefon||'').trim()) {
-    return 'Für XRechnung müssen Ansprechpartner und Telefonnummer des Ausstellers vorliegen.';
-  }
-  if (!XRechnungUBL.elektronischeAdresse(eigene.email) ||
-      !XRechnungUBL.elektronischeAdresse((r.kundeSnapshot||{}).email)) {
-    return 'Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.';
-  }
-  var luecken = XRechnungUBL.exportLuecken(r, eigene);
-  if (luecken.length) return luecken[0];
-  return '';
+  return r.fest && r.xmlArchiv ? '' : XRechnungUBL.exportProblem(r, eigene);
+}
+function xmlAusgabe(r, eigene, syntax) {
+  if (r.fest && r.xmlArchiv) return r.xmlArchiv[syntax];
+  return (syntax === 'cii' ? XRechnungCII : XRechnungUBL).render(r, eigene);
 }
 function exportErlaubt(r, eigene) {
   var problem = exportProblem(r, eigene);
@@ -842,11 +828,19 @@ function arEditor(m, idx) {
      * Wir setzen für den Download eine Platzhalter-Nummer, falls keine da. */
     var rExport = JSON.parse(JSON.stringify(r));
     if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
-    var xml = (syntax === 'cii' ? XRechnungCII : XRechnungUBL).render(rExport, eigene);
+    var xml = xmlAusgabe(rExport, eigene, syntax);
     var suffix = syntax === 'cii' ? '_cii' : '_ubl';
     var dateiname = 'xrechnung_' + (rExport.nummer || 'ENTWURF').replace(/[^A-Za-z0-9._-]/g, '_') +
       suffix + '.xml';
     ladeDatei(xml, dateiname, 'application/xml;charset=utf-8');
+  }
+  if (r.fest) {
+    var info = document.createElement('p');
+    info.className = 'karte-hint';
+    info.textContent = (r.xmlArchiv ? 'UBL und CII sind mit der Ausstellung gespeichert. ' :
+      'Für diesen Beleg liegt kein gespeichertes Ausgangs-XML vor. Ein Download ist eine neu erstellte Kopie. ') +
+      'Die tatsächlich versendete Datei einschließlich eines Hybrid-PDF und den Versandnachweis gesondert aufbewahren.';
+    box.appendChild(info);
   }
   var xmlBtn = box.querySelector('#arXml');
   if (xmlBtn) xmlBtn.onclick = function () { downloadXml('ubl'); };
@@ -863,7 +857,7 @@ function arEditor(m, idx) {
         if (!exportErlaubt(r, eigene)) return;
         var rExport = JSON.parse(JSON.stringify(r));
         if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
-        var ciiXml = XRechnungCII.render(rExport, eigene);
+        var ciiXml = xmlAusgabe(rExport, eigene, 'cii');
         pdfBtn.disabled = true; pdfBtn.textContent = 'PDF wird erzeugt …';
         Store.fontkit().then(function(kit){return ZugferdPdf.erzeuge(rExport, eigene, ciiXml, kit);}).then(function (bytes) {
           pdfBtn.disabled = false;
@@ -923,7 +917,7 @@ function arXmlDownload(idx) {
   var rExport = JSON.parse(JSON.stringify(r));
   if (!rExport.nummer) rExport.nummer = 'ENTWURF-' + (new Date()).toISOString().slice(0, 10);
   if (!exportErlaubt(r, eigene)) return;
-  var xml = XRechnungUBL.render(rExport, eigene);
+  var xml = xmlAusgabe(rExport, eigene, 'ubl');
   var dateiname = 'xrechnung_' + (rExport.nummer || 'ENTWURF').replace(/[^A-Za-z0-9._-]/g, '_') + '.xml';
   ladeDatei(xml, dateiname, 'application/xml;charset=utf-8');
 }

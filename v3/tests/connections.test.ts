@@ -1,3 +1,4 @@
+import { post } from './postings.ts'
 import { it, expect, vi } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
 import { change } from '../packages/core/index.ts'
@@ -272,16 +273,7 @@ it('erhält den Steuerstatus einer ausgestellten Rechnung im Portal', async () =
 it('liefert eine explizite DATEV-Monatsfreigabe und sperrt sie nach Änderung', async () => {
   const db = sqlite(':memory:')
   try {
-    const s = sample()
-    s.entries.push({
-      id: 'pay',
-      date,
-      text: 'Betrieb',
-      debit: '6815',
-      credit: '1800',
-      cents: 10000,
-      locked: false,
-    })
+    const s = post(sample(), { date, text: 'Betrieb', debit: '6815', credit: '1800', cents: 10000 })
     await db.save('werk', null, s)
     const api = services(db, {})
     const { token } = await api.owner(owner, {
@@ -302,7 +294,7 @@ it('liefert eine explizite DATEV-Monatsfreigabe und sperrt sie nach Änderung', 
     await db.save(
       'werk',
       s.revision,
-      run(s, { type: 'reverseEntry', id: 'pay', date, reason: 'Fehlbuchung' })
+      run(s, { type: 'reverseEntry', id: s.entries.at(-1)!.id, date, reason: 'Fehlbuchung' })
     )
     await expect(api.exchange(token!, { type: 'download' })).rejects.toThrow('Stand')
   } finally {

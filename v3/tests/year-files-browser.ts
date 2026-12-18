@@ -1,4 +1,5 @@
-import { unzipSync } from 'fflate'
+import { strFromU8, unzipSync } from 'fflate'
+import { parse as parseCsv } from 'csv-parse/sync'
 import { PDFDocument, PDFName, PDFDict } from 'pdf-lib'
 import { openV2 } from '../packages/database/v2.ts'
 import { readFile, mkdir, writeFile, rm, mkdtemp } from 'node:fs/promises'
@@ -8,6 +9,9 @@ import legacy from '../packages/fachlogik/index.cjs'
 import { fileView } from '../packages/accounting/year-files.ts'
 import { chromium } from 'playwright'
 import { strict as assert } from 'node:assert'
+import { auditZip } from '../packages/reporting/audit.ts'
+import { change } from '../packages/core/index.ts'
+import { receiptBytes } from './receipt.ts'
 import { randomBytes } from 'node:crypto'
 import { serverConfig } from '../apps/server/config.ts'
 import { createServer } from '../apps/server/server.ts'
@@ -281,13 +285,42 @@ try {
   const pdf = await PDFDocument.load(hybrid)
   assert.ok(pdf.catalog.lookup(PDFName.of('Names'), PDFDict).has(PDFName.of('EmbeddedFiles')))
   assert.equal((await state()).invoices[0].cents, 10710)
+  const issuedID = (await state()).invoices[0].id
   const issued = fileView(await state())
   await write('arStorno')
   assert.equal((await state()).invoices.length, 0)
   assert.equal((await state()).entries.at(-1)?.debit, '3806')
+  const cancelled = unzipSync(await auditZip(await state()))
+  const records = (name: string) =>
+    parseCsv(strFromU8(cancelled[name + '.csv']), { columns: true, delimiter: ';' }) as Record<
+      string,
+      string
+    >[]
+  const [original, correction] = records('Rechnungen')
+  assert.equal(original.RechnungID, issuedID)
+  assert.ok(records('Aenderungen').filter((x) => x.ObjektID === issuedID).length >= 2)
+  const variants = records('Rechnungsdateien')
+  assert.equal(variants.length, 4)
+  const xmlOf = (id: string, syntax: string) =>
+    cancelled[variants.find((v) => v.RechnungID === id && v.Syntax === syntax)!.Datei]
+  assert.equal(strFromU8(xmlOf(original.RechnungID, 'UBL')), ubl)
+  assert.ok(strFromU8(cancelled['Belegverzeichnis.html']).includes('Jahresakte · UBL'))
+  assert.equal(original.Belegart, 'Rechnung')
+  assert.equal(correction.Belegart, 'Storno')
+  assert.equal(correction.StornoVonNummer, original.Nummer)
+  assert.equal(original.Stornonummer, correction.Nummer)
+  assert.equal(original.Brutto, '107,10')
+  const postings = records('Journal')
+  for (const r of [original, correction]) {
+    const linked = postings.filter((p) => p.RechnungID === r.RechnungID)
+    assert.equal(linked.length, 2)
+    assert.ok(linked.every((l) => l.BelegnummerRechnung === r.Nummer && l.Steuersatz === '19'))
+    assert.ok(records('Positionen').some((p) => p.RechnungID === r.RechnungID && p.Netto === '90,00'))
+  }
   await page.locator('[data-ar-edit]').first().click()
   const credit = await download('arXmlCii')
   assert.match(credit.toString(), />381</)
+  assert.equal(strFromU8(xmlOf(correction.RechnungID, 'CII')), credit.toString())
   await nav('buchhaltung')
   for (const [name, buffer, expected] of [
     [
@@ -300,7 +333,7 @@ try {
     ],
     [
       'storno.xml',
-      credit,
+      Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), credit]),
       [
         ['3300', '6300', 9000],
         ['3300', '1406', 1710],
@@ -318,6 +351,32 @@ try {
       await field('erEingang').fill('2026-12-03')
     } else await field('erBerichtigung').fill('2026-12-16')
     await write('erUebernehmen')
+    const after = await state()
+    const bytes = receiptBytes(buffer)
+    assert.equal(after.entries.at(-1)?.fileRow?.eRechnungHash, bytes.hash)
+    const imports = fileView(after).abschluesse[0].importLog as {
+      dateiHash: string
+      dateiname: string
+    }[]
+    assert.equal(imports[0].dateiHash, bytes.hash)
+    assert.equal(imports[0].dateiname, name)
+    // Explicit, local copy only. Neither the XML nor the hybrid PDF may be re-encoded.
+    const extra = change(
+      after,
+      {
+        type: 'document',
+        payload: {
+          ...bytes,
+          name,
+          mime: name.endsWith('pdf') ? 'application/pdf' : 'application/xml',
+          text: '',
+        },
+      },
+      { tenant: 'files', role: 'owner', name: 'Buchhaltung' }
+    )
+    const documents = unzipSync(await auditZip(extra))
+    assert.ok(Object.entries(documents).some(([p, b]) => p.startsWith('Belege/') && buffer.equals(b)))
+    assert.ok(Buffer.from(documents['Importe.csv']).toString().includes(bytes.hash))
     assert.deepEqual(
       (await state()).entries.slice(-2).map((e) => [e.debit, e.credit, e.cents]),
       expected
@@ -359,6 +418,20 @@ try {
     .first()
     .waitFor()
   assert.match(await page.locator('#main .dok').first().innerText(), /OB3-Sicherung/)
+  await page.locator('[data-vd=verantwortlich]').fill('Vertretung')
+  await write('vdSpeichern')
+  const history = JSON.parse((await download('vdVerlauf')).toString())
+  assert.equal(history.at(-1).before.verantwortlich, 'Testperson')
+  assert.equal(history.at(-1).after.verantwortlich, 'Vertretung')
+  assert.equal(history.at(-1).by, (await state()).log.at(-1)?.by)
+  const separated = unzipSync(await auditZip(await state()))
+  assert.ok(!Buffer.from(separated['Aenderungen.csv']).toString().includes('Vertretung'))
+  await nav('start')
+  await page.getByLabel('Abschluss für Änderungsnachweis').selectOption('JA-2026')
+  const closingChanges = JSON.parse((await download('abschlussVerlauf')).toString())
+  assert.ok(closingChanges.some((c: { area: string }) => c.area === 'Abschlussdaten'))
+  assert.ok(closingChanges.every((c: { closing: string }) => c.closing === 'JA-2026'))
+  assert.ok(!JSON.stringify(closingChanges).includes('Vertretung'))
   await nav('beschluesse')
   await field('bsTyp').selectOption('freitext')
   await field('bsFtTitel').fill('Testbeschluss')
@@ -367,6 +440,7 @@ try {
   assert.match(await field('bsDok').innerText(), /Testbeschluss/)
   await nav('ebilanz')
   await page.getByText('Steuerliche Angaben zum Einzelabschluss', { exact: true }).click()
+  assert.equal(await field('eb-openingEnd').count(), 0)
   await field('eb-business').fill('Test & Beratung')
   await field('eb-basis').selectOption('HAOE')
   assert.ok(await field('dlInstanz').isDisabled())
@@ -379,7 +453,9 @@ try {
     assert.ok(instance.includes('Test &amp; Beratung'))
     assert.ok(instance.includes('accountingStandard.accountingStandard.HAOE'))
     assert.ok(instance.includes(edition === '6.9' ? 'de-gaap-ci-2025-04-01' : 'de-gaap-ci-2026-04-01'))
-    assert.ok(!instance.includes('transmissionNotYetPossible'))
+    if (edition === '6.9')
+      assert.match(instance, /transmissionNotYetPossible contextRef="D" xsi:nil="true"\/>/)
+    else assert.ok(!instance.includes('transmissionNotYetPossible'))
     assert.ok(instance.includes('accountbalances.accountNumber'))
     assert.ok(instance.includes('Raumkosten'))
     if (process.env.ARELLE && (edition === '6.9' || process.env.ARELLE610)) {
@@ -412,7 +488,10 @@ try {
   assert.match((await download('journalJson')).toString(), /Miete/)
   const indexDownload = page.waitForEvent('download', (d) => d.suggestedFilename() === 'index.xml')
   assert.match((await download('gdpduExport')).toString(), /Miete/)
-  assert.match((await readFile(await (await indexDownload).path())).toString(), /DataSet/)
+  const xmlDescription = (await readFile(await (await indexDownload).path())).toString()
+  assert.match(xmlDescription, /DataSet/)
+  assert.match(xmlDescription, /Belegnummer/)
+  assert.match(xmlDescription, /ERechnungSHA256/)
   assert.deepEqual(errors, [])
   const revision = (await state()).revision
   await Promise.all([
@@ -454,6 +533,16 @@ try {
       current,
       alt,
       { ...alt, mandantId: 'zwei', id: 'zweite', status: 'ENTWURF', buchungen: [] },
+      {
+        mandantId: 'zwei',
+        id: 'eb',
+        bezeichnung: 'Eröffnung',
+        art: 'EROEFFNUNGSBILANZ',
+        stichtag: '2025-03-01',
+        status: 'ENTWURF',
+        kapital: { gezeichnet: 25000, eingezahlt: 25000 },
+        werte: { aktiva: { 'B.IV': 25000 } },
+      },
     ],
   }
   const bytes = await legacy.backup.packen(snapshot, pass)
@@ -500,6 +589,19 @@ try {
   assert.equal(await page.locator('[data-abdel=JA-2026]').count(), 1)
   await field('mandantWahl').selectOption('zwei')
   await field('abschlussWahl').locator('option[value=zweite]').waitFor({ state: 'attached' })
+  await field('abschlussWahl').selectOption('eb')
+  await nav('ebilanz')
+  await page.getByText('Steuerliche Angaben zum Einzelabschluss', { exact: true }).click()
+  await field('eb-openingEnd').fill('2025-12-31')
+  await field('eb-office').fill('5133')
+  await field('eb-basis').selectOption('HAOE')
+  await press('ebSave')
+  await field('dlInstanz').waitFor()
+  const instance = (await download('dlInstanz')).toString()
+  assert.ok(instance.includes('period.fiscalYearEnd contextRef="D">2025-12-31<'))
+  assert.ok(instance.includes('<xbrli:instant>2025-03-01</xbrli:instant>'))
+  assert.ok(instance.includes('companyId.BF4 contextRef="D">5133<'))
+  await field('abschlussWahl').selectOption('zweite')
   await nav('stammdaten')
   assert.equal(await page.locator('[data-u=kleinunternehmer]').inputValue(), 'ja')
   await nav('ustva')
@@ -529,6 +631,7 @@ try {
   const copy = await openV2(await download('bpOk'), pass)
   assert.deepEqual(copy.abschluesse.slice(0, 2), snapshot.abschluesse.slice(0, 2))
   assert.equal((copy.abschluesse[2].buchungen as { text: string }[])[0].text, 'Im Altbestand ergänzt')
+  assert.equal((copy.abschluesse[3].ebilanz as { openingEnd: string }).openingEnd, '2025-12-31')
   assert.deepEqual(copy.unternehmen, snapshot.unternehmen)
   // Reopen a complete, already issued document as a V2 file. No V3 letter exists.
   await page.goto(base + '/?open=v2')
@@ -644,11 +747,19 @@ try {
     await field('anDatum').fill('2025-01-02')
     await field('anAK').fill('1100')
     await press('anAdd')
+    await page.getByRole('alert').filter({ hasText: 'festgestellten Abschluss' }).waitFor()
+    assert.equal(await page.evaluate(() => Reflect.get(window, 'copies').length), 1)
+    await field('anDatum').fill('2025-07-01')
+    await press('anAdd')
     await page.waitForFunction(() => Reflect.get(window, 'copies').length === 2)
     const copies: number[][] = await page.evaluate(() => Reflect.get(window, 'copies'))
     const before = await openV2(new Uint8Array(copies[0]), pass)
     const after = await openV2(new Uint8Array(copies[1]), pass)
     assert.equal(before.unternehmen[0].anlagen, undefined)
+    assert.deepEqual(
+      (after.unternehmen[0].anlagen as { anschaffungsdatum: string }[]).map((x) => x.anschaffungsdatum),
+      ['2025-07-01']
+    )
     assert.equal(
       (after.unternehmen[0].anlagen as { bezeichnung: string }[])[0].bezeichnung,
       'Schreibtisch'

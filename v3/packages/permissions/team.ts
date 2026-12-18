@@ -25,9 +25,26 @@ export type Member = {
   created: string
   revoked?: string
 }
+export type AccessEvent = {
+  member: string
+  step: number
+  at: string
+  actor: string | null
+  previous: Member['role'] | null
+  role: Member['role'] | null
+}
 export type TeamView = {
+  tenant: string
+  created: string
+  history: AccessEvent[]
   members: Member[]
-  configured: { name: string; role: string; channel: string }[]
+  configured: {
+    name: string
+    role: string
+    channel: string
+    accessId?: string
+    advisorPeriods?: string[]
+  }[]
   external: boolean
 }
 export function active(member: Member) {

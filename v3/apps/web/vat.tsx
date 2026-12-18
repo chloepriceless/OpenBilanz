@@ -1,7 +1,14 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, ClipboardCopy, FileDown } from 'lucide-react'
 import { Button, day, download, money } from '../../packages/ui/index.tsx'
-import { cents, today, type Action, type Entry, type State } from '../../packages/core/schema.ts'
+import {
+  cents,
+  vatCents,
+  today,
+  type Action,
+  type Entry,
+  type State,
+} from '../../packages/core/schema.ts'
 import {
   current,
   elster,
@@ -15,15 +22,6 @@ import {
 } from '../../packages/tax/ustva.ts'
 
 const euroInput = (c: number) => (c < 0 ? '-' : '') + (Math.abs(c) / 100).toFixed(2).replace('.', ',')
-// Drittlandsanteil in Cent; ein Minus gilt, wenn ein Storno den 3837-Saldo umkehrt.
-function share(text: string) {
-  const t = text.trim()
-  const minus = t.startsWith('-')
-  const rest = minus ? t.slice(1).trim() : t
-  const c = /^0+(?:,0{1,2})?$/.test(rest) ? 0 : cents(rest)
-  return minus ? -c : c
-}
-
 export function Vat({
   s,
   owner,
@@ -40,6 +38,7 @@ export function Vat({
   const key = list.some((p) => p.key === chosen) ? chosen : list[0].key
   const [third, setThird] = useState(''),
     [kz, open] = useState(''),
+    [reported, setReported] = useState(''),
     [shownKey, setShownKey] = useState(key),
     [error, setError] = useState(''),
     [copied, copy] = useState(false),
@@ -48,6 +47,8 @@ export function Vat({
   if (shownKey !== key) {
     setShownKey(key)
     setThird('')
+    setReported('')
+    setError('')
     open('')
   }
   const filings = (s.business?.filings ?? []).filter((f) => f.period === key)
@@ -56,7 +57,7 @@ export function Vat({
   let drittland = last?.drittland ?? 0
   let inputError = ''
   try {
-    if (third.trim() && shownKey === key) drittland = share(third)
+    if (third.trim() && shownKey === key) drittland = vatCents('84', third)
   } catch (e) {
     inputError = (e as Error).message
   }
@@ -115,13 +116,16 @@ export function Vat({
               Als übermittelt festgehalten am {day(last.date)} von {last.by}
               {last.corrected ? ' (berichtigt)' : ''}
             </span>
-            <b>{money(last.values['83'] ?? 0)}</b>
+            <b>
+              {last.reported83 !== undefined ? 'Kz 83 laut eigener Angabe' : 'Kz 83 laut Buchhaltung'} ·{' '}
+              {money(last.reported83 ?? last.values['83'] ?? 0)}
+            </b>
           </div>
         )}
         {changed && (
           <p role="alert">
-            Die Werte haben sich seit der festgehaltenen Übermittlung geändert. Dann ist eine
-            berichtigte Voranmeldung abzugeben (Zeile 10, Kz 10 = 1).
+            Die Aufbereitung hat sich seit der festgehaltenen Übermittlung geändert. Gleiche die Werte
+            mit dem ELSTER-Protokoll ab und prüfe eine Berichtigung (Zeile 10, Kz 10 = 1).
           </p>
         )}
       </section>
@@ -253,12 +257,15 @@ export function Vat({
           <h2>Für ELSTER</h2>
           <small>
             Bemessungsgrundlagen in vollen Euro, Steuerbeträge mit Cent (Anleitung zum Vordruck). Die
-            Steuer zu Kz 81, 86, 89 und 93 rechnet ELSTER aus der Bemessungsgrundlage; Kz 83 kann
+            Steuer zu Kz 81, 86, 89 und 93 rechnet ELSTER aus der Bemessungsgrundlage. Kz 83 kann
             deshalb um Cent abweichen. Maßgeblich ist der Wert in ELSTER.
           </small>
           {elster(r).map((x) => (
             <div className="listline" key={x.kz}>
-              <span>Kz {x.kz}</span>
+              <span>
+                Kz {x.kz}
+                {x.kz === '83' && r.due !== r.comparison ? ' laut Buchhaltung' : ''}
+              </span>
               <b>{x.text}</b>
             </div>
           ))}
@@ -298,19 +305,29 @@ export function Vat({
               className="taskform stack"
               onSubmit={(e) => {
                 e.preventDefault()
-                run({
-                  type: 'fileVat',
-                  period: key,
-                  date: filedOn,
-                  confirm: true,
-                  ...(drittland ? { drittland } : {}),
-                })
+                try {
+                  const value = reported.trim() ? vatCents('83', reported) : undefined
+                  setError('')
+                  save({
+                    type: 'fileVat',
+                    period: key,
+                    date: filedOn,
+                    confirm: true,
+                    ...(value !== undefined ? { reported83: value } : {}),
+                    ...(drittland ? { drittland } : {}),
+                  })
+                    .then(() => setReported(''))
+                    .catch((e) => setError(e.message))
+                } catch (e) {
+                  setError((e as Error).message)
+                }
               }}
             >
               <b>Abgabe festhalten</b>
               <small>
-                Nach der Übermittlung in ELSTER die Werte hier festhalten. Sie stehen dann mit Datum im
-                Protokoll; spätere Änderungen an den Buchungen fallen auf.
+                Erst nach der Übermittlung die Buchhaltungswerte festhalten. Die tatsächlich
+                übermittelte Kz 83 kannst du zusätzlich aus dem ELSTER-Protokoll übernehmen. Ein leeres
+                Feld bleibt ohne Bestätigung des Betrags.
               </small>
               <div className="tools">
                 <label>
@@ -320,6 +337,14 @@ export function Vat({
                     value={filedOn}
                     max={today()}
                     onChange={(e) => setFiledOn(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Kz 83 laut ELSTER-Protokoll in EUR
+                  <input
+                    value={reported}
+                    placeholder="Optional, Überschuss mit Minus"
+                    onChange={(e) => setReported(e.target.value)}
                   />
                 </label>
                 <Button type="submit" className="primary" disabled={!!inputError}>

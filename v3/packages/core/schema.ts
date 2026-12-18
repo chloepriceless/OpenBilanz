@@ -24,8 +24,18 @@ const posting = z.strictObject({
   document: key.optional(),
   bank: key.optional(),
 })
+const receiptDetails = {
+  receiptDate: date.optional(),
+  receiptReference: label
+    .max(120)
+    .regex(/^[^\u0000-\u001f]+$/u)
+    .optional(),
+}
 // Entwürfe enthalten den Bruttobetrag. Im Journal stehen zwei verknüpfte Einzelbeträge.
-export const booking = posting.extend({ taxRate: z.union([z.literal(0), taxRate]).optional() })
+export const booking = posting.extend({
+  ...receiptDetails,
+  taxRate: z.union([z.literal(0), taxRate]).optional(),
+})
 export const measure = z.enum([
   'C62',
   'HUR',
@@ -417,6 +427,18 @@ export function validOriginal(doc: { base64: string; mime: string; hash: string 
     return false
   }
 }
+const fullText = z
+  .string()
+  .min(1)
+  .max(1_000_000)
+  .refine(
+    (t) => !!t.trim() && !t.includes('\0') && !/[\uD800-\uDFFF]/u.test(t),
+    'Vollständigen gültigen Text angeben.'
+  )
+export const textHash = (text: string) => bytesToHex(sha256(new TextEncoder().encode(text)))
+const verifiedText = z
+  .strictObject({ revision: z.int().positive(), text: fullText, hash })
+  .refine((t) => textHash(t.text) === t.hash, 'Prüfsumme des Belegtexts stimmt nicht')
 export const attachment = z
   .strictObject({
     name: label,
@@ -425,6 +447,12 @@ export const attachment = z
     source: z
       .strictObject({
         via: z.enum(['IMAP', 'EML', 'Paperless-ngx', 'Datei']),
+        filename: z
+          .string()
+          .min(1)
+          .max(1024)
+          .regex(/^[^\/\\\u0000-\u001f]+$/u)
+          .optional(),
         sender: z.string().max(254).optional(),
         subject: z.string().max(250).optional(),
         paperlessId: z.int().positive().optional(),
@@ -529,16 +557,28 @@ export const vatSettings = z.strictObject({
   special: planAmount.optional(),
   cash: z.boolean(),
 })
-// Eine übermittelte Voranmeldung: die Werte, wie sie OpenBilanz zum Zeitpunkt aufbereitet hat.
-// Drittlandsanteil der 3837-Leistungen; negativ, wenn ein Storno den Saldo des Zeitraums umkehrt.
-const thirdShare = z.int().min(-100_000_000_000).max(100_000_000_000)
+// UStVA 2025/2026. Totals can exceed the limit for an individual booking.
+// Bases have 13 whole-euro digits, amounts with cents have 11 plus two.
+const vatBases = new Set(['81', '86', '87', '41', '43', '48', '89', '93', '46', '84', '60', '21', '45'])
+export const isVatBase = (kz: string) => vatBases.has(kz)
+const maxBase = 999_999_999_999_999
+const maxTax = 9_999_999_999_999
+export const fitsVatField = (kz: string, value: number) =>
+  Number.isSafeInteger(value) && Math.abs(value) <= (isVatBase(kz) ? maxBase : maxTax)
+const thirdShare = z.int().min(-maxBase).max(maxBase)
+const reported83 = z.int().min(-maxTax).max(maxTax).optional()
 const vatFiling = z.strictObject({
   id: key,
   period: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2]|Q[1-4])$/),
   at: z.iso.datetime(),
   by: label,
   date,
-  values: z.record(z.string().regex(/^\d{2}$/), z.int().min(-100_000_000_000).max(100_000_000_000)),
+  // Preserve the original journal values. Only an explicit user entry records
+  // the amount from a separate ELSTER transmission. Old records have none.
+  values: z
+    .record(z.string().regex(/^\d{2}$/), z.int())
+    .refine((values) => Object.entries(values).every(([kz, value]) => fitsVatField(kz, value))),
+  reported83,
   revision: z.int().nonnegative(),
   drittland: thirdShare.optional(),
   corrected: z.boolean().optional(),
@@ -659,6 +699,7 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('fileVat'),
     period: vatFiling.shape.period,
+    reported83,
     date,
     // Anteil der auf 3837 gebuchten § 13b-Leistungen für Kz 84/85 (Bau, Drittland), netto in Cent.
     drittland: thirdShare.optional(),
@@ -824,6 +865,12 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('reject'), id: key }),
   z.strictObject({ type: z.literal('documents'), payload: z.array(attachment).min(1).max(10) }),
   z.strictObject({ type: z.literal('document'), payload: attachment }),
+  z.strictObject({
+    type: z.literal('verifyReceiptText'),
+    id: key,
+    text: fullText,
+    confirm: z.literal(true),
+  }),
   z.strictObject({ type: z.literal('item'), payload: other }),
   z.strictObject({ type: z.literal('link'), id: key, document: key }),
   z.strictObject({ type: z.literal('payment'), id: key, entry: key }),
@@ -866,11 +913,12 @@ const snapshot = z.strictObject({
   stationery: stationery.optional(),
   letters: z.array(letter).default([]),
   scenarios: z.array(scenario.extend(record)).default([]),
+  historyHash: hash.optional(),
   sealHead: hash.optional(),
   seals: z
     .array(
       z.strictObject({
-        format: z.literal([2, 3, 4]).optional(),
+        format: z.literal([2, 3, 4, 5]).optional(),
         id: key,
         month: z.int().min(1).max(12),
         at: z.iso.datetime(),
@@ -899,6 +947,7 @@ const snapshot = z.strictObject({
     .array(
       asset.extend({
         ...record,
+        registerSource: z.string().min(1).optional(),
         disposal: z.strictObject({ date, reason: label.max(180) }).optional(),
         carried: z.strictObject({ date, debit: account, cents: amount }).optional(),
       })
@@ -910,6 +959,7 @@ const snapshot = z.strictObject({
   revision: z.int().nonnegative(),
   entries: z.array(
     posting.extend({
+      ...receiptDetails,
       settlementHash: hash.optional(),
       split: z.strictObject({ rate: taxRate, tax: amount }).optional(),
       taxOf: key.optional(),
@@ -927,7 +977,9 @@ const snapshot = z.strictObject({
     })
   ),
   bank: z.array(bankRow.extend({ ...record, entry: key.optional() })),
-  documents: z.array(attachment.safeExtend(record)),
+  documents: z.array(
+    attachment.safeExtend({ ...record, verifiedTexts: z.array(verifiedText).min(1).optional() })
+  ),
   items: z.array(other.extend(record)),
   invoices: z.array(
     invoice.extend({
@@ -942,6 +994,19 @@ const snapshot = z.strictObject({
       slot: slot.optional(),
       // Issued and finalized in V2. V3 holds no faithful letter, so it never issues it again.
       legacy: z.literal(true).optional(),
+      // Tax breakdown of a carried annual invoice. Null means the source needs clarification.
+      annualVat: z
+        .array(
+          z.strictObject({
+            rate: z.int().refine((n) => [0, 7, 19].includes(n)),
+            gross: amount,
+            revenue: account.optional(),
+          })
+        )
+        .min(1)
+        .max(3)
+        .nullable()
+        .optional(),
       // Stornorechnung with its own number. The original stays issued and unchanged.
       cancelled: z
         .strictObject({
@@ -983,6 +1048,41 @@ const snapshot = z.strictObject({
       at: z.iso.datetime(),
       by: label,
       action: label,
+      accessId: key.optional(),
+      role: z.enum(['read', 'draft', 'approve', 'owner']).optional(),
+      prepared: z.array(key).optional(),
+      scope: z.strictObject({ mandant: z.string(), closing: z.string().optional() }).optional(),
+      changes: z
+        .array(
+          z.strictObject({
+            area: z.enum([
+              'Buchung',
+              'Bank',
+              'Beleg',
+              'Rechnung',
+              'Anlage',
+              'EÜR',
+              'UStVA',
+              'Bestellung',
+              'Lager',
+              'Fahrt',
+              'Kontakt',
+              'Artikel',
+              'Regel',
+              'Einstellungen',
+              'Verfahrensdokumentation',
+              'Import',
+              'Abschluss',
+              'Abschlussdaten',
+              'Anlagenverzeichnis',
+              'Stammdaten',
+            ]),
+            id: z.string(),
+            before: source.optional(),
+            after: source.optional(),
+          })
+        )
+        .optional(),
       journal: z
         .array(
           z.strictObject({
@@ -1063,14 +1163,24 @@ export function decimalInput(value: string) {
   if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(text)) return text.replaceAll('.', '')
   return text
 }
-export function cents(value: string) {
+function decimalCents(value: string) {
   const s = decimalInput(value.trim().replace(/\s|€/g, ''))
   check(
     /^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$/.test(s) || /^\d+\.\d{1,2}$/.test(s),
     'Betrag mit höchstens zwei Nachkommastellen eingeben.'
   )
   const [whole, part = ''] = /\.\d{1,2}$/.test(s) ? s.split('.') : s.replaceAll('.', '').split(',')
-  return amount.parse(Number(whole) * 100 + Number(part.padEnd(2, '0')))
+  return Number(whole) * 100 + Number(part.padEnd(2, '0'))
+}
+export function cents(value: string) {
+  return amount.parse(decimalCents(value))
+}
+export function vatCents(kz: '83' | '84', value: string) {
+  const match = /^(-?)([^-]+)$/.exec(value.trim())
+  check(match, 'Betrag gegebenenfalls mit vorangestelltem Minus eingeben.')
+  const n = decimalCents(match[2]) * (match[1] ? -1 : 1)
+  check(fitsVatField(kz, n), 'Kz ' + kz + ' liegt außerhalb des zulässigen ELSTER-Betragsbereichs.')
+  return n || 0
 }
 export const sum = (xs: number[]) =>
   xs.reduce((a, b) => {

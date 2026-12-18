@@ -1,4 +1,5 @@
-import { fileClosing } from '../accounting/company.ts'
+import { intactHistory, recordChanges } from '../accounting/history.ts'
+import { fileClosing, journalDate } from '../accounting/company.ts'
 import { independent, updateFiles } from '../accounting/year-files.ts'
 import { splitBooking } from '../accounting/split.ts'
 import { settings } from '../tax/ustva.ts'
@@ -15,11 +16,18 @@ import { linkProofs, prepareBank } from '../automation/review.ts'
 import { issue } from '../invoices/issue.ts'
 import { cancelInvoice, settlePayment, undoAllowance } from '../invoices/cancel.ts'
 import { generate, validateSeries, occurrences } from '../automation/recurring.ts'
-import { acquisitions, assetRegister } from '../accounting/assets.ts'
+import { acquisitions, assetRegister, reopenDepreciation } from '../accounting/assets.ts'
 import { applyPayment, validateInvoice } from '../invoices/index.ts'
 import { monthStatus, reversalBlock, validateBank } from '../accounting/closing.ts'
-import { digest, monthOf, corrections } from '../accounting/seal.ts'
-import { action, check, id, proposal, type State, type Action } from './schema.ts'
+import {
+  reversalLinks,
+  digest,
+  monthOf,
+  corrections,
+  sourceRow,
+  documentHash,
+} from '../accounting/seal.ts'
+import { action, check, id, proposal, schema, textHash, type State, type Action } from './schema.ts'
 import { valid, finder, matches } from '../accounting/index.ts'
 import { authorize, needed, type Actor } from '../permissions/index.ts'
 import { fingerprint, reconcile } from '../banking/index.ts'
@@ -32,6 +40,7 @@ function get<T extends { id: string }>(xs: T[], key: string) {
 export function change(state: State, input: Action, actor: Actor) {
   const a = action.parse(input)
   authorize(actor, needed(a))
+  check(intactHistory(state), 'Abweichende Prüfsumme des Arbeitsbereichs. Gesicherten Stand prüfen.')
   check(!independent(state) || a.type === 'yearFile', 'Diesen Bestand unter Jahresakten bearbeiten.')
   const fixed = fileClosing(state)?.status === 'FESTGESTELLT'
   const s = structuredClone(state)
@@ -398,9 +407,7 @@ export function change(state: State, input: Action, actor: Actor) {
           'Nur bereits im Vorjahr vollständig abgeschriebene Anlagen.'
         )
         check(
-          a.date.startsWith(s.year + '-') &&
-            !s.closed.includes(monthOf(a.date)) &&
-            !s.closed.includes(12),
+          journalDate(s, a.date) && !s.closed.includes(monthOf(a.date)) && !s.closed.includes(12),
           'Abgangsdatum oder Monatsabschluss prüfen.'
         )
         get(s.assets, a.id).disposal = { date: a.date, reason: a.reason }
@@ -412,7 +419,8 @@ export function change(state: State, input: Action, actor: Actor) {
         const asset = get(s.assets, a.id)
         check(!asset.carried, 'Anlage aus dem Vorjahr')
         check(
-          !s.entries.some((e) => e.depreciation === a.id) &&
+          !get(assetRegister(s), a.id).posted &&
+            !s.entries.some((e) => e.depreciation === a.id) &&
             !s.drafts.some((d) => d.depreciation === a.id),
           'Anlage hat bereits Abschreibungen'
         )
@@ -505,6 +513,15 @@ export function change(state: State, input: Action, actor: Actor) {
         description = 'Belege gespeichert · ' + a.payload.length
         break
       }
+      case 'verifyReceiptText': {
+        const d = get(s.documents, a.id)
+        const hash = textHash(a.text)
+        check(d.verifiedTexts?.at(-1)?.hash !== hash, 'Dieser Belegtext ist bereits bestätigt.')
+        d.verifiedTexts ??= []
+        d.verifiedTexts.push({ revision: s.revision + 1, hash, text: a.text })
+        description = 'Belegtext bestätigt · Fassung ' + d.verifiedTexts.length
+        break
+      }
       case 'document':
         check(!s.documents.some((d) => d.hash === a.payload.hash), 'Datei existiert bereits')
         s.documents.push({ id: ref, ...a.payload })
@@ -512,7 +529,7 @@ export function change(state: State, input: Action, actor: Actor) {
       case 'link': {
         const entry = get(s.entries, a.id)
         get(s.documents, a.document)
-        check(!entry.reversalOf && !entry.taxOf, 'Beleg beim Original ergänzen')
+        check(!reversalLinks(s).has(entry.id) && !entry.taxOf, 'Beleg beim Original ergänzen')
         check(!entry.document && !entry.proof, 'Bereits verknüpft')
         entry.document = a.document
         break
@@ -532,6 +549,7 @@ export function change(state: State, input: Action, actor: Actor) {
         valid(s, opposite)
         if (base.bank) delete get(s.bank, base.bank).entry
         s.entries.push({ ...opposite, locked: false, id: id(), reversalOf: base.id })
+        reopenDepreciation(s, base)
         if (base.split) {
           const tax = s.entries.find((e) => e.taxOf === base.id)
           check(tax, 'Steuerbuchung fehlt')
@@ -561,7 +579,7 @@ export function change(state: State, input: Action, actor: Actor) {
         if (final) {
           for (const e of s.entries) if (monthOf(e.date) === a.month) e.locked = true
           const seal = {
-            format: 4 as const,
+            format: 5 as const,
             month: a.month,
             id: ref,
             at,
@@ -606,15 +624,33 @@ export function change(state: State, input: Action, actor: Actor) {
               .flatMap((e) => (e.document ? [{ entry: e.id, document: e.document }] : []))
           : []
   const links = assignments.map((row) => ({ ...row, hash: get(s.documents, row.document).hash }))
+  if (links.length) {
+    const source = sourceRow(s)
+    const entries = new Map(s.entries.map((e) => [e.id, e]))
+    for (const link of links) {
+      const fingerprint = documentHash(source(entries.get(link.entry)!))
+      check(
+        !fingerprint || fingerprint === link.hash,
+        'Datei stimmt nicht mit dem hinterlegten Beleg-Prüfwert überein.'
+      )
+    }
+  }
   s.log.push({
     ...(links.length ? { links } : {}),
     ...(journal.length ? { journal } : {}),
+    ...(a.type === 'yearFile'
+      ? { scope: { mandant: a.mandant, ...(a.closing?.id ? { closing: String(a.closing.id) } : {}) } }
+      : {}),
     at,
     by: actor.name,
-    action: description,
+    role: actor.role,
+    ...(actor.accessId ? { accessId: actor.accessId } : {}),
+    action: description.trim().slice(0, 400).trim(),
     ref,
     revision: ++s.revision,
   })
+  recordChanges(s, state)
+  if (a.type === 'yearFile') schema.parse(s)
   return s
 }
 export interface Store {

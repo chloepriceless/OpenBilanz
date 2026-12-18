@@ -1,4 +1,5 @@
-import { isSmallBusiness } from '../accounting/company.ts'
+import { invoiceVat } from './annual-vat.ts'
+import { isSmallBusiness, journalDate } from '../accounting/company.ts'
 import { creditHash, settlementHash } from './evidence.ts'
 import { postCancellation, invoiceGroups } from './postings.ts'
 import { gross } from '../accounting/split.ts'
@@ -50,7 +51,7 @@ export function cancelInvoice(s: State, i: Invoice, a: Cancel) {
     'Zuerst die Zahlungszuordnungen lösen. Eine Erstattung wird als eigene Bankbuchung erfasst.'
   )
   check(
-    a.date.startsWith(s.year + '-') && a.date >= letter.date,
+    journalDate(s, a.date) && a.date >= letter.date,
     'Stornodatum im Geschäftsjahr und nicht vor dem Rechnungsdatum wählen.'
   )
   check(!numberTaken(s, a.number), 'Rechnungsnummer bereits vergeben')
@@ -74,9 +75,14 @@ export function cancelInvoice(s: State, i: Invoice, a: Cancel) {
 // Without lines or an issued letter the rate comes with the settlement, never as an implied 0 %.
 export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: number) {
   const letter = s.letters.find((l) => l.invoice === i.id)
+  const annual = invoiceVat(s, i)
+  check(
+    annual !== null,
+    'Die Steueraufteilung der Jahresakte ist unvollständig oder widersprüchlich. Ausgleich gesondert prüfen.'
+  )
   const derived = i.lines ?? (letter ? linesFor(i, letter.rate, letter) : undefined)
   check(
-    !derived || rate === undefined,
+    (!derived && !annual) || rate === undefined,
     'Der Steuersatz ergibt sich aus der Rechnung und wird nicht zusätzlich angegeben.'
   )
   // Without input tax deduction the gross reduction is entirely expense.
@@ -84,16 +90,18 @@ export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: numbe
   const small = i.direction === 'out' && (letter ? !!letter.small : isSmallBusiness(s))
   const known = rate ?? (small ? 0 : undefined)
   check(
-    derived || known !== undefined,
+    annual || derived || known !== undefined,
     'Für diesen Posten fehlt die Steueraufteilung. Bitte den Steuersatz der Rechnung angeben.'
   )
   const lines = derived ?? [{ rate: known!, quantity: 1, unitCents: Math.max(1, i.cents), text: '' }]
   const groups = new Map<number, number>()
   for (const l of lines) groups.set(l.rate, (groups.get(l.rate) ?? 0) + lineNet(l))
-  const gross = [...groups].map(([rate, net]) => ({
-    rate,
-    gross: net + Math.round((net * rate) / 100),
-  }))
+  const gross =
+    annual ??
+    [...groups].map(([rate, net]) => ({
+      rate,
+      gross: net + Math.round((net * rate) / 100),
+    }))
   const total = gross.reduce((n, g) => n + g.gross, 0)
   let left = cents
   return gross.map((g, k) => {
@@ -151,6 +159,7 @@ export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
     'Differenz über 10 % der Rechnung. Für einen Forderungsausfall bitte die Steuerberatung einbeziehen.'
   )
   const split = allowanceSplit(s, i, cents, a.rate)
+  const annual = invoiceVat(s, i)
   const { counter, item, error } = settlementKind(i, e)
   check(!error, error!)
   const entries: string[] = []
@@ -159,7 +168,7 @@ export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
     for (const g of split) {
       const share = g.net + g.tax
       if (!share) continue
-      const other = accountFor(i.direction, g.rate)
+      const other = annual?.find((b) => b.rate === g.rate)?.revenue ?? accountFor(i.direction, g.rate)
       const parts: { account: string; cents: number }[] = [{ account: other, cents: share }]
       if (i.journal) {
         // Die Forderung wurde netto und mit separater Steuer gebucht (§ 17 UStG).

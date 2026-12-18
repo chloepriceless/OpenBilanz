@@ -14,10 +14,10 @@
  * nicht als Ersatz fuer die fachliche Schlussbearbeitung.
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./berechnung.js') : root.Berechnung);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Closing = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Berechnung) {
   'use strict';
 
   /* Storno-Konvention: ein Storno besteht aus dem Original (storniert: true)
@@ -39,8 +39,8 @@
     var s = 0, h = 0;
     (buchungen || []).forEach(function (b) {
       if (stornoPaar(b)) return;
-      if (b.soll === nr) s += +b.betrag || 0;
-      if (b.haben === nr) h += +b.betrag || 0;
+      if (b.soll === nr) s += Berechnung.buchungsbetrag(b.betrag);
+      if (b.haben === nr) h += Berechnung.buchungsbetrag(b.betrag);
     });
     return { soll: s, haben: h, saldo: s - h };
   }

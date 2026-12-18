@@ -1,11 +1,11 @@
 // Umsatzsteuer-Voranmeldung aus dem V3-Journal. Die Kennzahlen rechnet die gemeinsame
 // Fachlogik (fachlogik/ustva.js); hier stehen Zeitraum, Einstellungen, Frist und die
 // Prüfungen, die das V3-Journal braucht. Kein ELSTER-Versand.
-import { sourceRow } from '../accounting/seal.ts'
-import { isSmallBusiness } from '../accounting/company.ts'
+import { sourceRow, journalEntries } from '../accounting/seal.ts'
+import { isSmallBusiness, journalStart } from '../accounting/company.ts'
 import { fileFirm, ownAccounts } from '../accounting/index.ts'
 import legacy from '../fachlogik/index.cjs'
-import { check, type State, type Entry } from '../core/schema.ts'
+import { check, isVatBase, fitsVatField, type State, type Entry } from '../core/schema.ts'
 
 export type Period = { key: string; label: string; from: string; to: string; months: number[] }
 export type Settings = {
@@ -29,6 +29,8 @@ export type VatReturn = {
   lines: Line[]
   // Verbleibende Vorauszahlung (positiv) oder Überschuss (negativ), Kz 83, in Cent.
   due: number
+  // Control value based on whole euros, never a recorded transmission.
+  comparison: number
   special: number
   values: Record<string, number>
   blocked: string[]
@@ -102,7 +104,7 @@ export function periods(s: State) {
   const quarter = settings(s).period === 'quarter'
   return Array.from({ length: quarter ? 4 : 12 }, (_, i) =>
     period(s.year, s.year + '-' + (quarter ? 'Q' + (i + 1) : pad(i + 1)))
-  )
+  ).filter((p) => p.to >= journalStart(s))
 }
 // Zeitraum, der als Nächstes fällig ist: der letzte abgelaufene, sonst der erste.
 export function current(s: State, day: string) {
@@ -148,10 +150,11 @@ function generated(s: State) {
 // Das Journal, wie die Voranmeldung es sieht: ohne Eröffnungsbuchungen (Saldenvortrag gegen
 // 9000), Ausgleichsbuchungen in Entgelt und Steuer zerlegt. Die Teile behalten die Buchungs-ID.
 export function journal(s: State): Entry[] {
-  const rates = generated(s)
+  const entries = journalEntries(s)
+  const rates = generated({ ...s, entries })
   const settlements = new Set(s.entries.filter((e) => e.settlementHash).map((e) => e.id))
   const small = settings(s).small
-  return s.entries.flatMap((e) => {
+  return entries.flatMap((e) => {
     if (e.debit === '9000' || e.credit === '9000') return []
     const side = e.debit in allowance ? 'debit' : e.credit in allowance ? 'credit' : undefined
     if (!side) return [e]
@@ -187,11 +190,10 @@ const bookings = (rows: Entry[], source: ReturnType<typeof sourceRow>) =>
     euNetto: source(e)?.euNetto,
   }))
 // Bemessungsgrundlagen trägt ELSTER in vollen Euro ein (Anleitung USt 1 A), Steuer mit Cent.
-const bases = new Set(['81', '86', '87', '41', '43', '48', '89', '93', '46', '84', '60', '21', '45'])
 const entered = (values: Record<string, number>) =>
   Object.fromEntries(
     Object.entries(values)
-      .map(([k, c]) => [k, bases.has(k) ? Math.trunc(c / 100) * 100 : c] as const)
+      .map(([k, c]) => [k, isVatBase(k) ? Math.trunc(c / 100) * 100 : c] as const)
       .filter(([, c]) => c)
       .sort(([a], [b]) => a.localeCompare(b))
   )
@@ -423,6 +425,10 @@ function calculate(s: State, p: Period, drittland: number, extra: Additional) {
     if (v(k)) values[k] = v(k)
   if (special) values['39'] = special
   values['83'] = due
+  for (const [kz, value] of Object.entries(values)) {
+    if (!fitsVatField(kz, value) || (kz === '39' && value < 0))
+      blocked.push('Kz ' + kz + ' liegt außerhalb des zulässigen ELSTER-Betragsbereichs.')
+  }
   const taxTotal =
     cents(u.ust19) + cents(u.ust7) + cents(u.ustErwerb19) + cents(u.ustErwerb7) + v('47') + v('85')
   const inputTotal = v('66') + v('61') + v('62') + v('67')
@@ -549,6 +555,24 @@ function calculate(s: State, p: Period, drittland: number, extra: Additional) {
   const owed = v('47') + v('85') + cents(u.ustErwerb19) + cents(u.ustErwerb7)
   const required = !o.small || owed !== 0 || cents(u.kz83) !== 0 || liable.some((nr) => saldo(nr) !== 0)
   const notes = u.hinweise.filter((h) => !(u.gesperrt && u.sperrgrund.includes(h)))
+  // Check the actual whole-euro entries. An acquisition below one euro
+  // may leave deductible input tax while the optional base drops out.
+  if (v('61') && !Math.trunc(v('89') / 100) && !Math.trunc(v('93') / 100))
+    notes.push(
+      'Vorsteuer in Kz 61 steht ohne volle Euro in Kz 89 oder 93. Erwerbsgrundlage und Steuer mit den Originalbelegen abgleichen. ELSTER kann dazu einen Hinweis ausgeben.'
+    )
+  const taxFromWholeEuros =
+    (Math.trunc(v('81') / 100) + Math.trunc(v('89') / 100)) * 19 +
+    (Math.trunc(v('86') / 100) + Math.trunc(v('93') / 100)) * 7
+  const comparison = taxFromWholeEuros + v('47') + v('85') - inputTotal + v('65') + v('69') - special
+  if (p.key && !blocked.length && comparison !== due)
+    notes.push(
+      'Kz 83 aus der Buchhaltung ergibt ' +
+        euro(due) +
+        ' EUR. Mit den vollen Euro der Bemessungsgrundlagen ergeben sich rechnerisch ' +
+        euro(comparison) +
+        ' EUR. Den Betrag vor der Abgabe mit ELSTER abgleichen.'
+    )
   if (o.cash && !u.gesperrt)
     notes.push(
       'Ist-Versteuerung (§ 20 UStG): Die Kennzahlen folgen dem Buchungsdatum. Erlöse deshalb mit dem ' +
@@ -584,6 +608,7 @@ function calculate(s: State, p: Period, drittland: number, extra: Additional) {
     settings: o,
     lines,
     due,
+    comparison,
     special,
     values,
     blocked,
@@ -635,16 +660,37 @@ export function elster(r: VatReturn) {
     '39',
     '83',
   ]
+  const fields = entered(r.values)
+  fields['83'] = r.values['83']
+  // ERiC requires both entries even when one side becomes zero. Omit
+  // optional pairs only if both amounts are zero after truncation.
+  for (const [base, tax] of [
+    ['46', '47'],
+    ['84', '85'],
+  ]) {
+    if (fields[base] || fields[tax]) {
+      fields[base] ??= 0
+      fields[tax] ??= 0
+    }
+  }
   return order
-    .filter((k) => k === '83' || r.values[k])
+    .filter((k) => Object.hasOwn(fields, k))
     .map((k) => {
-      const c = r.values[k]
-      const text = bases.has(k) ? String(Math.trunc(c / 100)) : euro(c).replace(/\./g, '')
+      const c = fields[k]
+      const text = isVatBase(k) ? String(Math.trunc(c / 100)) : euro(c).replace(/\./g, '')
       return { kz: k, text }
     })
 }
 export const elsterText = (r: VatReturn) =>
   [
     'Umsatzsteuer-Voranmeldung ' + r.period.label + ' (Aufbereitung OpenBilanz, kein Versand)',
-    ...elster(r).map((x) => 'Kz ' + x.kz + ': ' + x.text),
+    ...elster(r).map((x) =>
+      x.kz === '83' && r.comparison !== r.due
+        ? 'Kz 83 laut Buchhaltung ' +
+          x.text +
+          ' EUR. Mit vollen Euro rechnerisch ' +
+          euro(r.comparison) +
+          ' EUR. Mit ELSTER abgleichen.'
+        : 'Kz ' + x.kz + ' · ' + x.text
+    ),
   ].join('\n')

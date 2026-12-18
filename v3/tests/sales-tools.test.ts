@@ -12,7 +12,7 @@ import {
 } from '../packages/invoices/sales.ts'
 import { draftMail } from '../packages/invoices/mail.ts'
 import { readContacts, reviewContacts } from '../packages/invoices/contact-import.ts'
-import { giroText } from '../packages/invoices/giro.ts'
+import { accountNumber, giroText } from '../packages/invoices/giro.ts'
 const owner = { name: 'Lena', tenant: 'betrieb', role: 'owner' } as const
 const run = (s: State, a: Action) => schema.parse(change(s, a, owner))
 const date = '2026-03-19'
@@ -189,6 +189,21 @@ it('only adds new article numbers and rejects a whole conflicting batch', () => 
   ).toThrow()
   expect(s.articles).toHaveLength(1)
   expect(s.articles[0].purchaseCents).toBe(1120)
+})
+it('prüft auch bei korrekter IBAN-Prüfziffer das Land und den nationalen Aufbau', () => {
+  for (const iban of [
+    'DE68370400440000000000',
+    'AT5012345678901234567',
+    'FR83123456789012345678',
+    'ZZ73123456789012345678',
+  ]) {
+    expect(accountNumber(iban)).toBeUndefined()
+    expect(() =>
+      run(empty('Test GmbH', 2026), { type: 'stationery', payload: { ...stationery, iban } })
+    ).toThrow('IBAN')
+  }
+  expect(accountNumber('at11 1234 5678 9012 3456')).toBe('AT111234567890123456')
+  expect(accountNumber('GB29 NWBK 6016 1331 9268 19')).toBe('GB29NWBK60161331926819')
 })
 it('builds a checked German transfer payload and refuses invalid account details or multiple lines', () => {
   expect(giroText('Müller', 'DE89 3704 0044 0532 0130 00', 'RE-12', 105)).toBe(

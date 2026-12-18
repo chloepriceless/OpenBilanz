@@ -1,3 +1,4 @@
+import { olderSnapshot } from './postings.ts'
 import { expect, it } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type Action, type State, type Booking } from '../packages/core/schema.ts'
@@ -89,7 +90,7 @@ it('verknüpft den ganzen Bankumsatz, storniert beide Zeilen und gibt den Umsatz
   expect(reconciliation(after)[0].candidates).toEqual([])
 })
 it('erkennt nur den Bruttobetrag für Bank, Beleg und Teilzahlungen', () => {
-  let s = book(state(), sale)
+  let s = olderSnapshot(book(state(), sale))
   const [base, tax] = s.entries
   s.bank.push(bank, { ...bank, id: 't', cents: 1900 }, { ...bank, id: 'n', cents: 10000 })
   expect(matches(s.bank[1], tax)).toBe(false)

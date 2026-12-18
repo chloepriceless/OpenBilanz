@@ -1,3 +1,4 @@
+import { olderSnapshot } from './postings.ts'
 import { auditSelection } from '../packages/reporting/audit-selection.ts'
 import { receiptBytes } from './receipt.ts'
 import { it, expect } from 'vitest'
@@ -79,7 +80,8 @@ it('verknüpft Bank und Beleg erst nach Freigabe und gibt sie bei Ablehnung wied
   damaged.log.at(-1)!.links![0].hash = '0'.repeat(64)
   expect(schema.safeParse(damaged).success).toBe(false)
   delete damaged.log.at(-1)!.links
-  expect(schema.safeParse(damaged).success).toBe(true)
+  expect(schema.safeParse(damaged).success).toBe(false)
+  expect(schema.safeParse(olderSnapshot(damaged)).success).toBe(true)
   expect(done.bank[0].entry).toBe(id)
   expect(review(done).bank).toEqual([])
   const reversed = apply(done, { type: 'reverseEntry', id, date: row.date, reason: 'Fehlkontierung' })
@@ -189,7 +191,7 @@ it('Monatsanalyse priorisiert Blockaden, erkennt Dubletten und stimmt mit Assist
   expect(answer(s, closingQuestion, 3)).toMatchObject({ facts: report.facts, note: report.note })
   expect(JSON.stringify(report.facts)).not.toContain('Speicher')
   expect(closingReport(s, 3).review).toEqual(report)
-  expect(monthReview(apply(s, prepare), 3).tasks[0].page).toBe('Posteingang')
+  expect(monthReview(apply(schema.parse(s), prepare), 3).tasks[0].page).toBe('Posteingang')
 })
 
 it('prüft Dateityp und Prüfsumme getrennt und stellt eine Sperre nicht als Siegel dar', () => {

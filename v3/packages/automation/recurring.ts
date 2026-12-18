@@ -1,3 +1,4 @@
+import { journalDate } from '../accounting/company.ts'
 import { gross } from '../accounting/split.ts'
 import { check, id, today, type State, type Booking } from '../core/schema.ts'
 import { finder, valid } from '../accounting/index.ts'
@@ -7,7 +8,7 @@ import { monthOf, corrections } from '../accounting/seal.ts'
 type Series = State['series'][number]
 export function validateSeries(s: State, r: Omit<Series, 'id' | 'paused'>) {
   const lookup = finder(s)
-  check(r.date.startsWith(s.year + '-'), 'Startdatum im laufenden Geschäftsjahr wählen')
+  check(journalDate(s, r.date), 'Startdatum im laufenden Geschäftsjahr wählen')
   check(
     lookup(r.debit) &&
       lookup(r.credit) &&

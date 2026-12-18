@@ -34,15 +34,23 @@ def fields(edition):
         # B.14.10 uses presentation hierarchies, independently of calculation rules.
         # Keep distinct networks. The micro entry point reuses some ordinary is.* tags.
         for network in ('balanceSheet', 'incomeStatement', 'incomeStatementMicroBilG'):
-            linkbase = read('-presentation-' + network + '.xml')
             xlink = '{http://www.w3.org/1999/xlink}'
-            loc = {e.get(xlink+'label'): e.get(xlink+'href').split('de-gaap-ci_')[-1]
-                   for e in linkbase.iter() if e.tag.endswith('}loc')}
             edges = defaultdict(set)
-            for arc in linkbase.iter():
-                if not arc.tag.endswith('}presentationArc') or arc.get('use') == 'prohibited':
-                    continue
-                edges[loc[arc.get(xlink+'to')]].add(loc[arc.get(xlink+'from')])
+            # Both micro linkbases contribute to the same role. Locator labels,
+            # however, are scoped to a single extended link.
+            files = [network]
+            if network == 'incomeStatementMicroBilG':
+                files.append(network + '-subsidiary-classification')
+            for name in files:
+                for link in read('-presentation-' + name + '.xml').iter():
+                    if not link.tag.endswith('}presentationLink'): continue
+                    assert link.get(xlink+'role').endswith('/' + network)
+                    loc = {e.get(xlink+'label'): e.get(xlink+'href').split('de-gaap-ci_')[-1]
+                           for e in link if e.tag.endswith('}loc')}
+                    for arc in link:
+                        if not arc.tag.endswith('}presentationArc') or arc.get('use') == 'prohibited':
+                            continue
+                        edges[loc[arc.get(xlink+'to')]].add(loc[arc.get(xlink+'from')])
             def monetary(tag):
                 e = declarations.get(tag)
                 return e is not None and e.get('abstract') != 'true' and e.get('type') == 'xbrli:monetaryItemType'
@@ -69,8 +77,10 @@ def fields(edition):
             if props.get('fiscalRequirement') != 'Mussfeld': continue
             assert declarations[tag].get('type') == 'xbrli:monetaryItemType'
             assert declarations[tag].get('abstract') != 'true'
-            start = dates[tag].get('ValidSince', '')
-            end = dates[tag].get('ValidThrough', '')
+            # B.14.4.1/2: a fact is mandatory only within both validity periods.
+            start = max(dates[tag].get('ValidSince', ''), props.get('fiscalValidSince', ''))
+            ends = (dates[tag].get('ValidThrough'), props.get('fiscalValidThrough'))
+            end = min(filter(None, ends), default='')
             if end and end < '2025-01-01': continue
             basis = {'handelsrechtlich':'tax','steuerlich':'commercial',None:''}[props.get('notPermittedFor')]
             yield (tag, props['typeOperatingResult'], basis, start if start > '2025-01-01' else '', end)

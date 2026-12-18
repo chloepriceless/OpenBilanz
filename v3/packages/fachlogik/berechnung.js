@@ -27,13 +27,26 @@
     if (s.indexOf(',') >= 0) {
       // "1.234,56" -> Tausenderpunkte raus, Komma wird Dezimalpunkt.
       s = s.replace(/\./g, '').replace(',', '.');
-    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) {
+    } else if (/^[+-]?\d{1,3}(\.\d{3})+$/.test(s)) {
       // Kein Komma, aber reine 3er-Gruppierung ("1.234", "12.500", "2.500.000"):
       // Punkte sind Tausendertrenner. So bleibt "1.5"/"1.23" der Dezimalpunkt.
       s = s.replace(/\./g, '');
     }
     var n = parseFloat(s);
     return isNaN(n) ? 0 : n;
+  }
+  function buchungsbetrag(v) {
+    // Apply the same grouping rules as the ledger. Reject unparsed tails
+    // and fractions of a cent rather than exporting a misleading zero.
+    var text = typeof v === 'string' ? v.trim() : '';
+    if (typeof v !== 'number' && !/^[+-]?(?:\d+(?:[.,]\d{1,2})?|\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?)$/.test(text))
+      throw Error('Betrag im Buchungsjournal prüfen.');
+    if (typeof v === 'number' && !Number.isFinite(v)) throw Error('Betrag im Buchungsjournal prüfen.');
+    var raw = num(typeof v === 'string' ? text : v) * 100;
+    var cents = Math.round(raw);
+    if (!Number.isSafeInteger(cents) || Math.abs(cents - raw) > 0.0001)
+      throw Error('Betrag im Buchungsjournal nicht centgenau.');
+    return cents / 100;
   }
   function cent(v) { return Math.round(num(v) * 100) / 100; }
 
@@ -445,7 +458,7 @@
   }
 
   return {
-    num: num,
+    num: num, buchungsbetrag: buchungsbetrag,
     cent: cent,
     baumSummen: baumSummen,
     kapitalRechnen: kapitalRechnen,

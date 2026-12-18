@@ -1,13 +1,10 @@
-import { isSmallBusiness } from '../accounting/company.ts'
+import { isSmallBusiness, journalDate } from '../accounting/company.ts'
 import { check, id, type State, type Action } from '../core/schema.ts'
 import { totals } from './ledger.ts'
 import { validateInvoice } from './index.ts'
 export type Quote = State['quotes'][number]
 export function addQuote(s: State, q: Extract<Action, { type: 'quote' }>['payload'], key: string) {
-  check(
-    q.date.startsWith(s.year + '-') && q.validUntil >= q.date,
-    'Angebotsdatum und Gültigkeit prüfen.'
-  )
+  check(journalDate(s, q.date) && q.validUntil >= q.date, 'Angebotsdatum und Gültigkeit prüfen.')
   check(
     !s.quotes.some((x) => x.number.toLowerCase() === q.number.toLowerCase()),
     'Angebotsnummer bereits vergeben.'

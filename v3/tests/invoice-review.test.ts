@@ -1,3 +1,4 @@
+import { post } from './postings.ts'
 import { it, expect } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
@@ -267,7 +268,8 @@ function pay(s: State, cents: number, type: 'payment' | 'partialPayment' = 'paym
     text: 'Zahlung',
     cents,
   }
-  return run({ ...s, entries: [...s.entries, entry] }, { type, id: s.invoices[0].id, entry: entry.id })
+  const booked = post(s, entry)
+  return run(booked, { type, id: s.invoices[0].id, entry: booked.entries.at(-1)!.id })
 }
 function bank(s: State, cents: number) {
   const entry = {
@@ -279,7 +281,7 @@ function bank(s: State, cents: number) {
     text: 'Zahlung',
     cents,
   }
-  return { ...s, entries: [...s.entries, entry] }
+  return post(s, entry)
 }
 
 it('F4: Skonto gleicht die Rechnung mit anteiliger Umsatzsteuer aus', () => {
@@ -289,12 +291,18 @@ it('F4: Skonto gleicht die Rechnung mit anteiliger Umsatzsteuer aus', () => {
   expect(s.invoices[0].cents).toBe(22600)
   const paid = bank(s, 21922) // 3 % Skonto auf 226,00 €
   const id = s.invoices[0].id
+  const low = bank(s, 20000)
   expect(() =>
-    run(bank(s, 20000), { type: 'settlePayment', id, entry: 'pay' + s.revision, reason: 'Skonto' })
+    run(low, { type: 'settlePayment', id, entry: low.entries.at(-1)!.id, reason: 'Skonto' })
   ).toThrow(/10 %/)
-  const settled = run(paid, { type: 'settlePayment', id, entry: 'pay' + s.revision, reason: 'Skonto' })
+  const settled = run(paid, {
+    type: 'settlePayment',
+    id,
+    entry: paid.entries.at(-1)!.id,
+    reason: 'Skonto',
+  })
   const i = settled.invoices[0]
-  expect(i.paidBy).toBe('pay' + s.revision)
+  expect(i.paidBy).toBe(paid.entries.at(-1)!.id)
   expect(remaining(settled, i)).toBe(0)
   expect(i.allowance).toEqual({
     entries: settled.entries.slice(-4).map((e) => e.id),
@@ -379,10 +387,11 @@ it('F3/F4: Storno und Skonto überstehen den Jahreswechsel', () => {
   const next = schema.parse(nextYear(done, 'Lena'))
   expect(next.invoices[0].cancelled?.number).toBe('RE-2')
   expect(remaining(next, next.invoices[0])).toBe(0)
-  const settled = run(bank(s, 11800), {
+  const paid = bank(s, 11800)
+  const settled = run(paid, {
     type: 'settlePayment',
     id: s.invoices[0].id,
-    entry: 'pay' + s.revision,
+    entry: paid.entries.at(-1)!.id,
     reason: 'Zahlungsdifferenz',
   })
   expect(schema.parse(nextYear(settled, 'Lena')).invoices).toEqual([])

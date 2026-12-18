@@ -77,6 +77,12 @@
     return soll === parseInt(d.charAt(8), 10);
   }
 
+  // Das E-Bilanz-Feld STWID verlangt auch das fünfstellige
+  // Unterscheidungsmerkmal. Es darf nicht aus der USt-IdNr. abgeleitet werden.
+  function pruefeWIdNrBilanz(nr) {
+    return /^DE[0-9]{9}-(?!00000)[0-9]{5}$/.test(nr) && pruefeDE(nr.slice(0, 11));
+  }
+
   /* AT-Prüfziffer (ATU + 8 Ziffern). Letzte Ziffer ist Prüfziffer.
    * Algorithmus: Querverknüpfung mit Mustern [1,2,1,2,1,2,1] über die ersten
    * sieben Ziffern; gerade Positionen werden vor der Summenbildung verdoppelt
@@ -161,6 +167,6 @@
     return !!re && re.test(id);
   }
 
-  return { pruefe: pruefe, normalisiere: normalisiere, passtFormat: passtFormat,
+  return { pruefe: pruefe, pruefeWIdNrBilanz: pruefeWIdNrBilanz, normalisiere: normalisiere, passtFormat: passtFormat,
            LAENDER: Object.keys(FORMAT).sort() };
 });

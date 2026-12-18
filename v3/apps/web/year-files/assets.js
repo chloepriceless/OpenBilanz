@@ -115,6 +115,7 @@ function afaBuchungenErzeugen(jaId, m) {
     }
     ja.buchungen = ja.buchungen || [];
     ja.protokoll = ja.protokoll || [];
+    var managed = Store.managedDepreciation(jaId);
     var neu = 0, stamp = Date.now();
     function buchung(b) {
       if (ja.buchungen.some(function (x) { return x.afaQuelle === b.afaQuelle; })) return;
@@ -127,7 +128,7 @@ function afaBuchungenErzeugen(jaId, m) {
       var key = an.id || ('idx' + i);
       var z = afaImJahr(an, jahr, gj);
       var afaGes = Berechnung.cent(z.afa + (z.teilwert || 0));
-      if (afaGes > 0) {
+      if (afaGes > 0 && !managed.has(String(key))) {
         buchung({ betrag: afaGes, soll: afaKontoZu(an.konto), haben: an.konto,
           text: 'Abschreibung ' + (an.bezeichnung || an.konto || '') + ' ' + jahr +
             (z.teilwert > 0 ? ' (inkl. Teilwertabschreibung)' : ''),
@@ -156,7 +157,7 @@ function afaBuchungenErzeugen(jaId, m) {
     });
     if (!neu) {
       alert('Keine neuen Anlagen-Buchungen für ' + jahr + ' — entweder nichts ' +
-        'abzuschreiben/kein Abgang in diesem Jahr oder bereits gebucht.');
+        'abzuschreiben/kein Abgang in diesem Jahr oder bereits gebucht bzw. im Journal zur Freigabe vorgemerkt.');
       return;
     }
     ja.protokoll.push({ zeit: new Date().toISOString(),
@@ -170,7 +171,7 @@ function afaBuchungenErzeugen(jaId, m) {
 }
 /* Dialog: Abgang (Verkauf/Verschrottung) und Teilwertabschreibung erfassen. */
 function dialogAnlageSonderfall(i) {
-  var u = S.unternehmen;
+  var u = structuredClone(S.unternehmen);
   var an = u && u.anlagen && u.anlagen[i];
   if (!an) return;
   var html = '<h3>Abgang / Teilwertabschreibung</h3>' +
@@ -212,7 +213,7 @@ function dialogAnlageSonderfall(i) {
       dialogZu();
       hinweisToast('Anlagegut aktualisiert.');
       setView('anlagen');
-    });
+    }).catch(fehlerToast);
   };
 }
 function renderAnlagen(m) {
@@ -314,18 +315,19 @@ function renderAnlagen(m) {
     if (!bez) { alert('Bitte eine Bezeichnung eingeben.'); return; }
     if (!ak) { alert('Bitte die Anschaffungskosten eingeben.'); return; }
     if (!datum) { alert('Bitte das Anschaffungsdatum eingeben.'); return; }
-    anlagen.push({
+    var next = structuredClone(u);
+    next.anlagen.push({
       id: 'A-' + Date.now(), bezeichnung: bez,
       konto: document.getElementById('anKonto').value,
       anschaffungsdatum: datum, anschaffungskosten: ak,
       nutzungsdauer: parseInt(document.getElementById('anND').value, 10) || 1,
       methode: document.getElementById('anMethode').value
     });
-    Store.speichereUnternehmen(u).then(function (g) {
+    Store.speichereUnternehmen(next).then(function (g) {
       if (g && !g.fehler) S.unternehmen = g;
       hinweisToast('Anlagegut hinzugefügt.');
       renderAnlagen(m);
-    });
+    }).catch(fehlerToast);
   };
   m.querySelectorAll('[data-verlauf]').forEach(function (el) {
     el.onclick = function () {
@@ -339,11 +341,12 @@ function renderAnlagen(m) {
   m.querySelectorAll('[data-andel]').forEach(function (el) {
     el.onclick = function () {
       if (!confirm('Anlagegut löschen?')) return;
-      anlagen.splice(parseInt(el.dataset.andel, 10), 1);
-      Store.speichereUnternehmen(u).then(function (g) {
+      var next = structuredClone(u);
+      next.anlagen.splice(parseInt(el.dataset.andel, 10), 1);
+      Store.speichereUnternehmen(next).then(function (g) {
         if (g && !g.fehler) S.unternehmen = g;
         renderAnlagen(m);
-      });
+      }).catch(fehlerToast);
     };
   });
   var sj = m.querySelector('#anSpiegelJahr');

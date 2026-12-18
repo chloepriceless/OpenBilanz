@@ -1,3 +1,4 @@
+import { olderSnapshot } from './postings.ts'
 import { it, expect } from 'vitest'
 import { createHash } from 'node:crypto'
 import { change } from '../packages/core/index.ts'
@@ -60,9 +61,9 @@ it('blockiert Bankvorgänge und Entwürfe im betroffenen Monat in beiden Richtun
   const draft = apply(s, action)
   expect(monthStatus(draft, 2)).toMatchObject({ drafts: 1, canFinalize: false })
   expect(() => apply(draft, seal)).toThrow()
-  expect(() => apply({ ...draft, closed: [2] }, { type: 'approve', id: draft.drafts[0].id })).toThrow(
-    'gesperrt'
-  )
+  expect(() =>
+    apply({ ...olderSnapshot(draft), closed: [2] }, { type: 'approve', id: draft.drafts[0].id })
+  ).toThrow('gesperrt')
   const imported = apply(draft, { type: 'approve', id: draft.drafts[0].id })
   expect(monthStatus(imported, 2).unmatched).toBe(1)
   expect(() => apply(imported, seal)).toThrow()
@@ -109,9 +110,10 @@ it('prüft die Kette auch nach Sicherung, Wiederherstellung und Storno im Folgem
   expect(matchesProof(stripped, proof)).toBe(false)
   expect(matchesProof(feb, { hash: second.hash, journal: evidence(mar, second) })).toBe(false)
   expect(matchesProof(mar, { ...proof, journal: { ...proof.journal, rows: [] } })).toBe(false)
-  const old = structuredClone(feb)
+  let old = structuredClone(feb)
   delete old.sealHead
   old.seals[0].format = 3
+  old = olderSnapshot(old)
   old.seals[0].hash = digest(old, old.seals[0])
   expect(schema.safeParse(old).success).toBe(true)
   expect(matchesProof(old, proof)).toBe(false)

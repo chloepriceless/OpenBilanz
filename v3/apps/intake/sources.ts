@@ -255,7 +255,7 @@ export async function collectPaperless(
       data &&
       receiptFile(
         data,
-        r.original_file_name || r.title,
+        r.original_file_name ?? '',
         { via: 'Paperless-ngx', paperlessId: r.id, subject: r.title.slice(0, 250) },
         r.content ?? ''
       )

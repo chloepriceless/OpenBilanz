@@ -1,16 +1,16 @@
+import { displayEntries } from '../documents/links.ts'
 import { bankAccount } from '../accounting/split.ts'
-import { legacyCorrections } from '../accounting/seal.ts'
+import { reversalLinks } from '../accounting/seal.ts'
 import { sum, type State, type Entry } from '../core/schema.ts'
 import { balance, missing, finder } from '../accounting/index.ts'
 import { open } from '../invoices/index.ts'
 // Each entry counts in the month of its own date. A reversal reduces the flow it corrects
 // in its own month, so a later storno never changes the figures of a sealed month.
 export function cashflow(s: State) {
-  const ignore = legacyCorrections(s)
+  const links = reversalLinks(s)
   return Array.from({ length: 12 }, (_, i) => {
     const entries = s.entries.filter(
       (x) =>
-        !ignore.has(x.id) &&
         bankAccount(x.debit) !== bankAccount(x.credit) &&
         x.credit !== '9000' &&
         x.debit !== '9000' &&
@@ -19,7 +19,7 @@ export function cashflow(s: State) {
     const total = (field: 'debit' | 'credit') =>
       sum(
         entries.flatMap((e) =>
-          e.reversalOf
+          links.has(e.id)
             ? bankAccount(e[field === 'debit' ? 'credit' : 'debit'])
               ? [-e.cents]
               : []
@@ -52,7 +52,7 @@ export function dashboard(s: State) {
     revenue,
     profit: Math.round(guv.jahresergebnis * 100),
     unmatched: s.bank.filter((x) => !x.entry).length,
-    missing: s.entries.filter(missing).length,
+    missing: displayEntries(s).filter(missing).length,
     overdue: openItems.filter((i) => i.overdue).length,
     open: openItems.length,
     forecast:
@@ -62,7 +62,7 @@ export function dashboard(s: State) {
 }
 export function report(s: State, filter: { search?: string; account?: string; month?: number } = {}) {
   const q = filter.search?.toLowerCase()
-  return s.entries.filter(
+  return displayEntries(s).filter(
     (e) =>
       (!q || [e.text, e.debit, e.credit, e.date].join(' ').toLowerCase().includes(q)) &&
       (!filter.month || Number(e.date.slice(5, 7)) === filter.month) &&

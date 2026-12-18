@@ -168,6 +168,7 @@ export function Assets({ canDraft, s, approve, show, doIt }: Props) {
                   ))}
                   {approve &&
                     !a.pending &&
+                    !a.posted &&
                     !a.carried &&
                     !s.entries.some((e) => e.depreciation === a.id) && (
                       <Button onClick={() => doIt({ type: 'unregisterAsset', id: a.id })}>
@@ -176,6 +177,9 @@ export function Assets({ canDraft, s, approve, show, doIt }: Props) {
                     )}
                 </details>
               </>
+            )}
+            {a.conflict && (
+              <p role="alert">Doppelte oder abweichende AfA in Journal und Jahresakte prüfen.</p>
             )}
             {a.canPropose && approve && (
               <div className="tools">

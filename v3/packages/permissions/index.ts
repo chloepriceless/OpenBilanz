@@ -1,6 +1,6 @@
 import { check, type Action } from '../core/schema.ts'
 export type Role = 'read' | 'draft' | 'approve' | 'owner'
-export type Actor = { name: string; tenant: string; role: Role }
+export type Actor = { name: string; tenant: string; role: Role; accessId?: string }
 export const roles: Role[] = ['read', 'draft', 'approve', 'owner']
 export function authorize(actor: Actor, required: Role) {
   check(
@@ -91,6 +91,7 @@ export function needed(a: Action): Role {
     case 'reverseEntry':
     case 'approve':
     case 'reject':
+    case 'verifyReceiptText':
     case 'documents':
     case 'document':
     case 'item':

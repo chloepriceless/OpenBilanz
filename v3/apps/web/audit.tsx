@@ -7,6 +7,7 @@ import { auditSelection } from '../../packages/reporting/audit-selection.ts'
 export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
   const container = useRef<HTMLElement>(null)
   const [extras, select] = useState(new Set<string>())
+  const [rules, includeRules] = useState(false)
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
   const a = useMemo(() => auditSelection(s, extras), [s, extras])
@@ -15,7 +16,7 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
     fail('')
     try {
       const { auditZip } = await import('../../packages/reporting/audit.ts')
-      const bytes = await auditZip(s, extras)
+      const bytes = await auditZip(s, extras, undefined, { rules })
       if (!container.current) return
       download(bytes.slice(), 'OpenBilanz-GoBD-' + s.year + '.zip', 'application/zip')
     } catch (e) {
@@ -33,8 +34,9 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
       <div>
         <strong>Finanzamt · Geschäftsjahr {s.year}</strong>
         <p>
-          {s.company} · Das Paket umfasst immer das ganze Jahr. Verknüpfte Originaldateien sind
-          automatisch dabei.
+          {s.company} · Das Paket umfasst immer das ganze Jahr. Verknüpfte Originaldateien sind samt
+          allen bestätigten Belegtexten automatisch dabei. Vor der Weitergabe den angeforderten
+          Zeitraum, die enthaltenen Geschäftspartner und den Umfang der Änderungen prüfen.
         </p>
       </div>
       <div className="handover" aria-live="polite">
@@ -55,8 +57,9 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
         <summary>Inhalt und Prüfhilfen</summary>
         <p>
           Journal, Konten, zugeordnete Bankumsätze, Anlagen, Geschäftsfahrten, Rechnungen, Zahlungen und
-          Festschreibungen, soweit vorhanden. Dazu ein Protokollauszug, CSV-Tabellen, index.xml und
-          SHA-256-Prüfsummen.
+          Festschreibungen sowie Steuerparameter, erfasste Voranmeldungen, Bestellungen, Lagerbewegungen
+          und zugehörige Stammdaten, soweit vorhanden. Dazu ein Protokollauszug mit Änderungen,
+          CSV-Tabellen, index.xml und SHA-256-Prüfsummen.
         </p>
         <p>
           Nach dem Entpacken öffnet <b>Belegverzeichnis.html</b> die Originale zur Buchung.{' '}
@@ -64,11 +67,24 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
         </p>
         <p>
           Gespeicherte XML-Dateien ausgestellter Rechnungen und Stornos liegen unter E-Rechnungen.
+          {!!a.annualXml && (
+            <>
+              {' '}
+              Darin sind {a.annualXml} UBL- und CII-Varianten aus Jahresakten enthalten. Original des
+              Versands und Versandnachweis getrennt beilegen.
+            </>
+          )}
           Verknüpfte Eingangsrechnungen sind auch vor der Zahlung enthalten. Fehlende Originale bitte
           separat ergänzen.
         </p>
       </details>
       {a.income && <p>EÜR-Arbeitsübersicht enthalten · {a.income.open} ungeklärte Zuordnungen</p>}
+      {!!(a.unmatchedBank || a.drafts) && (
+        <p role="status">
+          Außerhalb der Auswahl · Unzugeordnete Bankumsätze {a.unmatchedBank} · Entwürfe {a.drafts}. Vor
+          der Weitergabe abstimmen und angeforderte Unterlagen ergänzen.
+        </p>
+      )}
       {!!a.unlocked && (
         <small>
           {a.unlocked} Buchungen ohne V3-Monatsnachweis, davon {a.lockedOnly} mit Bearbeitungssperre.
@@ -84,7 +100,7 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
               <li key={e.id}>
                 {e.date} · {e.text}
                 {e.proof ? ' · ' + e.proof : ''}
-                {hash && <small>V2 · SHA-256 {hash}</small>}
+                {hash && <small>Datei · SHA-256 {hash}</small>}
               </li>
             ))}
           </ul>
@@ -128,6 +144,24 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
         </details>
       )}
       {!!a.broken.length && <p role="alert">Verknüpfte Datei fehlt · {a.broken.join(', ')}</p>}
+      {!!a.conflicts.length && (
+        <p role="alert">
+          Bei {a.conflicts.length} Buchungen weicht die Datei vom gespeicherten Prüfwert ab. Original
+          prüfen.
+        </p>
+      )}
+      {!!s.rules.length && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={rules}
+            disabled={busy}
+            onChange={(e) => includeRules(e.target.checked)}
+          />
+          Kontierungsregeln und Verlauf einschließen · {s.rules.length} Regeln, Suchtexte vor Weitergabe
+          prüfen
+        </label>
+      )}
       <Jump text="Belege prüfen" onClick={archive} />
       {error && <p role="alert">{error}</p>}
       <Button
@@ -136,12 +170,20 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
         disabled={
           busy ||
           !!a.broken.length ||
+          !!a.conflicts.length ||
           !(
             a.rows.length ||
             a.documents.length ||
+            (rules && s.rules.length) ||
             s.invoices.length ||
             a.drives.length ||
-            s.assets.length
+            s.assets.length ||
+            s.business?.filings?.length ||
+            s.business?.orders?.length ||
+            s.business?.moves?.length ||
+            s.log.some((event) =>
+              event.changes?.some((c) => c.area === 'Buchung' || c.area === 'Einstellungen')
+            )
           )
         }
       >

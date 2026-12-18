@@ -5,6 +5,7 @@ import { cents, check, type State } from '../../packages/core/schema.ts'
 import type { Intake, Queue, Receipt } from '../../packages/vault/intake.ts'
 import { readMail, receiptFile } from '../../packages/documents/incoming.ts'
 import { billFields, recognize } from '../../packages/documents/bill.ts'
+import { proposalText } from '../../packages/documents/suggestions.ts'
 import type { Save } from './forms.tsx'
 
 function origin(doc: Receipt) {
@@ -22,7 +23,8 @@ export function IncomingInvoice({
   d: State['documents'][number]
   save: Save
 }) {
-  const [text, set] = useState(d.text),
+  const source = proposalText(d)
+  const [text, set] = useState(source ?? ''),
     [error, fail] = useState(''),
     [busy, wait] = useState(false)
   const fields = billFields(text)
@@ -44,9 +46,13 @@ export function IncomingInvoice({
       <summary>Eingangsrechnung vorbereiten</summary>
       <p>
         Übernimm den offenen Betrag als Verbindlichkeit. Eine Buchung oder Zahlung wird dabei nicht
-        ausgelöst.
+        ausgelöst. „Text erkennen“ füllt hier nur das Formular aus. Einen geprüften Volltext kannst du
+        im Belegarchiv bestätigen.
       </p>
-      {!text && (
+      {source === undefined && (
+        <p>Der bestätigte Text überschreitet 20.000 Zeichen. Angaben bitte am Original erfassen.</p>
+      )}
+      {source !== undefined && !text && (
         <Button
           disabled={busy}
           onClick={async () => {

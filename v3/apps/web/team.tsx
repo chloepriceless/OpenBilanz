@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { ShieldCheck, Plus, Copy } from 'lucide-react'
-import { Button, Panel, day } from '../../packages/ui/index.tsx'
+import { Button, Panel, day, download } from '../../packages/ui/index.tsx'
 import { active, type Member, type TeamView, type TeamAction } from '../../packages/permissions/team.ts'
 import type { Actor } from '../../packages/permissions/index.ts'
 import type { Client } from '../../packages/sdk/index.ts'
@@ -62,6 +62,21 @@ export function Team({ client, actor, open }: { client?: Client; actor: Actor; o
       wait(false)
     }
   }
+  async function exportAccess() {
+    if (!client || busy) return
+    wait(true)
+    warn('')
+    try {
+      const latest = await client.team()
+      if (latest.tenant !== actor.tenant || !latest.history) throw Error()
+      set(latest)
+      download(JSON.stringify(latest, null, 2), 'Berechtigungen.json')
+    } catch {
+      warn('Berechtigungsverlauf konnte nicht geladen werden. Zugang und Serverstand prüfen.')
+    } finally {
+      wait(false)
+    }
+  }
   if (!client || actor.role !== 'owner')
     return (
       <section>
@@ -85,7 +100,10 @@ export function Team({ client, actor, open }: { client?: Client; actor: Actor; o
             Zugang anlegen
           </Button>
         </div>
-        <p>Freigaben gelten nur für diese Firma und dieses Geschäftsjahr.</p>
+        <p>
+          Ein Webzugang gilt für den gesamten Arbeitsbereich. Er kann mehrere Mandanten und
+          Geschäftsjahre enthalten. Vor einer Freigabe den tatsächlichen Inhalt prüfen.
+        </p>
         {error && !panel && <p role="alert">{error}</p>}
         {data && (
           <>
@@ -95,6 +113,8 @@ export function Team({ client, actor, open }: { client?: Client; actor: Actor; o
                   <b>{m.name}</b>
                   <small>
                     {m.channel} · {roles[m.role]}
+                    <br />
+                    Zugangskennung {m.id}
                     {m.expires ? ' · Bis ' + day(m.expires) : ''}
                   </small>
                 </div>
@@ -106,12 +126,33 @@ export function Team({ client, actor, open }: { client?: Client; actor: Actor; o
               </div>
             ))}
             {!data.members.length && <div className="note">Noch keine zusätzlichen Zugänge.</div>}
+            {data.history && (
+              <details>
+                <summary>Berechtigungsverlauf · {data.history.length} Änderungen</summary>
+                <p>
+                  Vergabe, Rollenwechsel und Widerruf zusätzlicher Zugänge ab Einführung der
+                  Aufzeichnung. Für statische Zugänge gilt der aktuelle Konfigurationsstand. Frühere
+                  Konfigurationen getrennt sichern.
+                </p>
+                <Button onClick={exportAccess} disabled={busy}>
+                  Berechtigungen als JSON sichern
+                </Button>
+                <small>Enthält Namen und Zugangskennungen. Vertraulich aufbewahren.</small>
+              </details>
+            )}
             <h3>Über die Serverkonfiguration verwaltet</h3>
             {data.configured.map((a, i) => (
               <div key={i} className="block row">
                 <b>{a.name}</b>
                 <small>
                   {a.channel} · {roles[a.role]}
+                  {a.advisorPeriods && <> · Freigegebene Monate {a.advisorPeriods.join(', ')}</>}
+                  {a.accessId && (
+                    <>
+                      <br />
+                      Zugangskennung {a.accessId}
+                    </>
+                  )}
                 </small>
               </div>
             ))}
@@ -125,7 +166,8 @@ export function Team({ client, actor, open }: { client?: Client; actor: Actor; o
         </div>
         <p>
           <b>Lesen</b> erlaubt im Web den Zugriff auf alle Firmendaten einschließlich Dateien und
-          Sicherungen.
+          Sicherungen und frühere Feldstände. Bei begrenztem Prüfungsumfang nur einen zuvor abgegrenzten
+          Bestand freigeben.
         </p>
         <p>
           <b>Entwürfe</b> ergänzt Vorschläge im Posteingang.

@@ -101,7 +101,9 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
         }
         if (balances.length) files['Kontensalden.csv'] = strToU8('\ufeff' + accountCSV())
         download(new Uint8Array(zipSync(files)), filename + '.zip', 'application/zip')
-      } else download(report.xml(kind === 'xml'), filename + '.' + kind, 'application/xml')
+      } else if (kind === 'xbrl')
+        download(report.validationXml(), filename + '-Prüfdatei.xbrl', 'application/xml')
+      else download(report.xml(true), filename + '.xml', 'application/xml')
     } catch {
       setError('Export fehlgeschlagen. Prüfe den Abschluss und die Firmendaten.')
     } finally {
@@ -207,9 +209,17 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
             Steuernummer
             <input
               inputMode="numeric"
-              placeholder="13 Ziffern für XML"
+              placeholder={opening ? 'Falls bereits zugeteilt' : '13 Ziffern für XML'}
               value={meta.steuernummer}
               onChange={(e) => setMeta({ ...meta, steuernummer: e.target.value })}
+            />
+          </label>
+          <label>
+            Wirtschafts-Identifikationsnummer
+            <input
+              placeholder="Optional mit Unterscheidungsmerkmal"
+              value={meta.wirtschaftsidnr}
+              onChange={(e) => setMeta({ ...meta, wirtschaftsidnr: e.target.value })}
             />
           </label>
           {journal && (
@@ -237,7 +247,7 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
           )}
         </div>
         <details>
-          <summary>Anschrift und Angaben zum PDF</summary>
+          <summary>Anschrift für E-Bilanz und PDF</summary>
           <div className="statement-grid">
             {(
               [
@@ -287,6 +297,7 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
           </p>
           {fiscalFields.map((field) => {
             const key = field.key
+            if (!opening && (key === 'openingEnd' || key === 'office')) return null
             if (
               opening &&
               ['previous', 'correction', 'distribution', 'contribution', 'changes'].includes(key)
@@ -315,7 +326,11 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
                     onChange={(e) => update(e.target.value)}
                   />
                 ) : (
-                  <input value={value} onChange={(e) => update(e.target.value)} />
+                  <input
+                    type={key === 'openingEnd' ? 'date' : 'text'}
+                    value={value}
+                    onChange={(e) => update(e.target.value)}
+                  />
                 )}
               </label>
             )
@@ -324,12 +339,19 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
         {!opening && !xmlErrors.length && (
           <p>
             Steuerliches Jahresergebnis im Entwurf · {format(report.tax.profit)} ·{' '}
-            {report.assets.length} Spalten im Anlagenspiegel
+            {report.assets.length === 1 ? '1 Spalte' : report.assets.length + ' Spalten'} im
+            Anlagenspiegel
           </p>
         )}
         <p className="note">
           Entwurf zur fachlichen Prüfung. Keine ERiC-Prüfung oder Übermittlung ans Finanzamt.
         </p>
+        {report.canValidate && xmlErrors.length > 0 && (
+          <p className="note">
+            Die lokale XBRL-Prüfdatei ist unvollständig. Ergänze die Angaben für XML und ZIP.
+            {report.allowsPlaceholder && ' Für die Steuernummer enthält sie einen Platzhalter.'}
+          </p>
+        )}
         {report.taxonomy === '6.10' && (
           <small>Taxonomie 6.10 · Für 2026 optional, für 2027 voreingestellt. Nur Entwurf.</small>
         )}
@@ -340,7 +362,7 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
           <Button disabled={busy || !!errors.length} onClick={() => save('pdf')}>
             Abschluss-PDF
           </Button>
-          <Button disabled={busy || !!xmlErrors.length} onClick={() => save('xbrl')}>
+          <Button disabled={busy || !report.canValidate} onClick={() => save('xbrl')}>
             XBRL
           </Button>
           <Button disabled={busy || !!xmlErrors.length} onClick={() => save('xml')}>

@@ -1,9 +1,12 @@
 import type { State, Row } from '../core/schema.ts'
 export type Rule = Omit<State['rules'][number], 'id'>
+export function onlyBank(r: Rule) {
+  return r.bankOnly === true || r.incoming !== undefined
+}
 export function applies(r: Rule, text: string, incoming?: boolean) {
   if (
     r.paused ||
-    (r.bankOnly && incoming === undefined) ||
+    (onlyBank(r) && incoming === undefined) ||
     (r.incoming !== undefined && r.incoming !== incoming)
   )
     return false

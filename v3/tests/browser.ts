@@ -388,9 +388,25 @@ try {
   await field('Belege durchsuchen').fill('')
   await field('Dateityp').selectOption('application/pdf')
   await page.locator('.preview-file canvas').waitFor()
+  await click('Vollständigen Belegtext prüfen')
+  const fullText = 'Hetzner\nRechnungsdatum 03.01.' + currentYear + '\nGesamtbetrag 49,90 EUR'
+  await field('Textdatei einlesen').setInputFiles({
+    name: 'Pruefung.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(fullText),
+  })
+  await page.waitForFunction(
+    (t) => Array.from(document.querySelectorAll('textarea')).some((e) => e.value === t),
+    fullText
+  )
+  await field('Vollständigkeit und Inhalt am Original geprüft').check()
+  await click('Geprüfte Fassung sichern')
+  await page.getByText('Bestätigte Belegtexte · 1').waitFor()
   await click('Vorschlag prüfen')
   assert.equal(await field('Betrag in EUR').inputValue(), '49,90')
   assert.equal(await field('Datum').inputValue(), currentYear + '-01-03')
+  assert.equal(await field('Belegdatum (optional)').inputValue(), currentYear + '-01-03')
+  await field('Externe Belegnummer (optional)').fill('HZ-099/01')
   assert.equal(
     await page.getByRole('combobox', { name: 'Gegenkonto zu Bank 1800' }).inputValue(),
     '6805'
@@ -413,8 +429,17 @@ try {
   assert.equal(download.suggestedFilename(), 'OpenBilanz-GoBD-' + currentYear + '.zip')
   const pack = unzipSync(await readFile(await download.path()))
   assert.ok(data.equals(pack['Belege/000001.pdf']))
+  assert.equal(strFromU8(pack['Belegtexte/000001-1.txt']), fullText)
+  assert.match(strFromU8(pack['Journal.csv']), /HZ-099\/01/)
+  assert.ok(pack['Belegtexte.csv'])
   assert.ok(strFromU8(pack['Belegverzeichnis.html']).includes('href="Belege/000001.pdf"'))
   assert.ok(strFromU8(pack['Journal.csv']).includes('Belege/000001.pdf'))
+  assert.match(
+    strFromU8(pack['Journal.csv']),
+    /VorgangID;ErfasstUTC;ErfasstVon;Erfassungsrevision;GebuchtUTC;GebuchtVon;Buchungsrevision/
+  )
+  assert.match(strFromU8(pack['Aenderungen.csv']), /Buchung/)
+  assert.ok(pack['Steuerparameter.csv'])
   const tables = await page.evaluate((xml) => {
     const parsed = new DOMParser().parseFromString(xml, 'application/xml')
     if (parsed.querySelector('parsererror')) throw Error('XML ungültig')
@@ -674,6 +699,18 @@ try {
     await page.getByText('Zugang widerrufen').click()
     await click('Widerruf bestätigen')
     await page.getByText('Widerrufen', { exact: true }).waitFor()
+    await page.getByText('Berechtigungsverlauf · 2 Änderungen').click()
+    const grantFile = page.waitForEvent('download')
+    await click('Berechtigungen als JSON sichern')
+    const exported = await readFile(await (await grantFile).path(), 'utf8')
+    assert.doesNotMatch(exported, /ob3_|"token"|"digest"/)
+    const rights = JSON.parse(exported)
+    assert.equal(rights.history.length, 2)
+    assert.equal(
+      rights.history[0].actor,
+      rights.configured.find((c: { role: string }) => c.role === 'owner').accessId
+    )
+    assert.equal(rights.history[1].role, null)
     await click('Firmen')
     await click('Öffnen')
     await page.locator('.firm').filter({ hasText: 'Zweite GmbH' }).waitFor()

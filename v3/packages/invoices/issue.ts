@@ -1,4 +1,4 @@
-import { isSmallBusiness } from '../accounting/company.ts'
+import { isSmallBusiness, journalDate } from '../accounting/company.ts'
 import { issuedHash } from './evidence.ts'
 import { postInvoice } from './postings.ts'
 import { accountNumber } from './giro.ts'
@@ -56,7 +56,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
   check(a.terms === undefined || !i.slot, 'Die Fälligkeit folgt der Rechnungsserie.')
   const due = dueDate(i, a)
   check(
-    a.date.startsWith(s.year + '-') && a.date <= due,
+    journalDate(s, a.date) && a.date <= due,
     'Rechnungsdatum muss im Geschäftsjahr und spätestens am Fälligkeitstag liegen.'
   )
   check(

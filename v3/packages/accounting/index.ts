@@ -1,5 +1,6 @@
 import { fileClosing, fileFirm, journalDate, journalStart } from './company.ts'
-import { gross, splitBooking } from './split.ts'
+import { matches, splitBooking } from './split.ts'
+import { receiptFields } from './receipt.ts'
 import { settings } from '../tax/ustva.ts'
 import legacy from '../fachlogik/index.cjs'
 import { check, type State, type Booking, type Entry } from '../core/schema.ts'
@@ -18,6 +19,7 @@ export const finder = (s: State) =>
   legacy.accounts.kontoFinderMit(ownAccounts(s), fileFirm(s)?.kontenNamen)
 export const lookup = legacy.accounts.kontoFinden
 export const oldBooking = (b: Booking) => ({
+  ...receiptFields(b),
   datum: b.date,
   text: b.text,
   betrag: b.cents / 100,
@@ -48,18 +50,7 @@ export function valid(s: State, b: Booking) {
   if (b.taxRate) splitBooking(b, settings(s).small)
   return result.warnungen
 }
-// Gemeinsames Prädikat für Bankabgleich und Bankbuchung: gleicher Tag, Betrag und Richtung.
-// So kann ein Umsatz nie eine Buchung aus einem anderen (ggf. gesperrten) Monat decken.
-export function matches(row: { incoming: boolean; cents: number; date: string }, b: Booking) {
-  return (
-    b.debit !== '9000' &&
-    b.credit !== '9000' &&
-    row.date === b.date &&
-    !('taxOf' in b && b.taxOf) &&
-    row.cents === gross(b) &&
-    (row.incoming ? b.debit : b.credit) === '1800'
-  )
-}
+export { matches } from './split.ts'
 export function balance(s: State) {
   const lookup = finder(s)
   const totals: Record<string, { soll: number; haben: number }> = {}

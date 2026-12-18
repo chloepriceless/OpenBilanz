@@ -1,3 +1,4 @@
+import { journalDate } from '../accounting/company.ts'
 import { calendar, plusDays } from '../automation/calendar.ts'
 import { monthOf } from '../accounting/seal.ts'
 import { check, id, today, type Action, type State } from '../core/schema.ts'
@@ -10,7 +11,7 @@ export type Schedule = Extract<Action, { type: 'invoicePlan' }>['payload']
 export function addPlan(s: State, i: Invoice, options: Schedule, key: string) {
   check(i.direction === 'out', 'Nur Ausgangsrechnungen können als Vorlage dienen.')
   check(
-    options.date.startsWith(s.year + '-') && (!options.end || options.end >= options.date),
+    journalDate(s, options.date) && (!options.end || options.end >= options.date),
     'Beginn und Ende der Serie prüfen.'
   )
   const { contactId, customer, description, cents, lines } = i

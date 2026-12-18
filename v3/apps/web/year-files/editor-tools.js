@@ -483,7 +483,7 @@ function renderStammdaten(m) {
   html += '<div class="karte"><h2>Finanzamt &amp; Steuer</h2><div class="gitter g2">';
   html += f('finanzamt', 'Zuständiges Finanzamt');
   html += f('steuernummer', 'Steuernummer', '13-stellig, für die E-Bilanz');
-  html += f('wirtschaftsidnr', 'Wirtschafts-Identifikationsnummer', 'sofern vorhanden');
+  html += f('wirtschaftsidnr', 'Wirtschafts-Identifikationsnummer', 'sofern vorhanden, mit Unterscheidungsmerkmal');
   html += '</div></div>';
 
   html += '<div class="karte"><h2>Gründung &amp; Geschäftsjahr</h2><div class="gitter g2">';

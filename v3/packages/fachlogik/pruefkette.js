@@ -85,9 +85,21 @@
     return hex;
   }
 
-  /* Kanonische, eindeutige Darstellung des unveränderlichen Buchungsinhalts.
-   * Bewusst OHNE fest/festAm/storniert/hash - nur der Buchungssatz selbst. */
+  // Versionslose Zeilen müssen ihre bereits ausgegebenen Prüfwerte behalten.
+  // Neue Ketten binden auch Steuerdaten, Herkunft und den Stornobezug ein.
+  function zusatz(b) {
+    return [b.festAm, b.stornoVon, b.euNetto, b.leistungsdatum, b.rechnungsdatum,
+      b.rechnungseingang, b.eRechnungHash, b.steuersatz, b.steuerbetrag, b.ustIdNr,
+      b.afaQuelle, b.importFp, b.belegnummer || '', b.belegposition || '', b.belegdatum, b.belegreferenz];
+  }
+  function belegMerkmale(b) {
+    return b.beleg && [b.beleg.sha256, b.beleg.name, b.beleg.groesseBytes, b.beleg.eingelesenAm];
+  }
   function kanonisch(b) {
+    if (b.ketteVersion === 2) return JSON.stringify([
+      'OpenBilanz-Jahresakte-2', b.id, b.datum, String(b.soll), String(b.haben),
+      b.betrag, b.text, zusatz(b), b.ketteBeleg ? belegMerkmale(b) : null
+    ]);
     return [
       b.id || '', b.datum || '', b.soll || '', b.haben || '',
       (Math.round((Number(b.betrag) || 0) * 100) / 100).toFixed(2),
@@ -107,6 +119,9 @@
     (buchungen||[]).forEach(function(b){
       if(!b||!b.fest||b.hash)return;
       b.ketteNr=++nr;
+      b.ketteVersion = 2;
+      if (b.beleg) b.ketteBeleg = true;
+      else delete b.ketteBeleg;
       b.hash=hashFuer(vor,b);
       vor=b.hash;
     });
@@ -119,6 +134,11 @@
     var verkettet = fest.filter(function (b) { return b.hash; })
       .sort(function(a,b){return (a.ketteNr||0)-(b.ketteNr||0);});
     var vor = '', bruchId = null, i;
+    var ungueltig = (buchungen || []).find(function(b){
+      return b && ((b.hash && !b.fest) || (b.ketteVersion != null &&
+        (b.ketteVersion !== 2 || !b.hash || !b.ketteNr || (b.ketteBeleg && !b.beleg))));
+    });
+    if (ungueltig) bruchId = ungueltig.id || '#Kette';
     for (i = 0; i < verkettet.length && !bruchId; i++) {
       if ((verkettet[i].ketteNr != null && verkettet[i].ketteNr !== i+1) || hashFuer(vor, verkettet[i]) !== verkettet[i].hash) {
         bruchId = verkettet[i].id || ('#' + (i + 1));
@@ -136,7 +156,7 @@
 
   /* Unveränderliche Felder einer festgeschriebenen Buchung (Vergleich). */
   function festWerte(b) {
-    return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon,b.belegnummer || "",b.belegposition || ""]);
+    return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,zusatz(b)]);
   }
   /* Geschützter Zustand einer festgeschriebenen Buchung b im neuen Stand n:
    * '' (erhalten) oder der Grund ('fehlt' | 'abweichend' | 'beleg' | 'zeitraum').
@@ -148,7 +168,7 @@
     if (!n) return 'fehlt';
     if (!n.fest || festWerte(b) !== festWerte(n) ||
         (b.hash && (n.hash !== b.hash || b.ketteNr !== n.ketteNr))) return 'abweichend';
-    if (b.beleg && b.beleg.sha256 && (!n.beleg || n.beleg.sha256 !== b.beleg.sha256)) return 'beleg';
+    if (b.beleg && JSON.stringify(belegMerkmale(b)) !== JSON.stringify(belegMerkmale(n))) return 'beleg';
     if (alt && neu && (alt.stichtag !== neu.stichtag || alt.gjVon !== neu.gjVon || alt.gjBis !== neu.gjBis))
       return 'zeitraum';
     return '';
@@ -194,7 +214,7 @@
     if(alt)(alt.ausgangsrechnungen||[]).forEach(function(r,i){
       if(!r.fest)return;
       var n=neu&&(neu.ausgangsrechnungen||[]).find(function(x){return x.nummer===r.nummer&&x.fest;});
-      var fields=['nummer','datum','leistungsdatum','leistungszeitraumVon','leistungszeitraumBis','bestellnr','leitwegId','faelligkeit','zahlungsbedingungen','hinweis','positionen','kundeSnapshot','ausstellerSnapshot','besonderheit','buchungId','art','brutto','netto','ust'];
+      var fields=['nummer','datum','leistungsdatum','leistungszeitraumVon','leistungszeitraumBis','bestellnr','leitwegId','faelligkeit','zahlungsbedingungen','hinweis','positionen','kundeSnapshot','ausstellerSnapshot','besonderheit','buchungId','art','brutto','netto','ust','versandAm','stornoVon','stornoVonId','stornoVonDatum','xmlArchiv'];
       if(!n||fields.some(function(k){return JSON.stringify(n[k])!==JSON.stringify(r[k]);}))
         throw Error('Festgeschriebene Rechnung muss erhalten bleiben.');
     });
@@ -206,6 +226,13 @@
       var rows = a && a.buchungen != null ? a.buchungen : [];
       if (!a || !Array.isArray(rows) || rows.some(function (b) { return !b || typeof b !== 'object'; }))
         throw Error('Buchungen in Abschluss ' + (i+1) + ' prüfen.');
+      (a.ausgangsrechnungen || []).forEach(function (r) {
+        var xml = r && r.xmlArchiv;
+        if (!xml) return;
+        if (!r.fest || !['ubl','cii'].every(function (key) {
+          return typeof xml[key] === 'string' && xml[key] && sha256(xml[key]) === xml[key + 'SHA256'];
+        })) throw Error('Gespeichertes Ausgangs-XML prüfen. Rechnung ' + r.nummer);
+      });
       var test = pruefe(rows);
       if (test.bruchId) throw Error('Prüfkette in Abschluss ' + (i+1) + ' beschädigt. Keine Daten ersetzt.');
       luecken += test.ohneHash;

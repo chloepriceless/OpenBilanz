@@ -1,3 +1,4 @@
+import { olderSnapshot } from './postings.ts'
 import { it, expect } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
@@ -94,7 +95,7 @@ function booked(s: State, entry: Partial<State['entries'][number]>) {
     cents: 100,
     ...entry,
   }
-  return { ...s, entries: [...s.entries, e] }
+  return olderSnapshot({ ...s, entries: [...s.entries, e] })
 }
 
 it('P3: Stornierte Rechnungen erscheinen weder als bezahlt noch als überfällig', () => {

@@ -1,47 +1,33 @@
-import { intact, monthOf } from '../accounting/seal.ts'
+import { journalStart } from '../accounting/company.ts'
+import { bookingDocuments } from '../documents/links.ts'
+import {
+  annualDocuments,
+  sourceRow,
+  intact,
+  monthOf,
+  documentHash as fileHash,
+  reversalLinks,
+} from '../accounting/seal.ts'
 import type { State } from '../core/schema.ts'
 import { incomeReport, trips } from './business.ts'
-
-function fileHash(row?: Record<string, unknown>) {
-  const sha = (row?.beleg as { sha256?: unknown } | undefined)?.sha256 ?? row?.eRechnungHash
-  return typeof sha === 'string' && /^[a-f0-9]{64}$/i.test(sha) ? sha.toLowerCase() : undefined
-}
-
-function legacyHashes(s: State) {
-  const hashes = new Map<string, string>()
-  const seen = new Set<string>()
-  const rows = s.original?.closing.buchungen
-  if (Array.isArray(rows)) {
-    for (const row of rows) {
-      const hash = fileHash(row)
-      if (typeof row?.id !== 'string') continue
-      if (seen.has(row.id)) {
-        hashes.delete(row.id)
-        continue
-      }
-      seen.add(row.id)
-      if (hash) hashes.set(row.id, hash)
-    }
-  }
-  return hashes
-}
 
 export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()) {
   const year = s.year + '-'
   const entries = s.entries.filter((e) => e.date.startsWith(year))
   const drives = trips(s).filter((d) => d.kind === 'Geschäftlich' && d.date.startsWith(year))
-  const legacy = legacyHashes(s)
-  const byHash = new Map(s.documents.map((d) => [d.hash, d.id]))
-  const ids = new Set(s.documents.map((d) => d.id))
+  const resolve = bookingDocuments(s)
+  const ids = new Map(s.documents.map((d) => [d.id, d.hash]))
   const sealed = new Set(intact(s) ? s.seals.map((x) => x.month) : [])
   const old = s.original?.closing.buchungen
   const sourceIds = new Set(Array.isArray(old) ? old.map((b) => b?.id) : [])
   const originals = new Set(s.letters.filter((l) => l.einvoice).map((l) => l.invoice))
   const credits = new Set(s.invoices.filter((i) => i.cancelled?.einvoice).map((i) => i.id))
+  const reversals = reversalLinks(s)
+  const source = sourceRow(s)
+  const issued = annualDocuments(s).filter((r) => r.xmlArchiv)
+  const annual = new Map(issued.map((r) => [String(r.buchungId), String(r.nummer)]))
   const rows = entries.map((e) => {
-    const original = e.legacyIndex !== undefined && Array.isArray(old) ? old[e.legacyIndex] : undefined
-    const hash = fileHash(e.fileRow) ?? (e.legacyId ? legacy.get(e.legacyId) : fileHash(original))
-    const document = e.document ?? (hash ? byHash.get(hash) : undefined)
+    const { hash, document } = resolve(e)
     const origin =
       e.legacy || (e.legacyId && sourceIds.has(e.legacyId))
         ? 'V2'
@@ -50,25 +36,45 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
           : 'Journal'
     const xml =
       e.invoice && (e.credit === '1200' ? credits : originals).has(e.invoice) ? e.invoice : undefined
-    return { e, document, hash, origin, xml, sealed: sealed.has(monthOf(e.date)) }
+    const annualXml = annual.get(
+      String(source(e)?.id ?? '').replace(/^(B-AR-.+-)\d+$/, (_, prefix) => prefix + '0')
+    )
+    return {
+      e,
+      reversal: reversals.get(e.id),
+      document,
+      hash,
+      origin,
+      xml,
+      annualXml,
+      sealed: sealed.has(monthOf(e.date)),
+    }
   })
+  const conflicts = rows.filter(({ document, hash }) => document && hash && ids.get(document) !== hash)
   const linked = new Set<string>()
   for (const row of [...rows, ...drives]) if (row.document) linked.add(row.document)
   for (const invoice of s.invoices) if (invoice.receipt) linked.add(invoice.receipt)
   const broken = Array.from(linked).filter((id) => !ids.has(id))
   const documents = s.documents.filter((d) => linked.has(d.id) || extras.has(d.id))
   const unlinked = s.documents.filter((d) => !linked.has(d.id))
-  const missing = rows.filter(({ e, document, xml }) => !document && !xml && !e.reversalOf)
+  const missing = rows.filter(
+    ({ e, document, xml, annualXml, reversal }) =>
+      !document && !xml && !annualXml && !reversal && (!e.taxOf || !!fileHash(e.fileRow))
+  )
   const income = s.profile === 'solo' ? incomeReport(s) : undefined
   return {
     rows,
     drives,
     linked,
     broken,
+    conflicts,
     documents,
     unlinked,
+    unmatchedBank: s.bank.filter((b) => !b.entry).length,
+    drafts: s.drafts.length,
     missing,
-    outgoingXml: originals.size + credits.size,
+    annualXml: issued.length * 2,
+    outgoingXml: originals.size + credits.size + issued.length * 2,
     income,
     pdfs: documents.filter((d) => d.mime === 'application/pdf').length,
     unlocked: rows.filter((r) => !r.sealed).length,
@@ -76,3 +82,30 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
   }
 }
 export type AuditSelection = ReturnType<typeof auditSelection>
+
+// A company can keep its full asset register across many years. Show only
+// the relevant records and the events already effective at the cut-off.
+export function registerInYear(s: State, value: unknown) {
+  const end = s.year + '-12-31'
+  const start = journalStart(s)
+  if (!Array.isArray(value)) return []
+  return value.flatMap((r: Record<string, unknown>, i) => {
+    if (!r || typeof r !== 'object') return []
+    const date = String(r.anschaffungsdatum || '')
+    const sale = String(r.abgangDatum || '')
+    if (date > end || (sale && sale < start)) return []
+    const keys = [
+      'bezeichnung',
+      'konto',
+      'anschaffungsdatum',
+      'anschaffungskosten',
+      'nutzungsdauer',
+      'methode',
+    ]
+    if (sale && sale <= end) keys.push('abgangDatum', 'abgangErloes', 'abgangGrund')
+    if (r.teilwertDatum && String(r.teilwertDatum) <= end) keys.push('teilwertDatum', 'teilwertBetrag')
+    const item: Record<string, unknown> = { id: String(r.id || 'idx' + i) }
+    for (const k of keys) if (['string', 'number', 'boolean'].includes(typeof r[k])) item[k] = r[k]
+    return [item]
+  })
+}

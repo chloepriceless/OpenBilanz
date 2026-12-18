@@ -109,6 +109,8 @@ export function Form({
               bank: row?.id,
               taxRate: event && chosenRate(event.target),
               document: f.document || undefined,
+              receiptDate: f.receiptDate || undefined,
+              receiptReference: f.receiptReference?.trim() || undefined,
             },
           })
           break
@@ -262,6 +264,14 @@ export function Form({
             [['', 'Später zuordnen'], ...s.documents.map((d) => [d.id, d.name])],
             doc
           )}
+          <div className="pair">
+            {input('receiptDate', 'Belegdatum (optional)', hint?.date, 'date', false)}
+            <label>
+              Externe Belegnummer (optional)
+              <input maxLength={120} defaultValue={hint?.reference} {...register('receiptReference')} />
+            </label>
+          </div>
+          <small>Angaben am Original prüfen. Das Buchungsdatum bestimmt die Buchungsperiode.</small>
         </>
       )}
       {kind === 'Position' && (

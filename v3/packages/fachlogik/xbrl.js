@@ -57,8 +57,8 @@
     var s = {};
     bu.forEach(function (b) {
       if (!b) return;
-      if (b.soll)  { s[b.soll]  = s[b.soll]  || { soll: 0, haben: 0 }; s[b.soll].soll  += Number(b.betrag) || 0; }
-      if (b.haben) { s[b.haben] = s[b.haben] || { soll: 0, haben: 0 }; s[b.haben].haben += Number(b.betrag) || 0; }
+      if (b.soll)  { s[b.soll]  = s[b.soll]  || { soll: 0, haben: 0 }; s[b.soll].soll  += Berechnung.buchungsbetrag(b.betrag); }
+      if (b.haben) { s[b.haben] = s[b.haben] || { soll: 0, haben: 0 }; s[b.haben].haben += Berechnung.buchungsbetrag(b.betrag); }
     });
     var grp = {};
     // Umsatzsteuer-/Vorsteuerkonten stehen dort, wo ihr verrechneter Saldo steht.
@@ -100,11 +100,12 @@
     var gjBis = abschluss.gjBis || stichtag;
 
     var steuernr = nurZiffern(u.steuernummer);
-    if (!steuernr) {
+    var officeOnly = istEB && !steuernr && fiscal && fiscal.form.office;
+    if (!steuernr && !officeOnly) {
       steuernr = '00000000000';
       warn.push('Keine Steuernummer hinterlegt - im context steht ein Platzhalter. ' +
                 'Vor der Übermittlung die 13-stellige Steuernummer eintragen.');
-    } else if (steuernr.length !== 13) {
+    } else if (steuernr && steuernr.length !== 13) {
       warn.push('Die Steuernummer hat ' + steuernr.length + ' Ziffern. Die E-Bilanz erwartet ' +
                 'das bundeseinheitliche 13-stellige ELSTER-Format.');
     }
@@ -142,10 +143,14 @@
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(Taxonomie.SCHEMA.gcd) + '"/>');
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(gaapSchema) + '"/>');
 
+    // BF4 identifies the office, not the company. Use the same company and
+    // registered office throughout the instance when ST13 is not assigned.
+    var scheme = officeOnly ? 'urn:openbilanz:firmensitz' : 'http://www.rzf-nrw.de/Steuernummer';
+    var identity = officeOnly ? [u.name, u.strasse, fiscal.form.house, u.plz, u.ort].filter(Boolean).join(' ') : steuernr;
     function kontext(id, periodeXML, scenario) {
       L.push('    <xbrli:context id="' + id + '">');
-      L.push('      <xbrli:entity><xbrli:identifier scheme="http://www.rzf-nrw.de/Steuernummer">' +
-             esc(steuernr) + '</xbrli:identifier></xbrli:entity>');
+      L.push('      <xbrli:entity><xbrli:identifier scheme="' + scheme + '">' +
+             esc(identity) + '</xbrli:identifier></xbrli:entity>');
       L.push('      <xbrli:period>' + periodeXML + '</xbrli:period>');
       if (scenario) L.push('      <xbrli:scenario>' + scenario + '</xbrli:scenario>');
       L.push('    </xbrli:context>');
@@ -172,10 +177,7 @@
     }
     L.push('    <!-- GCD-Modul: Stammdaten -->');
     gcd('genInfo.company.id.name', 'D', u.name);
-    var street = u.strasse;
-    if (fiscal && fiscal.form.house && street && street.endsWith(' ' + fiscal.form.house))
-      street = street.slice(0, -fiscal.form.house.length - 1);
-    gcd('genInfo.company.id.location.street', 'D', street);
+    gcd('genInfo.company.id.location.street', 'D', u.strasse);
     gcd('genInfo.company.id.location.zipCode', 'D', u.plz);
     gcd('genInfo.company.id.location.city', 'D', u.ort);
     gcd('genInfo.report.period.balSheetClosingDate', 'D', stichtag);
@@ -184,9 +186,19 @@
     gcd('genInfo.doc.id.generationDate', 'D', new Date().toISOString().slice(0, 10));
     if (options) {
       // Only emit codes from the fixed taxonomy, never element names from the input file.
-      function choice(parent, child, codes) {
+      function nil(name) {
+        L.push('      <de-gcd:' + name + ' contextRef="D" xsi:nil="true"/>');
+      }
+      function choice(parent, child, codes, required) {
+        var prefix = parent + '.' + (child ? child + '.' : '');
         L.push('    <de-gcd:' + parent + '>');
-        codes.forEach(function (code) { gcd(parent + '.' + (child ? child + '.' : '') + code, 'D', code); });
+        // B.14.1: the element itself selects the option. A NIL fact is not a selection.
+        codes.forEach(function (code) {
+          L.push('      <de-gcd:' + prefix + code + ' contextRef="D"/>');
+        });
+        (required || []).forEach(function (code) {
+          if (codes.indexOf(code) === -1) nil(prefix + code);
+        });
         L.push('    </de-gcd:' + parent + '>');
       }
       var parts = istEB ? ['EB'] : ['B', abschluss.guvVerfahren === 'KLEINST' ? 'GuVMicroBilG' : 'GuV'];
@@ -195,12 +207,28 @@
       if (fiscal) {
         if (fiscal.changes.length) parts.push('STU');
         if (Object.keys(fiscal.bvv).length) parts.push('BVV');
-        if (/^(?!0{13})[0-9]{13}$/.test(steuernr)) {
-          L.push('    <de-gcd:genInfo.company.id.idNo>');
-          gcd('genInfo.company.id.idNo.type.companyId.ST13', 'D', steuernr);
-          gcd('genInfo.company.id.idNo.type.companyId.BF4', 'D', steuernr.slice(0, 4));
-          L.push('    </de-gcd:genInfo.company.id.idNo>');
-        }
+        var idPrefix = 'genInfo.company.id.idNo.type.companyId.';
+        var hasNumber = /^(?!0{13})[0-9]{13}$/.test(steuernr);
+        L.push('    <de-gcd:genInfo.company.id.idNo>');
+        if (hasNumber) gcd(idPrefix + 'ST13', 'D', steuernr);
+        else nil(idPrefix + 'ST13');
+        nil(idPrefix + 'STID');
+        if (u.wirtschaftsidnr) gcd(idPrefix + 'STWID', 'D', u.wirtschaftsidnr);
+        else nil(idPrefix + 'STWID');
+        if (hasNumber) gcd(idPrefix + 'BF4', 'D', steuernr.slice(0, 4));
+        else if (officeOnly) gcd(idPrefix + 'BF4', 'D', fiscal.form.office);
+        else nil(idPrefix + 'BF4');
+        L.push('    </de-gcd:genInfo.company.id.idNo>');
+        // A.10.1: missing mandatory tuple data must be reported at field level.
+        var holder = 'genInfo.company.id.shareholder';
+        L.push('    <de-gcd:' + holder + '>');
+        ['name', 'id', 'taxnumber', 'taxid', 'WID'].forEach(function (key) { nil(holder + '.' + key); });
+        L.push('      <de-gcd:' + holder + '.legalStatus xsi:nil="true"/>');
+        L.push('      <de-gcd:' + holder + '.ShareDivideKey>');
+        nil(holder + '.ShareDivideKey.numerator');
+        nil(holder + '.ShareDivideKey.denominator');
+        L.push('      </de-gcd:' + holder + '.ShareDivideKey>');
+        L.push('    </de-gcd:' + holder + '>');
         gcd('genInfo.company.id.location.houseNo', 'D', fiscal.form.house);
         gcd('genInfo.company.id.location.country', 'D', fiscal.form.country);
         if (!fiscal.form.country) L.push('    <de-gcd:genInfo.company.id.location.country contextRef="D" xsi:nil="true"/>');
@@ -221,10 +249,16 @@
           L.push('    <de-gcd:genInfo.report.period.' + name + ' contextRef="D" xsi:nil="true"/>');
         });
       }
-      choice('genInfo.report.id.reportElement', 'reportElements', parts);
+      choice('genInfo.report.id.reportElement', 'reportElements', parts,
+             ['B', 'BVV', 'EB', 'GuV', 'BAL', 'EV', 'STU', 'KS']);
+      // Separate item in 6.9 only. Never assert a reason on behalf of the company.
+      if (Taxonomie.VERSION === '6.9')
+        nil('genInfo.report.id.reportElement.reportElements.transmissionNotYetPossible');
       choice('genInfo.report.id.statementType', 'statementType', [istEB ? 'EB' : 'E']);
       choice('genInfo.report.id.accountingStandard', 'accountingStandard', [fiscal ? fiscal.form.basis : 'HGBM']);
-      var legal = { UG: 'UG', GmbH: 'GMBH', gGmbH: 'gGMBH' };
+      // In both fiscal reference linkbases the label gGMBH is explicitly
+      // excluded from filing. Preserve the registered name in company.id.name.
+      var legal = { UG: 'UG', GmbH: 'GMBH', gGmbH: 'GMBH' };
       if (Object.hasOwn(legal, options.legal))
         choice('genInfo.company.id.legalStatus', 'legalStatus', [legal[options.legal]]);
       // Pflichtangabe GuV-Format: zulässig sind nur GKV und UKV (de-gcd-Guidance).
@@ -232,6 +266,7 @@
       if (!istEB)
         choice('genInfo.report.id.incomeStatementFormat', 'incomeStatementFormat',
                [abschluss.guvVerfahren === 'UKV' ? 'UKV' : 'GKV']);
+      else L.push('    <de-gcd:genInfo.report.id.incomeStatementFormat xsi:nil="true"/>');
       // No automatic hardship declaration. Account balances are real XBRL tuples.
       var accounts = options.balances.slice();
       if (fiscal && Taxonomie.VERSION === '6.10' && accounts.length) {
@@ -428,8 +463,14 @@
           L.push('    </de-gaap-ci:' + name + '>');
         }
         L.push('    <de-gaap-ci:hbst.transfer>');
-        L.push('    <de-gaap-ci:hbst.transfer.kind><de-gaap-ci:hbst.transfer.kind.changeValue contextRef="D">changeValue</de-gaap-ci:hbst.transfer.kind.changeValue></de-gaap-ci:hbst.transfer.kind>');
-        fiscal.transfers.forEach(function (row) { adjustment(row.side, row.tag, row.value); });
+        L.push('    <de-gaap-ci:hbst.transfer.kind><de-gaap-ci:hbst.transfer.kind.changeValue contextRef="D"/></de-gaap-ci:hbst.transfer.kind>');
+        // The tuple is an xs:sequence. Account details can be added after the
+        // income totals and must still follow their own balance-sheet side.
+        ['bsAss', 'bsEqLiab', 'isChangeNetIncome'].forEach(function (side) {
+          fiscal.transfers.forEach(function (row) {
+            if (row.side === side) adjustment(side, row.tag, row.value);
+          });
+        });
         L.push('    </de-gaap-ci:hbst.transfer>');
       }
     }
@@ -445,7 +486,7 @@
       ' (Stand ' + inst.taxonomy.STAND + ')\n' +
       '     erzeugt mit ' + (options ? 'OpenBilanz v' + String(options.version).replace(/[^0-9.]/g, '') + ' Entwurf' : Version.signatur()) + ' am ' +
       new Date().toISOString().slice(0, 10) + ' -->\n' +
-      inst.zeilen.join('\n').replace(/^  /, '').replace(/\n  /g, '\n');
+      inst.zeilen.map(function (line) { return line.replace(/^  /, ''); }).join('\n');
     return { xml: xml, warnungen: inst.warnungen };
   }
 
@@ -456,7 +497,7 @@
       '<!-- E-Bilanz im ELSTER-EBilanz-Container, Kerntaxonomie ' + inst.taxonomy.VERSION + '\n' +
       '     erzeugt mit ' + (options ? 'OpenBilanz v' + String(options.version).replace(/[^0-9.]/g, '') + ' Entwurf' : Version.signatur()) + ' am ' +
       new Date().toISOString().slice(0, 10) + (options ? ' - Keine Übermittlung.' : ' - Übermittlung über ERiC.') + ' -->\n' +
-      '<EBilanz xmlns="' + EBILANZ_NS + '" version="1">\n' +
+      '<EBilanz xmlns="' + EBILANZ_NS + '" version="000002">\n' +
       '  <stichtag>' + esc(ohneTrenn(inst.stichtag)) + '</stichtag>\n' +
       inst.zeilen.join('\n') + '\n' +
       '</EBilanz>\n';

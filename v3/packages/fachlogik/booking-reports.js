@@ -2,11 +2,12 @@
   const node = typeof module !== 'undefined' && module.exports
   const api = factory(
     node ? require('./date-ui') : root.DateUI,
-    node ? require('./receipt-fields') : root.ReceiptFields
+    node ? require('./receipt-fields') : root.ReceiptFields,
+    (v) => (node ? require('./berechnung.js') : root.Berechnung).buchungsbetrag(v)
   )
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.BookingReports = api
-})(typeof self !== 'undefined' ? self : this, function (DateUI, ReceiptFields) {
+})(typeof self !== 'undefined' ? self : this, function (DateUI, ReceiptFields, amount) {
   'use strict'
   const money = (n) =>
     (n / 100).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -20,7 +21,7 @@
       String(d.getDate()).padStart(2, '0')
     )
   }
-  const cents = (b) => Math.round(Number(b.betrag) * 100)
+  const cents = (b) => Math.round(amount(b.betrag) * 100)
   // Fiscal years can intersect two distinct first quarters or even two
   // occurrences of the same month. Keep both, clipped to their actual dates.
   function periods(from, to, step) {

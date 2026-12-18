@@ -1,3 +1,5 @@
+import { bookingDocuments } from './links.ts'
+import { journalDate } from '../accounting/company.ts'
 import { gross } from '../accounting/split.ts'
 import { applies, inRange } from '../automation/rules.ts'
 import { cents, date, type State } from '../core/schema.ts'
@@ -49,6 +51,18 @@ export function extract(text: string) {
 }
 
 type Doc = State['documents'][number]
+// Structured invoice data takes precedence over any parallel transcription.
+// Never extract a partial amount or date from a truncated approved text.
+export function proposalText(d: Doc) {
+  const verified = d.verifiedTexts?.at(-1)
+  if (
+    !verified ||
+    d.mime === 'application/xml' ||
+    /^(?:E-Rechnung|Gutschrift|Dokumenttyp prüfen)(?:\n|$)/.test(d.text)
+  )
+    return d.text
+  return verified.text.length <= 20000 ? verified.text : undefined
+}
 function add<T>(map: Map<string, T[]>, key: string, value: T) {
   const group = map.get(key) ?? []
   group.push(value)
@@ -56,14 +70,16 @@ function add<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 export const receiptKey = (date: string, amount: number) => date + '#' + amount
 function values(d: Doc) {
-  const fields = extract(d.text)
+  const text = proposalText(d)
+  if (!text) return
+  const fields = extract(text)
   if (
     fields.foreign ||
     fields.ambiguous ||
     !fields.date ||
     (!fields.amount && !d.cents) ||
     (fields.amount && d.cents && fields.amount !== d.cents) ||
-    /\b(gutschrift|stornorechnung|credit note)\b/i.test(d.text)
+    /\b(gutschrift|stornorechnung|credit note|Währung prüfen|Dokumenttyp prüfen)\b/i.test(text)
   )
     return
   return {
@@ -77,15 +93,22 @@ function values(d: Doc) {
 // Build the index before filtering by month, search term or MCP page.
 export function documentMatches(s: State, extra?: Doc) {
   const ignore = corrections(s)
-  const taken = new Set<string>()
+  const resolve = bookingDocuments(
+    extra && !s.documents.some((d) => d.id === extra.id)
+      ? { ...s, documents: [...s.documents, extra] }
+      : s
+  )
+  const taken = new Set(s.invoices.flatMap((i) => (i.receipt ? [i.receipt] : [])))
   const journal = new Map<string, State['entries']>()
   const reserved = new Set<string>()
   for (const e of s.entries) {
-    if (e.document) taken.add(e.document)
+    const { document } = resolve(e)
+    if (document) taken.add(document)
     if (!e.taxOf && !ignore.has(e.id)) add(journal, receiptKey(e.date, gross(e)), e)
   }
   for (const { value } of s.drafts)
-    if (value.type === 'booking') {
+    if (value.type === 'invoice' && value.payload.receipt) taken.add(value.payload.receipt)
+    else if (value.type === 'booking') {
       const b = value.payload
       if (b.document) taken.add(b.document)
       reserved.add(receiptKey(b.date, b.cents))
@@ -98,7 +121,7 @@ export function documentMatches(s: State, extra?: Doc) {
     ? [...s.documents, extra]
     : s.documents) {
     const info = values(d)
-    if (!info || !info.date.startsWith(s.year + '-')) continue
+    if (!info || !journalDate(s, info.date)) continue
     if (taken.has(d.id)) {
       if (info.reference) assigned.add(referenceKey(info))
       continue
@@ -114,6 +137,8 @@ export function documentMatches(s: State, extra?: Doc) {
       entries.length === 1 &&
       group.length === 1 &&
       missing(entries[0]) &&
+      !resolve(entries[0]).document &&
+      !resolve(entries[0]).hash &&
       entries[0].debit !== '9000' &&
       entries[0].credit !== '9000'
     ) {
@@ -126,11 +151,12 @@ export function documentMatches(s: State, extra?: Doc) {
 }
 
 export function suggestion(s: State, d: Doc, index = documentMatches(s, d)) {
-  const fields = extract(d.text)
+  const text = proposalText(d)
+  const fields = extract(text ?? '')
   const amount = d.cents ?? fields.amount
   const ambiguous = fields.ambiguous || !!(d.cents && fields.amount && d.cents !== fields.amount)
   const matches = s.rules.filter(
-    (r) => amount && inRange(r, amount) && applies(r, d.name + ' ' + d.text)
+    (r) => text !== undefined && amount && inRange(r, amount) && applies(r, d.name + ' ' + text)
   )
   const account = unique(matches.map((x) => x.account))
   return {
@@ -147,15 +173,19 @@ export function suggestion(s: State, d: Doc, index = documentMatches(s, d)) {
 
 export function catalog(s: State) {
   const linked = new Map<string, State['entries']>()
-  for (const e of s.entries)
-    if (e.document) {
-      const rows = linked.get(e.document) ?? []
-      rows.push(e)
-      linked.set(e.document, rows)
-    }
+  const resolve = bookingDocuments(s)
+  for (const e of s.entries) {
+    const { document } = resolve(e)
+    if (document) add(linked, document, e)
+  }
+  const receipts = new Set(s.invoices.flatMap((i) => (i.receipt ? [i.receipt] : [])))
   const pending = new Set(
-    s.drafts.flatMap((d) =>
-      d.value.type === 'booking' && d.value.payload.document ? [d.value.payload.document] : []
+    s.drafts.flatMap(({ value: v }) =>
+      v.type === 'invoice' && v.payload.receipt
+        ? [v.payload.receipt]
+        : v.type === 'booking' && v.payload.document
+          ? [v.payload.document]
+          : []
     )
   )
   return s.documents
@@ -163,8 +193,9 @@ export function catalog(s: State) {
     .reverse()
     .map((d) => {
       const entries = linked.get(d.id) ?? []
-      const state = entries.length ? 'Zugeordnet' : pending.has(d.id) ? 'Im Entwurf' : 'Offen'
-      const fields = extract(d.text)
+      const state =
+        entries.length || receipts.has(d.id) ? 'Zugeordnet' : pending.has(d.id) ? 'Im Entwurf' : 'Offen'
+      const fields = extract(proposalText(d) ?? '')
       return { d, entries, state, date: fields.date, amount: d.cents ?? fields.amount }
     })
 }
@@ -182,7 +213,9 @@ export function findDocuments(
       (!q ||
         [
           x.d.name,
+          x.d.source?.filename,
           x.d.text,
+          x.d.verifiedTexts?.at(-1)?.text,
           x.date,
           x.amount ? (x.amount / 100).toFixed(2).replace('.', ',') : '',
           ...x.entries.map((e) => e.text),

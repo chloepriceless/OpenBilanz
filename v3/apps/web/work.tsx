@@ -98,6 +98,17 @@ export function Work({
                     {day(v.payload.date)} · Soll {v.payload.debit} an Haben {v.payload.credit}
                     {v.payload.bank && ' · Bankumsatz'}
                   </p>
+                  {(v.payload.receiptDate || v.payload.receiptReference) && (
+                    <p>
+                      {[
+                        'Beleg',
+                        v.payload.receiptDate && day(v.payload.receiptDate),
+                        v.payload.receiptReference,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
                   {v.payload.taxRate !== undefined && !settings(s).small && (
                     <TaxChoice {...v.payload} price={v.payload.cents} fixed={v.payload.taxRate} />
                   )}

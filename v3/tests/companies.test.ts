@@ -128,6 +128,12 @@ it('trennt REST-Rollen je Firma, MCP und die Monatsfreigabe der Kanzlei', async 
   try {
     const url = await app.listen({ host: '127.0.0.1', port: 0 })
     const client = api(owner.token, url + '/api')
+    const permissions = await client.team()
+    expect(permissions.configured.find((x) => x.role === 'advisor')).toMatchObject({
+      advisorPeriods: advisor.advisorPeriods,
+      accessId: expect.stringMatching(/^config-/),
+    })
+    expect(JSON.stringify(permissions)).not.toContain(advisor.token)
     const list = await client.list()
     expect(list.map((x) => x.company)).toEqual(['Nord GmbH', 'Süd GmbH'])
     expect(JSON.stringify(list)).not.toMatch(/Hafenwerk|token|documents|OCR/)
@@ -209,5 +215,103 @@ it('lehnt doppelte oder kombinierte Sonderfreigaben beim Start ab', () => {
     { ...advisor, role: 'read' },
   ]) {
     expect(users.safeParse([bad]).success).toBe(false)
+  }
+})
+
+it('grenzt Lesezugriffe auf den vollständigen freigegebenen Arbeitsbereich ein und protokolliert verschiedene Zugänge trotz Namensgleichheit', async () => {
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const { parse } = await import('csv-parse/sync')
+  const db = sqlite(':memory:')
+  const initial = change(
+    sample(),
+    { type: 'yearFile', op: 'create', mandant: 'zweiter', name: 'Andere Akte GmbH' },
+    owner
+  )
+  await db.save('a', null, initial)
+  await db.save('b', null, empty('Geheim GmbH', 2025))
+  const reader = { ...owner, name: 'Leserin', role: 'read' as const, token: 'l'.repeat(48) }
+  const other = { ...owner, token: 'p'.repeat(48), role: 'approve' as const }
+  const app = await createServer(db, users.parse([owner, reader, other]), false)
+  const headers = (token: string) => ({ authorization: 'Bearer ' + token })
+  const get = (url: string, token = reader.token) => app.inject({ url, headers: headers(token) })
+  try {
+    const response = await get('/api/state')
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['cache-control']).toBe('no-store')
+    expect(response.body).toContain('Andere Akte GmbH')
+    expect(response.body).not.toContain('Geheim GmbH')
+    expect(response.json()).not.toHaveProperty('files')
+    const foreign = await app.inject({
+      url: '/api/state',
+      headers: { ...headers(reader.token), 'x-openbilanz-tenant': 'b' },
+    })
+    expect(foreign.statusCode).toBe(403)
+    expect(foreign.body).not.toContain('Geheim GmbH')
+    for (const url of ['/api/team', '/api/navigation-context', '/api/advisor/2025-01', '/mcp'])
+      expect([401, 403, 404, 405], url).toContain((await get(url)).statusCode)
+    const post = (route: string, payload: Record<string, unknown>, token = reader.token) =>
+      app.inject({
+        url: '/api/' + route,
+        method: 'POST',
+        headers: headers(token),
+        payload: { tenant: 'a', revision: initial.revision, ...payload },
+      })
+    for (const action of [
+      {
+        type: 'booking',
+        payload: { date: '2025-01-02', text: 'Fracht', debit: '6815', credit: '1800', cents: 10000 },
+      },
+      { type: 'reverseEntry', id: 'a', reason: 'Korrektur', date: '2025-01-08' },
+      { type: 'finalizeMonth', month: 1, confirm: true },
+      { type: 'yearFile', op: 'create', mandant: 'x', name: 'Unzulässig' },
+    ])
+      expect((await post('actions', { action })).statusCode).toBe(403)
+    expect((await post('services', { request: { type: 'status' } })).statusCode).toBe(403)
+    const create = await app.inject({
+      url: '/api/team',
+      method: 'POST',
+      headers: headers(reader.token),
+      payload: { tenant: 'a', type: 'create', name: 'Unzulässig', role: 'approve', channel: 'Web' },
+    })
+    expect(create.statusCode).toBe(403)
+    expect((await get('/api/team', owner.token)).body).not.toContain('Unzulässig')
+    expect(await db.read('a')).toEqual(initial)
+    const action = {
+      type: 'booking',
+      payload: { date: '2025-02-02', text: 'Fracht', debit: '6815', credit: '1800', cents: 10000 },
+    }
+    expect((await post('actions', { action }, other.token)).statusCode).toBe(200)
+    const draft = (await db.read('a'))!
+    expect(
+      (
+        await post(
+          'actions',
+          { revision: draft.revision, action: { type: 'approve', id: draft.drafts[0].id } },
+          owner.token
+        )
+      ).statusCode
+    ).toBe(200)
+    const final = (await db.read('a'))!
+    const all = (await get('/api/team', owner.token)).json().configured
+    const [one, two] = final.log.slice(-2)
+    expect(one.by).toBe(two.by)
+    expect(one.accessId).toBe(all.find((x: { role: string }) => x.role === 'approve').accessId)
+    expect(two.accessId).toBe(all.find((x: { role: string }) => x.role === 'owner').accessId)
+    expect(one.accessId).not.toBe(two.accessId)
+    const files = unzipSync(await auditZip(final))
+    const events = parse(strFromU8(files['Protokoll.csv']), { delimiter: ';', columns: true })
+    expect(events.slice(-2)).toMatchObject([
+      { Rolle: 'approve', Zugangskennung: one.accessId },
+      { Rolle: 'owner', Zugangskennung: two.accessId },
+    ])
+    const raw = Object.values(files)
+      .map((b) => strFromU8(b))
+      .join('')
+    expect(raw).not.toContain('Andere Akte GmbH')
+    for (const user of [owner, other, reader])
+      expect(raw + JSON.stringify(final)).not.toContain(user.token)
+  } finally {
+    await app.close()
+    await db.close()
   }
 })

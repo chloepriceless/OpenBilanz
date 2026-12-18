@@ -62,8 +62,15 @@ export async function vat(page: Page, db: Store) {
   const [file] = await Promise.all([page.waitForEvent('download'), click('PDF herunterladen')])
   assert.equal((await readFile(await file.path())).subarray(0, 5).toString(), '%PDF-')
   await page.getByLabel('Übermittelt am').fill('2026-04-08')
+  const protocol = page.getByLabel('Kz 83 laut ELSTER-Protokoll in EUR')
+  await protocol.fill('100000000000,00')
+  await click('Als übermittelt festhalten')
+  await page.getByText('Kz 83 liegt außerhalb des zulässigen ELSTER-Betragsbereichs.').waitFor()
+  assert.equal((await db.read('ust'))?.business?.filings?.length ?? 0, 0)
+  await protocol.fill('166,00')
   await click('Als übermittelt festhalten')
   await page.getByText(/Als übermittelt festgehalten am 08\.04\.2026/).waitFor()
+  assert.equal((await db.read('ust'))?.business?.filings?.[0].reported83, 16600)
   assert.deepEqual((await db.read('ust'))?.business?.filings?.[0].values, {
     '81': 100000,
     '86': 20000,

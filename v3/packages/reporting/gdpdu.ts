@@ -1,3 +1,4 @@
+import { journalStart } from '../accounting/company.ts'
 import { strToU8 } from 'fflate'
 import { check, type State } from '../core/schema.ts'
 import { cell } from './index.ts'
@@ -32,10 +33,15 @@ export const escapeMarkup = (text: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
 
-type Field = string | number | undefined
+export type Field = string | number | bigint | undefined
 // Monetary values enter in cents. Avoid floating point rounding in sums near MAX_SAFE_INTEGER.
 function format(value: Field, type: string) {
   if (value === undefined) return ''
+  if (typeof value === 'bigint') {
+    check(type === '8' && value >= 0n, 'Einzelpreis prüfen')
+    const digits = value.toString().padStart(9, '0')
+    return digits.slice(0, -8) + ',' + digits.slice(-8)
+  }
   if (type === 'EUR') {
     check(typeof value === 'number' && Number.isSafeInteger(value), 'Ungültiger Centbetrag')
     const digits = String(Math.abs(value)).padStart(3, '0')
@@ -47,7 +53,7 @@ function format(value: Field, type: string) {
   }
   // One physical record per line, even with multiline names and booking texts.
   return cell(
-    value
+    (value.startsWith("'") ? "'" + value : value)
       .replaceAll('\\', '\\\\')
       .replaceAll('\r', '\\r')
       .replaceAll('\n', '\\n')
@@ -59,13 +65,31 @@ function format(value: Field, type: string) {
 // in other tables refer to them. Emit links only if data exists on both sides.
 const targets = new Map([
   ['BuchungID', 'Journal'],
+  ['Konto', 'Konten'],
   ['BelegID', 'Belege'],
   ['RechnungID', 'Rechnungen'],
   ['AnlageID', 'Anlagen'],
+  ['UmsatzID', 'Bank'],
+  ['ArtikelID', 'Lagerartikel'],
+  ['BestellungID', 'Bestellungen'],
+  ['KontaktID', 'Geschaeftspartner'],
+  ['BewegungID', 'Lagerbewegungen'],
+  ['MeldungID', 'Meldungen'],
+])
+
+const aliases = new Map([
+  ['StornoVon', 'BuchungID'],
+  ['SteuerVon', 'BuchungID'],
+  ['ZugangID', 'BuchungID'],
+  ['AfABuchungID', 'BuchungID'],
+  ['Soll', 'Konto'],
+  ['Haben', 'Konto'],
 ])
 
 export function dataSet(s: State, files: Record<string, Uint8Array>) {
   const tables: (() => string)[] = []
+  const keys = new Map<string, Set<Field>>()
+  const references: { field: string; values: Field[] }[] = []
   const counts: Record<string, number> = {}
   function table(name: string, description: string, columns: string, rows: Field[][]) {
     if (!rows.length) return
@@ -77,17 +101,25 @@ export function dataSet(s: State, files: Record<string, Uint8Array>) {
     })
     files[name + '.csv'] = strToU8(header + records.join(''))
     counts[name] = rows.length
-    const links: string[] = []
+    const links: { field: string; target: string }[] = []
     const schema = fields.map(([field, type], i) => {
-      const target = targets.get(field)
-      if (target === name) {
+      const key = name === 'Journal' || name === 'Anlagen' ? (aliases.get(field) ?? field) : field
+      const target =
+        key === 'Konto' && name !== 'Konten' && name !== 'Journal' ? undefined : targets.get(key)
+      if (target === name && key === field) {
         check(
-          i === 0 && new Set(rows.map((row) => row[0])).size === rows.length,
+          i === 0 &&
+            rows.every((row) => !!row[0]) &&
+            new Set(rows.map((row) => row[0])).size === rows.length,
           'Schlüssel prüfen · ' + name
         )
+        keys.set(field, new Set(rows.map((r) => r[0])))
         return '<VariablePrimaryKey><Name>' + field + '</Name><AlphaNumeric/></VariablePrimaryKey>'
       }
-      if (target && rows.some((row) => row[i])) links.push(field)
+      if (target && rows.some((row) => row[i])) {
+        links.push({ field, target })
+        references.push({ field: key, values: rows.map((row) => row[i]) })
+      }
       const tag =
         type === 'Datum'
           ? '<Date><Format>YYYY-MM-DD</Format></Date>'
@@ -99,21 +131,17 @@ export function dataSet(s: State, files: Record<string, Uint8Array>) {
     tables.push(
       () => `<Table>
 <URL>${name}.csv</URL><Name>${name}</Name><Description>${escapeMarkup(description)}</Description>
-<Validity><Range><From>${s.year}-01-01</From><To>${s.year}-12-31</To></Range><Format>YYYY-MM-DD</Format></Validity>
+<Validity><Range><From>${escapeMarkup(journalStart(s))}</From><To>${s.year}-12-31</To></Range><Format>YYYY-MM-DD</Format></Validity>
 <UTF8/><DecimalSymbol>,</DecimalSymbol><DigitGroupingSymbol>.</DigitGroupingSymbol>
 <SkipNumBytes>${strToU8(header).length}</SkipNumBytes>
 <VariableLength>
 <ColumnDelimiter>;</ColumnDelimiter><RecordDelimiter>&#13;&#10;</RecordDelimiter><TextEncapsulator>"</TextEncapsulator>
 ${schema.join('\n')}
 ${links
-  .filter((field) => counts[targets.get(field)!])
+  .filter(({ target }) => counts[target])
   .map(
-    (field) =>
-      '<ForeignKey><Name>' +
-      field +
-      '</Name><References>' +
-      targets.get(field) +
-      '</References></ForeignKey>'
+    ({ field, target }) =>
+      '<ForeignKey><Name>' + field + '</Name><References>' + target + '</References></ForeignKey>'
   )
   .join('\n')}
 </VariableLength>
@@ -122,6 +150,11 @@ ${links
   }
   function finish() {
     check(tables.length, 'Keine Daten im Geschäftsjahr')
+    for (const { field, values } of references)
+      check(
+        values.every((v) => v === undefined || keys.get(field)?.has(v)),
+        'Ungültiger Tabellenbezug · ' + field
+      )
     files['OpenBilanz.dtd'] = strToU8(definition)
     files['index.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE DataSet SYSTEM "OpenBilanz.dtd">

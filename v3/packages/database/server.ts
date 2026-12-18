@@ -1,5 +1,5 @@
 import { sqliteLinks, pgLinks, linkDDL, type Links } from './links.ts'
-import { sqliteDirectory, pgDirectory, teamDDL, type Directory } from './team.ts'
+import { sqliteDirectory, pgDirectory, teamDDL, teamHistoryDDL, type Directory } from './team.ts'
 import { DatabaseSync } from 'node:sqlite'
 import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
@@ -62,6 +62,7 @@ export async function database(): Promise<ServerStore> {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('openbilanz.v3.ob_workspaces'))`)
       await tx.execute(sql.raw(ddl))
       await tx.execute(sql.raw(teamDDL))
+      await tx.execute(sql.raw(teamHistoryDDL))
       await tx.execute(sql.raw(linkDDL))
     })
   } catch (error) {

@@ -45,7 +45,7 @@
     var u = unternehmen || {}, a = abschluss || {};
 
     /* --- XBRL wohlgeformt + Grundgeruest --------------------------------- */
-    var doc = null;
+    var doc = null, officeOnly = false;
     try {
       doc = new DOMParser().parseFromString(String(xml || ''), 'application/xml');
       if (doc.getElementsByTagName('parsererror').length) {
@@ -66,7 +66,10 @@
         fehler.push({ code: 'XBRL', text: 'Keine Einheit (xbrli:unit) enthalten.' });
       }
       var ident = byLocal(doc, 'identifier')[0];
-      var stnr = ident ? String(ident.textContent || '').replace(/[^0-9]/g, '') : '';
+      var office = byLocal(doc, 'genInfo.company.id.idNo.type.companyId.BF4')[0];
+      officeOnly = a.art === 'EROEFFNUNGSBILANZ' && !u.steuernummer && office &&
+        /^[0-9]{4}$/.test(office.textContent) && ident && ident.getAttribute('scheme') === 'urn:openbilanz:firmensitz';
+      var stnr = ident && !officeOnly ? String(ident.textContent || '').replace(/[^0-9]/g, '') : '';
       if (stnr === '00000000000') {
         fehler.push({ code: 'STEUERNR', text: 'Die E-Bilanz enthaelt nur eine Platzhalter-' +
           'Steuernummer. Vor der Uebermittlung die 13-stellige Steuernummer eintragen.' });
@@ -110,7 +113,7 @@
     if (!a.stichtag && !u.gruendungsdatum) {
       fehler.push({ code: 'STAMMDATEN', text: 'Kein Bilanzstichtag gesetzt.' });
     }
-    if (!u.steuernummer) {
+    if (!u.steuernummer && !officeOnly) {
       hinweise.push('Es ist keine Steuernummer hinterlegt - fuer die Uebermittlung erforderlich.');
     }
 

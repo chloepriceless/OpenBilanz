@@ -1,3 +1,5 @@
+import { ReceiptText } from './receipt-text.tsx'
+import { displayEntries } from '../../packages/documents/links.ts'
 import { gross } from '../../packages/accounting/split.ts'
 import { IncomingInvoice, ReceiptInbox } from './intake.tsx'
 import { Preview } from './preview.tsx'
@@ -45,7 +47,7 @@ function Receipt({
   const hint = suggestion(s, d, index)
   const match = s.entries.find((e) => e.id === hint.entry)
   const [selection, choose] = useState('')
-  const available = s.entries.filter((e) => missing(e) && (!d.cents || d.cents === gross(e)))
+  const available = displayEntries(s).filter((e) => missing(e) && (!d.cents || d.cents === gross(e)))
   return (
     <section className="stack receipt">
       <div>
@@ -81,6 +83,7 @@ function Receipt({
         <small>
           {[
             d.source.via,
+            d.source.filename !== d.name && d.source.filename,
             d.source.paperlessId && '#' + d.source.paperlessId,
             d.source.sender,
             d.source.subject,
@@ -90,7 +93,9 @@ function Receipt({
         </small>
       )}
       <Preview d={d} />
-      {canDraft && !target && <IncomingInvoice s={s} d={d} save={save} />}
+      {canDraft && !target && (
+        <IncomingInvoice key={d.id + '-' + (d.verifiedTexts?.length ?? 0)} s={s} d={d} save={save} />
+      )}
       {entries.map((e) => (
         <button key={e.id} className="listline" onClick={() => inspect(e)}>
           <FileText />
@@ -164,12 +169,7 @@ function Receipt({
           </Button>
         </details>
       )}
-      {d.text && (
-        <details>
-          <summary>Erkannter Text</summary>
-          <pre>{d.text}</pre>
-        </details>
-      )}
+      <ReceiptText s={s} doc={d} approve={approve} save={save} />
       <details>
         <summary>Dateiinformationen</summary>
         <small>

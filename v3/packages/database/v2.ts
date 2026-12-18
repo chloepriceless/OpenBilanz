@@ -135,5 +135,22 @@ export function nativeBook(book: V2Book) {
   }
   unique(book.abschluesse, 'id')
   legacy.audit.pruefeImport(book)
+  // Older annual files may contain localized amounts. Keep the original value
+  // (including its spelling in a hash chain) but fail before a report can lose it.
+  for (const a of book.abschluesse) {
+    if (!Array.isArray(a.buchungen)) continue
+    for (const [i, row] of a.buchungen.entries())
+      for (const key of ['betrag', 'euNetto', 'steuerbetrag']) {
+        const raw = row[key]
+        if (key !== 'betrag' && (raw == null || raw === '')) continue
+        try {
+          legacy.calc.buchungsbetrag(raw)
+        } catch {
+          throw Error(
+            'Betrag in der Jahresakte prüfen · Buchung ' + String(row.id || i + 1) + ' · ' + key
+          )
+        }
+      }
+  }
   return book
 }

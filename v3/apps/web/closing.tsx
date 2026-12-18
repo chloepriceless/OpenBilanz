@@ -104,11 +104,13 @@ function Proof({ s, seal }: { s: State; seal: State['seals'][number] }) {
       <p>{new Date(seal.at).toLocaleString('de-DE')}</p>
       <small>SHA-256 · {seal.hash}</small>
       <small>
-        {seal.format === 4
-          ? 'Format 4 · einschließlich Rechnungsdaten, Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
-          : seal.format === 3
-            ? 'Format 3 · einschließlich Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
-            : 'Älteres Nachweisformat. Steuerfelder und Änderungsverlauf zusätzlich abgleichen.'}
+        {seal.format === 5
+          ? 'Format 5 · einschließlich Bankumsätzen, Rechnungsdaten, Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
+          : seal.format === 4
+            ? 'Format 4 · einschließlich Rechnungsdaten, Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
+            : seal.format === 3
+              ? 'Format 3 · einschließlich Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
+              : 'Älteres Nachweisformat. Steuerfelder und Änderungsverlauf zusätzlich abgleichen.'}
       </small>
       <p>Prüfnachweis mit Buchungstexten separat aufbewahren.</p>
       <Button
@@ -142,6 +144,7 @@ type Status = ReturnType<typeof monthStatus>
 function statusLabel(m: Status) {
   if (m.hash) return 'Festgeschrieben'
   if (m.closed) return 'Gesperrt'
+  if (!m.inYear) return 'Vor Geschäftsjahresbeginn'
   if (!m.canClose) return 'Offen'
   return m.entries ? 'Bereit' : 'Leer'
 }
@@ -297,7 +300,10 @@ export function Closing({
           <section className="calendar">
             <div className="row">
               <h2>Monatsabschluss</h2>
-              <small>{s.seals.length} von 12 Monaten festgeschrieben</small>
+              <small>
+                {year.filter((m) => m.inYear && m.hash).length} von{' '}
+                {year.filter((m) => m.inYear).length} Monaten festgeschrieben
+              </small>
               {step < 0 && (
                 <Button className="primary" onClick={() => move(seal ? 4 : 0)}>
                   Geführt prüfen <ArrowRight />
@@ -393,13 +399,15 @@ export function Closing({
                 ) : (
                   <>
                     <p>
-                      {!info.canClose && !info.closed
-                        ? 'Klär zuerst die offenen Vorgänge in der Prüfliste.'
-                        : info.closed
-                          ? 'Die vorläufige Sperre kann der Inhaber wieder öffnen.'
-                          : !info.entries
-                            ? 'Dieser Monat hat noch keine Buchungen.'
-                            : 'Eine vorläufige Sperre verhindert weitere Buchungen und Bankimporte.'}
+                      {!info.inYear && !info.closed
+                        ? 'Dieser Monat liegt vor Beginn des Geschäftsjahres.'
+                        : !info.canClose && !info.closed
+                          ? 'Klär zuerst die offenen Vorgänge in der Prüfliste.'
+                          : info.closed
+                            ? 'Die vorläufige Sperre kann der Inhaber wieder öffnen.'
+                            : !info.entries
+                              ? 'Dieser Monat hat noch keine Buchungen.'
+                              : 'Eine vorläufige Sperre verhindert weitere Buchungen und Bankimporte.'}
                     </p>
                     <div className="tools">
                       {(info.closed ? owner : approve) && (

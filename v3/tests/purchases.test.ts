@@ -1,3 +1,4 @@
+import { olderSnapshot } from './postings.ts'
 import { expect, it, vi, afterEach } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
@@ -95,7 +96,7 @@ it('schützt Bestellpositionen, Nummern, Berechtigungen und importierte Daten', 
   broken.business!.moves[0].units = 12000
   expect(schema.safeParse(broken).success).toBe(false)
   s.contacts[0].kind = 'Kunde'
-  expect(() => purchase(s)).toThrow('Lieferanten')
+  expect(() => purchase(olderSnapshot(s))).toThrow('Lieferanten')
 })
 it('prüft Inventurdifferenzen, rückdatierte Buchungen und Nullzählungen', () => {
   const s = delivery(purchase(start()), 2200)

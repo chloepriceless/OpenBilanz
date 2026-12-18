@@ -1,3 +1,4 @@
+import { olderSnapshot } from './postings.ts'
 import { unzipSync, strFromU8 } from 'fflate'
 import { auditZip } from '../packages/reporting/audit.ts'
 import { it, expect, vi } from 'vitest'
@@ -324,9 +325,10 @@ it('bewahrt Belegfelder aus dem Einzelimport über Monatsabschluss und spätere 
     )
   )
   const sealed = change(s, { type: 'finalizeMonth', month: 1, confirm: true }, owner)
-  const old = structuredClone(sealed)
+  let old = structuredClone(sealed)
   delete old.sealHead
   delete old.seals[0].format
+  old = olderSnapshot(old)
   expect(schema.safeParse(old).success).toBe(false)
   old.seals[0].hash = digest(old, old.seals[0])
   expect(schema.safeParse(old).success).toBe(true)
@@ -475,7 +477,8 @@ it('erhält Bearbeiter, Anlage, Änderung und Löschung offener Zeilen in OB3', 
   const history = copy.log.find((x) => x.journal)?.journal!
   history.push({ ...changes[0], connected: false, after: { text: 'ANDERER_MANDANT' } })
   history[0].after!.beleg = { daten: 'PRIVATBELEG' }
-  const audit = unzipSync(await auditZip(copy))
+  await expect(auditZip(copy)).rejects.toThrow('Journal')
+  const audit = unzipSync(await auditZip(olderSnapshot(copy)))
   const csv = strFromU8(audit['Buchungsverlauf.csv'])
   expect(csv).toContain('23.45')
   expect(csv).not.toMatch(/ANDERER_MANDANT|PRIVATBELEG/)
@@ -504,13 +507,14 @@ it('bindet Steuerbasis, Beleg und Protokoll im Monatsnachweis auch nach Einzelim
   )
   for (const before of [save(start(), ...rows), imported]) {
     const s = schema.parse(change(before, { type: 'finalizeMonth', month: 1, confirm: true }, owner))
-    expect(s.seals[0].format).toBe(4)
+    expect(s.seals[0].format).toBe(5)
     expect(elster(vatReturn(s, '2026-01')).find((x) => x.kz === '46')?.text).toBe('999')
     const files = unzipSync(await auditZip(s))
     expect(strFromU8(files['Journal.csv'])).toContain('"00042"')
-    const old = structuredClone(s)
+    let old = structuredClone(s)
     delete old.sealHead
     old.seals[0].format = 2
+    old = olderSnapshot(old)
     old.seals[0].hash = digest(old, old.seals[0])
     expect(schema.safeParse(old).success).toBe(true)
     for (const kind of ['euNetto', 'hash', 'log', 'id', 'text']) {

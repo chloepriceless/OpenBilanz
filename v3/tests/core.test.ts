@@ -208,7 +208,13 @@ it('Isoliert ungültige Daten und protokolliert nur explizite Korrekturen offene
   expect(() => problem.prepare({ 0: '2023-02-28' })).toThrow()
   const result = problem.prepare({ 0: '2024-02-29' })
   expect(result.entries[0].date).toBe('2024-02-29')
-  expect(result.log).toHaveLength(1)
+  expect(result.log.map((event) => event.action)).toEqual([
+    expect.stringContaining('2024-02-30 → 2024-02-29'),
+    'Journal übernommen',
+  ])
+  expect(result.log[1].changes).toContainEqual(
+    expect.objectContaining({ area: 'Buchung', id: result.entries[0].id })
+  )
   expect(result.original?.closing.buchungen).toEqual([row])
   expect(() => locked.prepare({ 0: '2024-02-29' })).toThrow()
 })

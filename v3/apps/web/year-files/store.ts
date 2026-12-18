@@ -1,3 +1,5 @@
+import { assetRegister } from '../../../packages/accounting/assets.ts'
+import { closingHistory } from '../../../packages/accounting/history.ts'
 import { fiscalFields } from '../../../packages/accounting/fiscal.ts'
 import { statement, editions, journalSource } from '../../../packages/accounting/statements.ts'
 import { numberTaken } from '../../../packages/invoices/cancel.ts'
@@ -68,9 +70,27 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
     label,
     unterstuetztExport: true,
     saving: () => busy,
+    closingHistory: () => closingHistory(current, active),
+    procedureHistory: () =>
+      current.log.flatMap(({ revision, at, by, role, accessId, changes }) =>
+        (changes ?? [])
+          .filter((c) => c.area === 'Verfahrensdokumentation' && c.id === active)
+          .map(({ before, after }) => ({ revision, at, by, role, accessId, before, after }))
+      ),
     history: () =>
-      current.log.flatMap(({ revision, at, by, journal }) =>
-        (journal ?? []).filter((j) => j.mandant === active).map((j) => ({ revision, at, by, ...j }))
+      current.log.flatMap(({ revision, at, by, role, accessId, journal }) =>
+        (journal ?? [])
+          .filter((j) => j.mandant === active)
+          .map((j) => ({ revision, at, by, role, accessId, ...j }))
+      ),
+    managedDepreciation: (closing: string) =>
+      new Set(
+        closing === book.connected
+          ? assetRegister(current)
+              .filter((a) => a.posted || a.pending)
+              .map((a) => a.registerSource)
+              .filter(Boolean)
+          : []
       ),
     protectedRow: (closing: string, key: string) => closing === book.connected && locked.has(key),
     canSeal: (closing: string, key: string) =>

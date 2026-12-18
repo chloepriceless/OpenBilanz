@@ -59,6 +59,15 @@ function progress() {
     archive: vi.fn(async () => {}),
   } satisfies Progress
 }
+it('erfindet für namenlose Anhänge keinen Originalnamen', async () => {
+  const anonymous = Buffer.from(eml.toString().replace('; filename="rechnung.xml"', ''))
+  const mail = await readMail(anonymous, 'EML')
+  expect(mail.documents).toHaveLength(1)
+  expect(mail.documents[0].name).toBe('Beleg.xml')
+  expect(mail.documents[0].source?.filename).toBeUndefined()
+  const named = await readMail(eml, 'IMAP')
+  expect(named.documents[0].source?.filename).toBe('rechnung.xml')
+})
 it('liest IMAP mit UID-Grenzen, ohne Schreibzugriff und ohne Fortschritt bei Fehlern', async () => {
   const state = progress()
   imap.mailboxOpen.mockResolvedValue({ uidValidity: 11n, uidNext: 45, exists: 44 })
@@ -151,6 +160,19 @@ it('läuft ohne Paperless und liest nur markierte Originale mit OCR ohne fremden
   )
   expect(String(request.mock.calls[3][0])).toContain('page=2')
   expect(request).toHaveBeenCalledTimes(4)
+  const withoutName = progress()
+  const unnamed = { ...row, original_file_name: null }
+  await collectPaperless(p, withoutName, { OB_TOKEN: 'test' }, false, async (url) =>
+    String(url).includes('download')
+      ? new Response('%PDF-1.6 test')
+      : Response.json(String(url).endsWith('/1/') ? unnamed : { next: null, results: [unnamed] })
+  )
+  expect(withoutName.accept).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: 'Lieferung.pdf',
+      source: { via: 'Paperless-ngx', paperlessId: 1, subject: row.title },
+    })
+  )
   const moved = progress()
   const changed: typeof fetch = async (url) =>
     String(url).endsWith('/1/') ? Response.json({ ...row, tags: [18] }) : request(url)

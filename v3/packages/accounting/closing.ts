@@ -1,6 +1,7 @@
-import { journalDate } from './company.ts'
+import { displayEntries } from '../documents/links.ts'
+import { journalDate, journalMonth } from './company.ts'
 import { payments } from '../invoices/ledger.ts'
-import { assetRegister } from './assets.ts'
+import { annualRegister, assetRegister, importedAssetLinks } from './assets.ts'
 import { check, today, sum, type State, type Entry, type Row } from '../core/schema.ts'
 import { finder, missing } from './index.ts'
 import { monthOf, corrections, period } from './seal.ts'
@@ -16,7 +17,7 @@ export function pending(s: State, month: number) {
 }
 
 export function monthStatus(s: State, month: number) {
-  const entries = s.entries.filter((e) => monthOf(e.date) === month)
+  const entries = displayEntries(s).filter((e) => monthOf(e.date) === month)
   const { rows, drafts: proposals } = pending(s, month)
   const unmatched = rows.length,
     drafts = proposals.length
@@ -26,11 +27,16 @@ export function monthStatus(s: State, month: number) {
   ).length
   const seal = s.seals.find((x) => x.month === month)
   const closed = s.closed.includes(month)
-  const depreciationDue = month === 12 && assetRegister(s).some((a) => !a.posted && !!a.booking.cents)
+  const depreciationDue =
+    month === 12 &&
+    (annualRegister(s).some((a) => a.issue) ||
+      assetRegister(s).some((a) => a.conflict || (!a.posted && !!a.booking.cents)))
   const ended = period(s.year, month) < today().slice(0, 7)
-  const clear = !unmatched && !drafts && !invalid
+  const inYear = journalMonth(s, month)
+  const clear = inYear && !unmatched && !drafts && !invalid
   return {
     month,
+    inYear,
     period: period(s.year, month),
     entries: entries.length,
     turnover: sum(entries.map((e) => e.cents)),
@@ -60,7 +66,7 @@ export function reversalBlock(s: State, e: Entry) {
   if (e.taxOf) return 'Steuer und Nettobetrag gemeinsam über die Nettobuchung stornieren.'
   if (e.debit === '9000' || e.credit === '9000') return 'Eröffnungsbuchungen im Vorjahr prüfen.'
   if (corrections(s).has(e.id)) return 'Diese Buchung gehört bereits zu einem Storno.'
-  if (s.assets.some((a) => a.entry === e.id))
+  if (s.assets.some((a) => a.entry === e.id) || importedAssetLinks(s).acquisition.has(e.id))
     return 'Diese Anschaffung ist mit dem Anlagenverzeichnis verknüpft.'
   if (
     (e.bank

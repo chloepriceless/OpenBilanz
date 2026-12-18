@@ -1,8 +1,9 @@
 import { validateSteuernummer } from 'validate-steuernummer'
+import { knownOffice } from './tax-offices.ts'
 import { presentation, requiredFields, requiredTotals } from './required-fields.ts'
 import { missingTotals, details, accounts, fiscalInput, fiscal, grossAssets } from './fiscal.ts'
 import { corrections } from './seal.ts'
-import { assetRegister, bookedAssets, schedule } from './assets.ts'
+import { assetRegister, annualRegister, schedule } from './assets.ts'
 import { z } from 'zod'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
@@ -41,19 +42,7 @@ export function journalSource(s: State) {
             impairment: 0,
           }
         }),
-        ...bookedAssets(s).map((a) => {
-          const opt = { gjBeginnMonat: 1 }
-          const dep = legacy.transfer.afaImJahr(a, s.year, opt)
-          return {
-            account: String(a.konto),
-            cost: Math.round(legacy.calc.num(a.anschaffungskosten) * 100),
-            first: String(a.anschaffungsdatum).startsWith(s.year + '-'),
-            released: false,
-            prior: Math.round(legacy.transfer.afaKumuliert(a, s.year - 1, opt) * 100),
-            regular: Math.round(dep.afa * 100),
-            impairment: Math.round((dep.teilwert ?? 0) * 100),
-          }
-        }),
+        ...annualRegister(s).map((a) => a.record),
       ],
       kontenNamen: firm?.kontenNamen,
       rechtsform: firm?.rechtsform,
@@ -63,6 +52,7 @@ export function journalSource(s: State) {
       plz: address?.zip || asText(firm?.plz),
       ort: address?.city || asText(firm?.ort),
       steuernummer: s.stationery?.tax || asText(firm?.steuernummer),
+      wirtschaftsidnr: asText(firm?.wirtschaftsidnr),
     },
     closing: { ...balance(s).closing, buchungen: s.entries.map(oldBooking) },
   }
@@ -124,6 +114,7 @@ export function company(firm: V2Record) {
     plz: asText(firm.plz),
     ort: asText(firm.ort),
     steuernummer: asText(firm.steuernummer),
+    wirtschaftsidnr: asText(firm.wirtschaftsidnr),
     rechtsform:
       asText(firm.rechtsform) ||
       (/\bgGmbH\b/i.test(name)
@@ -144,7 +135,12 @@ function ledger(a: Closing, errors: string[], firm: V2Record, manual?: string) {
   const audit = legacy.audit.pruefe(rows)
   if (audit.bruchId) errors.push('Die Prüfkette des Journals ist unterbrochen.')
   for (const b of rows) {
-    const n = typeof b.betrag === 'number' ? b.betrag * 100 : NaN
+    let n = NaN
+    try {
+      n = legacy.calc.buchungsbetrag(b.betrag) * 100
+    } catch {
+      /* reported below */
+    }
     const cents = Math.round(n)
     if (
       !z.iso.date().safeParse(b.datum).success ||
@@ -225,6 +221,19 @@ function ledger(a: Closing, errors: string[], firm: V2Record, manual?: string) {
 }
 
 export type Taxonomy = '6.9' | '6.10'
+// Technical guide B.7 and the Bilanz character set. Apply only to exported
+// text facts, never to the journal, source documents or the PDF.
+const unsupportedText =
+  /[^\x20-\x7e\xa1-\xa3\xa5\xa7\xaa-\xb3\xb5\xb9-\xbb\xbf-\xff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u20ac]/u
+
+function checkText(errors: string[], field: string, value: string) {
+  const code = unsupportedText.exec(value)?.[0].codePointAt(0)
+  if (code !== undefined) {
+    const point = code.toString(16).toUpperCase().padStart(4, '0')
+    errors.push(field + ' enthält ein für die E-Bilanz unzulässiges Zeichen (U+' + point + ').')
+  }
+}
+
 export function editions(start: string): Taxonomy[] {
   switch (start.slice(0, 4)) {
     case '2025':
@@ -263,6 +272,9 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   const u = company(firm)
   const a = schema.parse(raw)
   const opening = a.art === 'EROEFFNUNGSBILANZ'
+  // Opening balances and their journal cover the opening date only. Keep the
+  // first financial year's end for the GCD and duration contexts (B.8, B.18).
+  const firstYearEnd = a.gjBis
   if (opening) a.gjVon = a.gjBis = a.stichtag
   const errors: string[] = [],
     warnings: string[] = []
@@ -279,7 +291,25 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     errors.push('Firmendaten prüfen.')
   const direct = (a.erfassungsmodus ?? (a.buchungen.length ? 'BUCHHALTUNG' : 'DIREKT')) === 'DIREKT'
   const fiscalErrors: string[] = []
+  // A preliminary filing still needs the required report parts. Keep the
+  // separate local instance available while those inputs are being prepared.
+  const incomplete: string[] = []
   const form = fiscalInput(raw.ebilanz, fiscalErrors)
+  if (opening) {
+    form.openingEnd ??= firstYearEnd ?? ''
+    const end = form.openingEnd
+    const anniversary = String(Number(a.stichtag.slice(0, 4)) + 1) + a.stichtag.slice(4)
+    if (!end) {
+      incomplete.push('Ende des ersten Wirtschaftsjahres ergänzen.')
+      if (form.status !== 'E')
+        warnings.push(
+          'Ende des ersten Wirtschaftsjahres ergänzen. Der Entwurf umfasst bisher nur den Eröffnungsstichtag.'
+        )
+    } else if (!z.iso.date().safeParse(end).success || end < a.stichtag || end >= anniversary)
+      fiscalErrors.push(
+        'Ende des ersten Wirtschaftsjahres prüfen. Der Zeitraum ab Eröffnung darf höchstens zwölf Monate umfassen.'
+      )
+  }
   if (firm.legacyGross)
     (form.status === 'E' ? fiscalErrors : warnings).push(
       'Ältere Brutto-Ausgleichsbuchung. Steueraufteilung und Jahresergebnis vor dem endgültigen Abschluss prüfen und die Zuordnung berichtigen.'
@@ -294,6 +324,7 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   if (journal?.unverified) warnings.push('Festgeschriebene Buchungen ohne Prüfwert vorhanden.')
   if (!direct && journal && !raw.werte && !raw.kapital) Object.assign(a, journal.calculated)
   const closing = { ...a, rechtsform: u.rechtsform, entwurf: true }
+  const xmlClosing = opening && form.openingEnd ? { ...closing, gjBis: form.openingEnd } : closing
   for (const { side, rows } of sections(a)) {
     const known = new Set(rows.map((p) => p.id))
     for (const [key, value] of Object.entries(a.werte[side])) {
@@ -341,86 +372,130 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     return false
   })
   if (!balances.length)
-    warnings.push('Ohne Kontennachweis. Die Datei enthält keine Härtefallerklärung.')
+    incomplete.push('Kontennachweise ergänzen. OpenBilanz erstellt keine Härtefallerklärung.')
   const tax = fiscal(form, closing, result, opening, a.guvVerfahren, fiscalErrors, warnings)
-  const assets = opening
-    ? []
-    : grossAssets(firm, a.gjVon ?? '', a.stichtag, bilanz.aktiva, warnings, form.assets === 'none')
+  const assets = grossAssets(
+    firm,
+    a.gjVon ?? '',
+    a.stichtag,
+    bilanz.aktiva,
+    warnings,
+    form.assets === 'none',
+    opening
+  )
   if (commercialOnly.some((id) => bilanz.aktiva[id] || bilanz.passiva[id])) {
     const msg =
       'Steuerlich unzulässige Positionen (selbst geschaffene immaterielle Werte, latente Steuern oder Vermögensverrechnung) auflösen.'
-    if (form.basis !== 'HGBM' || form.status === 'E') fiscalErrors.push(msg)
-    else warnings.push(msg)
+    if (form.basis !== 'HGBM') fiscalErrors.push(msg)
+    else incomplete.push(msg)
   }
-  if (![u.strasse, u.plz, u.ort].every((v) => v.trim()))
-    warnings.push('Anschrift des Unternehmens ergänzen.')
-  const detail = details(balances, tax, warnings, fiscalErrors)
-  if (!opening && form.assets === 'none' && !assets.length)
-    fiscalErrors.push('Fehlender Anlagenbestand widerspricht dem Verzeichnis oder der Bilanz.')
-  const missing = missingTotals(
-    result,
-    a.guvVerfahren,
-    tax,
-    detail.values,
-    assets,
-    edition ?? editions(a.gjVon ?? '')[0]
-  )
-  for (const name of missing)
-    (form.status === 'E' ? fiscalErrors : warnings).push(
-      'Untergliederung für Summenmussfeld fehlt · ' + name
+  const xmlFirm = {
+    ...u,
+    strasse: u.strasse.trim(),
+    plz: u.plz.trim(),
+    ort: u.ort.trim(),
+    wirtschaftsidnr: u.wirtschaftsidnr.trim(),
+  }
+  if (xmlFirm.wirtschaftsidnr && !legacy.ustid.pruefeWIdNrBilanz(xmlFirm.wirtschaftsidnr))
+    fiscalErrors.push(
+      'Wirtschafts-Identifikationsnummer prüfen. Für die E-Bilanz sind DE, neun Ziffern mit gültiger Prüfziffer, Bindestrich und fünfstelliges Unterscheidungsmerkmal ab 00001 erforderlich.'
     )
+  if (form.house && xmlFirm.strasse.endsWith(' ' + form.house))
+    xmlFirm.strasse = xmlFirm.strasse.slice(0, -form.house.length - 1).trimEnd()
+  const addressMissing =
+    !xmlFirm.strasse || xmlFirm.strasse === form.house || !xmlFirm.plz || !xmlFirm.ort
+  for (const [field, text] of [
+    ['Firmenname', u.name],
+    ['Straße', xmlFirm.strasse],
+    ['PLZ', xmlFirm.plz],
+    ['Ort', xmlFirm.ort],
+  ]) {
+    checkText(fiscalErrors, field, text)
+    if (text.length > 99999)
+      fiscalErrors.push(field + ' darf für die E-Bilanz höchstens 99.999 Zeichen enthalten.')
+  }
+  checkText(fiscalErrors, 'Hausnummer', form.house)
+  checkText(fiscalErrors, 'Land', form.country)
+  checkText(fiscalErrors, 'Unternehmensgegenstand', form.business)
+  for (const row of balances) checkText(fiscalErrors, 'Kontobezeichnung für Konto ' + row.nr, row.name)
+  const detail = details(balances, tax, warnings, fiscalErrors)
+  if (form.assets === 'none' && !assets.length)
+    fiscalErrors.push('Fehlender Anlagenbestand widerspricht dem Verzeichnis oder der Bilanz.')
+  const available = editions(a.gjVon ?? '')
+  const taxonomy = edition ?? available[0]
+  const missing = missingTotals(result, a.guvVerfahren, tax, detail.values, assets, taxonomy)
+  for (const name of missing) incomplete.push('Untergliederung für Summenmussfeld fehlt · ' + name)
+  // B.14.2.2 and B.14.3.1.15: MicroBilG uses GKV and shares is.* facts
+  // with the full statement. Only include facts in the selected presentation.
+  const micro = a.guvVerfahren === 'KLEINST'
+  const parents = hierarchy(taxonomy, micro)
+  const format = micro ? 'GKV' : a.guvVerfahren
   const mandatory = requiredFields
     .filter(
       ([name, method, basis, since, until, ed]) =>
-        (!ed || ed === (edition ?? editions(a.gjVon ?? '')[0])) &&
-        (!since || since <= a.stichtag) &&
+        (!ed || ed === taxonomy) &&
+        (!since || since <= (a.gjVon ?? '')) &&
         (!until || until >= a.stichtag) &&
-        (method === 'neutral' || method === a.guvVerfahren) &&
+        (method === 'neutral' || method === format) &&
         (!basis || basis === (form.basis === 'HGBM' ? 'commercial' : 'tax')) &&
-        (name.startsWith('bs.') ||
-          (!opening && name.startsWith(a.guvVerfahren === 'KLEINST' ? 'ismi.' : 'is.')))
+        (name.startsWith('bs.') || (!opening && parents.has(name)))
     )
     .map(([name]) => name)
-  if (form.status === 'E') {
-    if (!form.business || !form.country)
-      fiscalErrors.push('Unternehmensgegenstand und Land für endgültigen Bericht ergänzen.')
-    if (!balances.length) fiscalErrors.push('Endgültiger Bericht benötigt Kontennachweise.')
-    if (!opening && !Object.keys(tax.bvv).length)
-      fiscalErrors.push('Betriebsvermögensvergleich erforderlich.')
-    if (!opening && !assets.length)
-      fiscalErrors.push('Anlagenspiegel vor endgültigem Export abstimmen.')
-    if (form.basis === 'HGBM' && !tax.transfers.length)
-      fiscalErrors.push('Handelsbilanz erfordert eine Überleitung.')
-    if (![u.strasse, u.plz, u.ort].every((v) => v.trim()))
-      fiscalErrors.push('Anschrift für endgültigen Bericht ergänzen.')
-  }
+  if (form.status === 'E' && (!form.business || !form.country))
+    fiscalErrors.push('Unternehmensgegenstand und Land für endgültigen Bericht ergänzen.')
+  // Technical guide B.12, B.14.3.1, B.14.12 and B.15, including status V.
+  if (!opening && !Object.keys(tax.bvv).length)
+    incomplete.push('Betriebsvermögensvergleich erforderlich. Alle vier Werte ergänzen.')
+  if (!assets.length) incomplete.push('Anlagenspiegel vor dem E-Bilanz-Export abstimmen.')
+  if (form.basis === 'HGBM' && !tax.transfers.length)
+    incomplete.push(
+      'Handelsbilanz erfordert eine Überleitung. Bei identischen Ansätzen Einheitsbilanz ausdrücklich wählen.'
+    )
   const xmlErrors = [...new Set([...errors, ...fiscalErrors])]
   if (!['GmbH', 'UG', 'gGmbH'].includes(u.rechtsform))
     xmlErrors.push('Rechtsform GmbH, gGmbH oder UG auswählen.')
-  const selected = edition ?? editions(a.gjVon ?? '')[0]
+  if (u.rechtsform === 'gGmbH')
+    warnings.push(
+      'Die E-Bilanz verwendet für die gGmbH die Rechtsform GmbH. Der Firmenname bleibt erhalten. Bei steuerpflichtigen wirtschaftlichen Geschäftsbetrieben die besonderen Berichtspflichten prüfen. Dieser Entwurf enthält dafür keine gesonderte Gewinnermittlung.'
+    )
   if (balances.length) {
-    const issue = (message: string) => (form.status === 'E' ? xmlErrors : warnings).push(message)
-    if (selected === '6.9' && !detail.accounts.some((r) => r.tag.startsWith('bs.')))
-      issue('Taxonomie 6.9 benötigt mindestens einen Kontensaldo zur Bilanz.')
+    if (taxonomy === '6.9' && !detail.accounts.some((r) => r.tag.startsWith('bs.')))
+      incomplete.push('Taxonomie 6.9 benötigt mindestens einen Kontensaldo zur Bilanz.')
     const income = detail.accounts.some((r) => /^(is|ismi)\./.test(r.tag))
     if (opening && income)
       xmlErrors.push('Eine Eröffnungsbilanz darf keine GuV-Kontensalden enthalten.')
     if (!opening && !income)
-      issue(
-        selected === '6.9'
+      incomplete.push(
+        taxonomy === '6.9'
           ? 'Taxonomie 6.9 benötigt mindestens einen Kontensaldo zur angekündigten GuV.'
           : 'Zur angekündigten GuV fehlt eine werthaltige Position mit Kontennachweis.'
       )
   }
+  if (addressMissing)
+    incomplete.push('Anschrift für die E-Bilanz ergänzen. Straße, PLZ und Ort sind erforderlich.')
   const structuralErrors = [...xmlErrors]
-  const numberError = /^(?!0{13})\d{13}$/.test(u.steuernummer)
-    ? validateSteuernummer(u.steuernummer)
-    : '13-stellige Steuernummer eintragen.'
+  xmlErrors.push(...incomplete)
+  if (form.status === 'E') structuralErrors.push(...incomplete)
+  // B.14.3.1.18 permits BF4 in place of a missing ST13 only at opening.
+  // An invalid or conflicting number must never fall back to that exception.
+  const officeOnly = opening && !u.steuernummer && !!form.office
+  const office = officeOnly ? form.office : u.steuernummer.slice(0, 4)
+  let numberError: string | undefined
+  if (!officeOnly && !/^(?!0{13})\d{13}$/.test(u.steuernummer))
+    numberError =
+      opening && !u.steuernummer
+        ? 'Bei Eröffnung Steuernummer oder vierstellige Bundesfinanzamtsnummer eintragen.'
+        : '13-stellige Steuernummer eintragen.'
+  else if (!knownOffice(office))
+    numberError =
+      'Bundesfinanzamtsnummer im lokalen Prüfstand nicht als Empfänger gefunden. Zuständiges Finanzamt prüfen.'
+  else if (form.office && form.office !== office)
+    numberError = 'Bundesfinanzamtsnummer stimmt nicht mit der Steuernummer überein.'
+  else if (!officeOnly) numberError = validateSteuernummer(u.steuernummer)
+  const allowsPlaceholder = !u.steuernummer && !form.office && form.status !== 'E'
   if (numberError) xmlErrors.push('Steuernummer prüfen · ' + numberError)
   if (a.stichtag >= new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()))
     warnings.push('Echtübermittlung erst nach dem Bilanzstichtag möglich. Der Export ist ein Entwurf.')
-  const available = editions(a.gjVon ?? '')
-  const taxonomy = edition ?? available[0]
   if (!available.includes(taxonomy))
     xmlErrors.push(
       'Keine passende Taxonomie gewählt. Unterstützt wird Geschäftsjahresbeginn 2025 bis 2027.'
@@ -469,7 +544,7 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     fiscal: tax,
     assets,
     mandatory,
-    parents: hierarchy(taxonomy, a.guvVerfahren === 'KLEINST'),
+    parents,
     forbidden,
     detail: detail.values,
   }
@@ -495,22 +570,24 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     balances: balances.map((row, i) => ({ ...row, target: detail.accounts[i].tag })),
     errors: [...new Set(errors)],
     xmlErrors,
-    validTaxNumber: !numberError,
-    allowsPlaceholder: !u.steuernummer && form.status !== 'E',
+    validTaxNumber: !!u.steuernummer && !numberError,
+    validRecipient: !numberError,
+    allowsPlaceholder,
+    canValidate:
+      available.includes(taxonomy) && !structuralErrors.length && (!numberError || allowsPlaceholder),
     warnings,
     // Local validation only. The draft may omit the tax number but must
     // use exactly the same taxonomy, balances and controls as the export.
     validationXml() {
       check(available.includes(taxonomy), 'Keine passende Taxonomie für diesen Zeitraum.')
       check(!structuralErrors.length, structuralErrors.join(' '))
-      check(!numberError || !u.steuernummer, 'Steuernummer prüfen · ' + numberError)
-      check(form.status !== 'E' || !numberError, 'Für endgültige Berichte die Steuernummer ergänzen.')
-      return legacy.xbrl.erzeugeXBRL(u, closing, opts).xml
+      check(!numberError || allowsPlaceholder, 'Steuernummer prüfen · ' + numberError)
+      return legacy.xbrl.erzeugeXBRL(xmlFirm, xmlClosing, opts).xml
     },
     xml(wrapper = false) {
       check(!xmlErrors.length, xmlErrors.join(' '))
       const exportXml = wrapper ? legacy.xbrl.erzeugeEBilanz : legacy.xbrl.erzeugeXBRL
-      return exportXml(u, closing, opts).xml
+      return exportXml(xmlFirm, xmlClosing, opts).xml
     },
     async pdf() {
       check(!errors.length, errors.join(' '))

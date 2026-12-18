@@ -54,7 +54,14 @@ declare const legacy: {
       stamp: string
     ): { id: string; datum: string; text: string; soll: string; haben: string; betrag: number }[]
     konten(
-      kind: 'NORMAL' | 'INNERGEM_LIEFERUNG' | 'REVERSE_CHARGE_13b' | 'INNERGEM_LEISTUNG',
+      kind:
+        | 'NORMAL'
+        | 'INNERGEM_LIEFERUNG'
+        | 'REVERSE_CHARGE_13b'
+        | 'INNERGEM_LEISTUNG'
+        | 'KLEINUNTERNEHMER_19'
+        | 'STEUERFREI_§4'
+        | 'STEUERFREI_§4_OHNE_VST',
       rate: number
     ): { erlos: string; ust: string | null }
   }
@@ -93,13 +100,20 @@ declare const legacy: {
       }[]
     }
   }
+  cii: { render(i: unknown, u: unknown): string }
   ubl: {
+    STEUERLOGIK: Record<string, { code: string; hinweis: string }>
+    exportProblem(i: unknown, u: unknown): string
     ausfuhrFehler(land?: string): string
     lieferlandEU(land?: string): boolean
     euFehler(goods: boolean, buyer?: string, seller?: string, country?: string): string
     render(i: unknown, u: unknown): string
     pruefe(i: unknown, u: unknown): { ok: boolean; fehler: string[] }
-    summen(i: unknown): { brutto: number }
+    positionsNetto(menge: number, preis: number): number
+    summen(i: unknown): {
+      brutto: number
+      agg: { gruppen: Record<string, { satz: number; netto: number; ust: number }> }
+    }
   }
   statements: { erzeuge: (u: unknown, a: unknown, r: unknown, lib: unknown) => Promise<Uint8Array> }
   positions: { AKTIVA: Position[]; PASSIVA: Position[]; guvSchema: (v: string) => Position[] }
@@ -127,6 +141,7 @@ declare const legacy: {
   }
   calc: {
     num: (v: unknown) => number
+    buchungsbetrag: (v: unknown) => number
     pruefe: (a: unknown) => { meldungen: { stufe: string; text: string }[] }
 
     berechne(a: unknown): {
@@ -223,6 +238,7 @@ declare const legacy: {
       o: { dauerfrist: boolean }
     ): { frist: string; verschoben: boolean; paragraph: string } | null
   }
+  ustid: { pruefeWIdNrBilanz(value: string): boolean }
   ustva: {
     berechne(
       b: { datum: string; soll: string; haben: string; betrag: number }[],

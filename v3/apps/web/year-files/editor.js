@@ -118,13 +118,13 @@ function renderEditor(m) {
           'abgesetzt (Nettomethode).</div><div class="gitter g3">';
   html += feldWrap('Gezeichnetes Kapital (Nennbetrag)', 'Stammkapital lt. Vertrag',
     '<input class="zahl" type="text" inputmode="decimal" data-pfad="kapital.gezeichnet" value="' +
-    eingabeWert(a.kapital.gezeichnet) + '">');
+    eingabeWert(a.kapital?.gezeichnet) + '">');
   html += feldWrap('davon eingezahlt', 'tatsächlich auf das Konto eingezahlt',
     '<input class="zahl" type="text" inputmode="decimal" data-pfad="kapital.eingezahlt" value="' +
-    eingabeWert(a.kapital.eingezahlt) + '">');
+    eingabeWert(a.kapital?.eingezahlt) + '">');
   html += feldWrap('davon eingefordert, aber unbezahlt', 'von der GmbH angefordert, noch offen',
     '<input class="zahl" type="text" inputmode="decimal" data-pfad="kapital.eingefordertOffen" value="' +
-    eingabeWert(a.kapital.eingefordertOffen) + '">');
+    eingabeWert(a.kapital?.eingefordertOffen) + '">');
   html += '</div>' +
     (erklSichtbar() ? '<div class="erkl-box">' +
       erklFeld('kapital.gezeichnet', 'Gezeichnetes Kapital') +
@@ -342,7 +342,7 @@ function guvTabelle(a) {
     var wertZelle = berechnet
       ? '<span class="wert-ro" data-zelle="guv:' + p.id + '">0,00</span>'
       : '<input class="zahl" type="text" inputmode="decimal" aria-label="' + esc(p.label) + '" data-werte="guv" data-pos="' +
-        p.id + '" value="' + positionsWert((a.werte.guv || {})[p.id]) + '">';
+        p.id + '" value="' + positionsWert(a.werte?.guv?.[p.id]) + '">';
     return '<tr class="' + cls + '"><td class="g-nr">' + p.nr + '</td>' +
       '<td class="g-lbl">' + esc(p.label) + '</td>' +
       '<td class="g-wert">' + wertZelle + '</td></tr>';
@@ -363,27 +363,27 @@ function anhangKarte(a) {
   h += '<div class="gitter">';
   if (!kleinst) {
     h += feldWrap('Bilanzierungs- und Bewertungsmethoden', '§ 284 Abs. 2 Nr. 1 HGB',
-      '<textarea data-pfad="anhang.methoden">' + esc(a.anhang.methoden || '') + '</textarea>');
+      '<textarea data-pfad="anhang.methoden">' + esc(a.anhang?.methoden || '') + '</textarea>');
   }
   h += '<div class="gitter g2">' +
     feldWrap('Durchschnittliche Zahl der Arbeitnehmer', '§ 285 Nr. 7 HGB',
       '<input type="number" data-pfad="anhang.arbeitnehmer" value="' +
-      esc(a.anhang.arbeitnehmer || '') + '">') +
+      esc(a.anhang?.arbeitnehmer || '') + '">') +
     feldWrap('Verbindlichkeiten mit Restlaufzeit > 5 Jahre (EUR)', '§ 285 Nr. 1 HGB',
-      '<input data-pfad="anhang.restlaufzeit5" value="' + esc(a.anhang.restlaufzeit5 || '') + '">') +
+      '<input data-pfad="anhang.restlaufzeit5" value="' + esc(a.anhang?.restlaufzeit5 || '') + '">') +
     '</div>';
   h += feldWrap('Haftungsverhältnisse', '§ 251 / § 268 Abs. 7 HGB',
     '<textarea data-pfad="anhang.haftungsverhaeltnisse">' +
-    esc(a.anhang.haftungsverhaeltnisse || '') + '</textarea>');
+    esc(a.anhang?.haftungsverhaeltnisse || '') + '</textarea>');
   h += feldWrap('Vorschüsse / Kredite an die Geschäftsführung', '§ 285 Nr. 9 Buchst. c HGB',
-    '<textarea data-pfad="anhang.organkredite">' + esc(a.anhang.organkredite || '') + '</textarea>');
+    '<textarea data-pfad="anhang.organkredite">' + esc(a.anhang?.organkredite || '') + '</textarea>');
   if (a.art === 'JAHRESABSCHLUSS') {
     h += feldWrap('Vorschlag zur Ergebnisverwendung', 'Verwendung des Jahresergebnisses',
       '<textarea data-pfad="anhang.ergebnisverwendung">' +
-      esc(a.anhang.ergebnisverwendung || '') + '</textarea>');
+      esc(a.anhang?.ergebnisverwendung || '') + '</textarea>');
   }
   h += feldWrap('Sonstige Angaben', 'optional',
-    '<textarea data-pfad="anhang.sonstiges">' + esc(a.anhang.sonstiges || '') + '</textarea>');
+    '<textarea data-pfad="anhang.sonstiges">' + esc(a.anhang?.sonstiges || '') + '</textarea>');
   h += '</div></div>';
   return h;
 }

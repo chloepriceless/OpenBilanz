@@ -1,22 +1,24 @@
 import type { State } from '../core/schema.ts'
-import legacy from '../fachlogik/index.cjs'
+import { sha256 } from '@noble/hashes/sha2'
+import { bytesToHex } from '@noble/hashes/utils'
 import type { Invoice } from './ledger.ts'
 import type { Letter } from './issue.ts'
 import { matchesLetter } from './xrechnung.ts'
 
 // JSONB may reorder object keys. Preserve array order, including invoice lines.
-export function canonicalHash(value: unknown) {
-  return legacy.audit.sha256(
-    JSON.stringify(value, (_, v) =>
-      v && typeof v === 'object' && !Array.isArray(v)
-        ? Object.fromEntries(
-            Object.keys(v)
-              .sort()
-              .map((k) => [k, v[k]])
-          )
-        : v
-    )
+export function canonicalJSON(value: unknown) {
+  return JSON.stringify(value, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, v[k]])
+        )
+      : v
   )
+}
+export function canonicalHash(value: unknown) {
+  return bytesToHex(sha256(canonicalJSON(value)))
 }
 
 // Only data frozen at issue. Settlement, reminders and later credits are separate events.

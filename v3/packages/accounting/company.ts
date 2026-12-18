@@ -15,6 +15,9 @@ export function journalStart(s: State) {
 export function journalDate(s: State, day: string) {
   return day.startsWith(s.year + '-') && day >= journalStart(s)
 }
+export function journalMonth(s: State, month: number) {
+  return month >= Number(journalStart(s).slice(5, 7)) && month <= 12
+}
 
 export function fileFirm(s: State) {
   const book = s.yearFiles

@@ -1,3 +1,4 @@
+import { journalDate } from '../accounting/company.ts'
 import { check, id, today, type State, type Action } from '../core/schema.ts'
 
 type Settings = NonNullable<State['business']>
@@ -98,7 +99,7 @@ export function purchaseChange(s: State, b: Settings, a: Command, ref: string) {
     const p = a.payload
     const c = s.contacts.find((c) => c.id === p.supplier)
     check(c && !c.archived && c.kind !== 'Kunde', 'Aktiven Lieferanten auswählen.')
-    check(p.date.startsWith(s.year + '-'), 'Bestelldatum im Geschäftsjahr angeben.')
+    check(journalDate(s, p.date), 'Bestelldatum im Geschäftsjahr angeben.')
     const items = p.items.map((item) => {
       const r = s.articles.find((x) => x.id === item.article)
       check(r?.kind === 'Artikel' && !r.archived && r.sku, 'Aktiven Lagerartikel auswählen.')
@@ -114,6 +115,7 @@ export function purchaseChange(s: State, b: Settings, a: Command, ref: string) {
   }
   if (a.type === 'countStock') {
     check(a.date <= today(), 'Inventurzählungen dürfen nicht in der Zukunft liegen.')
+    check(journalDate(s, a.date), 'Zähltag im Geschäftsjahr angeben.')
     const corrected = a.correction
       ? b.moves.findLast((m) => m.article === a.items[0].article)
       : undefined
@@ -171,6 +173,7 @@ export function purchaseChange(s: State, b: Settings, a: Command, ref: string) {
     order.cancel = a.reason
     return 'Rest storniert · ' + order.number + ' · ' + a.reason
   }
+  check(journalDate(s, a.date), 'Wareneingang im Geschäftsjahr angeben.')
   check(a.date <= today(), 'Wareneingänge dürfen nicht in der Zukunft liegen.')
   check(
     !order.priorReferences?.includes(a.reference.toLowerCase()) &&

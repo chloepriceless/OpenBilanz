@@ -1,3 +1,4 @@
+import { displayEntries } from '../../packages/documents/links.ts'
 import { fileCount } from '../../packages/database/v2.ts'
 import { archiveWorkspace, independent } from '../../packages/accounting/year-files.ts'
 import { ClockLink } from './job-clock.tsx'
@@ -252,7 +253,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     else setPanel(kind)
   }
   function inspect(e: Entry) {
-    details(e)
+    details(displayEntries(s).find((row) => row.id === e.id) ?? e)
     show('Buchungsdetails')
   }
   async function open(key: string, initial?: State) {
@@ -798,7 +799,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
               intake={vault?.intake}
               month={filters.month}
               focus={focusedDoc}
-              target={s.entries.find(
+              target={displayEntries(s).find(
                 (e) => e.id === linkTarget && !e.document && !e.proof && !e.reversalOf
               )}
               cancel={() => setTarget(undefined)}

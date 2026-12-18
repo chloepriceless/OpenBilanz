@@ -1,3 +1,4 @@
+import { recordChanges } from '../../packages/accounting/history.ts'
 import {
   collectMail,
   collectPaperless,
@@ -288,10 +289,13 @@ export function services(
       next.log.push({
         at: new Date().toISOString(),
         by: actor.name,
+        role: actor.role,
+        ...(actor.accessId ? { accessId: actor.accessId } : {}),
         ref: r.paper.id,
         revision: ++next.revision,
         action: 'E-Mail · ' + preview.title + ' · ' + r.email + ' · ' + result,
       })
+      recordChanges(next, state)
       await db.save(actor.tenant, state.revision, next)
     }
     await record(s, 'angefordert')

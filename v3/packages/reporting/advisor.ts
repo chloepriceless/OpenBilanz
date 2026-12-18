@@ -1,17 +1,37 @@
+import { bookingEvents } from './audit-history.ts'
+import { bookingDocuments } from '../documents/links.ts'
 import { zipSync, strToU8 } from 'fflate'
 import { check, type State } from '../core/schema.ts'
 import { balance, missing } from '../accounting/index.ts'
-import { period, monthOf, evidence, intact } from '../accounting/seal.ts'
+import { journalEntries, period, monthOf, evidence, intact } from '../accounting/seal.ts'
 import { datevBatch } from '../accounting/datev.ts'
 import { cell } from './index.ts'
 
 export function selection(s: State, month: number) {
   check(Number.isInteger(month) && month >= 0 && month <= 12, 'Zeitraum prüfen')
   const scope = month ? period(s.year, month) : String(s.year)
-  const entries = s.entries.filter((e) => e.date.startsWith(scope + '-'))
+  const resolve = bookingDocuments(s)
+  const docs = new Map(s.documents.map((d) => [d.id, d.hash]))
+  const conflicts: string[] = []
+  const entries = journalEntries(s)
+    .filter((e) => e.date.startsWith(scope + '-'))
+    .map((e) => {
+      const { hash, document } = resolve(e)
+      if (document && hash && docs.get(document) !== hash) conflicts.push(e.id)
+      return document && !e.document ? { ...e, document } : e
+    })
   const documents = new Set(entries.flatMap((e) => (e.document ? [e.document] : [])))
   const seals = s.seals.filter((x) => !month || x.month === month)
-  return { scope, entries, documents, seals, missingCount: entries.filter(missing).length }
+  return {
+    scope,
+    entries,
+    documents,
+    seals,
+    conflicts,
+    missingCount: entries.filter(
+      (e) => missing(e) || (!e.reversalOf && !e.taxOf && !e.document && !!resolve(e).hash)
+    ).length,
+  }
 }
 export async function sha256(data: Uint8Array) {
   const hash = await crypto.subtle.digest('SHA-256', data.slice())
@@ -38,13 +58,15 @@ export async function advisorZip(
   month: number,
   options: { attachments?: boolean; datev?: { advisor: string; client: string } } = {}
 ) {
-  const { scope, entries, documents, seals } = selection(s, month)
+  const { scope, entries, documents, seals, conflicts } = selection(s, month)
+  check(!conflicts.length, 'Verknüpfter Beleg widerspricht dem gespeicherten Prüfwert.')
   check(entries.length, 'Keine Buchungen im Zeitraum')
   check(intact(s), 'Journal prüfen · Festschreibung oder Prüfsumme eines Belegs ungültig')
   const files: Record<string, Uint8Array> = {}
+  const links = bookingEvents(s)
   const { totals } = balance({ ...s, entries })
   files['Journal.csv'] = table(
-    'ID;Datum;Text;Soll;Haben;Betrag EUR;Beleg-ID;Storno von',
+    'ID;Datum;Text;Soll;Haben;Betrag EUR;Beleg-ID;Storno von;Steuer von',
     entries.map((e) => [
       e.id,
       e.date,
@@ -54,6 +76,7 @@ export async function advisorZip(
       euro(e.cents),
       e.document ?? '',
       e.reversalOf ?? '',
+      links(e).partOf ?? '',
     ])
   )
   files['Konten.csv'] = table(
@@ -88,7 +111,7 @@ export async function advisorZip(
   if (options.datev) {
     const lines = new Map<number, number>()
     files['DATEV-Zuordnung.csv'] = table(
-      'Stapel;Buchungsnummer im Stapel;Journal-ID;Beleg-ID;Storno von',
+      'Stapel;Buchungsnummer im Stapel;Journal-ID;Beleg-ID;Storno von;Steuer von',
       entries.map((e) => {
         const m = monthOf(e.date),
           index = (lines.get(m) ?? 0) + 1
@@ -99,6 +122,7 @@ export async function advisorZip(
           e.id,
           e.document ?? '',
           e.reversalOf ?? '',
+          links(e).partOf ?? '',
         ]
       })
     )

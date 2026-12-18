@@ -21,11 +21,11 @@ export function receiptFile(
           ? ['xml', 'application/xml']
           : null
   if (!type) return
+  const original = filename.split(/[\\/]/).at(-1) || ''
+  const label = original || (source?.via === 'Paperless-ngx' && source.subject) || ''
   const clean =
-    filename
-      .split(/[\\/]/)
-      .at(-1)
-      ?.replace(/\.[^.]+$/, '')
+    label
+      .replace(/\.[^.]+$/, '')
       .replace(/[^\p{L}\d _.-]/gu, '_')
       .trim()
       .slice(0, 120) || 'Beleg'
@@ -38,7 +38,10 @@ export function receiptFile(
     mime: type[1],
     base64: btoa(binary),
     text: text.slice(0, 20000),
-    source,
+    source:
+      source && original && original.length <= 1024 && !/[\u0000-\u001f]/u.test(original)
+        ? { ...source, filename: original }
+        : source,
   })
 }
 
@@ -56,7 +59,7 @@ export async function readMail(data: Uint8Array, via: 'IMAP' | 'EML', senders?: 
       skipped++
       continue
     }
-    const doc = receiptFile(new Uint8Array(file.content), file.filename || 'Beleg', {
+    const doc = receiptFile(new Uint8Array(file.content), file.filename ?? '', {
       via,
       sender: from.slice(0, 254),
       subject: (mail.subject ?? '').slice(0, 250),

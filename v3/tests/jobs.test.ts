@@ -1,3 +1,4 @@
+import { post } from './postings.ts'
 import { it, expect } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { schema, empty, type State, type Action } from '../packages/core/schema.ts'
@@ -72,10 +73,12 @@ function pay(s: State, partial = false) {
     text: 'Überweisung',
     cents: partial ? 1000 : remaining(s, i),
   }
-  return run(
-    { ...s, entries: [...s.entries, entry] },
-    { type: partial ? 'partialPayment' : 'payment', id: i.id, entry: entry.id }
-  )
+  const booked = post(s, entry)
+  return run(booked, {
+    type: partial ? 'partialPayment' : 'payment',
+    id: i.id,
+    entry: booked.entries.at(-1)!.id,
+  })
 }
 it('initializes old backups and checks order numbers, permissions and dates', () => {
   const { jobs, ...legacy } = base()

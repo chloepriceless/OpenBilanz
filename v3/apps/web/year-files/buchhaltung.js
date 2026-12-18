@@ -251,8 +251,10 @@ function eRechnungVorschau(m, a, parsed) {
     });
     var n = vorgemerkt.length;
     if(!importZeilen(a,vorgemerkt))return;
+    a.importLog = [ImportProtokoll.eintrag('E-Rechnung', vorgemerkt,
+      { dateiHash: hash, dateiname: parsed.dateiname }), ...(a.importLog || [])];
     speichereStill(function () {
-      hinweisToast(n + ' Buchung(en) aus der E-Rechnung übernommen.');
+      hinweisToast(n + ' Buchung(en) übernommen. Bitte die Originaldatei aufbewahren.');
       renderBuchhaltung(m);
     });
   };
@@ -367,10 +369,9 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
     if(!importZeilen(a,vorgemerkt))return;
     var fmtLabel = quelle === 'CAMT' ? 'CAMT.053'
       : quelle === 'IBKR' ? 'Broker (IBKR Flex)' : quelle;
-    a.importLog = ImportProtokoll.anhaengen(a.importLog,
-      ImportProtokoll.eintrag(fmtLabel, tx, { uebernommen: n,
+    a.importLog = [ImportProtokoll.eintrag(fmtLabel, tx, { uebernommen: n,
         uebersprungen: (tx.length - n) + (parsed.uebersprungen || 0),
-        dateiHash: parsed.dateiHash, dateiname: parsed.dateiname }));
+        dateiHash: parsed.dateiHash, dateiname: parsed.dateiname }), ...(a.importLog || [])];
     speichereStill(function () {
       hinweisToast(n + ' Umsatz/-sätze (' + vorgemerkt.length + ' Buchung(en)) aus dem Import übernommen.');
       renderBuchhaltung(m);
@@ -442,9 +443,8 @@ function datevVorschau(m, a, parsed, boxId) {
     if (parsed.dateiHash && ImportProtokoll.istWiederholung(a.importLog, parsed.dateiHash) &&
       !confirm('Diese Datei wurde bereits importiert. Trotzdem übernehmen?')) return;
     if(!importZeilen(a,vorgemerkt))return;
-    a.importLog = ImportProtokoll.anhaengen(a.importLog,
-      ImportProtokoll.eintrag('DATEV', bu, { uebernommen: n, uebersprungen: bu.length - n,
-        dateiHash: parsed.dateiHash, dateiname: parsed.dateiname }));
+    a.importLog = [ImportProtokoll.eintrag('DATEV', bu, { uebernommen: n, uebersprungen: bu.length - n,
+        dateiHash: parsed.dateiHash, dateiname: parsed.dateiname }), ...(a.importLog || [])];
     speichereStill(function () {
       hinweisToast(n + ' Buchung(en) aus dem DATEV-Import übernommen.');
       renderBuchhaltung(m);
@@ -670,10 +670,9 @@ function renderBuchhaltung(m) {
   /* GDPdU-Export (Betriebsprüfung) */
   if (a.buchungen.length) {
     html += '<div class="karte"><h2>GDPdU-Export (Betriebsprüfung)</h2>' +
-      '<div class="karte-hint">Datenträgerüberlassung nach GDPdU-Beschreibungs' +
-      'standard: das Buchungsjournal als CSV und eine beschreibende index.xml für ' +
-      'die Prüfsoftware der Finanzverwaltung. Beide Dateien in denselben Ordner ' +
-      'legen.</div><div class="btn-reihe">' +
+      '<div class="karte-hint">Journal des gewählten Abschlusses mit allen gespeicherten Belegnummern und Positionen, einschließlich ausgeblendeter Angaben. ' +
+      'Die CSV und die beschreibende index.xml zusammen ablegen. Originale, Änderungsverlauf und weitere Unterlagen gesondert bereithalten. ' +
+      'Für das verbundene Journal gibt es unter „Kanzlei“ das umfassendere Prüfungspaket.</div><div class="btn-reihe">' +
       '<button class="btn btn-pri" id="gdpduExport">GDPdU-Dateien herunterladen' +
       '</button></div></div>';
   }
@@ -829,7 +828,8 @@ function renderBuchhaltung(m) {
     'Factur-X-PDF einlesen. Profil, Beträge und Positionen werden ausgelesen, ' +
     'Plausi (Brutto = Netto + USt, Summe Positionen = Netto, Pflichtfelder) ' +
     'geprüft, und die Eingangsrechnung wird gegen Verbindlichkeiten (3300) ' +
-    'gebucht.</div>' +
+    'gebucht. Gespeichert werden die Buchungsdaten und der Prüfwert. Das Original bitte separat aufbewahren. ' +
+    'Im verbundenen Journal kannst du dieselbe Datei unter „Belege“ hinzufügen. Der Prüfungsexport ordnet sie über den Prüfwert zu.</div>' +
     '<input type="file" id="erDatei" ' +
     'accept=".xml,.pdf,text/xml,application/xml,application/pdf">' +
     '<div id="erVorschau"></div></div>';
@@ -1046,6 +1046,10 @@ function renderBuchhaltung(m) {
         datum: document.getElementById('bueDatum').value,
         text: document.getElementById('bueText').value
       };
+      if (alt.stornoVon) {
+        const original = a.buchungen.find(b => b.id === alt.stornoVon);
+        if (!original || felder.datum < original.datum) return alert('Stornodatum und Originalbuchung prüfen.');
+      }
       if (!alt.stornoVon) {
         if (!readReceipt(m, 'bue', felder)) return;
         felder.soll = document.getElementById('bueSoll').value;
@@ -1356,18 +1360,19 @@ function renderBuchhaltung(m) {
   const encoding = m.querySelector('#datevEncoding');
   encoding.onchange = () => m.querySelector('#datevImpDatei').onchange();
   importFile('datevImp', async (file, active) => {
-    const decoded = BookingUtils.decode(await file.arrayBuffer(),encoding.value);
+    const original = await file.arrayBuffer();
+    const decoded = BookingUtils.decode(original,encoding.value);
     if (!active()) return;
     const parsed = Datev.parse(decoded.text, receiptOptions());
     parsed.encoding = decoded.encoding;
-    mitDateiHash(parsed, decoded.text, file, p => {
+    mitDateiHash(parsed, new Uint8Array(original), file, p => {
       if (active()) datevVorschau(m,a,p,'#datevImpVorschau');
     });
   });
   for (const [id,type,parse] of [['mt940','MT940',Mt940.parse],['camt','CAMT',Importe.parseCamt],['ibkr','IBKR',Importe.parseIbkrFlex]]) {
     importFile(id, async (file,active) => {
-      const text = await file.text();
-      if (active()) mitDateiHash(parse(text), text, file, p => {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (active()) mitDateiHash(parse(new TextDecoder().decode(bytes)), bytes, file, p => {
         if (active()) camtVorschau(m,a,p,type,'#'+id+'Vorschau');
       });
     });
@@ -1387,10 +1392,10 @@ function renderBuchhaltung(m) {
   };
   var gdpduBtn = m.querySelector('#gdpduExport');
   if (gdpduBtn) gdpduBtn.onclick = function () {
-    const opts = receiptOptions();
-    if (a.buchungen.some(b => (!opts.receiptNumber && b.belegnummer) || (!opts.receiptPosition && b.belegposition)) &&
-        !confirm('Im GDPdU-Export fehlen deaktivierte Belegangaben. Trotzdem exportieren?')) return;
-    var g = Gdpdu.erzeuge(a, S.unternehmen, opts);
+    const opts = {receiptNumber:true, receiptPosition:true, extended:true};
+    var g;
+    try { g = Gdpdu.erzeuge(a, S.unternehmen, opts); }
+    catch (error) { fehlerToast(error); return; }
     ladeDatei(g.csv, g.csvDateiname, 'text/csv;charset=utf-8');
     setTimeout(function () {
       ladeDatei(g.indexXml, 'index.xml', 'application/xml;charset=utf-8');
@@ -1399,13 +1404,13 @@ function renderBuchhaltung(m) {
   importFile('er', async (file,active,box) => {
     const pdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
     if (pdf) box.textContent = 'PDF wird entpackt …';
-    const data = pdf ? new Uint8Array(await file.arrayBuffer()) : await file.text();
+    const data = new Uint8Array(await file.arrayBuffer());
     if (!active()) return;
     const [parsed, dateiHash] = await Promise.all([
-      pdf ? Importe.parseERechnungPdf(data) : Importe.parseERechnung(data),
+      pdf ? Importe.parseERechnungPdf(data) : Importe.parseERechnung(new TextDecoder('utf-8',{fatal:true}).decode(data)),
       Belege.sha256Hex(data)
     ]);
-    if (active()) eRechnungVorschau(m, a, {...parsed,dateiHash});
+    if (active()) eRechnungVorschau(m, a, {...parsed,dateiHash,dateiname:file.name});
   });
 }
 
@@ -1682,7 +1687,7 @@ function saldenliste(a) {
   var s = kontenSalden(a);
   var keys = Object.keys(s).sort();
   if (!keys.length) return '<div class="karte-hint">Noch keine Buchungen.</div>';
-  var trends = monatsTrend(a);
+  var trends = Journal.monatsTrend(a);
   var h = '<table class="liste"><thead><tr><th>Konto</th><th>Bezeichnung</th>' +
     '<th class="rechts">Soll</th><th class="rechts">Haben</th><th class="rechts">Saldo</th>' +
     '<th>Trend</th></tr></thead><tbody>';
@@ -1697,36 +1702,6 @@ function saldenliste(a) {
   });
   h += '</tbody></table>';
   return h;
-}
-
-/* Berechnet je Konto die kumulierten Monatsende-Salden ueber die Monate des
- * Geschaeftsjahres. Rueckgabe: { kontoNr: [salde_jan, salde_feb, ...] }.
- * Buchungen werden nach dem Soll-/Haben-Saldo (Soll-Haben) je Periode summiert. */
-function monatsTrend(a) {
-  if (!a || !a.buchungen || !a.buchungen.length) return {};
-  var monatsKeys = Journal.verlauf(a).map(function (d) { return d.monat; });
-  if (!monatsKeys.length) return {};
-  var perKonto = {};   // { konto: { 'YYYY-MM': saldo } }
-  function add(konto, key, betrag) {
-    perKonto[konto] = perKonto[konto] || {};
-    perKonto[konto][key] = (perKonto[konto][key] || 0) + betrag;
-  }
-  a.buchungen.forEach(function (b) {
-    // Storno-PAAR komplett ignorieren: nur das Original (storniert) zu
-    // ueberspringen, die Gegenbuchung (stornoVon) aber zu zaehlen, wuerde
-    // den Trend um den Stornobetrag verfaelschen.
-    if (!b.datum || b.storniert || b.stornoVon) return;
-    var key = String(b.datum).slice(0, 7);
-    add(b.soll, key, +b.betrag || 0);   // Soll-Seite: +
-    add(b.haben, key, -(+b.betrag || 0)); // Haben-Seite: -
-  });
-  var trends = {};
-  Object.keys(perKonto).forEach(function (nr) {
-    var lauf = 0, arr = [];
-    monatsKeys.forEach(function (k) { lauf += perKonto[nr][k] || 0; arr.push(lauf); });
-    trends[nr] = arr;
-  });
-  return trends;
 }
 
 /* Inline-SVG-Sparkline. werte = Array von Zahlen. */

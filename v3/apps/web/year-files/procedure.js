@@ -6,6 +6,9 @@
  * ========================================================================= */
 const controlFields = [
   ['versionen','Verfahrensversion und Änderungsverlauf','Gültig ab, Programmversion, Änderungen, Freigabe und Archiv der Vorversionen'],
+  ['system','Systeme und Datenflüsse','Betriebsart, Speicherorte, Schnittstellen, Vorsysteme, Migration und Zuordnung der Datenfelder'],
+  ['benutzung','Arbeitsanweisung','Von der Belegannahme bis zum Abschluss, Zeitpunkte, Freigaben, Ausnahmen und Vertretung'],
+  ['betrieb','Betrieb und Störungen','Einrichtung, Updates, Ausfallverfahren, Nacharbeiten und Kontrollen nach Änderungen'],
   ['rechte','Rollen und Zugriffsprüfung','Vergabe, Entzug, Funktionstrennung und letzter Kontrollnachweis'],
   ['abgleich','Abstimmung und Festschreibung','Termine, Verantwortliche, Fehlbelege, Storno und getrennter Schutz der Monatsnachweise'],
   ['originale','Elektronische Originale','Eingang und Ausgang, XML und Stornos, Hashabgleich, Index und Ablageort'],
@@ -21,7 +24,7 @@ function verfahrensDok(u) {
     (u.hrNummer ? ' &middot; ' + esc(u.hrNummer) : '') + '</div>';
   h += '<h1 style="margin-top:14px">Verfahrensdokumentation</h1>';
   h += '<div class="dok-sub">zur ordnungsmäßigen Buchführung nach den GoBD' +
-    ' &middot; Stand ' + datumDe(new Date().toISOString().slice(0, 10)) + '</div>';
+    ' &middot; Ausdruck vom ' + datumDe(new Date().toISOString().slice(0, 10)) + '</div>';
   h += '<h2>1. Allgemeines</h2><p>Diese Verfahrensdokumentation beschreibt das ' +
     'Verfahren der Buchführung und Belegverarbeitung der ' +
     esc(u.name || 'Gesellschaft') + ' nach den Grundsätzen zur ordnungsmäßigen ' +
@@ -37,7 +40,8 @@ function verfahrensDok(u) {
     '<p><b>Eingesetzte Software:</b> ' + f('software', 'OpenBilanz') + '</p>' +
     '<p><b>Kontenrahmen:</b> ' + f('kontenrahmen', 'SKR04') + '</p>' +
     '<p>Bei Änderungen über Jahresakten oder Buchungs-API zeichnet OpenBilanz 3 die betroffenen ' +
-    'Journalzeilen mit vorherigem und neuem Stand, Zeitpunkt und Bearbeiter auf. Der Verlauf ' +
+    'Journalzeilen mit vorherigem und neuem Stand, Zeitpunkt und Bearbeiter auf. Für manuell erfasste ' +
+    'Abschlusswerte und Anhangangaben ist ein eigener Abschlussverlauf abrufbar. Der Verlauf ' +
     'beginnt mit der Nutzung dieser Funktion. Die Anwendung sperrt festgeschriebene Zeilen ' +
     'gegen Bearbeitung und Löschung. Korrekturen erfolgen über Stornobuchungen (§ 146 Abs. 4 AO).</p>';
   h += '<h2>4. Datensicherung und IT</h2>' +
@@ -47,10 +51,10 @@ function verfahrensDok(u) {
     'Wiederherstellungsprüfung sind für den tatsächlichen Betrieb zu dokumentieren.</p>';
   h += '<h2>5. Aufbewahrung</h2>' +
     '<p><b>Aufbewahrungsort der Unterlagen:</b> ' + f('aufbewahrungsort') + '</p>' +
-    '<p>Es gelten die gesetzlichen Aufbewahrungsfristen: 10 Jahre für ' +
-    'Jahresabschlüsse, Eröffnungsbilanzen und Inventare, 8 Jahre für ' +
-    'Buchungsbelege, 6 Jahre für Handels- und Geschäftsbriefe (§ 257 HGB, ' +
-    '§ 147 AO).</p>';
+    '<p>Die Regelfristen betragen zehn Jahre für Bücher, Inventare, Eröffnungsbilanzen, Jahresabschlüsse ' +
+    'und die zum Verständnis nötigen Organisationsunterlagen, acht Jahre für Buchungsbelege und sechs Jahre ' +
+    'für Handels- oder Geschäftsbriefe (§ 257 HGB, § 147 AO). Fristbeginn, weitere Funktionen eines Dokuments, ' +
+    'Sondervorschriften und noch offene Steuerverfahren vor jeder Löschung prüfen.</p>';
   h += '<h2>6. Internes Kontrollsystem</h2><p>' +
     f('iks', 'Kontrollen noch zu dokumentieren.') + '</p>';
   h += '<h2>7. Nachweise des Betriebs</h2>' + controlFields.map(([key,label]) =>
@@ -64,7 +68,7 @@ function verfahrensDok(u) {
 }
 function renderVerfahrensdoku(m) {
   if (!S.unternehmen) { setView('stammdaten'); return; }
-  var u = S.unternehmen;
+  var u = structuredClone(S.unternehmen);
   u.verfahrensdoku = u.verfahrensdoku || {};
   var v = u.verfahrensdoku;
   function fld(key, label, sub, typ) {
@@ -80,7 +84,9 @@ function renderVerfahrensdoku(m) {
   html += '<div class="box box-info no-print"><b>GoBD</b>Die GoBD verlangen eine ' +
     'Verfahrensdokumentation, die das Buchführungs- und Belegverfahren ' +
     'nachvollziehbar beschreibt. Die folgenden Angaben füllen die ' +
-    'unternehmensspezifischen Teile; der Rest ist vorformuliert.</div>';
+    'unternehmensspezifischen Teile aus. Die Vorlage an den tatsächlichen Betrieb anpassen. ' +
+    'Frühere Eingaben bleiben ab Einführung der Versionierung in der OB3-Sicherung erhalten. ' +
+    'Jede freigegebene Fassung einschließlich Anlagen zusätzlich getrennt archivieren. Keine Passwörter eintragen.</div>';
   html += '<div class="karte no-print"><h2>Angaben</h2><div class="gitter g2">' +
     fld('verantwortlich', 'Verantwortlich für Belegerfassung und Buchführung',
       'z. B. die Geschäftsführung') +
@@ -97,7 +103,8 @@ function renderVerfahrensdoku(m) {
     '</div><div class="btn-reihe"><button class="btn btn-pri" id="vdSpeichern">' +
     'Speichern &amp; aktualisieren</button></div></div>';
   html += '<div class="btn-reihe no-print"><button class="btn btn-pri" id="vdDruck">' +
-    'Drucken / als PDF speichern</button></div>';
+    'Drucken / als PDF speichern</button>' +
+    (Store.procedureHistory().length ? '<button class="btn" id="vdVerlauf">Änderungsverlauf als JSON</button>' : '') + '</div>';
   html += '<div class="dok">' + verfahrensDok(u) + '</div>';
   m.innerHTML = html;
   m.querySelector('#vdSpeichern').onclick = function () {
@@ -107,6 +114,10 @@ function renderVerfahrensdoku(m) {
       hinweisToast('Verfahrensdokumentation gespeichert.');
       renderVerfahrensdoku(m);
     }).catch(fehlerToast);
+  };
+  var historyButton = m.querySelector('#vdVerlauf');
+  if (historyButton) historyButton.onclick = function () {
+    ladeDatei(JSON.stringify(Store.procedureHistory(), null, 2), 'Verfahrensverlauf.json', 'application/json');
   };
   m.querySelector('#vdDruck').onclick = function () { window.print(); };
 }

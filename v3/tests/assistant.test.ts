@@ -189,8 +189,8 @@ it('speichert mehrere Belege gemeinsam und trennt Entwurf, Zuordnung und offene 
   expect(() => apply(s, { type: 'documents', payload: [a, a] })).toThrow('existiert')
   expect(s.documents).toHaveLength(0)
   expect(() => change(s, { type: 'documents', payload: [a, b] }, draft)).toThrow('Berechtigung')
+  s.rules.push({ id: 'r', incoming: false, contains: 'Hafenwerk', account: '6310', maxCents: 4000 })
   let saved = apply(s, { type: 'documents', payload: [a, b] })
-  saved.rules.push({ id: 'r', incoming: false, contains: 'Hafenwerk', account: '6310', maxCents: 4000 })
   expect(suggestion(saved, saved.documents[0]).account).toBeUndefined()
   saved = apply(saved, {
     type: 'booking',

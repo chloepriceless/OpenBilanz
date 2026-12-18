@@ -20,6 +20,14 @@
 
 Die Erkennung unterstützt unter anderem UBL, CII und eingebettete XML in geeigneten ZUGFeRD-PDFs. Die erkannten Angaben sind Vorschläge. Gutschriften, Fremdwährungen und abweichende Dokumenttypen separat prüfen. Ein Dateitypcheck ersetzt weder eine vollständige E-Rechnungsvalidierung noch eine Schadsoftwareprüfung.
 
+### Original und Textaufbewahrung
+
+Der Eingang übernimmt unterstützte Anhänge. Bewahre steuerlich erhebliche Nachrichteninhalte, zusätzliche Anlagen und die benötigten Originale mit ihrem Bezug zum Vorgang auf. Für die Ablage bereinigt der Eingang Sonderzeichen, kürzt den Dateistamm auf höchstens 120 Zeichen und wählt die Endung nach dem erkannten Typ. Neue Eingänge erhalten zusätzlich den verfügbaren Quelldateinamen ohne Verzeichnispfad, sofern er höchstens 1.024 Zeichen lang ist und keine Steuerzeichen enthält. Fehlt bei Paperless der Dateiname, dient der Titel als Ersatz. Bei E-Mail-Anhängen ohne Namen kann der Platzhalter „Beleg“ erscheinen. Dateibytes und SHA-256 beziehen sich auf das übernommene Original.
+
+Die Texterkennung liefert eine Ausfüll- und Suchhilfe von höchstens 20.000 Zeichen. Die lokale PDF-Erkennung berücksichtigt bis zu acht Seiten und wendet OCR auf eine erste Seite ohne Text an. Bereits mitgelieferter Text aus Paperless kann gekürzt sein. Bei elektronischen Rechnungen können ausgewählte Rechnungsfelder an die Stelle des Suchtexts treten. **Text erkennen** im Formular einer bereits gespeicherten Rechnung trägt die Angaben nur dort ein.
+
+Für einen geprüften oder korrigierten Volltext unter **Belege → Vollständigen Belegtext prüfen** den vollständigen Inhalt mit sämtlichen Seiten abgleichen und die Fassung bestätigen. Jede Fassung bleibt erhalten und ist zusammen mit dem ausgewählten Beleg im GoBD-Prüfungsexport enthalten. Für mehr als 1.000.000 Zeichen und für anderweitig archivierte OCR-Daten die vollständigen Dateien getrennt mit ihrem Belegbezug erhalten und auf Anforderung bereitstellen.
+
 ## Abrufdienst für den gehosteten Tresor
 
 ### 1. Ziel und Quellen festlegen

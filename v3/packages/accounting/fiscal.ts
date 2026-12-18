@@ -7,6 +7,8 @@ import type { V2Record } from '../database/v2.ts'
 // from a balanced ledger. A blank form describes a preliminary first draft.
 export const fiscalFields = [
   { key: 'status', label: 'Berichtsstatus', choices: { V: 'Vorläufig', E: 'Endgültig' } },
+  { key: 'openingEnd', label: 'Ende des ersten Wirtschaftsjahres' },
+  { key: 'office', label: 'Vierstellige Bundesfinanzamtsnummer bei Eröffnung ohne Steuernummer' },
   {
     key: 'revision',
     label: 'Überarbeitung',
@@ -51,6 +53,8 @@ export const fiscalFields = [
 ] as const
 const inputSchema = z.strictObject({
   status: z.enum(['V', 'E']).default('V'),
+  openingEnd: z.string().trim().optional(),
+  office: z.string().trim().default(''),
   revision: z.enum(['E', 'B', 'G', 'BG']).default('E'),
   basis: z.enum(['HGBM', 'HAOE', 'AO']).default('HGBM'),
   business: z.string().trim().max(500).default(''),
@@ -279,11 +283,7 @@ export function fiscal(
         'BVV.profitLoss.contribution': paid / 100,
       })
     }
-  } else if (!opening) warnings.push('Steuerlichen Betriebsvermögensvergleich ergänzen.')
-  if (!changes.length && form.basis === 'HGBM')
-    warnings.push(
-      'Steuerliche Überleitung fehlt. Bei identischen Ansätzen Einheitsbilanz ausdrücklich wählen.'
-    )
+  }
   if (!form.business || !form.country)
     warnings.push('Unternehmensgegenstand und Land des Firmensitzes ergänzen.')
   if (form.status !== 'E')
@@ -307,11 +307,12 @@ export function grossAssets(
   end: string,
   actual: Record<string, number>,
   warnings: string[],
-  none = false
+  none = false,
+  opening = false
 ) {
   const t = legacy.transfer
-  const year = Number(end.slice(0, 4))
   const opt = { gjBeginnMonat: Number(start.slice(5, 7)) }
+  const year = opening ? t.anschaffungsJahr({ anschaffungsdatum: start }, opt) : Number(end.slice(0, 4))
   const rows: Movement[] = []
   const lookup = legacy.accounts.kontoFinderMit(
     Array.isArray(firm.eigeneKonten) ? firm.eigeneKonten : []
@@ -335,9 +336,16 @@ export function grossAssets(
       })
     )
     .safeParse(firm.nativeRegister)
-  if (native.success && native.data.length) rows.push(...native.data)
-  else if (Array.isArray(firm.anlagen)) {
-    if (!start.endsWith('-01') || opt.gjBeginnMonat !== (Number(end.slice(5, 7)) % 12) + 1)
+  if (native.success && native.data.length) {
+    for (const row of native.data) {
+      if (!opening) rows.push(row)
+      else if (!row.first) rows.push({ ...row, released: false, regular: 0, impairment: 0 })
+    }
+  } else if (Array.isArray(firm.anlagen) && firm.anlagen.length) {
+    if (
+      !opening &&
+      (!start.endsWith('-01') || opt.gjBeginnMonat !== (Number(end.slice(5, 7)) % 12) + 1)
+    )
       return missing()
     for (const asset of firm.anlagen) {
       if (
@@ -348,6 +356,13 @@ export function grossAssets(
             asset.abgangDatum < asset.anschaffungsdatum))
       )
         return missing()
+      // The opening statement is a snapshot. Later acquisitions and the
+      // current year's depreciation and disposals do not enter its balances.
+      if (
+        opening &&
+        (asset.anschaffungsdatum > start || (asset.abgangDatum && asset.abgangDatum < start))
+      )
+        continue
       const bought = t.anschaffungsJahr(asset, opt),
         sold = t.abgangsJahr(asset, opt)
       if (bought > year || (sold && sold < year)) continue
@@ -357,12 +372,12 @@ export function grossAssets(
         Number(asset.nutzungsdauer) > 200
       )
         return missing()
-      const dep = t.afaImJahr(asset, year, opt)
+      const dep = opening ? { afa: 0, teilwert: 0 } : t.afaImJahr(asset, year, opt)
       rows.push({
         account: String(asset.konto),
         cost: cent(legacy.calc.num(asset.anschaffungskosten)),
         first: bought === year,
-        released: sold === year,
+        released: !opening && sold === year,
         prior: cent(t.afaKumuliert(asset, year - 1, opt)),
         regular: cent(dep.afa),
         impairment: cent(dep.teilwert || 0),
@@ -483,7 +498,7 @@ const equipment: Record<string, string> = {
   '0670': 'otherEquipm.gwg',
   '0700': 'inConstrAdvPaym',
 }
-function path(root: string, nr: string) {
+function detailSuffix(root: string, nr: string) {
   if (root === 'bs.ass.currAss.cashEquiv')
     return nr === '1600' ? 'cash' : /^18[0-5]0$/.test(nr) ? 'bank' : ''
   if (root === 'bs.eqLiab.liab.bank' && /^18[0-5]0$/.test(nr)) return 'other'
@@ -505,6 +520,29 @@ function path(root: string, nr: string) {
   }
   return ''
 }
+
+// Use the very same hierarchy for account balances and reconciliation.
+// In MicroBilG the first child may belong to the regular is.* namespace.
+function detailPath(root: string, nr: string): string[] {
+  const suffix = detailSuffix(root, nr)
+  if (!suffix) return []
+  const tags: string[] = []
+  let tag = root
+  if (root.startsWith('ismi.')) {
+    const sales = root.endsWith('.netSales')
+    tag =
+      'is.netIncome.regular.operatingTC.' +
+      (sales ? 'grossTradingProfit.totalOutput.netSales' : root.split('.').at(-1))
+    // Gross sales link directly to the abbreviated revenue position.
+    if (!sales) tags.push(tag)
+  }
+  for (const part of suffix.split('.')) {
+    tag += '.' + part
+    tags.push(tag)
+  }
+  return tags
+}
+
 type AccountBalance = { nr: string; tag: string; amount: number; name: string }
 export function details(
   rows: AccountBalance[],
@@ -519,26 +557,16 @@ export function details(
       .filter((p) => p.art === 'E')
       .map((p) => legacy.taxonomy.guvElement(p.id))
   )
-  const incomplete = new Set(rows.filter((r) => !path(r.tag, r.nr)).map((r) => r.tag))
+  const incomplete = new Set(rows.filter((r) => !detailSuffix(r.tag, r.nr)).map((r) => r.tag))
   const accounts = rows.map((row) => {
     const credit = row.tag.startsWith('bs.eqLiab.')
       ? row.tag !== legacy.taxonomy.KAPITAL.nichtEingefordert
       : incomeCredits.has(row.tag)
     const amount = credit ? -row.amount : row.amount
-    const suffix = path(row.tag, row.nr)
-    if (!suffix || incomplete.has(row.tag)) return { ...row, amount }
-    let tag = row.tag
-    if (tag.startsWith('ismi.')) {
-      const sales = tag.endsWith('.netSales')
-      tag =
-        'is.netIncome.regular.operatingTC.' +
-        (sales ? 'grossTradingProfit.totalOutput.netSales' : tag.split('.').at(-1))
-      if (!sales) values[tag] = (cent(values[tag] ?? 0) + cent(amount)) / 100
-    }
-    for (const name of suffix.split('.')) {
-      tag += '.' + name
-      values[tag] = (cent(values[tag] ?? 0) + cent(amount)) / 100
-    }
+    if (incomplete.has(row.tag)) return { ...row, amount }
+    const tags = detailPath(row.tag, row.nr)
+    for (const name of tags) values[name] = (cent(values[name] ?? 0) + cent(amount)) / 100
+    const tag = tags.at(-1)!
     if (tag.endsWith('.unknownVAT') || tag.endsWith('.misc'))
       warnings.push('Kontozuordnung ' + row.nr + ' prüfen. Auffangposition ' + tag + ' verwendet.')
     return { ...row, amount, tag }
@@ -554,7 +582,7 @@ export function details(
   ) {
     const candidates = rows.filter((r) => r.tag === root)
     const account = candidates.find((r) => r.nr === nr)
-    const hasDetails = !incomplete.has(root) && candidates.some((r) => path(root, r.nr))
+    const hasDetails = !incomplete.has(root) && candidates.length > 0
     if ((nr && !account) || (hasDetails && !nr)) {
       errors.push(
         'Überleitung prüfen. Passendes ' +
@@ -566,9 +594,7 @@ export function details(
       return
     }
     if (!hasDetails || !account) return
-    let name = root
-    for (const part of path(root, nr).split('.')) {
-      name += '.' + part
+    for (const name of detailPath(root, nr)) {
       if (!Object.hasOwn(values, name)) {
         errors.push('Überleitung auf diese Unterposition wird nicht unterstützt · ' + name)
         return

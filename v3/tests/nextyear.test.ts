@@ -1,3 +1,4 @@
+import { post as bookRows, olderSnapshot } from './postings.ts'
 import { receiptBytes } from './receipt.ts'
 import { it, expect } from 'vitest'
 import 'fake-indexeddb/auto'
@@ -40,10 +41,11 @@ it('Monatsende bleibt verankert und einzelne Entwürfe können nicht doppelt geb
   expect(occurrences(nextYear(saved, 'Owner'), r)[1].date).toBe('2025-02-28')
 })
 it('Unterscheidet ähnliche Buchungen von identischen oder bereits verarbeiteten Terminen', () => {
-  const s = apply(start(), series)
-  s.entries.push({ ...basic, text: 'Andere Lieferung', id: 'a', locked: false })
+  const s = bookRows(apply(start(), series), { ...basic, text: 'Andere Lieferung' })
   expect(occurrences(s, s.series[0])[0].status).toBe('Ähnlicher Satz')
-  const pending = apply(s, { type: 'schedule', id: s.series[0].id, dates: [basic.date] })
+  const current = apply(s, { type: 'schedule', id: s.series[0].id, dates: [basic.date] })
+  expect(() => bookRows(current, basic)).toThrow('Identischer Entwurf')
+  const pending = olderSnapshot(current)
   pending.entries.push({ ...basic, id: 'b', locked: false })
   expect(() => apply(pending, { type: 'approve', id: pending.drafts[0].id })).toThrow('belegt')
 })
@@ -116,8 +118,8 @@ it('Trennt Salden von echten Bankbewegungen und führt Teilzahlungen und Anlagen
   expect(n.entries.some((e) => e.credit === '2970' && e.cents === 58000)).toBe(true)
   expect(cashflow(n).every((m) => !m.incoming && !m.outgoing)).toBe(true)
   expect(availablePayments(n)).toHaveLength(0)
-  n.bank.push({ date: '2025-01-01', text: 'Eingang', id: 'bank', cents: 46000, incoming: true })
-  expect(reconciliation(n)[0].candidates).toHaveLength(0)
+  const bank = [{ date: '2025-01-01', text: 'Eingang', id: 'bank', cents: 46000, incoming: true }]
+  expect(reconciliation({ ...n, bank })[0].candidates).toHaveLength(0)
   expect(acquisitions(n)).toHaveLength(0)
   expect(assetRegister(n)[0]).toMatchObject({
     cost: 24000,
@@ -213,8 +215,8 @@ it('behält beim Jahreswechsel die Bruttoanschaffungskosten auch bei Buchwert nu
     [36, 200000],
   ]) {
     const entry = 'x' + life
-    s.entries.push({ ...basic, date: '2026-01-03', id: entry, debit: '0650', cents, locked: false })
-    s = apply(s, { type: 'asset', payload: { entry, life, name: entry } })
+    s = bookRows(s, { ...basic, date: '2026-01-03', debit: '0650', cents })
+    s = apply(s, { type: 'asset', payload: { entry: s.entries.at(-1)!.id, life, name: entry } })
     post(s.assets.at(-1)!.id)
   }
   s = nextYear(s, 'Buchhaltung')

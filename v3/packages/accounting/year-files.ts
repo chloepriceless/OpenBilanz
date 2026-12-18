@@ -1,3 +1,11 @@
+import {
+  annualRegister,
+  annualAssets,
+  assetRegister,
+  assetSources,
+  importedAssetLinks,
+} from './assets.ts'
+import { recordChanges } from './history.ts'
 import { z } from 'zod'
 import legacy from '../fachlogik/index.cjs'
 import {
@@ -13,7 +21,7 @@ import {
 import { nativeBook, type V2Book, type V2Record as RecordData } from '../database/v2.ts'
 import { bankPairs } from './split.ts'
 import { balance, oldBooking } from './index.ts'
-import { corrections, monthOf, sourceRow } from './seal.ts'
+import { archivedXml, annualDocuments, corrections, monthOf, sourceRow } from './seal.ts'
 import { numberTaken } from '../invoices/cancel.ts'
 import { payments } from '../invoices/ledger.ts'
 import { settings } from '../tax/ustva.ts'
@@ -60,6 +68,14 @@ export function archiveWorkspace(book: V2Book) {
     year >= 1900 && year <= 2200 ? year : new Date().getFullYear()
   )
   state.yearFiles = { mandanten: b.mandanten, unternehmen: b.unternehmen, abschluesse: b.abschluesse }
+  state.log.push({
+    at: new Date().toISOString(),
+    by: 'Import',
+    action: 'Jahresakten übernommen',
+    ref: 'Übernahme',
+    revision: ++state.revision,
+  })
+  recordChanges(state)
   return schema.parse(state)
 }
 
@@ -107,6 +123,9 @@ export function sealablePair(s: State, e: Entry) {
 // Build the lookup once per snapshot, even for large imported journals.
 export function protectedRows(s: State) {
   const links = corrections(s)
+  const imported = importedAssetLinks(s)
+  for (const key of imported.acquisition) links.add(key)
+  for (const key of imported.depreciation.keys()) links.add(key)
   for (const a of s.assets) if (a.entry) links.add(a.entry)
   for (const b of s.bank) if (b.entry) links.add(b.entry)
   for (const i of s.invoices)
@@ -135,6 +154,10 @@ function project(s: State) {
   const keys = new Map(s.entries.map((e) => [e.id, rowId(e)]))
   const docs = new Map(s.documents.map((d) => [d.id, d]))
   const reversed = new Set(s.entries.map((e) => e.reversalOf).filter(Boolean))
+  const assigned = new Map(
+    s.log.flatMap((l) => (l.links ?? []).map((x) => [x.entry, l.revision] as const))
+  )
+  const late = new Map<string, RecordData>()
   const projected = s.entries.map((e): RecordData => {
     const saved = getRow(e)
     const native = {
@@ -144,9 +167,12 @@ function project(s: State) {
     }
     const row = saved ? { ...saved, datum: e.date, id: keys.get(e.id) } : native
     const doc = e.document && docs.get(e.document)
+    const seal = s.seals.find((x) => x.month === monthOf(e.date))
+    const attachment = doc && !saved?.beleg ? { name: doc.name, sha256: doc.hash } : undefined
+    if (attachment && seal && (assigned.get(e.id) ?? 0) > seal.revision) late.set(e.id, attachment)
     return {
       ...row,
-      ...(doc && !saved?.beleg ? { beleg: { name: doc.name, sha256: doc.hash } } : {}),
+      ...(attachment && !late.has(e.id) ? { beleg: attachment } : {}),
       ...(reversed.has(e.id) ? { storniert: true } : {}),
       ...(e.locked ? { fest: true } : {}),
     }
@@ -158,6 +184,11 @@ function project(s: State) {
     const sealed = projected.filter((b, i) => b.hash || order.has(monthOf(s.entries[i].date)))
     const rank = (r: RecordData) => order.get(monthOf(String(r.datum))) ?? -1
     legacy.audit.fortschreiben(sealed.sort((a, b) => rank(a) - rank(b)))
+  }
+  // A later attachment cannot retroactively enter a previously issued hash.
+  for (const [i, row] of projected.entries()) {
+    const doc = late.get(s.entries[i].id)
+    if (doc) row.beleg = doc
   }
   return projected
 }
@@ -174,6 +205,7 @@ export function fileView(s: State): Files {
         versteuerungsart: cash ? 'ist' : 'soll',
         kleinunternehmer: small ? 'ja' : 'nein',
       })
+    if (Array.isArray(firm?.anlagen)) firm.anlagen = annualAssets(s, firm.anlagen)
     a.buchungen = project(s)
     if (
       a.status !== 'FESTGESTELLT' &&
@@ -188,7 +220,10 @@ export function fileView(s: State): Files {
 
 export function intactFiles(s: State) {
   try {
-    if (!s.yearFiles) return !s.entries.some((e) => e.fileRow)
+    if (!s.yearFiles) {
+      for (const doc of annualDocuments(s)) archivedXml(doc)
+      return !s.entries.some((e) => e.fileRow)
+    }
     const book = fileView(s)
     nativeBook(book)
     const ids = new Set(book.mandanten.map((m) => m.id))
@@ -209,7 +244,7 @@ export function intactFiles(s: State) {
         (e.fileRow.datum === e.date &&
           String(e.fileRow.soll) === e.debit &&
           String(e.fileRow.haben) === e.credit &&
-          Math.round(Number(e.fileRow.betrag) * 100) === e.cents &&
+          Math.round(legacy.calc.buchungsbetrag(e.fileRow.betrag) * 100) === e.cents &&
           (!e.fileRow.fest || e.locked))
     )
   } catch {
@@ -243,6 +278,11 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
     check(typeof b.id === 'string' && b.id, 'Buchungskennung fehlt.')
     const previous = old.get(b.id)
     const e = previous?.e
+    if (e?.receiptDate || e?.receiptReference)
+      check(
+        e.receiptDate === b.belegdatum && e.receiptReference === b.belegreferenz,
+        'Die ursprünglichen Belegangaben der Journalbuchung müssen erhalten bleiben.'
+      )
     if (e && same(previous.r, b)) {
       // A new V2 hash may point at this seal. Keep its assigned chain position.
       if (e.locked && b.hash && !e.fileRow?.hash && s.closed.includes(monthOf(e.date)))
@@ -260,7 +300,18 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
         sealablePair(s, e) &&
         b.fest &&
         b.hash &&
-        same({ ...previous.r, fest: true, festAm: b.festAm, hash: b.hash, ketteNr: b.ketteNr }, b)
+        same(
+          {
+            ...previous.r,
+            fest: true,
+            festAm: b.festAm,
+            hash: b.hash,
+            ketteNr: b.ketteNr,
+            ketteVersion: b.ketteVersion,
+            ketteBeleg: b.ketteBeleg,
+          },
+          b
+        )
       )
         return { ...e, locked: true, fileRow: b }
       // Only the derived flag changes on the original. The actual reversal is
@@ -273,7 +324,7 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
     const date = String(b.datum),
       debit = String(b.soll),
       credit = String(b.haben),
-      cents = Math.round(Number(b.betrag) * 100)
+      cents = Math.round(legacy.calc.buchungsbetrag(b.betrag) * 100)
     // Chaining a previously sealed row only adds V2 proof fields. The V3 seal remains intact.
     if (
       e &&
@@ -281,7 +332,16 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
       e.locked &&
       previous.r.fest &&
       b.fest &&
-      same({ ...previous.r, hash: b.hash, ketteNr: b.ketteNr }, b)
+      same(
+        {
+          ...previous.r,
+          hash: b.hash,
+          ketteNr: b.ketteNr,
+          ketteVersion: b.ketteVersion,
+          ketteBeleg: b.ketteBeleg,
+        },
+        b
+      )
     )
       return chained(e, b)
     check(
@@ -289,7 +349,10 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
       'Buchungsmonat gesperrt oder außerhalb des Geschäftsjahres.'
     )
     check(lookup(debit) && lookup(credit) && debit !== credit, 'Buchungskonten prüfen.')
-    check(cents > 0 && Math.abs(Number(b.betrag) * 100 - cents) < 0.0001, 'Ungültiger Betrag.')
+    check(
+      cents > 0 && Math.abs(legacy.calc.buchungsbetrag(b.betrag) * 100 - cents) < 0.0001,
+      'Ungültiger Betrag.'
+    )
     const key = e?.id ?? id()
     if (b.stornoVon && (!e || !e.reversalOf)) pending.set(key, String(b.stornoVon))
     const proof = (b.beleg as RecordData | undefined)?.name
@@ -323,7 +386,71 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
       )
       e.reversalOf = original.id
     }
+  const priorAnnual = new Set(
+    annualRegister(s)
+      .filter((a) => a.issue)
+      .map((a) => a.key)
+  )
+  const previousConflicts = new Set(
+    assetRegister(s)
+      .filter((a) => a.conflict)
+      .map((a) => a.id)
+  )
   s.entries = entries
+  for (const a of annualRegister(s))
+    check(
+      !a.issue || priorAnnual.has(a.key),
+      'Abweichende oder doppelte Abschreibung in der Jahresakte · ' + a.key
+    )
+  for (const a of assetRegister(s))
+    check(
+      !a.conflict || previousConflicts.has(a.id),
+      'Abschreibung bereits im Journal erfasst, als Entwurf vorgemerkt oder vom AfA-Plan abweichend · ' +
+        a.name
+    )
+}
+
+// Save both supported serializations before the user can download a final
+// invoice. A later renderer version must not silently replace the archived bytes.
+function archiveInvoice(prior: RecordData, closing: RecordData) {
+  const issued = (c: RecordData) => rows(c.ausgangsrechnungen).filter((r) => r.fest)
+  const before = issued(prior),
+    after = issued(closing)
+  const item = after.find((r) => !before.some((o) => o.nummer === r.nummer))
+  check(
+    item && new Set(after.map((r) => r.nummer)).size === after.length,
+    'Rechnungsnummer nicht eindeutig.'
+  )
+  for (const old of before) {
+    const current = after.find((r) => r.nummer === old.nummer)
+    const expected = { ...old }
+    if (item.art === 'STORNO' && item.stornoVon === old.nummer && current) {
+      const log = rows(old.protokoll)
+      check(
+        same(log, rows(current.protokoll).slice(0, log.length)),
+        'Rechnungsprotokoll muss erhalten bleiben.'
+      )
+      Object.assign(expected, {
+        status: 'STORNIERT',
+        stornoDurch: item.nummer,
+        protokoll: current.protokoll,
+      })
+    }
+    check(same(expected, current), 'Festgeschriebene Rechnung muss unverändert bleiben.')
+  }
+  delete item.xmlArchiv
+  const seller = item.ausstellerSnapshot
+  if (seller && !legacy.ubl.exportProblem(item, seller) && legacy.ubl.pruefe(item, seller).ok) {
+    const ubl = legacy.ubl.render(item, seller)
+    const cii = legacy.cii.render(item, seller)
+    item.xmlArchiv = {
+      ubl,
+      cii,
+      ublSHA256: legacy.audit.sha256(ubl),
+      ciiSHA256: legacy.audit.sha256(cii),
+    }
+  }
+  return item
 }
 
 function syncInvoices(s: State, prior: RecordData, closing: RecordData) {
@@ -333,7 +460,7 @@ function syncInvoices(s: State, prior: RecordData, closing: RecordData) {
     const was = old.find((o) => o.nummer === number)
     if (was) {
       if (r.status === 'STORNIERT' && was.status !== 'STORNIERT') {
-        const i = s.invoices.find((x) => x.legacy && x.number === number)
+        const i = s.invoices.find((x) => x.legacy && x.direction === 'out' && x.number === number)
         if (i) {
           check(!payments(i).length && !i.priorPaid, 'Zuerst die Zahlung lösen.')
           s.invoices = s.invoices.filter((x) => x !== i)
@@ -397,6 +524,51 @@ function trace(
   }
 }
 
+// A later disposal must not rewrite an acquisition or depreciation already
+// used in an earlier year. Old annual files can still use positional asset IDs.
+function protectRegister(
+  prior: RecordData | undefined,
+  next: RecordData,
+  closings: RecordData[],
+  managed: Set<string>
+) {
+  if (same(prior?.anlagen, next.anlagen)) return
+  const indexed = (firm?: RecordData) =>
+    new Map(rows(firm?.anlagen).map((a, i) => [String(a.id || 'idx' + i), a]))
+  const before = indexed(prior),
+    after = indexed(next)
+  check(after.size === rows(next.anlagen).length, 'Doppelte Anlagenkennung.')
+  function at(a: RecordData | undefined, end: string) {
+    if (!a || String(a.anschaffungsdatum || '') > end) return null
+    const copy = { ...a }
+    for (const [date, value] of [
+      ['abgangDatum', 'abgangErloes'],
+      ['teilwertDatum', 'teilwertBetrag'],
+    ]) {
+      if (!a[date] || String(a[date]) > end) {
+        delete copy[date]
+        delete copy[value]
+      }
+    }
+    return copy
+  }
+  for (const c of closings) {
+    const end = String(c.gjBis || c.stichtag)
+    const used = new Set(
+      rows(c.buchungen).flatMap((b) =>
+        typeof b.afaQuelle === 'string' ? [b.afaQuelle.replace(/:(?:abgang-[^:]+:)?[0-9]{4}$/, '')] : []
+      )
+    )
+    for (const key of new Set([...before.keys(), ...after.keys()])) {
+      if (c.status !== 'FESTGESTELLT' && !used.has(key) && !managed.has(key)) continue
+      check(
+        same(at(before.get(key), end), at(after.get(key), end)),
+        'Anlage gehört zu einer Buchung oder einem festgestellten Abschluss. Abgang oder Teilwert erst im offenen Zeitraum erfassen.'
+      )
+    }
+  }
+}
+
 export function updateFiles(s: State, a: FileAction, journal: Changes) {
   const book = fileView(s)
   check(s.profile === 'capital', 'Jahresakten erfordern das Profil für Kapitalgesellschaften.')
@@ -425,6 +597,7 @@ export function updateFiles(s: State, a: FileAction, journal: Changes) {
       check(a.firm, 'Unternehmensdaten fehlen.')
       const u = clean(a.firm)
       legacy.audit.firma(firm, u, m)
+      protectRegister(firm, u, all, new Set(connected?.mandantId === m ? assetSources(s).values() : []))
       u.mandantId = m
       if (connected?.mandantId === m) {
         check(u.name === s.company, 'Firmenname im verbundenen Arbeitsbereich nicht änderbar.')
@@ -482,19 +655,63 @@ export function updateFiles(s: State, a: FileAction, journal: Changes) {
         book.abschluesse = book.abschluesse.filter((x) => x !== old)
       } else {
         const c: RecordData = clean({ ...a.closing, mandantId: m })
+        const imports = rows(old?.importLog)
+        if (imports.length)
+          check(
+            same(imports, rows(c.importLog).slice(-imports.length)),
+            'Vorhandenes Importprotokoll muss vollständig erhalten bleiben.'
+          )
         if (a.op === 'invoice') {
           check(old, 'Abschluss fehlt.')
           legacy.invoices.pruefeVergabe(old, c, all, true)
+          const issued = archiveInvoice(old, c)
+          if (c.id === book.connected)
+            check(!s.closed.includes(monthOf(String(issued.datum))), 'Ausstellungsmonat gesperrt.')
         } else {
           const fixed = (x?: RecordData) => rows(x?.ausgangsrechnungen).filter((r) => r.fest)
           check(same(fixed(old), fixed(c)), 'Festgeschriebene Rechnung nur über die Rechnung ändern.')
         }
         const existing = new Map(rows(old?.buchungen).map((b) => [b.id, b]))
-        const retained = new Set(rows(c.buchungen).map((b) => b.id))
+        const current = new Map(rows(c.buchungen).map((b) => [b.id, b]))
+        const repeated = (list: RecordData[]) => {
+          const seen = new Set(),
+            duplicates = new Set()
+          for (const b of list)
+            if (b.id) {
+              if (seen.has(b.id)) duplicates.add(b.id)
+              seen.add(b.id)
+            }
+          return duplicates
+        }
+        const ambiguous = repeated(rows(c.buchungen))
+        if (ambiguous.size) {
+          const problems = (list: RecordData[]) =>
+            list.filter((b) => ambiguous.has(b.id) || ambiguous.has(b.stornoVon))
+          check(
+            same(problems(rows(old?.buchungen)), problems(rows(c.buchungen))),
+            'Doppelte Buchungskennung. Bezug nicht eindeutig.'
+          )
+        }
+        const retained = new Set(current.keys())
         for (const row of rows(c.buchungen)) {
           if (row.stornoVon && existing.has(row.stornoVon))
             check(retained.has(row.stornoVon), 'Originalbuchung zum Storno muss erhalten bleiben.')
           const previous = existing.get(row.id)
+          if (row.stornoVon) {
+            const base = current.get(row.stornoVon)
+            const prior = existing.get(row.stornoVon)
+            if (!previous || !same(previous, row) || !same(prior, base))
+              check(
+                base &&
+                  !base.stornoVon &&
+                  base.id !== row.id &&
+                  String(base.datum) <= String(row.datum) &&
+                  legacy.calc.buchungsbetrag(base.betrag) === legacy.calc.buchungsbetrag(row.betrag) &&
+                  String(base.soll) === String(row.haben) &&
+                  String(base.haben) === String(row.soll),
+                'Storno muss Datum, Betrag und Gegenkonten des Originals berücksichtigen.'
+              )
+          }
           if (previous && same(previous, row) && old && same(period(old), period(c))) continue
           check(inPeriod(c, row.datum), 'Datum außerhalb des Geschäftsjahres oder ungültig.')
           for (const k of ['belegnummer', 'belegposition']) {
@@ -520,7 +737,6 @@ export function updateFiles(s: State, a: FileAction, journal: Changes) {
   const main = primary(book)
   if (main) main.buchungen = []
   s.yearFiles = book
-  schema.parse(s)
   return (
     'Jahresakten · ' +
     {

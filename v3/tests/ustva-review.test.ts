@@ -1,3 +1,4 @@
+import { post, olderSnapshot } from './postings.ts'
 // Befunde aus dem Codex-Review der UStVA (16.12.2026), je Befund eine Nachstellung.
 import { expect, it } from 'vitest'
 import { balance } from '../packages/accounting/index.ts'
@@ -120,11 +121,11 @@ function invoice(direction: 'in' | 'out') {
           at('2026-01-03', '1406', '3300', 19),
           { ...at('2026-01-20', '3300', '1800', 116.62), id: 'pay' },
         ]
-  s = schema.parse({ ...s, entries: rows })
+  s = post(s, ...rows)
   return run(s, {
     type: 'settlePayment',
     id: s.invoices[0].id,
-    entry: 'pay',
+    entry: s.entries.at(-1)!.id,
     reason: 'Skonto',
     rate: 19,
   })
@@ -163,7 +164,11 @@ it('6: Skonto aus dem Zahlungsausgleich mindert Entgelt und Steuer', () => {
   })
   expect(sources(inc, '2026-01', '66')).toHaveLength(2)
   // Das Storno der Ausgleichsbuchung hebt die Minderung wieder auf.
-  const undone = run(inc, { type: 'undoPayment', id: inc.invoices[0].id, entry: 'pay' })
+  const undone = run(inc, {
+    type: 'undoPayment',
+    id: inc.invoices[0].id,
+    entry: inc.invoices[0].paidBy!,
+  })
   const back = undone.entries.at(-1)!
   expect(back.reversalOf).toBeTruthy()
   const later = vatReturn(undone, back.date.slice(0, 7)).values['66']
@@ -200,10 +205,7 @@ it('11: Änderungen an Kz 21 und Kz 60 verlangen eine Berichtigung', () => {
   expect(r.lines.find((l) => l.line === 35)?.base).toEqual({ kz: '21', cents: 10000 })
   expect(elster(r)).toContainEqual({ kz: '21', text: '100' })
   const filed = run(s, file('2026-03', '2026-04-08'))
-  const more = schema.parse({
-    ...filed,
-    entries: [...filed.entries, at('2026-03-20', '1200', '4336', 100)],
-  })
+  const more = post(filed, at('2026-03-20', '1200', '4336', 100))
   expect(run(more, file('2026-03', '2026-04-09')).business?.filings?.at(-1)).toMatchObject({
     corrected: true,
     values: { '21': 20000 },
@@ -218,10 +220,7 @@ it('11: Änderungen an Kz 21 und Kz 60 verlangen eine Berichtigung', () => {
 it('12: Berichtigung vergleicht die Werte, wie sie in ELSTER stehen', () => {
   const s = book([at('2026-03-02', '1800', '4400', 100), at('2026-03-02', '1800', '3806', 19)])
   const filed = run(s, file('2026-03', '2026-04-08'))
-  const cent = schema.parse({
-    ...filed,
-    entries: [...filed.entries, at('2026-03-20', '1800', '4400', 0.01)],
-  })
+  const cent = post(filed, at('2026-03-20', '1800', '4400', 0.01))
   const r = vatReturn(cent, '2026-03')
   expect(r.values['81']).toBe(10001)
   expect(sameFiling(filed.business!.filings![0].values, r.values)).toBe(true)
@@ -231,10 +230,7 @@ it('12: Berichtigung vergleicht die Werte, wie sie in ELSTER stehen', () => {
 it('13: Berichtigung beseitigt eine Kleinunternehmer-Anmeldung', () => {
   const s = small([at('2026-02-03', '1407', '3837', 19)])
   const filed = run(s, file('2026-02', '2026-03-02'))
-  const undone = schema.parse({
-    ...filed,
-    entries: [...filed.entries, at('2026-02-20', '3837', '1407', 19)],
-  })
+  const undone = post(filed, at('2026-02-20', '3837', '1407', 19))
   const r = vatReturn(undone, '2026-02')
   expect(r.required).toBe(false)
   const fixed = run(undone, file('2026-02', '2026-03-05'))
@@ -320,13 +316,13 @@ it('sichert Skontobezüge und lässt ein nachvollziehbares Storno nach Festschre
   const changed = structuredClone(s)
   changed.invoices[0].allowance!.split[0] = { rate: 7, net: 222, tax: 16 }
   expect(schema.safeParse(changed).success).toBe(false)
-  const undone = run(s, { type: 'undoPayment', id: s.invoices[0].id, entry: 'pay' })
+  const undone = run(s, { type: 'undoPayment', id: s.invoices[0].id, entry: s.invoices[0].paidBy! })
   expect(vatReturn(undone, '2026-01').values['66']).toBe(1862)
   expect(undone.sealHead).toBe(s.sealHead)
 })
 
 it('übernimmt älteren Bruttoskonto mit Hinweis, ohne die Buchungen umzuschreiben', async () => {
-  const s = invoice('in')
+  const s = olderSnapshot(invoice('in'))
   const group = s.invoices[0].allowance!
   group.entries!.pop()
   s.entries.pop()

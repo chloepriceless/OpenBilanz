@@ -178,6 +178,12 @@ export function mentions(text: string, number: string) {
   for (let at = haystack.indexOf(needle); needle && at >= 0; at = haystack.indexOf(needle, at + 1)) {
     const before = haystack[at - 1] ?? '',
       after = haystack[at + needle.length] ?? ''
+    // A dot inside an identifier/date or a decimal separator extends the reference.
+    const next = at + needle.length
+    if (before === '.' && separator.test(haystack[at - 2] ?? '')) continue
+    if (after === '.' && separator.test(haystack[next + 1] ?? '')) continue
+    if (before === ',' && /\d/.test(haystack[at - 2] ?? '') && /\d/.test(needle[0])) continue
+    if (after === ',' && /\d/.test(haystack[next + 1] ?? '') && /\d/.test(needle.at(-1)!)) continue
     if (!separator.test(before) && !separator.test(after)) return true
   }
   return false
@@ -334,6 +340,14 @@ export function consistent(s: State) {
     if (ref && numbers.has(ref)) return false
     if (ref) numbers.add(ref)
     if (i.lines && totals(i.lines)?.gross !== i.cents) return false
+    if (i.annualVat !== undefined && (!i.legacy || i.direction !== 'out' || i.lines)) return false
+    if (
+      i.annualVat &&
+      (new Set(i.annualVat.map((g) => g.rate)).size !== i.annualVat.length ||
+        i.annualVat.some((g) => g.revenue && g.rate !== 0) ||
+        i.annualVat.reduce((sum, g) => sum + g.gross, 0) !== i.cents)
+    )
+      return false
     if (i.cancelled) {
       // A cancelled invoice keeps its letter, has no payments and is settled by the Stornorechnung.
       const own = reference({ ...i, number: i.cancelled.number })!

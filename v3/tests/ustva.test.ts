@@ -1,7 +1,17 @@
+import { post } from './postings.ts'
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { change } from '../packages/core/index.ts'
-import { empty, schema, today, type State, type Action } from '../packages/core/schema.ts'
+import {
+  empty,
+  schema,
+  today,
+  action,
+  vatCents,
+  cents,
+  type State,
+  type Action,
+} from '../packages/core/schema.ts'
 import { elster, elsterText, periods, sources, vatReturn } from '../packages/tax/ustva.ts'
 import { vatPDF } from '../packages/tax/ustva-pdf.ts'
 import { deadlines } from '../packages/tax/index.ts'
@@ -61,9 +71,84 @@ it('lässt Cent der Bemessungsgrundlage für ELSTER weg und zeigt Überschüsse 
   ])
   const r = vatReturn(s, '2026-02')
   expect(r.due).toBe(-3081)
+  expect(r.comparison).toBe(-3100)
+  expect(elsterText(r)).toMatch(/Kz 83 laut Buchhaltung -30,81 EUR.*-31,00 EUR/)
+  const record = {
+    type: 'fileVat',
+    period: '2026-02',
+    date: '2026-03-08',
+    confirm: true,
+    reported83: -3100,
+  } as const
+  const filed = run(s, record)
+  expect(filed.business?.filings?.[0]).toMatchObject({ reported83: -3100, values: { '83': -3081 } })
+  expect(() => run(filed, record)).toThrow('bereits')
+  const amended = run(filed, { ...record, reported83: 0 })
+  expect(amended.business?.filings).toMatchObject([
+    { reported83: -3100 },
+    { reported83: 0, corrected: true },
+  ])
+  expect(action.safeParse({ ...record, reported83: -10_000_000_000_000 }).success).toBe(false)
+  expect(action.safeParse({ ...record, reported83: 1.1 }).success).toBe(false)
   expect(elster(r)).toContainEqual({ kz: '81', text: '100' })
   expect(elster(r)).toContainEqual({ kz: '83', text: '-30,81' })
+  expect(r.notes.join(' ')).toMatch(/Kz 83.*-30,81 EUR.*-31,00 EUR/)
   expect(r.lines.at(-1)?.label).toBe('Verbleibender Überschuss')
+})
+
+it('gibt Steuer und Grundlage als Paar aus und lässt verzichtbare Nullen weg', () => {
+  const tiny = vatReturn(book([at('2026-03-04', '1407', '3837', 0.01)]), '2026-03')
+  expect(tiny.blocked).toEqual([])
+  expect(elster(tiny)).toContainEqual({ kz: '46', text: '0' })
+  expect(elster(tiny)).toContainEqual({ kz: '47', text: '0,01' })
+  const r = vatReturn(book([]), '2026-03')
+  const fields = (values: Record<string, number>) => elster({ ...r, values: { '83': 0, ...values } })
+  for (const [base, tax] of [
+    ['46', '47'],
+    ['84', '85'],
+  ]) {
+    expect(fields({ [base]: 85, [tax]: 16 })).toEqual([
+      { kz: base, text: '0' },
+      { kz: tax, text: '0,16' },
+      { kz: '83', text: '0,00' },
+    ])
+    expect(fields({ [tax]: -1 })).toContainEqual({ kz: base, text: '0' })
+    expect(fields({ [base]: -100 })).toContainEqual({ kz: tax, text: '0,00' })
+    expect(fields({ [base]: -90, '41': 50 })).toEqual([{ kz: '83', text: '0,00' }])
+  }
+})
+
+it('prüft das ELSTER-Betragsformat auch bei Summen aus zulässigen Einzelbuchungen', () => {
+  const row = (euros: number) => at('2026-03-04', '1406', '1800', euros)
+  const rows = Array.from({ length: 99 }, () => row(1_000_000_000))
+  const current = book([...rows, row(999_999_999.99)])
+  const limit = vatReturn(current, '2026-03')
+  expect(limit.blocked).toEqual([])
+  expect(limit.values['66']).toBe(9_999_999_999_999)
+  const recorded = run(current, {
+    type: 'fileVat',
+    period: '2026-03',
+    date: '2026-04-04',
+    confirm: true,
+    reported83: limit.due,
+  })
+  const reopened = schema.parse(JSON.parse(JSON.stringify(recorded)))
+  expect(reopened.business?.filings?.[0]).toMatchObject({
+    values: { '66': 9_999_999_999_999, '83': -9_999_999_999_999 },
+    reported83: -9_999_999_999_999,
+  })
+  expect(vatCents('83', '-99.999.999.999,99')).toBe(limit.due)
+  expect(vatCents('84', '9999999999999,99')).toBe(999_999_999_999_999)
+  for (const bad of ['100000000000', '-100000000000', '0,001', '1e10', '++3', '--1', '']) {
+    expect(() => vatCents('83', bad)).toThrow()
+  }
+  expect(vatCents('83', '0,00')).toBe(0)
+  expect(() => cents('1000000000,01')).toThrow()
+  const above = vatReturn(book([...rows, row(1_000_000_000)]), '2026-03')
+  for (const kz of ['66', '83'])
+    expect(above.blocked).toContain(
+      'Kz ' + kz + ' liegt außerhalb des zulässigen ELSTER-Betragsbereichs.'
+    )
 })
 
 it('sperrt brutto gebuchte Erlöse ohne gebuchte Umsatzsteuer', () => {
@@ -102,6 +187,19 @@ it('ordnet § 13b-Leistungen Kz 46/47 und den Drittlandsanteil Kz 84/85 zu', () 
   expect(elster(third)).toContainEqual({ kz: '84', text: '100' })
   expect(elster(third)).toContainEqual({ kz: '85', text: '19,00' })
   expect(vatReturn(s, '2026-05', 10100).blocked.join()).toMatch(/größer als/)
+})
+
+it('weist bei Kz 61 auf fehlende volle Euro der Erwerbsgrundlage hin', () => {
+  for (const year of [2025, 2026]) {
+    const report = (euros: number) =>
+      vatReturn(book([at(year + '-06-01', '1404', '3804', euros)], year), year + '-06')
+    const tiny = report(0.01)
+    expect(tiny.blocked).toEqual([])
+    expect(tiny.notes.join(' ')).toContain('Vorsteuer in Kz 61 steht ohne volle Euro')
+    expect(elster(tiny)).toContainEqual({ kz: '61', text: '0,01' })
+    expect(elster(tiny).some((x) => x.kz === '89')).toBe(false)
+    expect(report(0.19).notes.join(' ')).not.toContain('Vorsteuer in Kz 61 steht ohne volle Euro')
+  }
 })
 
 it('meldet innergemeinschaftliche Erwerbe zu 19 % in Kz 89 und zu 7 % in Kz 93', () => {
@@ -209,14 +307,11 @@ it('hält eine übermittelte Voranmeldung mit ihren Werten fest', () => {
   ])
   expect(filed.log.at(-1)?.action).toBe('Voranmeldung März 2026 übermittelt')
   expect(() => run(filed, file)).toThrow(/bereits/)
-  const changed = schema.parse({
-    ...filed,
-    entries: [
-      ...filed.entries,
-      at('2026-03-20', '1800', '4400', 100),
-      at('2026-03-20', '1800', '3806', 19),
-    ],
-  })
+  const changed = post(
+    filed,
+    at('2026-03-20', '1800', '4400', 100),
+    at('2026-03-20', '1800', '3806', 19)
+  )
   const again = run(changed, file)
   expect(again.business?.filings?.at(-1)).toMatchObject({ corrected: true, values: { '83': 20900 } })
   expect(() => run(s, { ...file, date: '2026-02-28' })).toThrow(/Übermittlungsdatum/)

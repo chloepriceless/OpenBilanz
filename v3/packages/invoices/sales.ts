@@ -1,4 +1,4 @@
-import { isSmallBusiness } from '../accounting/company.ts'
+import { isSmallBusiness, journalDate } from '../accounting/company.ts'
 import { check, id, today, type State, type Action } from '../core/schema.ts'
 import type { Job } from './jobs.ts'
 import type { Quote } from './quotes.ts'
@@ -100,7 +100,7 @@ function dispatchLines(s: State, j: Job, p: Dispatch) {
 }
 export function preparePaper(s: State, j: Job, p: Dispatch): Paper {
   check(s.stationery, 'Bitte zuerst das Briefpapier einrichten.')
-  check(p.date.startsWith(s.year + '-'), 'Datum muss im Geschäftsjahr liegen.')
+  check(journalDate(s, p.date), 'Datum muss im Geschäftsjahr liegen.')
   check(
     !s.jobs.some((job) =>
       job.papers?.some((d) => d.kind === p.kind && norm(d.number) === norm(p.number))

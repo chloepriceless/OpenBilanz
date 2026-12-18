@@ -437,6 +437,7 @@ function renderEbilanz(m) {
   const opening = a.art === 'EROEFFNUNGSBILANZ'
   const controls = report ? Store.fiscalFields.map(field => {
     const key = field.key
+    if (!opening && (key === 'openingEnd' || key === 'office')) return ''
     if (opening && ['previous','correction','distribution','contribution','changes'].includes(key)) return ''
     if (key === 'accounts' && a.erfassungsmodus === 'BUCHHALTUNG' && !a.ebilanz?.accounts) return ''
     const v = String(a.ebilanz?.[key] ?? report.tax.form[key])
@@ -445,7 +446,7 @@ function renderEbilanz(m) {
       Object.entries(field.choices).map(([code,text])=>'<option value="' + code + '"' +
         (v === code ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select>' :
       field.example ? '<textarea' + attr + ' placeholder="' + esc(field.example) + '">' + esc(v) + '</textarea>' :
-        '<input' + attr + ' value="' + esc(v) + '">'
+        '<input' + (key === 'openingEnd' ? ' type="date"' : '') + attr + ' value="' + esc(v) + '">'
     return '<label>' + esc(field.label) + input + '</label>'
   }).join('') : ''
   /* 1. Datei erzeugen */
@@ -459,7 +460,8 @@ function renderEbilanz(m) {
       '<fieldset' + (a.status === 'FESTGESTELLT' ? ' disabled' : '') + '>' + controls +
       '<button class="btn" id="ebSave">Angaben speichern und prüfen</button></fieldset></details>' +
       (!opening && !report.xmlErrors.length ? '<p>Steuerliches Jahresergebnis im Entwurf · ' + geld(report.tax.profit) +
-        ' · ' + report.assets.length + ' Spalten im Anlagenspiegel</p>' : '') +
+        ' · ' + (report.assets.length === 1 ? '1 Spalte' : report.assets.length + ' Spalten') +
+        ' im Anlagenspiegel</p>' : '') +
       report.xmlErrors.map(w=>'<div class="meldung m-fehler">'+esc(w)+'</div>').join('') : '') +
     '<p>Entwurf zur fachlichen Prüfung. Keine ERiC-Prüfung oder Übermittlung. ' +
     'Die reine XBRL-Instanz dient zur lokalen Validierung.</p>' +
@@ -468,9 +470,8 @@ function renderEbilanz(m) {
     '<div class="btn-reihe">' +
     '<button class="btn btn-pri" id="dlEbilanz">EBilanz-Container herunterladen</button>' +
     '<button class="btn" id="dlInstanz">XBRL-Instanz herunterladen</button>' +
-    '</div>' + (/^(?!0{13})[0-9]{13}$/.test(steuernummerZiffern()) ? '' :
-      '<div class="box box-warn">Der Container erfordert eine 13-stellige Steuernummer. ' +
-      'Die XBRL-Prüfdatei kann einen Platzhalter enthalten.</div>') +
+    '</div>' + (report?.allowsPlaceholder ?
+      '<div class="box box-warn">Die lokale XBRL-Prüfdatei enthält einen Platzhalter für die fehlende Steuernummer.</div>' : '') +
     '<div id="dlWarnungen"></div></div>';
 
   /* 2. Validieren */
@@ -564,16 +565,16 @@ function renderEbilanz(m) {
     }
   }
   if (select) select.onchange=()=>{ editionsByClosing.set(a,select.value); renderEbilanz(m) }
-  m.querySelector('#dlEbilanz').disabled = !edition || !report?.validTaxNumber
-  m.querySelector('#dlInstanz').disabled = !edition || !(report?.validTaxNumber || report?.allowsPlaceholder)
+  // The download also offers to refresh stale balances with confirmation.
+  // Store.erzeugeXBRL rebuilds and checks the updated statement before export.
+  const canRefresh = a.status !== 'FESTGESTELLT' && !!m.querySelector('[data-werte-uebernehmen]')
+  m.querySelector('#dlEbilanz').disabled = !edition || !report?.validRecipient ||
+    (!canRefresh && report.xmlErrors.length > 0)
+  m.querySelector('#dlInstanz').disabled = !edition || !(report?.canValidate ||
+    (canRefresh && (report?.validRecipient || report?.allowsPlaceholder)))
   m.querySelector('#valBtn').disabled = !edition || !report
   function herunterladen(form) {
     mitAktuellenWerten(a, function () {
-      if (form === 'ebilanz' && !steuernummerZiffern()) {
-        alert('Keine Steuernummer hinterlegt. Bitte in den Stammdaten die 13-stellige ' +
-          'Steuernummer eintragen - ohne sie wird der EBilanz-Container nicht erzeugt.');
-        return;
-      }
       Store.erzeugeXBRL(S.unternehmen, a, form, edition).then(function (r) {
         var box = document.getElementById('dlWarnungen');
         if (box) box.innerHTML = (r.warnungen || []).map(function (w) {
@@ -610,9 +611,6 @@ function renderEbilanz(m) {
         esc((e && e.message) || String(e)) + '</div>';
     });
   };
-}
-function steuernummerZiffern() {
-  return String((S.unternehmen && S.unternehmen.steuernummer) || '').replace(/[^0-9]/g, '');
 }
 function ebilanzValErgebnis(e) {
   var h = '';

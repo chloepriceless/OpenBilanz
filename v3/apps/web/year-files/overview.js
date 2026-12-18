@@ -197,6 +197,30 @@ function renderStart(m) {
     };
     m.appendChild(verlauf);
   }
+  var aenderungen = Store.closingHistory();
+  if (aenderungen.length) {
+    var nachweis = document.createElement('div');
+    nachweis.className = 'btn-reihe no-print';
+    var wahl = document.createElement('select');
+    wahl.setAttribute('aria-label', 'Abschluss für Änderungsnachweis');
+    var kennungen = new Set(aenderungen.map(function (x) { return x.closing; }));
+    kennungen.forEach(function (id) {
+      var eintrag = S.abschluesse.find(function (x) { return x.id === id; });
+      var titel = eintrag ? (eintrag.bezeichnung || eintrag.stichtag || 'Abschluss') : 'Entfernter Entwurf';
+      wahl.add(new Option(titel + ' · ' + id, id));
+    });
+    if (aktuell && kennungen.has(aktuell.id)) wahl.value = aktuell.id;
+    var abruf = document.createElement('button');
+    abruf.id = 'abschlussVerlauf';
+    abruf.className = 'btn';
+    abruf.textContent = 'Abschlussverlauf herunterladen (JSON)';
+    abruf.onclick = function () {
+      var zeilen = aenderungen.filter(function (x) { return x.closing === wahl.value; });
+      ladeDatei(JSON.stringify(zeilen, null, 2), 'Abschlussverlauf.json', 'application/json');
+    };
+    nachweis.append(wahl, abruf);
+    m.appendChild(nachweis);
+  }
   m.querySelector('#weiter').onclick = function () {
     if (neu) setView('stammdaten');
     else if (aktuell) oeffneAbschluss(aktuell.id);

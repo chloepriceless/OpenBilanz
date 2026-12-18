@@ -1,3 +1,4 @@
+import { olderSnapshot } from './postings.ts'
 import { expect, it } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type State, type Action } from '../packages/core/schema.ts'
@@ -96,8 +97,15 @@ it('Vorschau bleibt folgenlos, Journal und UStVA runden einmal je Satz im Leistu
   expect(() => run(base, { ...issue, service: '2026-03-01' })).toThrow(/manuell/)
 })
 it('Zahlung und Teilzahlung mindern nur die Forderung, die Rechnung bleibt einmal versteuert', () => {
-  const s = run(ready(), issue)
-  s.rules.push({ id: 'old', contains: 'Überweisung', maxCents: 11900, incoming: true, account: '4000' })
+  const base = ready()
+  base.rules.push({
+    id: 'old',
+    contains: 'Überweisung',
+    maxCents: 11900,
+    incoming: true,
+    account: '4000',
+  })
+  const s = run(base, issue)
   expect(suggest(s, bank)).toMatchObject({ credit: '1200', invoice: 'RE-1' })
   expect(suggest(s, { ...bank, text: 'RE-10' }).credit).toBe('4000')
   expect(suggest(s, { ...bank, cents: 2000 }).credit).toBe('1200')
@@ -145,7 +153,7 @@ it('Storno nach Festschreibung lässt die Originale intakt und erzeugt verknüpf
   expect(() =>
     run(sealed, { type: 'reverseEntry', id: s.entries[0].id, date: cancel.date, reason: cancel.reason })
   ).toThrow(/Stornorechnung/)
-  expect(() => run({ ...sealed, closed: [1, 2] }, cancel)).toThrow(/abgeschlossen/)
+  expect(() => run(run(sealed, { type: 'closeMonth', month: 2 }), cancel)).toThrow(/abgeschlossen/)
   const done = run(sealed, cancel)
   expect(done.entries.slice(0, 2)).toEqual(sealed.entries)
   expect(done.entries.slice(2).map((e) => e.reversalOf)).toEqual(s.entries.map((e) => e.id))
@@ -184,7 +192,7 @@ it('Bestandsbriefe, manuelle Buchung, Istversteuerung und Einzelprofil erzeugen 
     expect(state.entries).toEqual([])
     expect(run(state, cancel).entries).toEqual([])
   }
-  const old = run(s, issue)
+  const old = olderSnapshot(run(s, issue))
   delete old.invoices[0].journal
   old.entries = []
   expect(run(schema.parse(old), cancel).entries).toEqual([])
@@ -254,12 +262,48 @@ it('exportiert die gespeicherten XML-Originale mit Buchungs- und Stornobezug', a
   const files = unzipSync(await auditZip(next, new Set(), fonts))
   expect(strFromU8(files['E-Rechnungen/Rechnung-000001.xml'])).toBe(issued.letters[0].einvoice)
   expect(strFromU8(files['E-Rechnungen/Storno-000001.xml'])).toBe(next.invoices[0].cancelled!.einvoice)
+  const { parse } = await import('csv-parse/sync')
+  const rows = parse(strFromU8(files['Journal.csv']), { columns: true, delimiter: ';' }) as Record<
+    string,
+    string
+  >[]
+  expect(rows).toHaveLength(4)
+  for (const row of rows) {
+    const reversed = row.Haben === '1200'
+    expect(row).toMatchObject({
+      RechnungID: 'order',
+      Leistungsdatum: '2026-01-30',
+      Steuersatz: '19',
+      Waehrung: 'EUR',
+      SteuernummerAussteller: '22/123/45678',
+      Belegdatum: reversed ? cancel.date : issue.date,
+      BelegnummerRechnung: reversed ? cancel.number : issue.number,
+      GebuchtVon: 'Ada',
+      ErfasstVon: 'Ada',
+      Buchungsperiode: reversed ? '2026-02' : '2026-01',
+    })
+    expect(row.GebuchtUTC).toBeTruthy()
+    if (row.Haben === '3806' || row.Soll === '3806')
+      expect(row).toMatchObject({ Steuerkonto: '3806', Steuerbetrag: '19,00' })
+  }
   expect(strFromU8(files['Journal.csv'])).toContain('"order"')
   expect(strFromU8(files['Rechnungen.csv'])).toContain('"ST-1"')
   expect(strFromU8(files['index.xml'])).toContain('<ForeignKey><Name>RechnungID</Name>')
   expect(auditSelection(next)).toMatchObject({ outgoingXml: 2, missing: [], documents: [] })
   expect(strFromU8(files['Belegverzeichnis.html'])).toContain('Storno-000001.xml">Original-XML')
-  const old = structuredClone(issued)
+  const carried = nextYear(next, 'Ada')
+  expect(carried.invoices[0].priorPaid).toBeUndefined()
+  const previous = olderSnapshot(carried)
+  previous.invoices[0].priorPaid = previous.invoices[0].cents
+  for (const copy of [carried, schema.parse(previous)]) {
+    const files = unzipSync(await auditZip(copy, new Set(), fonts))
+    const { parse } = await import('csv-parse/sync')
+    expect(parse(strFromU8(files['Rechnungen.csv']), { delimiter: ';', columns: true })).toMatchObject([
+      { Nummer: 'RE-1', Brutto: '119,00', VorjahrBezahlt: '0,00', Offen: '0,00', Stornonummer: 'ST-1' },
+    ])
+    expect(files['Zahlungen.csv']).toBeUndefined()
+  }
+  const old = olderSnapshot(issued)
   delete old.letters[0].issuedHash
   expect(schema.safeParse(old).success).toBe(true)
   for (const sample of [old, issued, next]) {
@@ -290,4 +334,73 @@ it('bindet PDF-Ausstellungsdaten auch im abweichenden Leistungsmonat an die Fest
   copy.letters[0].issuedHash = issuedHash(copy.invoices[0], copy.letters[0])
   expect(schema.safeParse(copy).success).toBe(false)
   expect(schema.safeParse(payment(sealed, 11900)).success).toBe(true)
+})
+it('sperrt bei einem Rumpfjahr auch manuell gebuchte Rechnungen vor Geschäftsbeginn', () => {
+  const s = ready()
+  s.original = { firm: {}, closing: { gjVon: '2026-07-01' } }
+  expect(() => run(s, { ...issue, manual: true })).toThrow(/Geschäftsjahr/)
+  s.invoices[0].due = '2026-07-31'
+  expect(
+    run(s, { ...issue, date: '2026-07-01', service: '2026-07-01', manual: true }).letters
+  ).toHaveLength(1)
+})
+
+it('bewahrt nach aufgehobenem Mischskonto alle Berichtigungen als zusammenhängenden Vorgang', async () => {
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const { readFileSync } = await import('node:fs')
+  const { unzipSync, strFromU8 } = await import('fflate')
+  const { parse } = await import('csv-parse/sync')
+  const fonts = ['Regular', 'Bold'].map((n) =>
+    readFileSync('apps/web/fonts/LiberationSans-' + n + '.ttf')
+  )
+  const journal = async (s: State) =>
+    parse(strFromU8(unzipSync(await auditZip(s, new Set(), fonts))['Journal.csv']), {
+      columns: true,
+      delimiter: ';',
+    }) as Record<string, string>[]
+  const issued = run(ready([line, { ...line, text: 'Buch', rate: 7 }]), issue)
+  const part = payment(issued, 21922)
+  const entry = part.entries.at(-1)!.id
+  const paid = run(part, { type: 'settlePayment', id: issue.id, entry, reason: 'Skonto' })
+  const rows = await journal(paid)
+  const group = 'Buchung-' + entry
+  expect(rows.filter((r) => r.VorgangID === group)).toHaveLength(5)
+  const cancelled = run(paid, { type: 'undoPayment', id: issue.id, entry })
+  const next = await journal(schema.parse(JSON.parse(JSON.stringify(cancelled))))
+  expect(next.filter((r) => r.VorgangID === group)).toHaveLength(5)
+  expect(next.filter((r) => r.VorgangID === 'Storno-' + group)).toHaveLength(4)
+})
+
+it('erhält bei ausgestellten Pauschalrechnungen die Steuerbefreiung auch nach einem Storno', async () => {
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const { unzipSync, strFromU8 } = await import('fflate')
+  const { parse } = await import('csv-parse/sync')
+  const { readFileSync } = await import('node:fs')
+  const fonts = ['Regular', 'Bold'].map((n) =>
+    readFileSync('apps/web/fonts/LiberationSans-' + n + '.ttf')
+  )
+  const plain = ready([{ ...line, rate: 0 }])
+  delete plain.invoices[0].lines
+  const exempt = run(plain, {
+    ...issue,
+    rate: 0,
+    category: 'E',
+    exemption: '§ 4 Nr. 14 UStG',
+    revenue: { E: '4100' },
+  })
+  const small = run(run(plain, { type: 'smallBusiness', enabled: true }), { ...issue, rate: 0 })
+  for (const [s, reason] of [
+    [exempt, '§ 4 Nr. 14 UStG'],
+    [small, '§ 19 UStG'],
+  ] as const) {
+    for (const state of [s, run(s, cancel)]) {
+      const files = unzipSync(await auditZip(state, new Set(), fonts))
+      const [p] = parse(strFromU8(files['Positionen.csv']), {
+        columns: true,
+        delimiter: ';',
+      }) as Record<string, string>[]
+      expect(p.UStKategorie).toBe('E')
+      expect(p.Befreiungsgrund).toContain(reason)
+    }
+  }
 })

@@ -15,7 +15,10 @@ for (const dependencies of Object.values(pkgs)) {
   for (const { name, versions, license, homepage, paths } of dependencies) {
     content.push([name, ...versions, license, homepage].filter(Boolean).join(' · '))
     for (const dir of paths) {
-      const file = readdirSync(dir).find((x) => /^licen[cs]e(?:\.(txt|md))?$/i.test(x))
+      const file =
+        name === 'ibantools'
+          ? 'LICENSE.MIT'
+          : readdirSync(dir).find((x) => /^licen[cs]e(?:\.(txt|md))?$/i.test(x))
       if (file) content.push(readFileSync(join(dir, file), 'utf8'))
     }
   }

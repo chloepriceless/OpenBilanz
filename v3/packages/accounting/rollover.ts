@@ -1,8 +1,10 @@
+import { invoiceVat } from '../invoices/annual-vat.ts'
+import { recordChanges } from './history.ts'
 import { carryBusiness } from '../reporting/business.ts'
 import { completed, billState } from '../invoices/jobs.ts'
 import { fileView, independent } from './year-files.ts'
 import { balance, finder, fileFirm } from './index.ts'
-import { assetRegister, legacyAssets } from './assets.ts'
+import { annualRegister, annualAssets, assetRegister, legacyAssets } from './assets.ts'
 import { check, empty, id, schema, sum, type State, type Booking } from '../core/schema.ts'
 import { remaining } from '../invoices/index.ts'
 import { accountReport } from '../invoices/time-account.ts'
@@ -82,6 +84,15 @@ export function openingPlan(s: State) {
         issues.push('Zeitsaldo außerhalb der Grenze · ' + x.worker)
   }
   const assets = assetRegister(s)
+  const annual = annualRegister(s)
+  if (annual.some((a) => a.issue))
+    issues.push('Abweichende oder doppelte Abschreibungen in der Jahresakte klären.')
+  if (annual.some((a) => a.missing))
+    warnings.push(
+      'Abschreibungen der Jahresakte ohne direkte Buchungszuordnung mit dem Journal abgleichen.'
+    )
+  if (assets.some((a) => a.conflict))
+    issues.push('Abweichende oder doppelte Abschreibungen vor dem Jahreswechsel klären.')
   if (assets.some((a) => !a.posted && a.booking.cents))
     issues.push(
       'Vor dem Jahreswechsel offene Abschreibungen buchen und freigeben · ' +
@@ -98,7 +109,7 @@ export function openingPlan(s: State) {
     result,
     issues,
     warnings,
-    assets: assets.filter((a) => !a.disposal).length + legacyAssets(s).later.length,
+    assets: assets.filter((a) => !a.disposal).length + annual.filter((a) => !a.record.released).length,
     invoices: invoices.length,
     receivables: sum(invoices.filter((i) => i.direction === 'out').map((i) => remaining(s, i))),
     payables: sum(invoices.filter((i) => i.direction === 'in').map((i) => remaining(s, i))),
@@ -191,7 +202,11 @@ export function nextYear(s: State, by: string) {
   for (const i of s.invoices) {
     if (i.paidBy) continue
     const next = structuredClone(i)
-    next.priorPaid = i.cents - remaining(s, i)
+    const groups = invoiceVat(s, i)
+    if (groups !== undefined) next.annualVat = structuredClone(groups)
+    // A credit note clears the receivable without any cash receipt.
+    if (i.cancelled) delete next.priorPaid
+    else next.priorPaid = i.cents - remaining(s, i)
     delete next.instalments
     delete next.receipt // Original bleibt beim Vorjahr.
     n.invoices.push(next)
@@ -200,6 +215,7 @@ export function nextYear(s: State, by: string) {
     if (a.disposal) continue
     n.assets.push({
       id: a.id,
+      registerSource: a.registerSource,
       name: a.name,
       entry: a.entry,
       life: a.life,
@@ -241,6 +257,9 @@ export function nextYear(s: State, by: string) {
     files.unternehmen[0] = {
       ...files.unternehmen[0],
       ...structuredClone(firm),
+      ...(Array.isArray(firm.anlagen)
+        ? { anlagen: annualAssets(s, structuredClone(firm.anlagen)) }
+        : {}),
       mandantId,
       name: n.company,
     }
@@ -253,5 +272,6 @@ export function nextYear(s: State, by: string) {
       !Math.round(b.guv.jahresergebnis * 100),
     'Eröffnungsbilanz weicht ab'
   )
+  recordChanges(n, undefined, n.log[0])
   return schema.parse(n)
 }

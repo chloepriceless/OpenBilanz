@@ -38,7 +38,15 @@ export function splitBooking(b: Booking, small: boolean) {
   const tax = Math.round(part.betrag * 100)
   return {
     base: { ...base, cents: Math.round(net.betrag * 100), split: { rate, tax } },
-    tax: { date: b.date, text: part.text, debit: part.soll, credit: part.haben, cents: tax },
+    tax: {
+      date: b.date,
+      text: part.text,
+      debit: part.soll,
+      credit: part.haben,
+      cents: tax,
+      ...(b.receiptDate && { receiptDate: b.receiptDate }),
+      ...(b.receiptReference && { receiptReference: b.receiptReference }),
+    },
   }
 }
 
@@ -66,6 +74,8 @@ export function intactSplits(entries: Map<string, Entry>) {
     const t = parts.get(e.id)
     if (
       !t ||
+      t.receiptDate !== e.receiptDate ||
+      t.receiptReference !== e.receiptReference ||
       e.reversalOf ||
       t.date !== e.date ||
       t.locked !== e.locked ||
@@ -138,4 +148,17 @@ export function bankPairs(entries: Entry[], rows: Record<string, unknown>[]) {
     }
   }
   return count
+}
+
+// Gemeinsames Prädikat für Bankabgleich und Bankbuchung: gleicher Tag, Betrag und Richtung.
+// So kann ein Umsatz nie eine Buchung aus einem anderen (ggf. gesperrten) Monat decken.
+export function matches(row: { incoming: boolean; cents: number; date: string }, b: Booking) {
+  return (
+    b.debit !== '9000' &&
+    b.credit !== '9000' &&
+    row.date === b.date &&
+    !('taxOf' in b && b.taxOf) &&
+    row.cents === gross(b) &&
+    (row.incoming ? b.debit : b.credit) === '1800'
+  )
 }

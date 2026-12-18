@@ -35,12 +35,32 @@ function identify(token: string, credentials: Users) {
   const hash = digest(token)
   return credentials.find((u) => timingSafeEqual(digest(u.token), hash))
 }
+// Distinguish same-name users without logging a credential. Scope the public
+// reference to one workspace. A replacement credential gets its own reference.
+export function accessId(tenant: string, credential: string) {
+  return (
+    'config-' +
+    createHash('sha256')
+      .update(JSON.stringify(['OpenBilanz Zugang', tenant, credential]))
+      .digest('hex')
+      .slice(0, 24)
+  )
+}
 export function grants(token: string, credentials: Users, mcp = false): Actor[] {
   const u = identify(token, credentials)
   if (!u || u.role === 'advisor' || !!u.mcpOnly !== mcp || (mcp && !['read', 'draft'].includes(u.role)))
     return []
-  const primary = { name: u.name, tenant: u.tenant, role: u.role }
-  return mcp ? [primary] : [primary, ...(u.workspaces ?? []).map((w) => ({ ...w, name: u.name }))]
+  const primary = { name: u.name, tenant: u.tenant, role: u.role, accessId: accessId(u.tenant, token) }
+  return mcp
+    ? [primary]
+    : [
+        primary,
+        ...(u.workspaces ?? []).map((w) => ({
+          ...w,
+          name: u.name,
+          accessId: accessId(w.tenant, token),
+        })),
+      ]
 }
 export function advisorTenant(token: string, credentials: Users, period: string) {
   const u = identify(token, credentials)
@@ -71,6 +91,7 @@ export function oauth() {
       const local = subjects[sub]
       return {
         ...local,
+        accessId: accessId(local.tenant, JSON.stringify([issuer, sub])),
         role: local.role !== 'read' && granted.includes('ob:draft') ? 'draft' : 'read',
       }
     },

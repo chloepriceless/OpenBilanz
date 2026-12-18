@@ -1,3 +1,4 @@
+import { recordChanges } from '../accounting/history.ts'
 import { archiveWorkspace, independent, inPeriod } from '../accounting/year-files.ts'
 import { mentions } from '../invoices/ledger.ts'
 import { bankAccount, bankPairs } from '../accounting/split.ts'
@@ -8,7 +9,7 @@ import legacy from '../fachlogik/index.cjs'
 import { empty, check, id, schema, rule, contact, address, vatId, type State } from '../core/schema.ts'
 import { balance, finder, lookup } from '../accounting/index.ts'
 import { legacyAssets } from '../accounting/assets.ts'
-import { legacyCorrections } from '../accounting/seal.ts'
+import { legacyCorrections, reversalLinks } from '../accounting/seal.ts'
 import { defaultRules } from '../invoices/sales.ts'
 
 const raw = z.record(z.string(), z.unknown())
@@ -17,7 +18,10 @@ const legacyRow = z.object({
   soll: z.coerce.string(),
   haben: z.coerce.string(),
   text: z.string().optional(),
-  betrag: z.number().positive(),
+  betrag: z.preprocess(
+    (x) => (typeof x === 'string' ? legacy.calc.buchungsbetrag(x) : x),
+    z.number().positive()
+  ),
   fest: z.boolean().optional(),
   id: z.string().optional(),
   beleg: z.object({ name: z.string() }).nullish(),
@@ -140,6 +144,14 @@ export async function preview(
           })
           state.original = { firm, closing: a }
           carryOver(state, firm, a)
+          state.log.push({
+            at: new Date().toISOString(),
+            by: 'Import',
+            action: 'Journal übernommen',
+            ref: 'Übernahme',
+            revision: ++state.revision,
+          })
+          recordChanges(state)
           return schema.parse(state)
         },
       }
@@ -299,7 +311,21 @@ function invoiceSequence(firm: V2Record, year: number, numbers: string[]) {
 function carryOver(state: State, firm: V2Record, a: V2Record) {
   const year = state.year
   const notes: string[] = []
-  const pairs = bankPairs(state.entries, (a.buchungen ?? []) as V2Record[])
+  const reversals = reversalLinks(state)
+  const data = (a.buchungen ?? []) as V2Record[]
+  const reversed = new Set(reversals.values())
+  for (const [index, entry] of state.entries.entries()) {
+    if (data[index].stornoVon) {
+      const base = reversals.get(entry.id)
+      check(base, 'Original zum Storno fehlt. Importbestand prüfen.')
+      entry.reversalOf = base
+    }
+    if (data[index].storniert && !reversed.has(entry.id))
+      notes.push(
+        'Stornomarkierung ohne Gegenbuchung. Original prüfen · ' + String(data[index].id ?? index + 1)
+      )
+  }
+  const pairs = bankPairs(state.entries, data)
   if (pairs) notes.push('Bankumsätze aus V2 mit zugehöriger Steuerbuchung verknüpft · ' + pairs)
   if (firm.kleinunternehmer === true || firm.kleinunternehmer === 'ja') {
     state.business = {
@@ -389,21 +415,25 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
     state.numbering = { ...structuredClone(defaultRules), invoice: numbering.sequence }
     notes.push(numbering.note)
   }
-  const skip = legacyCorrections(state),
-    used = new Set<string>()
+  const skip = legacyCorrections(state)
   // A V2 cancellation is a separate STORNO document with a positive amount. Together with
   // the cancelled original it nets to zero, so neither is an open receivable; both numbers
   // stay reserved through the preserved original (numberTaken).
   const active = issued.filter((r) => r.status !== 'STORNIERT' && r.art !== 'STORNO')
-  const amounts = new Map<number, number>()
   const cents = (r: V2Record) => Math.round(legacy.calc.num(r.brutto) * 100)
-  for (const r of active) amounts.set(cents(r), (amounts.get(cents(r)) ?? 0) + 1)
-  // A payment names an invoice only by its complete number (R-1 is not part of R-10),
-  // and only if it names exactly one candidate invoice of the same amount.
-  const candidates = (e: State['entries'][number]) =>
-    active.filter(
-      (r) => cents(r) === e.cents && e.date >= String(r.datum) && mentions(e.text, String(r.nummer))
-    )
+  // Look at every explicitly mentioned number before checking the amount.
+  // An equal amount alone cannot settle a different invoice or a partial payment.
+  const paymentByNumber = new Map<V2Record, State['entries']>()
+  for (const entry of state.entries) {
+    if (skip.has(entry.id) || !bankAccount(entry.debit) || entry.credit !== '1200') continue
+    const hits = issued.filter((r) => mentions(entry.text, String(r.nummer)))
+    if (hits.length !== 1) continue
+    const r = hits[0]
+    if (entry.date < String(r.datum)) continue
+    const candidates = paymentByNumber.get(r) ?? []
+    candidates.push(entry)
+    paymentByNumber.set(r, candidates)
+  }
   for (const r of active) {
     const number = String(r.nummer),
       value = cents(r),
@@ -418,27 +448,8 @@ function carryOver(state: State, firm: V2Record, a: V2Record) {
         .filter(Boolean)
         .join(' · ')
         .slice(0, 400) || 'Rechnung ' + number
-    // Zahlung nur bei eindeutigem Treffer: Bank an Forderung, gleicher Betrag, nicht vor Rechnungsdatum.
-    const pool = state.entries.filter(
-      (e) =>
-        !used.has(e.id) &&
-        !skip.has(e.id) &&
-        bankAccount(e.debit) &&
-        e.credit === '1200' &&
-        e.cents === value &&
-        e.date >= date
-    )
-    const named = pool.filter((e) => {
-      const hits = candidates(e)
-      return hits.length === 1 && hits[0] === r
-    })
-    const paid =
-      named.length === 1
-        ? named[0]
-        : !named.length && pool.length === 1 && amounts.get(value) === 1
-          ? pool[0]
-          : undefined
-    if (paid) used.add(paid.id)
+    const named = paymentByNumber.get(r)
+    const paid = named?.length === 1 && named[0].cents === value ? named[0] : undefined
     const contactId = people.get(String(r.kundeId ?? ''))
     state.invoices.push({
       id: id(),

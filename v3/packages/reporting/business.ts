@@ -1,8 +1,9 @@
+import { journalDate, journalStart } from '../accounting/company.ts'
 import { bankAccount } from '../accounting/split.ts'
 import { purchaseChange, purchases, validatePurchases, carryOrders } from './purchases.ts'
 import { check, today, id, sum, type State, type Action } from '../core/schema.ts'
 import { finder, valid } from '../accounting/index.ts'
-import { legacyCorrections, monthOf } from '../accounting/seal.ts'
+import { sourceRow, reversalLinks, monthOf } from '../accounting/seal.ts'
 import { review } from '../automation/review.ts'
 import { sameFiling, settings, vatReturn } from '../tax/ustva.ts'
 
@@ -31,14 +32,22 @@ type Change = Extract<
 // Reversals are reported in their own month with the opposite sign of the original
 // and follow its allocation. Earlier (possibly sealed) months stay unchanged.
 export function incomeReport(s: State, month = 0) {
-  const skip = legacyCorrections(s)
+  const links = reversalLinks(s)
+  const source = sourceRow(s)
+  function depreciation(e: State['entries'][number] | undefined) {
+    if (!e) return false
+    const key = source(e)?.afaQuelle
+    return (
+      !!e.depreciation ||
+      (typeof key === 'string' && key.endsWith(':' + s.year) && !key.includes(':abgang-'))
+    )
+  }
   const choices = new Map(s.business?.allocations.map((x) => [x.entry, x.kind]))
   const lookup = finder(s)
   const cash = (v: string) => bankAccount(v) || v === '1600'
   const byId = new Map(s.entries.map((e) => [e.id, e]))
   const rows = s.entries.flatMap((e) => {
     if (
-      skip.has(e.id) ||
       [e.debit, e.credit].includes('9000') ||
       (month && monthOf(e.date) !== month) ||
       !e.date.startsWith(s.year + '-')
@@ -47,12 +56,13 @@ export function incomeReport(s: State, month = 0) {
     const incoming = cash(e.debit)
     // A depreciation reversal carries only reversalOf: classify it via its original
     // and report the opposite amount on the same expense account.
-    const undo = !!e.reversalOf && !!byId.get(e.reversalOf)?.depreciation
-    if (!e.depreciation && !undo && incoming === cash(e.credit)) return []
+    const reversal = links.get(e.id)
+    const undo = !!reversal && depreciation(byId.get(reversal))
+    if (!depreciation(e) && !undo && incoming === cash(e.credit)) return []
     const other = incoming || undo ? e.credit : e.debit
     const side = lookup(other)?.seite
     const auto = side === 'ERTRAG' ? 'Einnahme' : side === 'AUFWAND' ? 'Ausgabe' : 'Prüfen'
-    const selected = choices.get(e.reversalOf ?? e.id)
+    const selected = choices.get(reversal ?? e.id)
     const kind = selected ?? auto
     const value = incoming || undo ? e.cents : -e.cents
     return [{ e, other, kind, selected, auto, value }]
@@ -290,6 +300,10 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
     }
     case 'fileVat': {
       const r = vatReturn(s, a.period, a.drittland ?? 0)
+      check(
+        r.period.to >= journalStart(s) && a.date >= journalStart(s),
+        'Voranmeldung vor Beginn des Geschäftsjahres.'
+      )
       check(!r.blocked.length, 'Voranmeldung gesperrt. ' + r.blocked[0])
       const prior = (b.filings ?? []).filter((f) => f.period === a.period).at(-1)
       // Eine abgegebene Voranmeldung lässt sich auch dann berichtigen, wenn danach keine mehr
@@ -297,7 +311,11 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
       check(r.required || prior, 'Für diesen Zeitraum ist keine Voranmeldung abzugeben.')
       check(a.date >= r.period.from && a.date <= today(), 'Übermittlungsdatum prüfen.')
       check(
-        !prior || !sameFiling(prior.values, r.values),
+        !prior ||
+          !sameFiling(prior.values, r.values) ||
+          (prior.reported83 !== undefined &&
+            a.reported83 !== undefined &&
+            prior.reported83 !== a.reported83),
         'Diese Werte sind für den Zeitraum bereits als übermittelt erfasst.'
       )
       ;(b.filings ??= []).push({
@@ -307,6 +325,7 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
         by,
         date: a.date,
         values: r.values,
+        ...(a.reported83 !== undefined ? { reported83: a.reported83 } : {}),
         revision: s.revision,
         ...(a.drittland ? { drittland: a.drittland } : {}),
         ...(prior ? { corrected: true } : {}),
@@ -320,10 +339,7 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
         incomeReport(s).rows.some((x) => x.e.id === p.entry),
         'Buchung prüfen'
       )
-      check(
-        !s.entries.some((e) => e.id === p.entry && e.reversalOf),
-        'Ein Storno folgt der Zuordnung der Originalbuchung.'
-      )
+      check(!reversalLinks(s).has(p.entry), 'Ein Storno folgt der Zuordnung der Originalbuchung.')
       b.allocations = b.allocations.filter((x) => x.entry !== p.entry)
       if (p.kind !== 'Automatisch') b.allocations.push(p)
       note = 'EÜR · ' + p.entry + ' · ' + p.kind
@@ -341,10 +357,12 @@ export function businessChange(s: State, a: Change, by: string, ref: string) {
       break
     case 'movement':
       check(a.payload.date <= today(), 'Lagerbewegungen dürfen nicht in der Zukunft liegen.')
+      check(journalDate(s, a.payload.date), 'Lagerbewegung im Geschäftsjahr angeben.')
       b.moves.push({ ...a.payload, id: ref })
       note = 'Lager · ' + a.payload.reason
       break
     case 'drive':
+      check(journalDate(s, a.payload.date), 'Fahrt im Geschäftsjahr angeben.')
       b.drives.push({ ...a.payload, id: ref })
       note = 'Fahrt · ' + a.payload.vehicle
       break

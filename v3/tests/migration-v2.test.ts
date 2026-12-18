@@ -253,10 +253,34 @@ it('trägt Anlagen mit bereits in V2 gebuchter AfA erst zum Jahreswechsel vor', 
   }
   const [candidate] = await preview(file({}, { buchungen: [...journal, afa] }))
   const s = candidate.prepare()
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const { unzipSync, strFromU8 } = await import('fflate')
+  const { parse } = await import('csv-parse/sync')
+  const files = unzipSync(await auditZip(s))
+  const get = (name: string) =>
+    parse(strFromU8(files[name + '.csv']), { columns: true, delimiter: ';' }) as Record<
+      string,
+      string
+    >[]
+  const [record] = get('Anlagen')
+  expect(record).toMatchObject({
+    QuellID: 'AN1',
+    Bezeichnung: 'Büromöbel',
+    Kosten: '3600,00',
+    Monate: '36',
+    AfABuchungID: s.entries.at(-1)!.id,
+  })
+  expect(get('Journal').at(-1)?.AnlageID).toBe(record.AnlageID)
+  expect(strFromU8(unzipSync(await auditZip(s))['Anlagen.csv'])).toBe(strFromU8(files['Anlagen.csv']))
   // Keine zweite AfA im Importjahr.
   expect(s.assets).toHaveLength(0)
   expect(openingPlan(s).assets).toBe(1)
   const n = nextYear(s, 'Owner')
+  expect(n.assets[0].registerSource).toBe('AN1')
+  const rolled = unzipSync(await auditZip(n))
+  expect(parse(strFromU8(rolled['Anlagen.csv']), { columns: true, delimiter: ';' })).toMatchObject([
+    { QuellID: 'AN1', AnlageID: n.assets[0].id },
+  ])
   const [asset] = assetRegister(n)
   expect(asset).toMatchObject({ name: 'Büromöbel', cost: 360000 })
   expect(asset.booking.cents).toBe(120000)
@@ -513,4 +537,179 @@ it('kombiniert Bestand ohne Buchwert und bereits gebuchte AfA im Brutto-Anlagens
     all: 0,
   })
   expect(nextYear(s, 'Buchhaltung').assets).toHaveLength(2)
+})
+it.each([
+  'Teilzahlung R-1.10',
+  'Teilzahlung AR.R-1',
+  'Teilzahlung R-10',
+  'Sammelzahlung R-1 und R-10',
+  'Zahlung R-999',
+  'Zahlung ohne Referenz',
+])('gleicht eine Forderung beim Import nicht allein nach Betrag aus · %s', async (text) => {
+  const [candidate] = await preview(
+    file(
+      { anlagen: [] },
+      {
+        buchungen: [row('B-1', '2024-03-20', '1800', '1200', 119, text)],
+        ausgangsrechnungen: [invoice('R-1', '2024-03-01', 119), invoice('R-10', '2024-03-01', 238)],
+      }
+    )
+  )
+  const s = candidate.prepare()
+  expect(s.invoices.map((i) => i.paidBy)).toEqual([undefined, undefined])
+  expect(open(s).map((i) => i.outstanding)).toEqual([11900, 23800])
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const { unzipSync } = await import('fflate')
+  expect(unzipSync(await auditZip(s))['Zahlungen.csv']).toBeUndefined()
+})
+
+it('erhält Positionen und das Datum der ausgestellten Rechnungen samt Bezug zu beiden Journalzeilen', async () => {
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const { unzipSync, strFromU8 } = await import('fflate')
+  const { parse } = await import('csv-parse/sync')
+  const issued = {
+    ...invoice('AR-M', '2024-03-05', 119),
+    leistungsdatum: '2024-03-04',
+    buchungId: 'B-AR-515-0',
+    positionen: [{ bezeichnung: 'Montage', menge: 1, einzelpreis: 100, ustSatz: 19 }],
+  }
+  const [candidate] = await preview(
+    file(
+      { anlagen: [] },
+      {
+        buchungen: legacy.invoices.buchungenAusRechnung(issued, '515'),
+        ausgangsrechnungen: [issued],
+      }
+    )
+  )
+  const s = candidate.prepare()
+  const files = unzipSync(await auditZip(s))
+  const get = (name: string) =>
+    parse(strFromU8(files[name + '.csv']), { columns: true, delimiter: ';' }) as Record<
+      string,
+      string
+    >[]
+  const id = s.invoices[0].id
+  expect(get('Rechnungen')).toMatchObject([
+    { RechnungID: id, Datum: '2024-03-05', Leistung: '2024-03-04', Quellbuchung: 'B-AR-515-0' },
+  ])
+  expect(get('Positionen')).toMatchObject([
+    { RechnungID: id, Beschreibung: 'Montage', Netto: '100,00', Steuersatz: '19' },
+  ])
+  const rows = get('Journal')
+  expect(rows).toHaveLength(2)
+  expect(rows.every((x) => x.RechnungID === id && x.VorgangID === rows[0].VorgangID)).toBe(true)
+})
+
+it.each([
+  ['2024', 'Wertstellung 05.03.2024 Kunde', false],
+  ['119', 'Überweisung 119,00 EUR', false],
+  ['R-1', 'Überweisung R-1.', true],
+  ['R-1.10', 'Überweisung R-1.10', true],
+] as const)('erkennt nur vollständige Rechnungsreferenzen · %s und %s', async (nr, text, paid) => {
+  const [candidate] = await preview(
+    file(
+      { anlagen: [] },
+      {
+        buchungen: [row('B-1', '2024-03-20', '1800', '1200', 119, text)],
+        ausgangsrechnungen: [invoice(nr, '2024-03-01', 119)],
+      }
+    )
+  )
+  const s = candidate.prepare()
+  expect(s.invoices[0].paidBy).toBe(paid ? s.entries[0].id : undefined)
+})
+
+it('erhält bei Skonto die Steueraufteilung der Jahresakte auch nach dem Vortrag', async () => {
+  const original = {
+    ...invoice('R-2468', '2024-03-04', 226),
+    positionen: [
+      { bezeichnung: 'Service', menge: 1, einzelpreis: 100, ustSatz: 19 },
+      { bezeichnung: 'Buch', menge: 2, einzelpreis: 50, ustSatz: 7 },
+    ],
+  }
+  const buchungen = legacy.invoices.buchungenAusRechnung(original, '1')
+  const [candidate] = await preview(
+    file({ anlagen: [] }, { buchungen, ausgangsrechnungen: [original] })
+  )
+  const imported = candidate.prepare()
+  const run = (s: State, a: Action) =>
+    schema.parse(change(s, a, { tenant: 't', name: 'Ada', role: 'owner' }))
+  const { post } = await import('./postings.ts')
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const { unzipSync } = await import('fflate')
+  for (const initial of [imported, nextYear(imported, 'Ada')]) {
+    const s = post(initial, {
+      date: initial.year + '-04-04',
+      cents: 21922,
+      debit: '1800',
+      credit: '1200',
+      text: 'Überweisung R-2468',
+    })
+    const action = {
+      type: 'settlePayment',
+      id: s.invoices[0].id,
+      entry: s.entries.at(-1)!.id,
+      reason: 'Skonto',
+    } as const
+    expect(() => run(s, { ...action, rate: 19 })).toThrow(/Steuersatz/)
+    const paid = run(s, action)
+    expect(open(paid)).toHaveLength(0)
+    const split = paid.invoices[0].allowance!.split
+    expect(split).toHaveLength(2)
+    expect(split).toContainEqual({ rate: 7, net: 300, tax: 21 })
+    expect(split).toContainEqual({ rate: 19, net: 300, tax: 57 })
+    expect(vatReturn(paid, initial.year + '-04')).toMatchObject({
+      blocked: [],
+      values: { 81: -300, 86: -300, 83: -78 },
+    })
+    const zip = unzipSync(await auditZip(paid))
+    expect(zip['Zahlungen.csv']).toBeDefined()
+    const undone = run(paid, { type: 'undoPayment', id: action.id, entry: action.entry })
+    expect(vatReturn(undone, initial.year + '-04').due).toBe(0)
+  }
+})
+
+it('stellt mehrere Zahlungen mit derselben Referenz vor dem OP-Ausgleich zur Prüfung', async () => {
+  const [candidate] = await preview(
+    file(
+      { anlagen: [] },
+      {
+        buchungen: [
+          row('a', '2024-03-05', '1800', '1200', 30, 'Teilzahlung R-111'),
+          row('b', '2024-03-06', '1800', '1200', 119, 'Zahlung R-111'),
+        ],
+        ausgangsrechnungen: [invoice('R-111', '2024-03-01', 119)],
+      }
+    )
+  )
+  expect(candidate.prepare().invoices[0].paidBy).toBeUndefined()
+})
+
+it('berichtigt bei einer sonstigen EU-Leistung den belegten Erlös statt eines unklaren Nullsteuersatzes', async () => {
+  const original = { ...invoice('R-EU', '2024-03-04', 200), besonderheit: 'INNERGEM_LEISTUNG' }
+  const buchungen = legacy.invoices.buchungenAusRechnung(original, '1')
+  const [candidate] = await preview(
+    file({ anlagen: [] }, { buchungen, ausgangsrechnungen: [original] })
+  )
+  const { post } = await import('./postings.ts')
+  const imported = candidate.prepare()
+  for (const initial of [imported, nextYear(imported, 'Ada')]) {
+    const s = post(initial, {
+      date: initial.year + '-04-04',
+      cents: 19400,
+      text: 'Überweisung R-EU',
+      debit: '1800',
+      credit: '1200',
+    })
+    const paid = schema.parse(
+      change(
+        s,
+        { type: 'settlePayment', id: s.invoices[0].id, entry: s.entries.at(-1)!.id, reason: 'Skonto' },
+        { tenant: 't', role: 'owner', name: 'Ada' }
+      )
+    )
+    expect(paid.entries.at(-1)).toMatchObject({ debit: '4336', credit: '1200', cents: 600 })
+    expect(vatReturn(paid, s.year + '-04')).toMatchObject({ blocked: [], values: { 21: -600 } })
+  }
 })

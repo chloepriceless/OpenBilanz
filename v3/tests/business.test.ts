@@ -173,11 +173,24 @@ it('Web- und MCP-Zugänge bleiben kanal- und firmengebunden. Ein Widerruf wirkt 
     expect(
       (await post({ type: 'role', tenant: 'beta', id, role: 'approve' }, admin, 'beta')).statusCode
     ).toBeGreaterThanOrEqual(400)
+    const [prior] = await db.directory.list('alpha')
     await post({ type: 'role', tenant: 'alpha', id, role: 'approve' })
+    expect(await db.directory.edit(prior, { role: 'draft' }, 'wrong-state')).toBe(false)
     expect((await get(token, '/api/state')).json().actor.role).toBe('approve')
     expect(await managed(db.directory, token, true)).toEqual([])
     await post({ type: 'revoke', tenant: 'alpha', id })
     expect((await get(token, '/api/state')).statusCode).toBe(401)
+    const access = (await get(admin)).json()
+    const actor = list.json().configured[0].accessId
+    expect(actor).toMatch(/^config-/)
+    expect(access.history).toMatchObject([
+      { member: id, step: 1, actor, previous: null, role: 'read' },
+      { member: id, step: 2, actor, previous: 'read', role: 'approve' },
+      { member: id, step: 3, actor, previous: 'approve', role: null },
+    ])
+    expect(access.history[2].at).toBe(access.members[0].revoked)
+    expect(JSON.stringify(access)).not.toContain(token)
+    expect((await get(admin, '/api/team', 'beta')).json().history).toHaveLength(0)
     expect(
       (await post({ ...create, channel: 'MCP', role: 'approve' })).statusCode
     ).toBeGreaterThanOrEqual(400)
@@ -203,10 +216,76 @@ it.skipIf(!process.env.DATABASE_URL)(
       )
       const [m] = await db.directory.list(tenant)
       expect(await managed(db.directory, token!, true)).toMatchObject([{ role: 'draft', tenant }])
-      await modifyTeam(db.directory, { type: 'revoke', tenant, id: m.id }, false)
+      await modifyTeam(
+        db.directory,
+        { type: 'role', tenant, id: m.id, role: 'read' },
+        false,
+        'Zugangskennung'
+      )
+      expect(await db.directory.edit(m, { role: 'read' })).toBe(false)
+      await modifyTeam(db.directory, { type: 'revoke', tenant, id: m.id }, false, 'Zugangskennung')
       expect(await managed(db.directory, token!, true)).toEqual([])
+      expect((await db.directory.snapshot(tenant)).history).toMatchObject([
+        { member: m.id, step: 1, previous: null, role: 'draft' },
+        { member: m.id, step: 2, actor: 'Zugangskennung', previous: 'draft', role: 'read' },
+        { member: m.id, step: 3, actor: 'Zugangskennung', previous: 'read', role: null },
+      ])
     } finally {
       await db.close()
     }
   }
 )
+
+it('sichert den Zugangsverlauf über Neustarts und rollt eine Rolle bei fehlendem Nachweis zurück', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const { tmpdir } = await import('node:os')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { teamDDL } = await import('../packages/database/team.ts')
+  const folder = mkdtempSync(join(tmpdir(), 'ob3-zugriff-'))
+  const file = join(folder, 'test.sqlite')
+  // Existing installation before the access journal was introduced.
+  const previous = new DatabaseSync(file)
+  previous.exec(teamDDL)
+  previous
+    .prepare(
+      'INSERT INTO ob_members (id,tenant,name,role,channel,digest,created) VALUES(?,?,?,?,?,?,?)'
+    )
+    .run('member', 'alpha', 'Test', 'read', 'Web', 'testdigest', '2024-01-03T00:00:00.000Z')
+  previous.close()
+  let store = sqlite(file)
+  try {
+    expect((await store.directory.snapshot('alpha')).history).toEqual([])
+    const [old] = await store.directory.list('alpha')
+    expect(await store.directory.edit(old, { role: 'draft' }, 'owner-a')).toBe(true)
+    await store.close()
+    store = sqlite(file)
+    const [member] = await store.directory.list('alpha')
+    expect(member.role).toBe('draft')
+    expect((await store.directory.snapshot('alpha')).history).toMatchObject([
+      { member: 'member', step: 1, previous: 'read', role: 'draft', actor: 'owner-a' },
+    ])
+    const blocker = new DatabaseSync(file)
+    blocker.exec(
+      "CREATE TRIGGER reject_test BEFORE INSERT ON ob_member_events BEGIN SELECT RAISE(ABORT, 'Nachweis nicht gespeichert'); END"
+    )
+    blocker.close()
+    await expect(store.directory.edit(member, { role: 'approve' }, 'owner-b')).rejects.toThrow(
+      'Nachweis nicht gespeichert'
+    )
+    expect((await store.directory.list('alpha'))[0].role).toBe('draft')
+    expect((await store.directory.snapshot('alpha')).history).toHaveLength(1)
+    await expect(
+      modifyTeam(
+        store.directory,
+        { type: 'create', name: 'Test 2', tenant: 'alpha', role: 'read', channel: 'Web' },
+        false,
+        'owner-b'
+      )
+    ).rejects.toThrow('Nachweis nicht gespeichert')
+    expect(await store.directory.list('alpha')).toHaveLength(1)
+  } finally {
+    await store.close()
+    rmSync(folder, { recursive: true, force: true })
+  }
+})

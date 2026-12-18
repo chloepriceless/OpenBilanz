@@ -42,10 +42,10 @@
   var Version = node ? require('./version.js') : root.Version;
   var SKR04 = node ? require('./skr04.js') : root.SKR04;
   var Ustva = node ? require('./ustva.js') : root.Ustva;
-  var api = factory(Version, SKR04, Ustva);
+  var api = factory(Version, SKR04, Ustva, node ? require('./berechnung.js') : root.Berechnung);
   if (node) module.exports = api;
   else root.Datev = api;
-})(typeof self !== 'undefined' ? self : this, function (Version, SKR04, Ustva) {
+})(typeof self !== 'undefined' ? self : this, function (Version, SKR04, Ustva, Berechnung) {
   'use strict';
 
   /* Steuerkonten je Art und Satz (SKR04). Nur diese Sätze werden beim Import
@@ -427,7 +427,7 @@
       .map(q).join(';');
     var zeilen = [];
     bu.forEach(function (b, i) {
-      var wert = b && Number(b.betrag), tag = b && String(b.datum || '').replace(/-/g, '');
+      var wert = b && Berechnung.buchungsbetrag(b.betrag), tag = b && String(b.datum || '').replace(/-/g, '');
       if (!b || !gueltig(b.datum) || tag < wjBeginn || tag > bis || !/^\d+$/.test(b.soll) ||
           !/^\d+$/.test(b.haben) || String(b.soll) === String(b.haben) || !(wert > 0) ||
           !Number.isSafeInteger(Math.round(wert * 100)) || Math.abs(wert * 100 - Math.round(wert * 100)) > 0.0001)

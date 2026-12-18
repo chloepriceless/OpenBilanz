@@ -12,10 +12,10 @@
 (function (root, factory) {
   var Version = (typeof module !== 'undefined' && module.exports)
     ? require('./version.js') : root.Version;
-  var api = factory(Version);
+  var api = factory(Version, typeof module !== 'undefined' && module.exports ? require('./berechnung.js') : root.Berechnung);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.JournalExport = api;
-})(typeof self !== 'undefined' ? self : this, function (Version) {
+})(typeof self !== 'undefined' ? self : this, function (Version, Berechnung) {
   'use strict';
 
   /* CSV-Feld: in "…" einschließen, sobald Sonderzeichen vorkommen. */
@@ -24,7 +24,7 @@
     return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   }
   function betrag2(v) {
-    return (Math.round((Number(v) || 0) * 100) / 100).toFixed(2);
+    return Berechnung.buchungsbetrag(v).toFixed(2);
   }
 
   /* Buchungsjournal als CSV (Semikolon-getrennt, mit Kopfzeile, BOM für Excel). */
@@ -58,7 +58,7 @@
       buchungen: (a.buchungen || []).map(function (b) {
         return {
           datum: b.datum || null, soll: b.soll || null, haben: b.haben || null,
-          betrag: Math.round((Number(b.betrag) || 0) * 100) / 100,
+          betrag: Berechnung.buchungsbetrag(b.betrag),
           text: b.text || '', festgeschrieben: !!b.fest,
           ...(options.receiptNumber ? { belegnummer: b.belegnummer || '' } : {}),
           ...(options.receiptNumber && options.receiptPosition ? { belegposition: b.belegposition || '' } : {})

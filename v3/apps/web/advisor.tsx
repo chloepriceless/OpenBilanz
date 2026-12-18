@@ -88,6 +88,11 @@ export function Advisor({
               ? seals.length + ' Festschreibungsnachweis(e) enthalten.'
               : 'Keine Festschreibung im Zeitraum.'}
           </p>
+          <p>
+            Bei geteilten Buchungen wird der Beleg der Grundbuchung mitgeführt. Eine gespeicherte
+            Prüfsumme kann ein später abgelegtes Original eindeutig zuordnen. Originale vor dem
+            Einschließen prüfen.
+          </p>
           <Jump text="Abschluss prüfen" onClick={() => close(selected)} />
         </div>
         <label className="check">

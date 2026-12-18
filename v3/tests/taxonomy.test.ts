@@ -15,7 +15,8 @@ for (const edition of ['6.9', '6.10'] as const) {
       const t = legacy.taxonomy.forVersion(edition)
       const files = unzipSync(readFileSync(zip), {
         filter: ({ name }) =>
-          ['de-gaap-ci', 'de-gcd'].some((ns) => name.endsWith('/' + ns + '-' + t.STAND + '.xsd')),
+          ['de-gaap-ci', 'de-gcd'].some((ns) => name.endsWith('/' + ns + '-' + t.STAND + '.xsd')) ||
+          name.endsWith('/de-gcd-' + t.STAND + '-reference-fiscal.xml'),
       })
       function declarations(ns: string) {
         const file = Object.keys(files).find((key) => key.endsWith('/' + ns + '-' + t.STAND + '.xsd'))
@@ -30,6 +31,31 @@ for (const edition of ['6.9', '6.10'] as const) {
       }
       const gaap = declarations('de-gaap-ci')
       const gcd = declarations('de-gcd')
+      const references = strFromU8(
+        files[Object.keys(files).find((key) => key.endsWith('-reference-fiscal.xml'))!]
+      )
+      const fiscal = [
+        ...references.matchAll(
+          /<reference\s[^>]*\bid="reference_de-gcd_([^"]+)"[^>]*>([\s\S]*?)<\/reference>/g
+        ),
+      ]
+      const prohibited = new Set(
+        fiscal
+          .filter(([, , properties]) =>
+            properties.includes('<hgbref:notPermittedFor>Einreichung an Finanzverwaltung<')
+          )
+          .map(([, name]) => name)
+      )
+      expect(prohibited.has('genInfo.company.id.legalStatus.legalStatus.gGMBH')).toBe(true)
+      const mandatory = fiscal
+        .filter(
+          ([, , properties]) =>
+            properties.includes('<hgbref:legalFormKSt>true<') &&
+            properties.includes('<hgbref:fiscalRequirement>Mussfeld<') &&
+            !properties.includes('<hgbref:onlyPermittedForSoBil_ErgBil>true<')
+        )
+        .map(([, name]) => name)
+      expect(mandatory.length).toBeGreaterThan(40)
       const mapped = new Set([
         ...Object.values(t.BILANZ),
         ...Object.values(t.KAPITAL),
@@ -46,13 +72,23 @@ for (const edition of ['6.9', '6.10'] as const) {
         ['KLEINST', 'gGmbH'],
       ]) {
         const xml = statement(
-          { name: 'Test', rechtsform, steuernummer: '5133081508159' },
+          {
+            name: 'Test',
+            rechtsform,
+            steuernummer: '5133081508159',
+            strasse: 'Testweg',
+            ort: 'Musterstadt',
+            plz: '12345',
+          },
           { ...annual, guvVerfahren },
           edition
-        ).xml()
+        ).validationXml()
         for (const [, ns, name] of xml.matchAll(/<(de-gaap-ci|de-gcd):([^ >]+)/g)) {
           expect((ns === 'de-gcd' ? gcd : gaap).has(name), name).toBe(true)
         }
+        const reported = new Set([...xml.matchAll(/<de-gcd:([^\s/>]+)/g)].map(([, name]) => name))
+        expect(mandatory.filter((name) => !reported.has(name))).toEqual([])
+        expect([...reported].filter((name) => prohibited.has(name))).toEqual([])
       }
     }
   )

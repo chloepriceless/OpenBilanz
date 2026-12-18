@@ -166,6 +166,28 @@
   /* Angaben, ohne die eine XRechnung die Geschäftsregeln verletzt. Die
    * Rechnung selbst bleibt nach § 14 UStG gültig, daher nur Hinweise im
    * Pflichtcheck; der XML-/PDF-Export in faktura.js sperrt bei Lücken. */
+  function exportProblem(r, eigene) {
+    if (r.fest && !r.ausstellerSnapshot) {
+      return 'Altbeleg ohne gespeicherte Ausstellerdaten. Bitte die archivierte Originaldatei verwenden.';
+    }
+    if ((r.positionen || []).some(function(p){
+      var preis = Number(p.einzelpreis), menge = Number(p.menge);
+      return Math.round(preis*100)/100 !== preis || Math.round(menge*10000)/10000 !== menge;
+    })) {
+      return 'Einzelpreise mit höchstens zwei und Mengen mit höchstens vier Nachkommastellen angeben.';
+    }
+    if (!String(eigene.ansprechpartner||'').trim() || !String(eigene.telefon||'').trim()) {
+      return 'Für XRechnung müssen Ansprechpartner und Telefonnummer des Ausstellers vorliegen.';
+    }
+    if (!elektronischeAdresse(eigene.email) ||
+        !elektronischeAdresse((r.kundeSnapshot||{}).email)) {
+      return 'Für XRechnung müssen die E-Mail-Adressen von Aussteller und Kunde vorliegen.';
+    }
+    var luecken = exportLuecken(r, eigene);
+    if (luecken.length) return luecken[0];
+    return '';
+  }
+
   function exportLuecken(rechnung, eigene) {
     var e = eigene || {}, out = [];
     /* BR-CO-26: Verkäuferkennung BT-29, Registernummer BT-30 oder USt-IdNr.
@@ -492,7 +514,7 @@
 
   return {
     lieferlandEU: lieferlandEU, ausfuhrFehler: ausfuhrFehler, euFehler: euFehler, positionsNetto: positionsNetto, elektronischeAdresse: elektronischeAdresse,
-    render: render, pruefe: pruefe, summen: summen, exportLuecken: exportLuecken,
+    render: render, pruefe: pruefe, summen: summen, exportProblem: exportProblem, exportLuecken: exportLuecken,
     STEUERLOGIK: STEUERLOGIK, CUSTOMIZATION_ID: CUSTOMIZATION_ID,
     PROFILE_ID: PROFILE_ID, lieferland: lieferland
   };

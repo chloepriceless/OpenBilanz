@@ -2,7 +2,7 @@ import { gross } from '../../packages/accounting/split.ts'
 import { useState } from 'react'
 import { Undo2 } from 'lucide-react'
 import { today, type Entry, type State, type Action } from '../../packages/core/schema.ts'
-import { monthOf, period } from '../../packages/accounting/seal.ts'
+import { reversalLinks, monthOf, period, sourceRow } from '../../packages/accounting/seal.ts'
 import { reversalBlock } from '../../packages/accounting/closing.ts'
 import { Button, day, money } from '../../packages/ui/index.tsx'
 export function EntryDetails({
@@ -20,13 +20,18 @@ export function EntryDetails({
   archive: () => void
   save: (a: Action) => Promise<void>
 }) {
-  const paired = s.entries.find((e) => e.id === entry.reversalOf || e.reversalOf === entry.id)
+  const links = reversalLinks(s)
+  const original = links.get(entry.id)
+  const paired = s.entries.find((e) => e.id === original || links.get(e.id) === entry.id)
   const related = entry.split
     ? s.entries.find((e) => e.taxOf === entry.id)
     : entry.taxOf
       ? s.entries.find((e) => e.id === entry.taxOf)
       : undefined
   const month = monthOf(entry.date)
+  const source = sourceRow(s)(entry)
+  const receiptDate = entry.receiptDate ? day(entry.receiptDate) : source?.belegdatum
+  const reference = entry.receiptReference ?? source?.belegreferenz
   const sealed = s.seals.some((x) => x.month === month)
   const available = Array.from({ length: 12 }, (_, i) => i + 1).find(
     (m) => m >= month && !s.closed.includes(m)
@@ -57,6 +62,9 @@ export function EntryDetails({
               ? 'Gesperrter Eintrag'
               : 'Gebucht'}
       </small>
+      {(receiptDate || reference) && (
+        <p>{['Beleg', receiptDate, reference].filter(Boolean).join(' · ')}</p>
+      )}
       {related && (
         <Button onClick={() => inspect(related)}>
           {entry.split ? 'Steueranteil' : 'Nettobuchung'} · {money(related.cents)} · Gesamt{' '}
@@ -65,10 +73,10 @@ export function EntryDetails({
       )}
       {paired && (
         <Button onClick={() => inspect(paired)}>
-          {entry.reversalOf ? 'Original' : 'Gegenbuchung'} · {day(paired.date)} · {paired.text}
+          {original ? 'Original' : 'Gegenbuchung'} · {day(paired.date)} · {paired.text}
         </Button>
       )}
-      {!entry.reversalOf && !entry.taxOf && (
+      {!original && !entry.taxOf && (
         <>
           <p>
             {entry.proof || s.documents.find((d) => d.id === entry.document)?.name || 'Beleg fehlt'}

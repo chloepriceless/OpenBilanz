@@ -1,3 +1,4 @@
+import { displayEntries } from '../documents/links.ts'
 import { monthReview } from './month-review.ts'
 import { z } from 'zod'
 import { sum, today, type State } from '../core/schema.ts'
@@ -399,7 +400,7 @@ export function answer(s: State, question: string, chosen?: number) {
         'Monatsjournal · Belegverknüpfungen',
         'Fehlende Belege',
         [count('Ohne Beleg', info.missing), count('Buchungen', info.entries)],
-        s.entries
+        displayEntries(s)
           .filter((e) => missing(e) && e.date.startsWith(scope))
           .map((e) => ({ text: e.text, date: e.date, cents: e.cents }))
       )

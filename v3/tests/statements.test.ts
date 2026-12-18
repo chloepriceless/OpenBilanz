@@ -5,14 +5,76 @@ import { journalSource, statement, editions } from '../packages/accounting/state
 import { openV2, browserV2, saveV2, firmOf } from '../packages/database/v2.ts'
 import legacy from '../packages/fachlogik/index.cjs'
 
-const u = { name: 'Zwei & Drei GmbH', steuernummer: '5133081508159' }
+const u = {
+  name: 'Zwei & Drei GmbH',
+  steuernummer: '5133081508159',
+  strasse: 'Testweg',
+  ort: 'Musterstadt',
+  plz: '12345',
+}
 const direct = {
   art: 'EROEFFNUNGSBILANZ',
   stichtag: '2026-03-19',
   kapital: { gezeichnet: 25000, eingezahlt: 12500 },
   werte: { aktiva: { 'B.IV': '12.500,00' } },
 }
+const completeOpening = {
+  basis: 'HAOE',
+  openingEnd: '2026-12-31',
+  accounts: '1800;12500\n2910;12500\n2900;-25000',
+  assets: 'none',
+}
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+it('erlaubt die Finanzamtsnummer ohne ST13 ausschließlich bei Eröffnung', () => {
+  for (const edition of ['6.9', '6.10'] as const) {
+    const run = (office: string, steuernummer = '') =>
+      statement({ ...u, steuernummer }, { ...direct, ebilanz: { ...completeOpening, office } }, edition)
+    const opening = run('5133')
+    const xml = opening.xml(true)
+    expect(xml).toContain('companyId.BF4 contextRef="D">5133<')
+    expect(xml).toContain('companyId.ST13 contextRef="D" xsi:nil="true"/>')
+    expect(xml).not.toContain('00000000000')
+    expect(xml).not.toContain('/Steuernummer')
+    expect(xml).toContain('identifier scheme="urn:openbilanz:firmensitz">Zwei &amp; Drei')
+    expect(opening.allowsPlaceholder).toBe(false)
+    for (const office of ['0000', '513', '51333', 'abcd', '1191', '5170']) {
+      expect(() => run(office).xml()).toThrow('Bundesfinanzamtsnummer')
+      expect(() => run(office).validationXml()).toThrow('Bundesfinanzamtsnummer')
+    }
+    expect(() => run('5133', '5133081508158').xml()).toThrow('Steuernummer')
+    expect(() => run('1010', '5133081508159').xml()).toThrow('stimmt nicht')
+    expect(() => run('', '1191015001232').xml()).toThrow('Bundesfinanzamtsnummer')
+    const { closing } = journalSource(demo(2026))
+    expect(() =>
+      statement({ ...u, steuernummer: '' }, { ...closing, ebilanz: { office: '5133' } }, edition).xml()
+    ).toThrow('Steuernummer')
+  }
+})
+it('prüft die W-IdNr. mit Unterscheidungsmerkmal und behält die Steuernummer separat', () => {
+  for (const edition of ['6.9', '6.10'] as const) {
+    const report = (wirtschaftsidnr: string) =>
+      statement({ ...u, wirtschaftsidnr }, { ...direct, ebilanz: completeOpening }, edition)
+    for (const id of ['DE123456788-00001', 'DE123456788-00002', 'DE123456788-99999']) {
+      const xml = report(id).xml()
+      expect(xml).toContain('companyId.STWID contextRef="D">' + id + '<')
+      expect(xml).toContain('companyId.ST13 contextRef="D">' + u.steuernummer + '<')
+      expect(xml.match(/<de-gcd:genInfo\.company\.id\.idNo\.type\.companyId\.STWID /g)).toHaveLength(1)
+    }
+    for (const id of [
+      'DE123456788',
+      'DE123456789-00001',
+      'DE123456788-00000',
+      'DE123456788-1',
+      'de123456788-00001',
+    ]) {
+      const invalid = report(id)
+      expect(invalid.errors).toEqual([])
+      expect(() => invalid.xml()).toThrow('Wirtschafts-Identifikationsnummer')
+      expect(() => invalid.validationXml()).toThrow('Wirtschafts-Identifikationsnummer')
+    }
+    expect(report('').xml()).toContain('companyId.STWID contextRef="D" xsi:nil="true"/>')
+  }
+})
 it('öffnet V2-Einzelabschlüsse ohne Journal und verschlüsselt die vollständige Kopie', async () => {
   const one = await openV2(bytes(direct))
   expect(one.abschluesse[0].id).toBeTruthy()
@@ -69,10 +131,13 @@ it('prüft Jahre, erzeugt Eröffnungsbilanz und unterstellt keinen Härtefall', 
   expect(editions('2027-01-01')).toEqual(['6.10'])
   const result = statement(u, direct)
   expect(result.bilanz.summeAktiva).toBe(12500)
-  expect(result.xml()).toContain('Zwei &amp; Drei')
-  expect(result.xml()).not.toContain('transmissionNotYetPossible')
-  expect(result.xml()).not.toContain('accountBalances')
-  expect(result.xml(true)).toContain('<stichtag>20260319</stichtag>')
+  expect(result.validationXml()).toContain('Zwei &amp; Drei')
+  expect(result.validationXml()).toMatch(/transmissionNotYetPossible contextRef="D" xsi:nil="true"\/>/)
+  expect(result.validationXml()).not.toContain('accountBalances')
+  expect(() => result.xml(true)).toThrow('Kontennachweise')
+  expect(statement(u, { ...direct, ebilanz: completeOpening }).xml(true)).toContain(
+    '<stichtag>20260319</stichtag>'
+  )
   expect(new TextDecoder().decode((await result.pdf()).slice(0, 4))).toBe('%PDF')
   expect(() => statement(u, { ...direct, stichtag: '2027-01-01' }, '6.9').xml()).toThrow()
   expect(() => statement(u, { ...direct, stichtag: '2024-01-01' }).xml()).toThrow()
@@ -85,14 +150,17 @@ it('unterscheidet Kontennachweise beider Taxonomien und sperrt abweichende Journ
   const { closing } = journalSource(demo(2026))
   for (const edition of ['6.9', '6.10'] as const) {
     const report = statement(u, closing, edition)
-    const xml = report.xml()
+    expect(() => report.xml(true)).toThrow('Betriebsvermögensvergleich')
+    const xml = report.validationXml()
     expect(xml).toContain(edition === '6.9' ? 'de-gaap-ci-2025-04-01' : 'de-gaap-ci-2026-04-01')
     expect(xml.match(/<de-gaap-ci:detailedInformation.accountBalances>/g)?.length).toBe(
       report.balances.length + Number(report.calculatedAccount)
     )
     expect(report.balances.find((b) => b.nr === '2900')?.amount).toBe(-25000)
     expect(xml.includes('accountbalances.notPossible')).toBe(edition === '6.10')
-    expect(xml).not.toContain('transmissionNotYetPossible')
+    if (edition === '6.9')
+      expect(xml).toMatch(/transmissionNotYetPossible contextRef="D" xsi:nil="true"\/>/)
+    else expect(xml).not.toContain('transmissionNotYetPossible')
     // Kleinst-GmbH mit Gesamtkostenverfahren: reguläres Schema, GuV-Format GKV
     expect(closing.groessenklasse).toBe('KLEINST')
     expect(xml).toContain('-shell-fiscal.xsd')
@@ -185,7 +253,9 @@ it('prüft Länge, Beginn und GuV des Geschäftsjahrs auch für die lokale Vorsc
     statement(u, { ...closing, groessenklasse: 'KLEIN', guvVerfahren: 'KLEINST' }).xml()
   ).toThrow(/275/)
   const preview = statement({ name: 'Bildung gGmbH' }, direct, '6.10')
-  expect(preview.validationXml()).toContain('legalStatus.gGMBH')
+  expect(preview.validationXml()).toContain('legalStatus.GMBH')
+  expect(preview.validationXml()).toContain('>Bildung gGmbH<')
+  expect(preview.warnings.join(' ')).toContain('wirtschaftlichen Geschäftsbetrieben')
   expect(() => preview.xml(true)).toThrow(/Steuernummer/)
   expect(() => statement(u, { ...direct, stichtag: '2025-07-01' }, '6.10').validationXml()).toThrow(
     /Taxonomie/
@@ -205,7 +275,7 @@ it('weist den Kapitalnachweis dem Nennbetrag zu und sperrt negative Kassenbestä
   for (const edition of ['6.9', '6.10'] as const) {
     const report = statement(u, extra('2910', '2900'), edition)
     expect(report.balances.find((b) => b.nr === '2900')?.tag).toBe('bs.eqLiab.equity.subscribed.corp')
-    expect(report.xml()).toContain('>25500.00</de-gaap-ci:bs.eqLiab.equity.subscribed.corp>')
+    expect(report.validationXml()).toContain('>25500.00</de-gaap-ci:bs.eqLiab.equity.subscribed.corp>')
     expect(() => statement(u, extra('1800', '1600'), edition).xml()).toThrow(/Kassenbestand/)
   }
 })

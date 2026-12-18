@@ -16,10 +16,10 @@
  * Reine Funktion - testbar in Node und Browser.
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory(root);
+  var api = factory(root, typeof module !== 'undefined' && module.exports ? require('./berechnung.js') : root.Berechnung);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BuchungsPruefung = api;
-})(typeof self !== 'undefined' ? self : this, function (root) {
+})(typeof self !== 'undefined' ? self : this, function (root, Berechnung) {
   'use strict';
 
   function ladeSkr04() {
@@ -42,7 +42,8 @@
     if (b.soll && b.haben && String(b.soll) === String(b.haben)) {
       f.push('Soll und Haben sind identisch');
     }
-    var betrag = +b.betrag;
+    var betrag;
+    try { betrag = Berechnung.buchungsbetrag(b.betrag); } catch (error) { betrag = NaN; }
     if (!isFinite(betrag) || betrag <= 0) f.push('Betrag fehlt oder ist nicht positiv');
     if (!b.datum) f.push('Buchungsdatum fehlt');
     else if (!/^\d{4}-\d{2}-\d{2}$/.test(b.datum) || !isFinite(Date.parse(b.datum)) ||

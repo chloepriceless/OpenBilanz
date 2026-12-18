@@ -1,3 +1,4 @@
+import { invoiceVat } from '../../packages/invoices/annual-vat.ts'
 import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { gross } from '../../packages/accounting/split.ts'
 import { DocumentButton } from './preview.tsx'
@@ -43,7 +44,9 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
   const status = i.cancelled ? 'Storniert' : !due ? 'Bezahlt' : due < i.cents ? 'Teilbezahlt' : 'Offen'
   const gap = selected ? due - gross(selected) : 0
   // Items without lines or issued letter (e.g. taken over from V2) need the rate for the VAT share.
+  const annual = invoiceVat(s, i)
   const needsRate =
+    annual === undefined &&
     !i.lines &&
     !s.letters.some((l) => l.invoice === i.id) &&
     !(i.direction === 'out' && isSmallBusiness(s))
@@ -85,7 +88,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
       {i.receipt && <DocumentButton s={s} id={i.receipt} />}
       {i.slot && <small>Serientermin {day(i.slot.date)}</small>}
       {i.lines && <LineSummary lines={i.lines} />}
-      {!!i.priorPaid && <small>Bis zum Vorjahr bezahlt · {money(i.priorPaid)}</small>}
+      {!i.cancelled && !!i.priorPaid && <small>Bis zum Vorjahr bezahlt · {money(i.priorPaid)}</small>}
       {i.allowance && (
         <small>
           {i.allowance.reason} · {money(i.allowance.cents)}
@@ -154,6 +157,16 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
                         ' ausgebucht.'}
                     {kind?.error && ' ' + kind.error}
                   </small>
+                  {annual === null && (
+                    <p role="alert">
+                      Steueraufteilung der Jahresakte prüfen. Ein automatischer Ausgleich ist gesperrt.
+                    </p>
+                  )}
+                  {annual && (
+                    <small>
+                      Steuersätze aus der Jahresakte · {annual.map((g) => g.rate + ' %').join(' und ')}
+                    </small>
+                  )}
                   {needsRate && (
                     <label>
                       Steuersatz der Rechnung
@@ -172,7 +185,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
                   {(['Skonto', 'Zahlungsdifferenz'] as const).map((reason) => (
                     <Button
                       key={reason}
-                      disabled={(needsRate && !rate) || !!kind?.error}
+                      disabled={annual === null || (needsRate && !rate) || !!kind?.error}
                       onClick={() =>
                         doIt({
                           type: 'settlePayment',

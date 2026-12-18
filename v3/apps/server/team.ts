@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import type { Directory } from '../../packages/database/team.ts'
 import { active, type Member, type TeamAction, type TeamView } from '../../packages/permissions/team.ts'
 import { check } from '../../packages/core/schema.ts'
-import type { Users } from './auth.ts'
+import { accessId, type Users } from './auth.ts'
 import type { Actor } from '../../packages/permissions/index.ts'
 
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -15,7 +15,7 @@ export async function managed(
   if (!directory || !token.startsWith('ob3_')) return []
   const m = await directory.find(digest(token))
   if (!m || !active(m) || m.channel !== (mcp ? 'MCP' : 'Web')) return []
-  return [{ tenant: m.tenant, name: m.name, role: m.role }]
+  return [{ tenant: m.tenant, name: m.name, role: m.role, accessId: m.id }]
 }
 export async function team(
   directory: Directory,
@@ -23,21 +23,38 @@ export async function team(
   accounts: Users,
   external: boolean
 ): Promise<TeamView> {
-  const configured = accounts.flatMap((a) => {
+  const configured = accounts.flatMap<TeamView['configured'][number]>((a) => {
     if (a.role === 'advisor')
-      return a.tenant === tenant ? [{ name: a.name, channel: 'Kanzlei', role: 'advisor' }] : []
+      return a.tenant === tenant
+        ? [
+            {
+              name: a.name,
+              channel: 'Kanzlei',
+              role: 'advisor',
+              accessId: accessId(tenant, a.token),
+              advisorPeriods: [...a.advisorPeriods],
+            },
+          ]
+        : []
     const role = a.tenant === tenant ? a.role : a.workspaces?.find((x) => x.tenant === tenant)?.role
     return role
       ? [
           {
             name: a.name,
+            accessId: accessId(tenant, a.token),
             role,
             channel: a.mcpOnly ? 'MCP' : 'Web',
           },
         ]
       : []
   })
-  return { configured, members: await directory.list(tenant), external }
+  return {
+    configured,
+    tenant,
+    ...(await directory.snapshot(tenant)),
+    created: new Date().toISOString(),
+    external,
+  }
 }
 export async function modifyTeam(
   directory: Directory,
@@ -59,7 +76,7 @@ export async function modifyTeam(
     }
     check(active(m), 'Ablaufdatum liegt in der Vergangenheit')
     const token = 'ob3_' + randomBytes(32).toString('base64url')
-    await directory.add(m, digest(token))
+    await directory.add(m, digest(token), actor)
     securityEvent('private', 'member-created-' + role, 200, tenant, actor, m.id)
     return { token }
   }
@@ -69,9 +86,9 @@ export async function modifyTeam(
     check(active(m) && (m.channel !== 'MCP' || input.role !== 'approve'), 'Rolle prüfen')
   check(
     await directory.edit(
-      input.tenant,
-      m.id,
-      input.type === 'role' ? { role: input.role } : { revoked: new Date().toISOString() }
+      m,
+      input.type === 'role' ? { role: input.role } : { revoked: new Date().toISOString() },
+      actor
     ),
     'Zugang nicht verfügbar'
   )
