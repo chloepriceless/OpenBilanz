@@ -32,7 +32,16 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  function cent(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+  function cent(v) {
+    var n = Number(v) || 0;
+    return Math.sign(n) * Math.round(Math.abs(n) * 100) / 100;
+  }
+  // Apply the rate to integer cents. A full reversal in a later period must
+  // also reverse a half-cent rounded up on the original return.
+  function steuer(netto, satz) {
+    var basis = Math.round(Math.abs(netto) * 100);
+    return Math.sign(netto) * Math.round(basis * satz / 100) / 100;
+  }
   function n(v) { return Number(v) || 0; }
 
   /* SKR04-Erlöskonten mit festem Steuersatz, aus denen die UStVA die
@@ -197,8 +206,8 @@
     var kz81 = summeHs(ERLOES_19);              // Umsätze 19 % (netto)
     var kz87 = summeHs(ERLOES_0);
     var kz86 = summeHs(ERLOES_7);               // Umsätze 7 % (netto)
-    var ust19 = cent(kz81 * 0.19);
-    var ust7  = cent(kz86 * 0.07);
+    var ust19 = steuer(kz81, 19);
+    var ust7  = steuer(kz86, 7);
     var ustBerechnet = cent(ust19 + ust7);
     var ustGebucht = cent(hs('3806') + hs('3801'));
     var vorsteuerKonten = summeSh(VORSTEUER);   // abziehbare Vorsteuer (Kz 66)
@@ -221,8 +230,8 @@
     var ust13bGebucht = hs('3837');           // USt nach § 13b 19 % (gebucht)
     var vst13bGebucht = sh('1407');           // abziehbare VSt nach § 13b 19 % (gebucht)
     var drittNetto = n(geb.drittlandNetto);
-    var drittSteuer = cent(drittNetto * 0.19);
-    var manuellSteuer = cent(n(rc.netto19) * 0.19 + n(rc.netto7) * 0.07);
+    var drittSteuer = steuer(drittNetto, 19);
+    var manuellSteuer = cent(steuer(n(rc.netto19), 19) + steuer(n(rc.netto7), 7));
     var kz47 = cent(ust13bGebucht - drittSteuer);
     var kz46 = cent(euNetto + cent(kz47 - euSteuer) / 0.19);
     var kz84 = cent(n(rc.netto19) + n(rc.netto7) + drittNetto);

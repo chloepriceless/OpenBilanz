@@ -75,7 +75,7 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
     [
       'Konto;Bezeichnung;Taxonomieposition;Saldo Soll minus Haben (EUR)',
       ...balances.map((b) =>
-        [cell(b.nr), cell(b.name), cell(b.tag), b.amount.toFixed(2).replace('.', ',')].join(';')
+        [cell(b.nr), cell(b.name), cell(b.target), b.amount.toFixed(2).replace('.', ',')].join(';')
       ),
     ].join('\r\n')
   async function save(kind: 'pdf' | 'zip' | 'xml' | 'xbrl' | 'csv') {
@@ -172,7 +172,7 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
               <div className="statement-line" key={b.nr}>
                 <span>
                   {b.nr} · {b.name}
-                  <small>{b.tag}</small>
+                  <small>{b.target}</small>
                 </span>
                 <b>{format(b.amount)}</b>
               </div>

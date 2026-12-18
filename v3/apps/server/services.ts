@@ -29,14 +29,14 @@ const clock = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' })
 const fonts = () =>
   Promise.all(
     ['regular', 'bold'].map((k) =>
-      readFile(new URL('../web/dist/fonts/' + k + '.ttf', import.meta.url)).catch(() =>
-        readFile(
-          new URL(
-            '../web/fonts/LiberationSans-' + (k === 'regular' ? 'Regular' : 'Bold') + '.ttf',
-            import.meta.url
-          )
+      // A local rebuild can replace dist while the portal is generating a PDF.
+      // Packaged installations only include the bundled copy.
+      readFile(
+        new URL(
+          '../web/fonts/LiberationSans-' + (k === 'regular' ? 'Regular' : 'Bold') + '.ttf',
+          import.meta.url
         )
-      )
+      ).catch(() => readFile(new URL('../web/dist/fonts/' + k + '.ttf', import.meta.url)))
     )
   )
 const portalAction = z.union([

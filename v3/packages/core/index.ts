@@ -391,7 +391,24 @@ export function change(state: State, input: Action, actor: Actor) {
         s.assets.push({ id: ref, ...a.payload })
         description = 'Anlage erfasst · ' + a.payload.name
         break
+      case 'disposeWrittenOff': {
+        const asset = get(assetRegister(s), a.id)
+        check(
+          asset.carried && !asset.plan.length && !asset.disposal,
+          'Nur bereits im Vorjahr vollständig abgeschriebene Anlagen.'
+        )
+        check(
+          a.date.startsWith(s.year + '-') &&
+            !s.closed.includes(monthOf(a.date)) &&
+            !s.closed.includes(12),
+          'Abgangsdatum oder Monatsabschluss prüfen.'
+        )
+        get(s.assets, a.id).disposal = { date: a.date, reason: a.reason }
+        description = 'Anlagenabgang · ' + asset.name + ' · ' + a.date + ' · ' + a.reason
+        break
+      }
       case 'unregisterAsset': {
+        check(!s.seals.some((x) => x.month === 12), 'Dezember ist bereits festgeschrieben.')
         const asset = get(s.assets, a.id)
         check(!asset.carried, 'Anlage aus dem Vorjahr')
         check(
@@ -544,7 +561,7 @@ export function change(state: State, input: Action, actor: Actor) {
         if (final) {
           for (const e of s.entries) if (monthOf(e.date) === a.month) e.locked = true
           const seal = {
-            format: 3 as const,
+            format: 4 as const,
             month: a.month,
             id: ref,
             at,
@@ -552,7 +569,8 @@ export function change(state: State, input: Action, actor: Actor) {
             previous: s.seals.at(-1)?.hash ?? '',
             revision: s.revision + 1,
           }
-          s.seals.push({ ...seal, hash: digest(s, seal) })
+          s.sealHead = digest(s, seal)
+          s.seals.push({ ...seal, hash: s.sealHead })
         }
         description = (final ? 'Festschreibung ' : 'Monat gesperrt ') + status.period
         break
@@ -573,7 +591,8 @@ export function change(state: State, input: Action, actor: Actor) {
   // Issuing, settling and cancelling invoices can also post journal entries.
   if (fixed)
     check(
-      JSON.stringify(s.entries) === JSON.stringify(state.entries),
+      JSON.stringify(s.entries) === JSON.stringify(state.entries) &&
+        JSON.stringify(s.assets) === JSON.stringify(state.assets),
       'Der Abschluss ist festgestellt und schreibgeschützt.'
     )
   const assignments =

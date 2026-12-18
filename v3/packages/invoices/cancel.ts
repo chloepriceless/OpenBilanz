@@ -1,4 +1,5 @@
 import { isSmallBusiness } from '../accounting/company.ts'
+import { creditHash, settlementHash } from './evidence.ts'
 import { postCancellation, invoiceGroups } from './postings.ts'
 import { gross } from '../accounting/split.ts'
 import { check, id, today, type Action, type State, type Entry } from '../core/schema.ts'
@@ -63,6 +64,8 @@ export function cancelInvoice(s: State, i: Invoice, a: Cancel) {
     : cancelled
   // Nach dem Vortrag einer unbezahlten Rechnung steht hier noch eine explizite Null.
   if (i.priorPaid === 0) delete i.priorPaid
+  check(!s.seals.some((x) => x.month === monthOf(a.date)), 'Stornomonat ist festgeschrieben.')
+  i.cancelled.issuedHash = creditHash(i)
   postCancellation(s, i, letter)
   return 'Stornorechnung ' + a.number + ' zu ' + letter.number
 }
@@ -76,6 +79,8 @@ export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: numbe
     !derived || rate === undefined,
     'Der Steuersatz ergibt sich aus der Rechnung und wird nicht zusätzlich angegeben.'
   )
+  // Without input tax deduction the gross reduction is entirely expense.
+  if (i.direction === 'in' && isSmallBusiness(s)) return [{ rate: 0, net: cents, tax: 0 }]
   const small = i.direction === 'out' && (letter ? !!letter.small : isSmallBusiness(s))
   const known = rate ?? (small ? 0 : undefined)
   check(
@@ -99,8 +104,8 @@ export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: numbe
   })
 }
 
-// SKR04 accounts for granted (Erlösschmälerung) and received Skonto, booked gross on the
-// automatic accounts like every other v3 entry. Other rates use the accounts without tax key.
+// SKR04 accounts for granted (Erlösschmälerung) and received Skonto, with a
+// separate tax posting. Zero-rated amounts use the accounts without a tax key.
 const allowanceAccounts = {
   out: { 19: '4736', 7: '4731', other: '4730' },
   in: { 19: '5736', 7: '5731', other: '5730' },
@@ -149,6 +154,7 @@ export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
   const { counter, item, error } = settlementKind(i, e)
   check(!error, error!)
   const entries: string[] = []
+  const start = s.entries.length
   if (item)
     for (const g of split) {
       const share = g.net + g.tax
@@ -163,6 +169,15 @@ export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
         const [revenue, { ust }] = groups[0]
         parts[0] = { account: g.rate ? other : revenue, cents: g.net }
         if (ust && g.tax) parts.push({ account: ust, cents: g.tax })
+      } else if (g.rate) {
+        check(
+          g.rate === 7 || g.rate === 19,
+          'Skonto mit diesem Steuersatz bitte gesondert berichtigen.'
+        )
+        const taxAccount =
+          i.direction === 'out' ? (g.rate === 19 ? '3806' : '3801') : g.rate === 19 ? '1406' : '1401'
+        parts[0].cents = g.net
+        if (g.tax) parts.push({ account: taxAccount, cents: g.tax })
       }
       for (const part of parts) {
         if (!part.cents) continue
@@ -179,18 +194,20 @@ export function settlePayment(s: State, i: Invoice, e: Entry, a: Settle) {
           ...booking,
           id: key,
           locked: false,
-          proof: (
-            (i.journal ? 'Nettoausgleich · ' : '') +
-            a.reason +
-            ' zu Rechnung ' +
-            (i.number ?? i.description)
-          ).slice(0, 400),
+          proof: ('Nettoausgleich · ' + a.reason + ' zu Rechnung ' + (i.number ?? i.description)).slice(
+            0,
+            400
+          ),
         })
         entries.push(key)
       }
     }
   i.paidBy = e.id
   i.allowance = { cents, reason: a.reason, split, ...(entries.length ? { entries } : {}) }
+  if (entries.length) {
+    const hash = settlementHash(i)
+    for (const row of s.entries.slice(start)) row.settlementHash = hash
+  }
   const tax = split.reduce((n, g) => n + g.tax, 0)
   return (
     a.reason +

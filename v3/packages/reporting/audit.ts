@@ -26,13 +26,15 @@ function register(
   a: AuditSelection,
   paths: Map<string, string>,
   copies: Map<string, string>,
-  xmlLinks: string[]
+  xmlLinks: string[],
+  originals: Map<string, string>,
+  credits: Map<string, string>
 ) {
   const names = new Map(a.documents.map((d) => [d.id, d.name]))
   const doc = (id?: string) => (id ? link(paths.get(id)!, names.get(id)!) : '–')
   const journal = a.rows.map(
-    ({ e, document, hash }) =>
-      `<tr><td>${e.date}</td><td>${esc(e.text)}<br><small>${esc(e.id)}</small></td><td>${(e.cents / 100).toFixed(2).replace('.', ',')}</td><td>${document ? doc(document) : esc(e.proof || (e.reversalOf ? 'Storno' : 'Keine Datei'))}${hash && !document ? '<br>Originaldatei fehlt' : ''}</td></tr>`
+    ({ e, document, hash, xml }) =>
+      `<tr><td>${e.date}</td><td>${esc(e.text)}<br><small>${esc(e.id)}</small></td><td>${(e.cents / 100).toFixed(2).replace('.', ',')}</td><td>${document ? doc(document) : xml ? link((e.credit === '1200' ? credits : originals).get(xml)!, 'Original-XML') : esc(e.proof || (e.reversalOf ? 'Storno' : 'Keine Datei'))}${hash && !document ? '<br>Originaldatei fehlt' : ''}</td></tr>`
   )
   return strToU8(`<!doctype html><html lang="de"><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
@@ -40,7 +42,7 @@ function register(
 <title>Belegverzeichnis ${s.year}</title>
 <style>body{font:16px/1.5 system-ui;color:#172e43;max-width:70rem;margin:auto;padding:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.65rem;border-bottom:1px solid #d5e0e3;text-align:left}td,li{overflow-wrap:anywhere}th{background:#e8f4ef}a{color:#00695c}small{color:#556879}td:first-child{white-space:nowrap}</style>
 <h1>${esc(s.company)} · ${s.year}</h1>
-<p>${a.rows.length} Buchungen · ${a.documents.length} Originaldateien · ${copies.size} Rechnungskopien</p>
+<p>${a.rows.length} Buchungen · ${a.documents.length} Belegdateien · ${a.outgoingXml} Ausgangs-XML inkl. Stornos · ${copies.size} Rechnungskopien</p>
 <p>${a.missing.length} Buchungen ohne eigene Belegdatei (ohne Stornos) · ${a.unlocked} nicht festgeschrieben. ${link('Hinweise.txt', 'Hinweise zum Umfang')}</p>
 <h2>Buchungen</h2><table><thead><tr><th>Datum</th><th>Buchung und ID</th><th>EUR</th><th>Original oder Hinweis</th></tr></thead><tbody>${journal.join('\n')}</tbody></table>
 <h2>Eingangsrechnungen mit Original</h2><ul>${s.invoices
@@ -177,7 +179,7 @@ export async function auditZip(
   table(
     'Anlagen',
     'Anlagenverzeichnis mit Anschaffung und gebuchter Abschreibung.',
-    'AnlageID Bezeichnung Konto Anschaffung:Datum Kosten:EUR Monate:0 ZugangID AfABuchungID',
+    'AnlageID Bezeichnung Konto Anschaffung:Datum Kosten:EUR Monate:0 ZugangID AfABuchungID Abgang:Datum Abgangsgrund',
     assetRegister(s).map((x) => [
       x.id,
       x.name,
@@ -187,6 +189,8 @@ export async function auditZip(
       x.life,
       x.carried ? undefined : x.entry,
       x.posted,
+      x.disposal?.date,
+      x.disposal?.reason,
     ])
   )
   table(
@@ -372,16 +376,17 @@ export async function auditZip(
     )
   )
   const counts = finish()
-  files['Belegverzeichnis.html'] = register(s, a, paths, copies, xmlLinks)
+  files['Belegverzeichnis.html'] = register(s, a, paths, copies, xmlLinks, originals, credits)
   files['Hinweise.txt'] =
     strToU8(`OpenBilanz ${version} · ${s.company} · Geschäftsjahr ${s.year} · Revision ${s.revision}
 Festgeschrieben bedeutet nachgeprüfter V3-Monatsnachweis. Gesperrt bezeichnet die Bearbeitungssperre des Satzes.
+Nachweisformat 4 bindet zusätzlich die Ausstellungsdaten von Rechnungen und Stornos.
 Nachweisformat 3 umfasst zusätzliche Steuerfelder und die Prüfsumme des Protokolls vor der Festschreibung.
 Bei älteren Formaten Steuerdaten und Verlauf zusätzlich abgleichen. Nachweise mit getrennt gesicherten Referenzen vergleichen.
 Ein Vortrag oder eine importierte Sperre allein belegt keine V3-Festschreibung. Alte Nachweise separat prüfen.
 ZIP vollständig entpacken. Belegverzeichnis.html öffnet die lokalen Beleglinks.
 ${a.rows.length} Buchungen, ${a.unlocked} ohne Festschreibung, ${a.missing.length} ohne eigene Datei (ohne Stornos).
-${paths.size} Originaldateien, davon ${paths.size - a.linked.size} ausdrücklich hinzugefügt. ${copies.size} neu erzeugte Rechnungskopien.
+${a.outgoingXml} Ausgangs-XML inkl. Stornos. ${paths.size} Belegdateien, davon ${paths.size - a.linked.size} ausdrücklich hinzugefügt. ${copies.size} neu erzeugte Rechnungskopien.
 ${a.income ? 'EÜR-Arbeitsübersicht mit ' + a.income.open + ' ungeklärten Zuordnungen. Keine amtliche Anlage EÜR.' : ''}
 Umfang: Daten des Arbeitsbereichs zum Exportzeitpunkt. Enthält nur Tabellen mit Daten.
 Keine Entwürfe, privaten Fahrten, unzugeordneten Bankzeilen oder Rohdaten alter Sicherungen.

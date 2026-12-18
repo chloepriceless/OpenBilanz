@@ -304,3 +304,26 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
     '>'
   )
 }
+
+// Older OpenBilanz letters have no issue digest. Compare the stable fields of
+// our own stored UBL without regenerating historic XML with today's renderer.
+export function matchesLetter(i: Invoice, l: Letter) {
+  const xml = l.einvoice!
+  const supplier = xml
+    .split('<cac:AccountingSupplierParty>')[1]
+    ?.split('</cac:AccountingSupplierParty>')[0]
+  const parts = xml.split('<cac:InvoiceLine>').slice(1)
+  try {
+    const rows = linesFor(i, l.rate, l)
+    return (
+      xml.includes(plain('cbc:DueDate', i.due)) &&
+      !!supplier?.includes(plain('cbc:StreetName', l.stationery.address.street)) &&
+      supplier.includes(plain('cbc:CityName', l.stationery.address.city)) &&
+      supplier.includes(plain('cbc:PostalZone', l.stationery.address.zip)) &&
+      parts.length === rows.length &&
+      rows.every((r, k) => parts[k].includes(plain('cbc:Name', lineLabel(r))))
+    )
+  } catch {
+    return false
+  }
+}

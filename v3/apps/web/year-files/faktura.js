@@ -904,7 +904,7 @@ function arNeuEntwurf(a, u) {
     zahlungsbedingungen: 'Zahlbar innerhalb von 14 Tagen ohne Abzug.',
     positionen: [{ id: 'P-' + Date.now(), bezeichnung: '', menge: 1,
                    einheit: 'C62', einzelpreis: 0, ustSatz: 19 }],
-    besonderheit: (S.unternehmen && S.unternehmen.kleinunternehmer === 'ja') ?
+    besonderheit: Ausgangsrechnung.istKleinunternehmer(S.unternehmen) ?
       'KLEINUNTERNEHMER_19' : 'NORMAL',
     netto: 0, ust: 0, brutto: 0,
     hinweis: '',

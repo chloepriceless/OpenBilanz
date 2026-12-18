@@ -5,7 +5,7 @@ import { journalSource, statement, editions } from '../packages/accounting/state
 import { openV2, browserV2, saveV2, firmOf } from '../packages/database/v2.ts'
 import legacy from '../packages/fachlogik/index.cjs'
 
-const u = { name: 'Zwei & Drei GmbH', steuernummer: '1234567890123' }
+const u = { name: 'Zwei & Drei GmbH', steuernummer: '5133081508159' }
 const direct = {
   art: 'EROEFFNUNGSBILANZ',
   stichtag: '2026-03-19',

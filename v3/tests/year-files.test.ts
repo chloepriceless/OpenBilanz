@@ -325,6 +325,7 @@ it('bewahrt Belegfelder aus dem Einzelimport über Monatsabschluss und spätere 
   )
   const sealed = change(s, { type: 'finalizeMonth', month: 1, confirm: true }, owner)
   const old = structuredClone(sealed)
+  delete old.sealHead
   delete old.seals[0].format
   expect(schema.safeParse(old).success).toBe(false)
   old.seals[0].hash = digest(old, old.seals[0])
@@ -503,11 +504,12 @@ it('bindet Steuerbasis, Beleg und Protokoll im Monatsnachweis auch nach Einzelim
   )
   for (const before of [save(start(), ...rows), imported]) {
     const s = schema.parse(change(before, { type: 'finalizeMonth', month: 1, confirm: true }, owner))
-    expect(s.seals[0].format).toBe(3)
+    expect(s.seals[0].format).toBe(4)
     expect(elster(vatReturn(s, '2026-01')).find((x) => x.kz === '46')?.text).toBe('999')
     const files = unzipSync(await auditZip(s))
     expect(strFromU8(files['Journal.csv'])).toContain('"00042"')
     const old = structuredClone(s)
+    delete old.sealHead
     old.seals[0].format = 2
     old.seals[0].hash = digest(old, old.seals[0])
     expect(schema.safeParse(old).success).toBe(true)

@@ -15,11 +15,17 @@ const expense: Record<string, string> = {
 export function acquisitions(s: State) {
   const unavailable = corrections(s)
   for (const a of s.assets) unavailable.add(a.entry)
+  const booked = new Set(
+    bookedAssets(s).map((a) =>
+      [a.konto, a.anschaffungsdatum, Math.round(legacy.calc.num(a.anschaffungskosten) * 100)].join(':')
+    )
+  )
   return s.entries.filter(
     (e) =>
       e.credit !== '9000' &&
       !!expense[e.debit] &&
       e.date.startsWith(s.year + '-') &&
+      !(e.legacy && booked.has([e.debit, e.date, e.cents].join(':'))) &&
       !unavailable.has(e.id)
   )
 }
@@ -74,13 +80,15 @@ export function intactAssets(s: State) {
   for (const a of s.assets) {
     if (a.life < 1 || a.life > 1200 || sources.has(a.entry) || ids.has(a.id)) return false
     if (a.carried) {
-      if (
-        !expense[a.carried.debit] ||
-        +a.carried.date.slice(0, 4) >= s.year ||
-        !schedule(a.carried, a.life).some((p) => p.year === s.year)
-      )
-        return false
+      if (!expense[a.carried.debit] || +a.carried.date.slice(0, 4) >= s.year) return false
     } else if (!eligible.delete(a.entry)) return false
+    if (
+      a.disposal &&
+      (!a.carried ||
+        !a.disposal.date.startsWith(s.year + '-') ||
+        schedule(a.carried, a.life).some((p) => p.year >= s.year))
+    )
+      return false
     sources.add(a.entry)
     ids.add(a.id)
   }
@@ -130,28 +138,41 @@ function v2Linear(cents: number, years: number, date: string, until: number) {
   return rest > 0 ? total : cents
 }
 
+function depreciationSources(s: State) {
+  const journal = s.original?.closing.buchungen
+  // Only effective V2 depreciation counts: both halves of a V2 storno pair are ignored.
+  // stornoVon on the reversal is authoritative, the storniert mark on the original is derived.
+  const rows = Array.isArray(journal) ? journal.map((b) => (b ?? {}) as Record<string, unknown>) : []
+  const reversed = new Set(rows.map((b) => String(b.stornoVon ?? '')).filter(Boolean))
+  return new Set(
+    rows
+      .filter((b) => !b.storniert && !b.stornoVon && !reversed.has(String(b.id ?? '')))
+      .map((b) => String(b.afaQuelle ?? ''))
+      .filter(Boolean)
+  )
+}
+
+// Already posted in the imported year. Include in gross movements without
+// creating another depreciation proposal or changing the original ledger.
+export function bookedAssets(s: State) {
+  const source = s.original?.firm.anlagen
+  if (!Array.isArray(source)) return []
+  const sources = depreciationSources(s)
+  return source.filter((a, index) => a && sources.has(String(a.id || 'idx' + index) + ':' + s.year))
+}
+
 // Anlagen aus dem V2-Verzeichnis (unternehmensweit gehalten) für das Jahr der Übernahme.
 // now: sofort im Verzeichnis. later: AfA dieses Jahres ist im V2-Journal bereits gebucht,
 // die Anlage kommt erst mit dem Jahreswechsel als Vortrag. blocked: nicht abbildbar.
 export function legacyAssets(s: State) {
   const source = s.original?.firm.anlagen
-  const journal = s.original?.closing.buchungen
   const now: Asset[] = [],
     later: (Asset & { carried: NonNullable<Asset['carried']> })[] = [],
     blocked: string[] = [],
     notes: string[] = []
   let finished = 0
   if (!Array.isArray(source)) return { now, later, blocked, notes, finished }
-  // Only effective V2 depreciation counts: both halves of a V2 storno pair are ignored.
-  // stornoVon on the reversal is authoritative, the storniert mark on the original is derived.
-  const rows = Array.isArray(journal) ? journal.map((b) => (b ?? {}) as Record<string, unknown>) : []
-  const reversed = new Set(rows.map((b) => String(b.stornoVon ?? '')).filter(Boolean))
-  const quellen = new Set(
-    rows
-      .filter((b) => !b.storniert && !b.stornoVon && !reversed.has(String(b.id ?? '')))
-      .map((b) => String(b.afaQuelle ?? ''))
-      .filter(Boolean)
-  )
+  const quellen = depreciationSources(s)
   const skip = corrections(s)
   source.forEach((raw, index) => {
     const an = (raw ?? {}) as Record<string, unknown>
@@ -171,7 +192,18 @@ export function legacyAssets(s: State) {
     const life = years * 12
     // Check the bound first: schedule allocates one row per year of useful life.
     if (life > 1200) return block('Nutzungsdauer über 100 Jahre')
-    if (!schedule({ date, cents }, life).some((p) => p.year >= s.year)) return void finished++
+    if (!schedule({ date, cents }, life).some((p) => p.year >= s.year)) {
+      if (
+        !gone &&
+        expense[account] &&
+        an.methode !== 'degressiv' &&
+        !an.teilwertDatum &&
+        !legacy.calc.num(an.teilwertBetrag)
+      )
+        now.push({ id: id(), name, entry: id(), life, carried: { date, debit: account, cents } })
+      else finished++
+      return
+    }
     if (an.methode === 'degressiv') return block('degressive AfA')
     if (legacy.calc.num(an.teilwertBetrag) > 0 || an.teilwertDatum) return block('Teilwertabschreibung')
     if (gone) return block('Abgang erfasst')
@@ -188,8 +220,7 @@ export function legacyAssets(s: State) {
         name + ': AfA-Rundung V2/V3 weicht um ' + Math.abs(difference) + ' Cent ab. Buchwert prüfen.'
       )
     if (booked) {
-      if (schedule(carried, life).some((p) => p.year > s.year))
-        later.push({ id: id(), name, entry: id(), life, carried })
+      later.push({ id: id(), name, entry: id(), life, carried })
       return
     }
     if (start < s.year) return void now.push({ id: id(), name, entry: id(), life, carried })

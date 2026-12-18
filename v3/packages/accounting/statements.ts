@@ -1,6 +1,8 @@
-import { requiredFields, requiredTotals } from './required-fields.ts'
+import { validateSteuernummer } from 'validate-steuernummer'
+import { presentation, requiredFields, requiredTotals } from './required-fields.ts'
 import { missingTotals, details, accounts, fiscalInput, fiscal, grossAssets } from './fiscal.ts'
-import { assetRegister, schedule } from './assets.ts'
+import { corrections } from './seal.ts'
+import { assetRegister, bookedAssets, schedule } from './assets.ts'
 import { z } from 'zod'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
@@ -10,26 +12,49 @@ import legacy from '../fachlogik/index.cjs'
 
 export function journalSource(s: State) {
   const firm = fileFirm(s)
+  const reversed = corrections(s)
   const address = s.stationery?.address
   return {
     firm: {
       name: s.company,
       eigeneKonten: ownAccounts(s),
       anlagen: firm?.anlagen,
-      nativeRegister: assetRegister(s).map((asset) => {
-        const prior = schedule({ date: asset.date, cents: asset.cost }, asset.life)
-          .filter((p) => p.year < s.year)
-          .reduce((sum, p) => sum + p.amount, 0)
-        return {
-          account: asset.account,
-          cost: asset.cost,
-          first: !asset.carried,
-          released: false,
-          prior,
-          regular: asset.posted ? asset.booking.cents : 0,
-          impairment: 0,
-        }
-      }),
+      legacyGross: s.entries.some(
+        (e) =>
+          !e.settlementHash &&
+          !reversed.has(e.id) &&
+          /^(Skonto|Zahlungsdifferenz) zu Rechnung /.test(e.proof ?? '') &&
+          [e.debit, e.credit].some((n) => ['4736', '4731', '5736', '5731'].includes(n))
+      ),
+      nativeRegister: [
+        ...assetRegister(s).map((asset) => {
+          const prior = schedule({ date: asset.date, cents: asset.cost }, asset.life)
+            .filter((p) => p.year < s.year)
+            .reduce((sum, p) => sum + p.amount, 0)
+          return {
+            account: asset.account,
+            cost: asset.cost,
+            first: !asset.carried,
+            released: !!asset.disposal,
+            prior,
+            regular: asset.posted ? asset.booking.cents : 0,
+            impairment: 0,
+          }
+        }),
+        ...bookedAssets(s).map((a) => {
+          const opt = { gjBeginnMonat: 1 }
+          const dep = legacy.transfer.afaImJahr(a, s.year, opt)
+          return {
+            account: String(a.konto),
+            cost: Math.round(legacy.calc.num(a.anschaffungskosten) * 100),
+            first: String(a.anschaffungsdatum).startsWith(s.year + '-'),
+            released: false,
+            prior: Math.round(legacy.transfer.afaKumuliert(a, s.year - 1, opt) * 100),
+            regular: Math.round(dep.afa * 100),
+            impairment: Math.round((dep.teilwert ?? 0) * 100),
+          }
+        }),
+      ],
       kontenNamen: firm?.kontenNamen,
       rechtsform: firm?.rechtsform,
       registergericht: asText(firm?.registergericht),
@@ -157,8 +182,8 @@ function ledger(a: Closing, errors: string[], firm: V2Record, manual?: string) {
       errors.push('Unbekanntes Konto ' + nr)
       continue
     }
-    if (!cents) continue
     if (k.seite === 'EBK') {
+      if (!cents) continue
       errors.push('Eröffnungsbilanzkonto nicht ausgeglichen.')
       continue
     }
@@ -212,6 +237,28 @@ export function editions(start: string): Taxonomy[] {
       return []
   }
 }
+// B.14.10: follow the presentation roles of this entry point, including
+// parents of mandatory NIL facts. An income statement tag may occur in both roles.
+const hierarchies = new Map<string, Map<string, string[]>>()
+function hierarchy(edition: Taxonomy, micro: boolean) {
+  const role = micro ? 'incomeStatementMicroBilG' : 'incomeStatement'
+  const key = edition + role
+  const cached = hierarchies.get(key)
+  if (cached) return cached
+  const map = new Map<string, string[]>()
+  for (const [network, parent, links, ed] of presentation) {
+    if ((ed && ed !== edition) || (network !== 'balanceSheet' && network !== role)) continue
+    for (const child of links.split(' ')) {
+      const tag = child.startsWith('.') ? parent + child : child
+      const names = map.get(tag) ?? []
+      names.push(parent)
+      map.set(tag, names)
+    }
+  }
+  hierarchies.set(key, map)
+  return map
+}
+
 export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   const u = company(firm)
   const a = schema.parse(raw)
@@ -233,6 +280,10 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   const direct = (a.erfassungsmodus ?? (a.buchungen.length ? 'BUCHHALTUNG' : 'DIREKT')) === 'DIREKT'
   const fiscalErrors: string[] = []
   const form = fiscalInput(raw.ebilanz, fiscalErrors)
+  if (firm.legacyGross)
+    (form.status === 'E' ? fiscalErrors : warnings).push(
+      'Ältere Brutto-Ausgleichsbuchung. Steueraufteilung und Jahresergebnis vor dem endgültigen Abschluss prüfen und die Zuordnung berichtigen.'
+    )
   if (!direct && form.accounts)
     fiscalErrors.push('Manuelle Kontennachweise sind nur bei Direkteingabe möglich.')
   const journal = direct
@@ -281,15 +332,20 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   }
   for (const { text, stufe } of legacy.calc.pruefe(closing).meldungen)
     (stufe === 'fehler' ? errors : warnings).push(text)
-  const balances = journal?.balances ?? []
+  const commercialOnly = ['A.I.1', 'D', 'E', 'P.E']
+  const forbidden = commercialOnly.map((id) => legacy.taxonomy.bilanzElement(id)!)
+  const balances = (journal?.balances ?? []).filter((row) => {
+    if (form.basis === 'HGBM' || !forbidden.includes(row.tag)) return true
+    if (row.amount) fiscalErrors.push('Steuerlich unzulässiger Kontennachweis für Konto ' + row.nr)
+    else warnings.push('Nullsaldo für steuerlich unzulässige Position ausgelassen · Konto ' + row.nr)
+    return false
+  })
   if (!balances.length)
     warnings.push('Ohne Kontennachweis. Die Datei enthält keine Härtefallerklärung.')
   const tax = fiscal(form, closing, result, opening, a.guvVerfahren, fiscalErrors, warnings)
   const assets = opening
     ? []
     : grossAssets(firm, a.gjVon ?? '', a.stichtag, bilanz.aktiva, warnings, form.assets === 'none')
-  const commercialOnly = ['A.I.1', 'D', 'E', 'P.E']
-  const forbidden = commercialOnly.map((id) => legacy.taxonomy.bilanzElement(id)!)
   if (commercialOnly.some((id) => bilanz.aktiva[id] || bilanz.passiva[id])) {
     const msg =
       'Steuerlich unzulässige Positionen (selbst geschaffene immaterielle Werte, latente Steuern oder Vermögensverrechnung) auflösen.'
@@ -341,8 +397,28 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   const xmlErrors = [...new Set([...errors, ...fiscalErrors])]
   if (!['GmbH', 'UG', 'gGmbH'].includes(u.rechtsform))
     xmlErrors.push('Rechtsform GmbH, gGmbH oder UG auswählen.')
+  const selected = edition ?? editions(a.gjVon ?? '')[0]
+  if (balances.length) {
+    const issue = (message: string) => (form.status === 'E' ? xmlErrors : warnings).push(message)
+    if (selected === '6.9' && !detail.accounts.some((r) => r.tag.startsWith('bs.')))
+      issue('Taxonomie 6.9 benötigt mindestens einen Kontensaldo zur Bilanz.')
+    const income = detail.accounts.some((r) => /^(is|ismi)\./.test(r.tag))
+    if (opening && income)
+      xmlErrors.push('Eine Eröffnungsbilanz darf keine GuV-Kontensalden enthalten.')
+    if (!opening && !income)
+      issue(
+        selected === '6.9'
+          ? 'Taxonomie 6.9 benötigt mindestens einen Kontensaldo zur angekündigten GuV.'
+          : 'Zur angekündigten GuV fehlt eine werthaltige Position mit Kontennachweis.'
+      )
+  }
   const structuralErrors = [...xmlErrors]
-  if (!/^(?!0{13})\d{13}$/.test(u.steuernummer)) xmlErrors.push('13-stellige Steuernummer eintragen.')
+  const numberError = /^(?!0{13})\d{13}$/.test(u.steuernummer)
+    ? validateSteuernummer(u.steuernummer)
+    : '13-stellige Steuernummer eintragen.'
+  if (numberError) xmlErrors.push('Steuernummer prüfen · ' + numberError)
+  if (a.stichtag >= new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date()))
+    warnings.push('Echtübermittlung erst nach dem Bilanzstichtag möglich. Der Export ist ein Entwurf.')
   const available = editions(a.gjVon ?? '')
   const taxonomy = edition ?? available[0]
   if (!available.includes(taxonomy))
@@ -356,7 +432,9 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   const valued = new Set([...detail.accounts.map((r) => r.tag), ...Object.keys(detail.values)])
   for (const [side, fields] of Object.entries(a.werte)) {
     for (const [id, n] of Object.entries(fields)) {
-      if (n === null || n === '' || (!direct && n === 0)) continue
+      // Preserve actual account balances (including zero) through detail.accounts.
+      // An empty direct-entry line must not create an unsupported zero fact.
+      if (n === null || n === '' || legacy.calc.num(n) === 0) continue
       const tag = side === 'guv' ? legacy.taxonomy.guvElement(id) : legacy.taxonomy.bilanzElement(id)
       if (tag) valued.add(tag)
     }
@@ -376,6 +454,12 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     if (ed && ed !== taxonomy) continue
     if (links.split(' ').some((k) => valued.has(k.startsWith('.') ? name + k : k))) valued.add(name)
   }
+  // Capital is generated from the capital schedule, not the position tree.
+  if (
+    legacy.calc.num(a.kapital.gezeichnet) ||
+    balances.some((row) => row.tag === legacy.taxonomy.KAPITAL.gezeichnet)
+  )
+    valued.add(legacy.taxonomy.KAPITAL.eingefordertesKapital)
   const opts = {
     valued,
     version,
@@ -385,10 +469,15 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     fiscal: tax,
     assets,
     mandatory,
+    parents: hierarchy(taxonomy, a.guvVerfahren === 'KLEINST'),
     forbidden,
     detail: detail.values,
   }
   const calculatedAccount = taxonomy === '6.10' && !!balances.length && !opening && !!guv.jahresergebnis
+  if (taxonomy === '6.10' && balances.length && bilanz.fehlbetrag > 0)
+    warnings.push(
+      'Berechneter Fehlbetrag auf der Aktiv- und Passivseite. Beide Kontennachweise ohne eigenes Sachkonto prüfen.'
+    )
   if (calculatedAccount)
     warnings.push(
       'Jahresergebnis ist berechnet. Kontennachweis ohne eigenes Sachkonto nach Taxonomie 6.10 prüfen.'
@@ -403,15 +492,19 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     computed,
     bilanz,
     guv,
-    balances,
+    balances: balances.map((row, i) => ({ ...row, target: detail.accounts[i].tag })),
     errors: [...new Set(errors)],
     xmlErrors,
+    validTaxNumber: !numberError,
+    allowsPlaceholder: !u.steuernummer && form.status !== 'E',
     warnings,
     // Local validation only. The draft may omit the tax number but must
     // use exactly the same taxonomy, balances and controls as the export.
     validationXml() {
       check(available.includes(taxonomy), 'Keine passende Taxonomie für diesen Zeitraum.')
       check(!structuralErrors.length, structuralErrors.join(' '))
+      check(!numberError || !u.steuernummer, 'Steuernummer prüfen · ' + numberError)
+      check(form.status !== 'E' || !numberError, 'Für endgültige Berichte die Steuernummer ergänzen.')
       return legacy.xbrl.erzeugeXBRL(u, closing, opts).xml
     },
     xml(wrapper = false) {

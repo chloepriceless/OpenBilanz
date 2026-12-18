@@ -90,6 +90,7 @@
     var r = Berechnung.berechne(abschluss);
     var istEB = abschluss.art === 'EROEFFNUNGSBILANZ';
     var reported = Object.create(null);
+    var numeric = Object.create(null);
     var fiscal = options && options.fiscal;
     var assets = (options && options.assets) || [];
     var kn = options ? [] : kontennachweis(abschluss, u.eigeneKonten);
@@ -233,8 +234,15 @@
                [abschluss.guvVerfahren === 'UKV' ? 'UKV' : 'GKV']);
       // No automatic hardship declaration. Account balances are real XBRL tuples.
       var accounts = options.balances.slice();
-      if (fiscal && Taxonomie.VERSION === '6.10' && accounts.length && !istEB && r.guv.jahresergebnis)
-        accounts.push({tag: Taxonomie.bilanzElement('P.A.V'), amount: r.guv.jahresergebnis, calculated: true});
+      if (fiscal && Taxonomie.VERSION === '6.10' && accounts.length) {
+        // B.12.1: calculated leaf facts have no independent ledger account.
+        if (!istEB && r.guv.jahresergebnis)
+          accounts.push({tag: Taxonomie.bilanzElement('P.A.V'), amount: r.guv.jahresergebnis, calculated: true});
+        if (r.bilanz.fehlbetrag > 0) {
+          accounts.push({tag: Taxonomie.bilanzElement('F'), amount: r.bilanz.fehlbetrag, calculated: true});
+          accounts.push({tag: Taxonomie.KAPITAL.fehlbetragPassiv, amount: r.bilanz.fehlbetrag, calculated: true});
+        }
+      }
       accounts.forEach(function (row) {
         var prefix = 'detailedInformation.accountbalances.';
         L.push('    <de-gaap-ci:detailedInformation.accountBalances>');
@@ -279,6 +287,7 @@
         if (wert === 0 && /^(bs|is|ismi)\./.test(elem) && !options.valued.has(elem))
           wert = null;
         reported[elem] = true;
+        if (wert != null && isFinite(Number(wert))) numeric[elem] = true;
       }
       if (wert == null || isNaN(Number(wert))) {
         // NIL-Fakt ohne decimals/precision (XBRL 2.1 § 4.6.3)
@@ -354,14 +363,9 @@
      * - subscribed.unpaidCap (nicht eingeforderte ausstehende Einlagen). Ohne
      * den Nennbetrag wäre das gezeichnete Kapital nur -unpaidCap (calcInconsistency). */
     fakt(Taxonomie.KAPITAL.gezeichnet, 'I', kap.gezeichnet);
-    L.push('    <de-gaap-ci:' + Taxonomie.KAPITAL.eingefordertesKapital +
-           ' contextRef="I" unitRef="EUR" decimals="2">' + betrag(kap.eingefordertesKapital) +
-           '</de-gaap-ci:' + Taxonomie.KAPITAL.eingefordertesKapital + '>');
-    if (kap.nichtEingefordert > 0) {
-      L.push('    <de-gaap-ci:' + Taxonomie.KAPITAL.nichtEingefordert +
-             ' contextRef="I" unitRef="EUR" decimals="2">' + betrag(kap.nichtEingefordert) +
-             '</de-gaap-ci:' + Taxonomie.KAPITAL.nichtEingefordert + '>');
-    }
+    fakt(Taxonomie.KAPITAL.eingefordertesKapital, 'I', kap.eingefordertesKapital);
+    if (kap.nichtEingefordert > 0 || (fiscal && options.valued.has(Taxonomie.KAPITAL.nichtEingefordert)))
+      fakt(Taxonomie.KAPITAL.nichtEingefordert, 'I', kap.nichtEingefordert);
 
     /* --- GAAP-Modul: GuV (Zeitraumwerte, context D) --- */
     if (!istEB && r.guv.schema) {
@@ -393,6 +397,19 @@
       });
       if (fiscal.form.status === 'E') options.mandatory.forEach(function (key) {
         if (!reported[key]) fakt(key, key.indexOf('bs.') === 0 ? 'I' : 'D', null);
+      });
+      // Follow each edge once, even for nested NIL positions (B.14.10).
+      var pending = Object.keys(reported);
+      for (var j = 0; j < pending.length; j++) {
+        (options.parents.get(pending[j]) || []).forEach(function (parent) {
+          if (reported[parent]) return;
+          fakt(parent, parent.indexOf('bs.') === 0 ? 'I' : 'D', null);
+          if (reported[parent]) pending.push(parent);
+        });
+      }
+      accounts.forEach(function (row) {
+        if (!numeric[row.tag])
+          throw new Error('Kontennachweis ohne werthaltige Position: ' + row.tag);
       });
       Object.keys(fiscal.bvv).forEach(function (key) { fakt(key, 'D', fiscal.bvv[key]); });
       assets.forEach(function (column, index) {

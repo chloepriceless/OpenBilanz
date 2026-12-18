@@ -25,6 +25,7 @@ type Output = { xml: string; warnungen: string[] }
 type Options = {
   valued: Set<string>
   mandatory: string[]
+  parents: Map<string, string[]>
   forbidden: string[]
   detail: Record<string, number>
   fiscal: ReturnType<typeof import('../accounting/fiscal.ts').fiscal>
@@ -110,7 +111,7 @@ declare const legacy: {
       GUV: Record<string, string>
       GUV_SUMMEN: Record<string, { el: string }[]>
     }
-    KAPITAL: { gezeichnet: string; nichtEingefordert: string }
+    KAPITAL: { gezeichnet: string; nichtEingefordert: string; eingefordertesKapital: string }
     VERSION: string
     bilanzElement: (id: string) => string | null
     guvFakten(
@@ -132,6 +133,7 @@ declare const legacy: {
       bilanz: {
         aktiva: Record<string, number>
         passiva: Record<string, number>
+        fehlbetrag: number
         eingefordertesKapitalOffen: number
         summeAktiva: number
         summePassiva: number

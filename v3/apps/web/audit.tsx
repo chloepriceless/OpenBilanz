@@ -43,12 +43,12 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
           <strong>{a.rows.length}</strong>
         </div>
         <div>
-          <small>Originale</small>
+          <small>Belegdateien · davon {a.pdfs} PDF</small>
           <strong>{a.documents.length}</strong>
         </div>
         <div>
-          <small>davon PDF</small>
-          <strong>{a.pdfs}</strong>
+          <small>Ausgangs-XML inkl. Stornos</small>
+          <strong>{a.outgoingXml}</strong>
         </div>
       </div>
       <details>

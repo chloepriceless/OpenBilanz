@@ -5,7 +5,7 @@ import { empty, schema, type State, type Action } from '../packages/core/schema.
 import { monthStatus } from '../packages/accounting/closing.ts'
 import { datevBatch } from '../packages/accounting/datev.ts'
 import legacy from '../packages/fachlogik/index.cjs'
-import { evidence } from '../packages/accounting/seal.ts'
+import { evidence, matchesProof, digest } from '../packages/accounting/seal.ts'
 import { candidates } from '../packages/banking/index.ts'
 import { open } from '../packages/invoices/index.ts'
 import { cashflow, dashboard } from '../packages/reporting/index.ts'
@@ -98,6 +98,23 @@ it('prüft die Kette auch nach Sicherung, Wiederherstellung und Storno im Folgem
       .digest('hex')
   )
   expect(second.previous).toBe(first.hash)
+  const proof = { hash: first.hash, journal: evidence(feb, first) }
+  expect(matchesProof(mar, proof)).toBe(true)
+  expect(matchesProof(mar, proof.journal)).toBe(true)
+  const stripped = structuredClone(mar)
+  delete stripped.sealHead
+  stripped.seals = []
+  stripped.log = stripped.log.filter((l) => !l.action.startsWith('Festschreibung '))
+  expect(schema.safeParse(stripped).success).toBe(false)
+  expect(matchesProof(stripped, proof)).toBe(false)
+  expect(matchesProof(feb, { hash: second.hash, journal: evidence(mar, second) })).toBe(false)
+  expect(matchesProof(mar, { ...proof, journal: { ...proof.journal, rows: [] } })).toBe(false)
+  const old = structuredClone(feb)
+  delete old.sealHead
+  old.seals[0].format = 3
+  old.seals[0].hash = digest(old, old.seals[0])
+  expect(schema.safeParse(old).success).toBe(true)
+  expect(matchesProof(old, proof)).toBe(false)
   const restore = (s: State) => inspect(new TextEncoder().encode(JSON.stringify(s)))
   expect((await restore(mar))[0]).toEqual(mar)
   const attacks: ((s: State) => void)[] = [
@@ -107,6 +124,13 @@ it('prüft die Kette auch nach Sicherung, Wiederherstellung und Storno im Folgem
     (s) => s.entries.push({ ...booking, id: 'x' }),
     (s) => s.entries.shift(),
     (s) => (s.company = 'Andere GmbH'),
+    (s) => {
+      delete s.sealHead
+    },
+    (s) => {
+      s.seals = []
+      s.log = s.log.filter((l) => !l.action.startsWith('Festschreibung '))
+    },
     (s) => s.seals.reverse(),
     (s) => s.seals.pop(),
     (s) => (s.seals[1].previous = ''),

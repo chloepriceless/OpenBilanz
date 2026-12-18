@@ -78,6 +78,7 @@ export function needed(a: Action): Role {
     case 'schedule':
     case 'asset':
     case 'depreciate':
+    case 'disposeWrittenOff':
     case 'unregisterAsset':
     case 'undoPayment':
     case 'linkProofs':

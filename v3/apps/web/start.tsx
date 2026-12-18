@@ -1,3 +1,4 @@
+import { matchesProof } from '../../packages/accounting/seal.ts'
 import { Backup } from './backup.tsx'
 import { SupportReport } from './support.tsx'
 import { useState } from 'react'
@@ -185,6 +186,11 @@ export function Workspace({
               run(async () => {
                 try {
                   setChoices(await preview(new Uint8Array(await file.arrayBuffer()), password, true))
+                } catch (error) {
+                  if (!(error instanceof Error) || error.name !== 'ZodError') throw error
+                  setMessage(
+                    'Sicherung abgewiesen. Datenformat, Rechnungsdaten oder Prüfkette sind nicht konsistent. Bitte die unveränderte Sicherung und den getrennt aufbewahrten Journalnachweis prüfen.'
+                  )
                 } finally {
                   setPassword('')
                 }
@@ -226,6 +232,7 @@ function ImportChoice({
   const [dates, correct] = useState<Record<number, string>>({})
   const [ready, setReady] = useState<State>()
   const [error, warn] = useState('')
+  const [proof, verify] = useState<'reading' | 'valid' | 'invalid'>()
   const c = ready
   if (!c)
     return (
@@ -304,14 +311,52 @@ function ImportChoice({
       {candidate.issues.length > 0 && (
         <>
           <p>{candidate.issues.length} Korrektur(en) im Protokoll der Kopie</p>
-          <Button onClick={() => setReady(undefined)}>Zurück</Button>
+          <Button
+            onClick={() => {
+              verify(undefined)
+              setReady(undefined)
+            }}
+          >
+            Zurück
+          </Button>
         </>
       )}
       <p>
         Ziel ist eine neue, unverschlüsselte Kopie in diesem Browserprofil. Ein verbundener Server
         bleibt unverändert.
       </p>
-      <Button onClick={() => run(() => open(id() + ' · ' + c.company + ' · ' + c.year, c))}>
+      <p>
+        {c.seals.length} Festschreibungen. Nur mit einem getrennt gesicherten Nachweis lässt sich ein
+        älterer oder ersetzter Datenstand erkennen. Wähle möglichst den neuesten Nachweis.
+      </p>
+      <label>
+        Journalnachweis vergleichen (optional)
+        <input
+          type="file"
+          accept=".json"
+          disabled={proof === 'reading'}
+          onChange={async (e) => {
+            const file = e.currentTarget.files?.[0]
+            if (!file) return
+            verify('reading')
+            try {
+              verify(matchesProof(c, JSON.parse(await file.text())) ? 'valid' : 'invalid')
+            } catch {
+              verify('invalid')
+            }
+          }}
+        />
+      </label>
+      {proof === 'valid' && <p role="status">Journalnachweis stimmt überein.</p>}
+      {proof === 'invalid' && (
+        <p role="alert">
+          Journalnachweis fehlt in dieser Sicherung oder weicht ab. Bitte Sicherung und Nachweis prüfen.
+        </p>
+      )}
+      <Button
+        disabled={proof === 'invalid' || proof === 'reading'}
+        onClick={() => run(() => open(id() + ' · ' + c.company + ' · ' + c.year, c))}
+      >
         Als separate Kopie importieren
       </Button>
     </div>

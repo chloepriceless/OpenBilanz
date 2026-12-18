@@ -158,6 +158,7 @@ const revenueAccounts = z.strictObject({
   O: z.enum(['4338', '4339']).optional(),
   AE: z.enum(['4336', '4337']).optional(),
 })
+const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const letter = z.strictObject({
   euService: z.boolean().optional(),
   small: z.boolean().optional(),
@@ -178,6 +179,7 @@ const letter = z.strictObject({
   // Routing reference of the electronic invoice, frozen at issue.
   buyerReference: buyerReference.optional(),
   // XRechnung (UBL) generated at issue and kept unchanged with the letter.
+  issuedHash: hash.optional(),
   einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
 })
 const planAmount = z.int().min(0).max(100_000_000_000)
@@ -771,6 +773,7 @@ export const action = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('schedule'), id: key, dates: z.array(date).min(1).max(12) }),
   z.strictObject({ type: z.literal('asset'), payload: asset }),
   z.strictObject({ type: z.literal('depreciate'), id: key }),
+  z.strictObject({ type: z.literal('disposeWrittenOff'), id: key, date, reason: label.max(180) }),
   z.strictObject({ type: z.literal('unregisterAsset'), id: key }),
   z.strictObject({ type: z.literal('undoPayment'), id: key, entry: key }),
   z.strictObject({
@@ -831,7 +834,6 @@ export const action = z.discriminatedUnion('type', [
 ])
 
 const record = { id: key }
-const hash = z.string().regex(/^[a-f0-9]{64}$/)
 const snapshot = z.strictObject({
   timeBook: timeBook.optional(),
   business: business.optional(),
@@ -864,10 +866,11 @@ const snapshot = z.strictObject({
   stationery: stationery.optional(),
   letters: z.array(letter).default([]),
   scenarios: z.array(scenario.extend(record)).default([]),
+  sealHead: hash.optional(),
   seals: z
     .array(
       z.strictObject({
-        format: z.literal([2, 3]).optional(),
+        format: z.literal([2, 3, 4]).optional(),
         id: key,
         month: z.int().min(1).max(12),
         at: z.iso.datetime(),
@@ -896,6 +899,7 @@ const snapshot = z.strictObject({
     .array(
       asset.extend({
         ...record,
+        disposal: z.strictObject({ date, reason: label.max(180) }).optional(),
         carried: z.strictObject({ date, debit: account, cents: amount }).optional(),
       })
     )
@@ -906,6 +910,7 @@ const snapshot = z.strictObject({
   revision: z.int().nonnegative(),
   entries: z.array(
     posting.extend({
+      settlementHash: hash.optional(),
       split: z.strictObject({ rate: taxRate, tax: amount }).optional(),
       taxOf: key.optional(),
       fileRow: source.optional(),
@@ -943,6 +948,7 @@ const snapshot = z.strictObject({
           number: label.max(60),
           date,
           reason: label.max(180),
+          issuedHash: hash.optional(),
           einvoice: z.string().max(2_000_000).startsWith('<?xml').optional(),
         })
         .optional(),

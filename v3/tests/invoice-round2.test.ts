@@ -250,7 +250,10 @@ it('P2: Ohne Positionen und Rechnungsbrief verlangt der Ausgleich den Steuersatz
   expect(() => run(s, settle)).toThrow(/Steuersatz/)
   const done = run(s, { ...settle, rate: 19 })
   expect(done.invoices[0].allowance?.split).toEqual([{ rate: 19, net: 200, tax: 38 }])
-  expect(done.entries.at(-1)).toMatchObject({ debit: '4736', credit: '1200', cents: 238 })
+  expect(done.entries.slice(-2)).toMatchObject([
+    { debit: '4736', credit: '1200', cents: 200 },
+    { debit: '3806', credit: '1200', cents: 38 },
+  ])
   // Mit Positionen ergibt sich der Satz aus der Rechnung.
   const lined = ready([consulting])
   expect(() =>

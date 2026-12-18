@@ -1,5 +1,5 @@
 import { fiscalFields } from '../../../packages/accounting/fiscal.ts'
-import { statement, editions } from '../../../packages/accounting/statements.ts'
+import { statement, editions, journalSource } from '../../../packages/accounting/statements.ts'
 import { numberTaken } from '../../../packages/invoices/cancel.ts'
 import {
   fileView,
@@ -8,6 +8,7 @@ import {
   sealablePair,
   type FileAction,
 } from '../../../packages/accounting/year-files.ts'
+import { fileVat } from '../../../packages/tax/ustva.ts'
 import { withVatDates } from '../../../packages/tax/index.ts'
 import { today } from '../../../packages/core/schema.ts'
 import type { State } from '../../../packages/core/schema.ts'
@@ -52,7 +53,14 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
       afterSave = listener
     },
     fontkit: async () => (await import('@pdf-lib/fontkit')).default,
-    statement,
+    statement: (firm: V2Record, closing: V2Record, edition?: Parameters<typeof statement>[2]) => {
+      if (!book.connected || closing.id !== book.connected || !get(closing.id))
+        return statement(firm, closing, edition)
+      const { nativeRegister, legacyGross } = journalSource(current).firm
+      return statement({ ...firm, nativeRegister, legacyGross }, closing, edition)
+    },
+    journalVat: (id: string, from: string, to: string, extra: Parameters<typeof fileVat>[3]) =>
+      id && id === book.connected && get(id) ? fileVat(current, from, to, extra) : undefined,
     fiscalFields,
     editions,
     connected: book.connected,

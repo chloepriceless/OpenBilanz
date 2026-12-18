@@ -219,6 +219,7 @@ it('F3: Stornorechnung mit eigener Nummer gleicht die ausgestellte Rechnung aus'
   expect(() => run(s, cancel, { ...owner, role: 'draft' } as never)).toThrow()
   const done = run(s, cancel)
   expect(done.invoices[0].cancelled).toEqual({
+    issuedHash: expect.stringMatching(/^[0-9a-f]{64}$/),
     number: 'RE-2',
     date: '2026-01-10',
     reason: 'Auftrag entfallen',

@@ -1,3 +1,10 @@
+import {
+  canonicalHash,
+  issuedHash,
+  creditHash,
+  intactLetters,
+  intactSettlements,
+} from '../invoices/evidence.ts'
 import { intactSplits } from './split.ts'
 import legacy from '../fachlogik/index.cjs'
 import type { Entry, State } from '../core/schema.ts'
@@ -25,17 +32,7 @@ export function sourceRow(s: State) {
 function history(s: State, id: string) {
   const end = s.log.findIndex((l) => l.ref === id && l.action.startsWith('Festschreibung '))
   const prefix = end < 0 ? s.log : s.log.slice(0, end)
-  return legacy.audit.sha256(
-    JSON.stringify(prefix, (_, v) =>
-      v && typeof v === 'object' && !Array.isArray(v)
-        ? Object.fromEntries(
-            Object.keys(v)
-              .sort()
-              .map((k) => [k, v[k]])
-          )
-        : v
-    )
-  )
+  return canonicalHash(prefix)
 }
 
 const sourceFields = [
@@ -84,11 +81,12 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
         ...(seal.format && e.legacyIndex !== undefined ? ['source', e.legacyIndex] : []),
         ...(e.split ? ['split', e.split.rate, e.split.tax] : []),
         ...(e.invoice ? ['invoice', e.invoice] : []),
+        ...(seal.format === 4 && e.settlementHash ? ['settlement', e.settlementHash] : []),
         ...(e.taxOf ? ['taxOf', e.taxOf] : []),
         ...(e.legacy ? ['legacy'] : []),
         ...(e.depreciation ? [e.depreciation] : []),
         ...(e.series ? ['series', e.series] : []),
-        ...(seal.format === 3
+        ...((seal.format ?? 1) >= 3
           ? [
               'projection',
               e.proof ?? null,
@@ -117,9 +115,33 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
           : []),
       ]
     })
+  // A service may be booked before the invoice date. Protect the issue
+  // with both the posting and issue months, including manually booked letters.
+  const issued: string[][] = []
+  if (seal.format === 4) {
+    const invoices = new Map(s.invoices.map((i) => [i.id, i]))
+    const posted = new Set(s.entries.filter((e) => monthOf(e.date) === month).map((e) => e.invoice))
+    const prefix = period(s.year, month)
+    for (const l of s.letters) {
+      const i = invoices.get(l.invoice)
+      if (!i) continue
+      const credit = i.cancelled?.date.startsWith(prefix)
+      if (posted.has(i.id) || l.date.startsWith(prefix) || credit)
+        issued.push([
+          i.id,
+          issuedHash(i, l),
+          l.issuedHash ?? '',
+          ...(credit ? [creditHash(i), i.cancelled!.issuedHash ?? ''] : []),
+        ])
+    }
+  }
   return {
+    ...(seal.format === 4 ? { issued } : {}),
+    ...(seal.format === 4 && month === 12
+      ? { assetsSHA256: canonicalHash([s.assets, s.original?.firm.anlagen ?? []]) }
+      : {}),
     format: 'OpenBilanz-Journal-' + (seal.format ?? 1),
-    ...(seal.format === 3 ? { sourceFields, historySHA256: history(s, id) } : {}),
+    ...((seal.format ?? 1) >= 3 ? { sourceFields, historySHA256: history(s, id) } : {}),
     company: s.company,
     year: s.year,
     month,
@@ -163,6 +185,11 @@ export function corrections(s: State) {
 }
 
 export function intact(s: State) {
+  if (s.log.length !== s.revision || s.log.some((event, i) => event.revision !== i + 1)) return false
+  if (!intactLetters(s)) return false
+  if (s.sealHead !== undefined || s.seals.some((x) => x.format === 4)) {
+    if (!s.sealHead || s.sealHead !== s.seals.at(-1)?.hash) return false
+  }
   const entries = new Map(s.entries.map((e) => [e.id, e]))
   if (entries.size !== s.entries.length || !intactSplits(entries)) return false
   const documents = new Map(s.documents.map((d) => [d.id, d.hash]))
@@ -193,6 +220,7 @@ export function intact(s: State) {
       return false
     reversed.add(base.id)
   }
+  if (!intactSettlements(s, reversed)) return false
   const logs = s.log.filter((l) => l.action.startsWith('Festschreibung '))
   if (logs.length !== s.seals.length) return false
   let previous = ''
@@ -219,4 +247,22 @@ export function intact(s: State) {
     previous = seal.hash
   }
   return true
+}
+
+// A separately retained proof can detect replacement of the entire local chain.
+export function matchesProof(s: State, proof: unknown, expected?: Seal) {
+  if (!proof || typeof proof !== 'object') return false
+  // The monthly download wraps the proof. The audit ZIP stores the journal as-is.
+  const wrapped = 'journal' in proof
+  const journal = JSON.stringify(wrapped ? proof.journal : proof)
+  if (!journal) return false
+  const hash = legacy.audit.sha256(journal)
+  if (wrapped && (!('hash' in proof) || proof.hash !== hash)) return false
+  const seal = s.seals.find((x) => x.hash === hash)
+  return (
+    !!seal &&
+    (!expected || expected.hash === seal.hash) &&
+    intact(s) &&
+    journal === JSON.stringify(evidence(s, seal))
+  )
 }

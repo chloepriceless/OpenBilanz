@@ -448,7 +448,7 @@ try {
     mandanten: [...source.mandanten, { id: 'zwei', name: 'Zweite GmbH' }],
     unternehmen: [
       { ...source.unternehmen[0], loeschenAktiv: true },
-      { mandantId: 'zwei', name: 'Zweite GmbH' },
+      { mandantId: 'zwei', name: 'Zweite GmbH', kleinunternehmer: true },
     ],
     abschluesse: [
       current,
@@ -500,6 +500,13 @@ try {
   assert.equal(await page.locator('[data-abdel=JA-2026]').count(), 1)
   await field('mandantWahl').selectOption('zwei')
   await field('abschlussWahl').locator('option[value=zweite]').waitFor({ state: 'attached' })
+  await nav('stammdaten')
+  assert.equal(await page.locator('[data-u=kleinunternehmer]').inputValue(), 'ja')
+  await nav('ustva')
+  assert.match(await page.locator('#ustvaErgebnis').innerText(), /0,00/)
+  await nav('rechnungen')
+  await press('arNeu')
+  assert.equal(await page.locator('[data-r=besonderheit]').inputValue(), 'KLEINUNTERNEHMER_19')
   await nav('buchhaltung')
   await field('bookingSearch').fill('Miete')
   await field('bookingSearchHits').getByText('Keine Treffer.').waitFor()

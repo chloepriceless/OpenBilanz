@@ -453,6 +453,7 @@ function renderStammdaten(m) {
                              stammkapital: 25000, guvVerfahrenStandard: 'GKV' };
   function f(pfad, label, sub, typ, opt) {
     var v = getNested(u, pfad);
+    if (pfad === 'kleinunternehmer' && typeof v === 'boolean') v = v ? 'ja' : 'nein';
     if (typ === 'select') {
       var os = opt.map(function (o) {
         return '<option value="' + o[0] + '"' + (v === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';

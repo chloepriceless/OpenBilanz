@@ -90,7 +90,7 @@ it('Erkennt nur eindeutige Gesamtbeträge, Daten und passende Regeln', () => {
   expect(suggestion(s, d).entry).toBeUndefined()
   expect(suggestion(s, d).account).toBeUndefined()
 })
-it('Trennt Salden von echten Bankbewegungen und führt Teilzahlungen und Anlagen fort', () => {
+it('Trennt Salden von echten Bankbewegungen und führt Teilzahlungen und Anlagen fort', async () => {
   const s = start()
   s.entries.push(
     { ...basic, debit: '1800', credit: '4000', cents: 70000, id: 'a', locked: false },
@@ -129,7 +129,37 @@ it('Trennt Salden von echten Bankbewegungen und führt Teilzahlungen und Anlagen
   const last = apply(n, { type: 'depreciate', id: n.assets[0].id })
   const later = nextYear(apply(last, { type: 'approve', id: last.drafts[0].id }), 'Owner')
   expect(open(later)[0].outstanding).toBe(30000)
-  expect(later.assets).toHaveLength(0)
+  expect(later.assets).toHaveLength(1)
+  expect(assetRegister(later)[0]).toMatchObject({ plan: [], canPropose: false, booking: { cents: 0 } })
+  expect(openingPlan(later).assets).toBe(1)
+  const { journalSource } = await import('../packages/accounting/statements.ts')
+  const { grossAssets } = await import('../packages/accounting/fiscal.ts')
+  const values = (s: State) =>
+    grossAssets(journalSource(s).firm, '2026-01-01', '2026-12-31', {}, [])[0].values
+  expect(values(later)).toMatchObject({
+    'grossCost.beginning': 240,
+    gross: 240,
+    'accDepr.beginning': 240,
+    accDepr: 240,
+    all: 0,
+  })
+  const disposal = {
+    type: 'disposeWrittenOff',
+    id: later.assets[0].id,
+    date: '2026-04-04',
+    reason: 'Verschrottet, Beleg 12',
+  } as const
+  expect(() => apply(n, { ...disposal, date: '2025-01-01' })).toThrow()
+  const gone = apply(later, disposal)
+  expect(values(gone)).toMatchObject({
+    'gross.release': 240,
+    'accDepr.release': 240,
+    all: 0,
+    gross: 0,
+    accDepr: 0,
+  })
+  expect(nextYear(gone, 'Owner').assets).toHaveLength(0)
+  expect(nextYear(later, 'Owner').assets).toHaveLength(1)
 })
 it('Eröffnet Verluste und blockiert unklare Vorträge', () => {
   const s = start()
@@ -168,4 +198,38 @@ it.skipIf(!process.env.DATABASE_URL)('Schützt Vorjahr und Ziel in PostgreSQL', 
   } finally {
     await store.close()
   }
+})
+
+it('behält beim Jahreswechsel die Bruttoanschaffungskosten auch bei Buchwert null', async () => {
+  const { journalSource } = await import('../packages/accounting/statements.ts')
+  const { grossAssets } = await import('../packages/accounting/fiscal.ts')
+  let s = empty('Test GmbH', 2026)
+  const post = (id: string) => {
+    s = apply(s, { type: 'depreciate', id })
+    s = apply(s, { type: 'approve', id: s.drafts[0].id })
+  }
+  for (const [life, cents] of [
+    [12, 100000],
+    [36, 200000],
+  ]) {
+    const entry = 'x' + life
+    s.entries.push({ ...basic, date: '2026-01-03', id: entry, debit: '0650', cents, locked: false })
+    s = apply(s, { type: 'asset', payload: { entry, life, name: entry } })
+    post(s.assets.at(-1)!.id)
+  }
+  s = nextYear(s, 'Buchhaltung')
+  expect(s.assets).toHaveLength(2)
+  post(s.assets.find((a) => a.life === 36)!.id)
+  const columns = grossAssets(
+    journalSource(s).firm,
+    '2027-01-01',
+    '2027-12-31',
+    { A: 666.67, 'A.II': 666.67 },
+    []
+  )
+  expect(columns[0].values).toMatchObject({
+    'grossCost.beginning': 3000,
+    'accDepr.beginning': 1666.67,
+    all: 666.67,
+  })
 })

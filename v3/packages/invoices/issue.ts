@@ -1,4 +1,5 @@
 import { isSmallBusiness } from '../accounting/company.ts'
+import { issuedHash } from './evidence.ts'
 import { postInvoice } from './postings.ts'
 import { accountNumber } from './giro.ts'
 import { plusDays } from '../automation/calendar.ts'
@@ -57,6 +58,10 @@ export function prepareLetter(s: State, a: Issue): Letter {
   check(
     a.date.startsWith(s.year + '-') && a.date <= due,
     'Rechnungsdatum muss im Geschäftsjahr und spätestens am Fälligkeitstag liegen.'
+  )
+  check(
+    !s.seals.some((x) => x.month === Number(a.date.slice(5, 7))),
+    'Rechnungsmonat ist festgeschrieben.'
   )
   check(!i.number || i.number === a.number, 'Rechnungsnummer nicht veränderbar')
   check(!numberTaken(s, a.number, i.id), 'Rechnungsnummer bereits vergeben')
@@ -119,6 +124,7 @@ export function issue(s: State, a: Issue) {
   const result = postInvoice(s, i, item, a)
   i.number = item.number
   i.due = dueDate(i, a)
+  item.issuedHash = issuedHash(i, item)
   s.letters.push(item)
   return result
 }

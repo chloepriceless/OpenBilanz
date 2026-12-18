@@ -53,6 +53,40 @@ function Setup({ s, e, doIt }: { s: State; e: Entry; doIt: Props['doIt'] }) {
     </div>
   )
 }
+function Disposal({ s, id, doIt }: { s: State; id: string; doIt: Props['doIt'] }) {
+  const [date, setDate] = useState(''),
+    [reason, setReason] = useState('')
+  return (
+    <details>
+      <summary>Abgang zum Buchwert null erfassen</summary>
+      <p>
+        Nur für einen tatsächlichen Abgang. Verkaufserlös und Umsatzsteuer bei Bedarf separat buchen.
+        Der Abgang beendet den Vortrag ins Folgejahr.
+      </p>
+      <label>
+        Abgangsdatum
+        <input
+          type="date"
+          min={s.year + '-01-01'}
+          max={s.year + '-12-31'}
+          value={date}
+          onChange={(e) => setDate(e.target.value)}
+        />
+      </label>
+      <label>
+        Grund und Beleg
+        <input maxLength={180} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </label>
+      <Button
+        disabled={!date || !reason.trim() || s.closed.includes(Number(date.slice(5, 7)))}
+        onClick={() => doIt({ type: 'disposeWrittenOff', id, date, reason })}
+      >
+        Abgang bestätigen
+      </Button>
+    </details>
+  )
+}
+
 export function Assets({ canDraft, s, approve, show, doIt }: Props) {
   const register = assetRegister(s),
     available = acquisitions(s)
@@ -84,42 +118,65 @@ export function Assets({ canDraft, s, approve, show, doIt }: Props) {
             <div className="row">
               <h3>{a.name}</h3>
               <span className={a.posted ? 'pill' : 'badge'}>
-                {a.posted ? 'Gebucht' : a.pending ? 'Zur Freigabe' : 'Geplant'}
+                {a.disposal
+                  ? 'Abgegangen'
+                  : !a.plan.length
+                    ? 'Abgeschrieben'
+                    : a.posted
+                      ? 'Gebucht'
+                      : a.pending
+                        ? 'Zur Freigabe'
+                        : 'Geplant'}
               </span>
             </div>
             <p>
               {day(a.date)} · Konto {a.account} · {money(a.cost)} · {a.life} Monate
             </p>
-            <div className="row">
-              <b>AfA zum 31.12.{s.year}</b>
-              <b>{money(a.booking.cents)}</b>
-            </div>
-            <small>
-              Soll {a.booking.debit} an Haben {a.booking.credit}
-            </small>
-            <details>
-              <summary>Abschreibungsplan</summary>
-              {a.plan.map((p) => (
-                <div className="listline" key={p.year}>
-                  <span>
-                    {p.year}
-                    <small>{p.months} Monate</small>
-                  </span>
-                  <b>
-                    {money(p.amount)}
-                    <small>Restwert {money(p.bookValue)}</small>
-                  </b>
+            {!a.plan.length ? (
+              a.disposal ? (
+                <p>
+                  Abgang am {day(a.disposal.date)} · {a.disposal.reason}
+                </p>
+              ) : (
+                <>
+                  <p>Buchwert null. Weiter im Brutto-Anlagenspiegel enthalten.</p>
+                  {approve && !s.closed.includes(12) && <Disposal s={s} id={a.id} doIt={doIt} />}
+                </>
+              )
+            ) : (
+              <>
+                <div className="row">
+                  <b>AfA zum 31.12.{s.year}</b>
+                  <b>{money(a.booking.cents)}</b>
                 </div>
-              ))}
-              {approve &&
-                !a.pending &&
-                !a.carried &&
-                !s.entries.some((e) => e.depreciation === a.id) && (
-                  <Button onClick={() => doIt({ type: 'unregisterAsset', id: a.id })}>
-                    Zuordnung lösen
-                  </Button>
-                )}
-            </details>
+                <small>
+                  Soll {a.booking.debit} an Haben {a.booking.credit}
+                </small>
+                <details>
+                  <summary>Abschreibungsplan</summary>
+                  {a.plan.map((p) => (
+                    <div className="listline" key={p.year}>
+                      <span>
+                        {p.year}
+                        <small>{p.months} Monate</small>
+                      </span>
+                      <b>
+                        {money(p.amount)}
+                        <small>Restwert {money(p.bookValue)}</small>
+                      </b>
+                    </div>
+                  ))}
+                  {approve &&
+                    !a.pending &&
+                    !a.carried &&
+                    !s.entries.some((e) => e.depreciation === a.id) && (
+                      <Button onClick={() => doIt({ type: 'unregisterAsset', id: a.id })}>
+                        Zuordnung lösen
+                      </Button>
+                    )}
+                </details>
+              </>
+            )}
             {a.canPropose && approve && (
               <div className="tools">
                 <Button className="primary" onClick={() => doIt({ type: 'depreciate', id: a.id })}>

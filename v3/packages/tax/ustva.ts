@@ -110,7 +110,7 @@ export function current(s: State, day: string) {
   return [...list].reverse().find((p) => p.to < day) ?? list[0]
 }
 
-// Skonto und Zahlungsdifferenzen aus dem Zahlungsausgleich (invoices/cancel.ts) stehen brutto auf
+// Nur ältere Ausgleichsbuchungen stehen brutto auf
 // 4736/4731 bzw. 5736/5731. Für die Voranmeldung wird die Buchung wie bei der Aufteilung im
 // Rechnungsmodul in Entgelt und Steuer zerlegt (§ 17 Abs. 1 UStG: Entgeltminderung berichtigt
 // Umsatzsteuer und Vorsteuer), Stornos spiegelbildlich.
@@ -125,15 +125,17 @@ const allowance: Record<string, number | undefined> = {
 const taxAccount = (account: string, rate: number) =>
   account.startsWith('4') ? (rate === 7 ? '3801' : '3806') : rate === 7 ? '1401' : '1406'
 const settled = /^(?:Skonto|Zahlungsdifferenz) zu Rechnung /
-// Ausgleichsbuchungen mit dem Steuersatz ihrer Aufteilung (-1: Satz nicht mehr bekannt).
+// Neue Ausgleichsbuchungen enthalten bereits Steuerzeilen. Nur Altbestände aufteilen.
 function generated(s: State) {
   const rate = new Map<string, number>()
+  const byId = new Map(s.entries.map((e) => [e.id, e]))
   for (const i of s.invoices) {
     if (i.journal) continue // Ausgleich bereits getrennt nach Netto und Steuer gebucht.
     const groups = (i.allowance?.split ?? []).filter((g) => g.net + g.tax)
-    i.allowance?.entries?.forEach((key, k) => groups[k] && rate.set(key, groups[k].rate))
+    i.allowance?.entries?.forEach((key, k) => {
+      if (!byId.get(key)?.settlementHash && groups[k]) rate.set(key, groups[k].rate)
+    })
   }
-  const byId = new Map(s.entries.map((e) => [e.id, e]))
   // Nach dem Lösen der Zahlung bleibt die Ausgleichsbuchung samt Storno ohne Bezug im Journal.
   for (const e of s.entries) {
     const base = e.reversalOf ? byId.get(e.reversalOf) : undefined
@@ -147,11 +149,19 @@ function generated(s: State) {
 // 9000), Ausgleichsbuchungen in Entgelt und Steuer zerlegt. Die Teile behalten die Buchungs-ID.
 export function journal(s: State): Entry[] {
   const rates = generated(s)
+  const settlements = new Set(s.entries.filter((e) => e.settlementHash).map((e) => e.id))
   const small = settings(s).small
   return s.entries.flatMap((e) => {
     if (e.debit === '9000' || e.credit === '9000') return []
     const side = e.debit in allowance ? 'debit' : e.credit in allowance ? 'credit' : undefined
-    if (!side || !rates.has(e.id)) return [e]
+    if (!side) return [e]
+    if (
+      small &&
+      e[side] === '4730' &&
+      (e.settlementHash || (e.reversalOf && settlements.has(e.reversalOf)))
+    )
+      return [{ ...e, [side]: '4707' }]
+    if (!rates.has(e.id)) return [e]
     const account = e[side]
     const stored = rates.get(e.id)!
     const rate = allowance[account] ?? (stored >= 0 ? stored : undefined)
@@ -228,7 +238,62 @@ const liable = [
 // Die Kennzahlen eines Zeitraums. drittland = Anteil der auf 3837 gebuchten § 13b-Leistungen,
 // der als Bauleistung oder Leistung eines Drittlandsunternehmers in Kz 84/85 gehört (Cent).
 export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
-  const p = period(s.year, key)
+  return calculate(s, period(s.year, key), drittland, {}).report
+}
+
+type Additional = {
+  rc13b?: { netto19: number; netto7: number }
+  steuerfrei?: { mitVorsteuer: number; ohneVorsteuer: number }
+  gebucht13b?: { drittlandNetto: number }
+}
+
+// The connected year file uses the same source, corrections and blockers as the
+// journal. Custom ranges are summaries, not additional filing periods.
+export function fileVat(s: State, from: string, to: string, extra: Additional = {}) {
+  const match = [
+    '01',
+    '02',
+    '03',
+    '04',
+    '05',
+    '06',
+    '07',
+    '08',
+    '09',
+    '10',
+    '11',
+    '12',
+    'Q1',
+    'Q2',
+    'Q3',
+    'Q4',
+  ]
+    .map((key) => period(s.year, s.year + '-' + key))
+    .find((p) => p.from === from && p.to === to)
+  const p = match ?? { from, to, months: [], key: '', label: 'Auswertung' }
+  const { report, u } = calculate(
+    s,
+    p,
+    Math.round((extra.gebucht13b?.drittlandNetto ?? 0) * 100),
+    extra
+  )
+  const hints = match
+    ? report.warnings
+    : [
+        ...report.warnings,
+        'Freier Zeitraum. Keine Voranmeldung und kein Abzug einer Sondervorauszahlung.',
+      ]
+  return {
+    ...u,
+    kz39: report.special / 100,
+    kz83: report.due / 100,
+    gesperrt: !!report.blocked.length,
+    sperrgrund: report.blocked.join(' '),
+    hinweise: [...report.notes, ...hints],
+  }
+}
+
+function calculate(s: State, p: Period, drittland: number, extra: Additional) {
   const o = settings(s)
   check(Number.isSafeInteger(drittland), 'Drittlandsanteil prüfen')
   const rows = journal(s)
@@ -237,11 +302,21 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
     eigeneKonten: ownAccounts(s),
     versteuerungsart: o.cash ? 'ist' : 'soll',
     kleinunternehmer: o.small,
+    rc13b: extra.rc13b,
+    steuerfrei: extra.steuerfrei,
     gebucht13b: { drittlandNetto: drittland / 100 },
   })
   const blocked: string[] = []
   const warnings: string[] = []
   if (u.gesperrt) blocked.push(u.sperrgrund)
+  if (
+    s.entries.some(
+      (e) => e.date >= p.from && e.date <= p.to && !e.settlementHash && settled.test(e.proof ?? '')
+    )
+  )
+    warnings.push(
+      'Ältere Brutto-Ausgleichsbuchung. Die UStVA teilt Skonto rechnerisch auf. Steuerkonten und Ergebnis im Abschluss prüfen und gegebenenfalls durch Storno und neue Zuordnung berichtigen.'
+    )
   const inPeriod = rows.filter((e) => e.date >= p.from && e.date <= p.to)
   const templates = new Map(
     ownAccounts(s)
@@ -278,7 +353,8 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   const rc = saldo('3837')
   if (
     drittland &&
-    (Math.sign(drittland) !== Math.sign(rc) || Math.abs(Math.round(drittland * 0.19)) > Math.abs(rc))
+    (Math.sign(drittland) !== Math.sign(rc) ||
+      Math.round((Math.abs(drittland) * 19) / 100) > Math.abs(rc))
   )
     blocked.push(
       'Der angegebene Anteil für Bauleistungen und Drittland passt nicht zu den auf 3837 gebuchten ' +
@@ -503,7 +579,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
       'Voranmeldungszeitraum noch nicht festgelegt, deshalb Monat angenommen. ' + frequencyHint(s.year)
     )
   const deadline = required ? dates.ustvaFrist(p.to, { dauerfrist: o.extension }) : null
-  return {
+  const report: VatReturn = {
     period: p,
     settings: o,
     lines,
@@ -516,6 +592,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
     required,
     deadline: deadline ? { date: deadline.frist, paragraph: deadline.paragraph } : undefined,
   }
+  return { report, u }
 }
 
 // Buchungen des Zeitraums, aus denen eine Kennzahl stammt (nach den Regeln der Berechnung).

@@ -9,6 +9,7 @@ import zipfile
 
 summations = defaultdict(list)
 children = defaultdict(set)
+parents = defaultdict(set)
 
 def fields(edition):
     with zipfile.ZipFile('../taxonomie/taxonomy-' + edition + '.zip') as package:
@@ -30,6 +31,32 @@ def fields(edition):
                 parent, child = end_point('from'), end_point('to')
                 children[edition, parent].add(child)
         declarations = {x.get('name'): x for x in read('04-01.xsd') if x.get('name')}
+        # B.14.10 uses presentation hierarchies, independently of calculation rules.
+        # Keep distinct networks. The micro entry point reuses some ordinary is.* tags.
+        for network in ('balanceSheet', 'incomeStatement', 'incomeStatementMicroBilG'):
+            linkbase = read('-presentation-' + network + '.xml')
+            xlink = '{http://www.w3.org/1999/xlink}'
+            loc = {e.get(xlink+'label'): e.get(xlink+'href').split('de-gaap-ci_')[-1]
+                   for e in linkbase.iter() if e.tag.endswith('}loc')}
+            edges = defaultdict(set)
+            for arc in linkbase.iter():
+                if not arc.tag.endswith('}presentationArc') or arc.get('use') == 'prohibited':
+                    continue
+                edges[loc[arc.get(xlink+'to')]].add(loc[arc.get(xlink+'from')])
+            def monetary(tag):
+                e = declarations.get(tag)
+                return e is not None and e.get('abstract') != 'true' and e.get('type') == 'xbrli:monetaryItemType'
+            for child in edges:
+                if not monetary(child): continue
+                todo, seen = list(edges[child]), set()
+                while todo:
+                    parent = todo.pop()
+                    if parent in seen: continue
+                    seen.add(parent)
+                    if monetary(parent):
+                        parents[network, parent, child].add(edition)
+                    else:
+                        todo.extend(edges.get(parent, ()))
         dates = defaultdict(dict)
         for tag, props in references('04-01-reference.xml'):
             dates[re.sub(r'_\d+$', '', tag)].update(props)
@@ -73,4 +100,15 @@ with Path('packages/accounting/required-fields.ts').open('w') as f:
             grouped[' '.join(links)].append(ed)
         for links, versions in grouped.items():
             print('  '+repr([name,links]+(versions if len(versions)==1 else []))+',', file=f)
+    print(']',file=f)
+
+    print('// Presentation role, parent, space-separated children (relative suffix or full tag), edition.', file=f)
+    print('export const presentation: string[][] = [', file=f)
+    grouped = defaultdict(list)
+    for (role, parent, child), editions in sorted(parents.items()):
+        assert re.fullmatch('[a-zA-Z0-9._-]+',parent+child)
+        suffix = child[len(parent):] if child.startswith(parent+'.') else child
+        grouped[role,parent,sorted(editions)[0] if len(editions)==1 else ''].append(suffix)
+    for (role,parent,ed),names in grouped.items():
+        print('  '+repr([role,parent,' '.join(names)]+([ed] if ed else []))+',', file=f)
     print(']',file=f)

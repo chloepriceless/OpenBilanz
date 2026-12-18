@@ -1,8 +1,16 @@
 // Befunde aus dem Codex-Review der UStVA (16.12.2026), je Befund eine Nachstellung.
 import { expect, it } from 'vitest'
+import { balance } from '../packages/accounting/index.ts'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type State, type Action } from '../packages/core/schema.ts'
-import { frequencyHint, sameFiling, sources, vatReturn, elster } from '../packages/tax/ustva.ts'
+import {
+  fileVat,
+  frequencyHint,
+  sameFiling,
+  sources,
+  vatReturn,
+  elster,
+} from '../packages/tax/ustva.ts'
 import { deadlines } from '../packages/tax/index.ts'
 import { nextYear } from '../packages/accounting/rollover.ts'
 
@@ -123,15 +131,36 @@ function invoice(direction: 'in' | 'out') {
 }
 it('6: Skonto aus dem Zahlungsausgleich mindert Entgelt und Steuer', () => {
   const out = invoice('out')
-  expect(out.entries.at(-1)).toMatchObject({ debit: '4736', credit: '1200', cents: 238 })
+  expect(out.entries.slice(-2)).toMatchObject([
+    { debit: '4736', credit: '1200', cents: 200 },
+    { debit: '3806', credit: '1200', cents: 38 },
+  ])
+  expect(balance(out).guv.jahresergebnis).toBe(98)
   const r = vatReturn(out, '2026-01')
   expect(r.blocked).toEqual([])
   expect(r.values).toEqual({ '81': 9800, '83': 1862 })
+  expect(fileVat(out, '2026-01-01', '2026-01-31')).toMatchObject({
+    kz81: 98,
+    kz83: 18.62,
+    gesperrt: false,
+  })
+  expect(
+    fileVat(out, '2026-01-01', '2026-03-31', { steuerfrei: { mitVorsteuer: 321, ohneVorsteuer: 0 } })
+  ).toMatchObject({ kz81: 98, kz43: 321, kz83: 18.62, gesperrt: false })
   expect(sources(out, '2026-01', '81').map((e) => e.debit)).toContain('4736')
   const inc = invoice('in')
-  expect(inc.entries.at(-1)).toMatchObject({ debit: '3300', credit: '5736', cents: 238 })
+  expect(inc.entries.slice(-2)).toMatchObject([
+    { debit: '3300', credit: '5736', cents: 200 },
+    { debit: '3300', credit: '1406', cents: 38 },
+  ])
+  expect(balance(inc).guv.jahresergebnis).toBe(-98)
   const v = vatReturn(inc, '2026-01')
   expect(v.values).toEqual({ '66': 1862, '83': -1862 })
+  expect(fileVat(inc, '2026-01-01', '2026-01-31')).toMatchObject({
+    kz66: 18.62,
+    kz83: -18.62,
+    gesperrt: false,
+  })
   expect(sources(inc, '2026-01', '66')).toHaveLength(2)
   // Das Storno der Ausgleichsbuchung hebt die Minderung wieder auf.
   const undone = run(inc, { type: 'undoPayment', id: inc.invoices[0].id, entry: 'pay' })
@@ -249,4 +278,89 @@ it('17: Nachweise folgen den Buchungspaaren der Berechnung', () => {
   expect(sources(s, '2026-06', '89').map((e) => e.credit)).toEqual(['3809'])
   expect(sources(s, '2026-06', '84').map((e) => e.credit)).toEqual(['3837'])
   expect(sources(s, '2026-06', '85')).toHaveLength(1)
+})
+it('gleicht Sondervorauszahlung und Sperren in der verbundenen Jahresakte ab', () => {
+  const s = run(book([at('2026-12-01', '1800', '4400', 1000), at('2026-12-01', '1800', '3806', 190)]), {
+    type: 'vatSettings',
+    payload: { period: 'month', extension: true, special: 10000, cash: false },
+  })
+  expect(fileVat(s, '2026-12-01', '2026-12-31')).toMatchObject({ kz39: 100, kz83: 90, gesperrt: false })
+  expect(fileVat(s, '2026-11-01', '2026-11-30')).toMatchObject({ kz39: 0, kz83: 0 })
+  s.entries.pop()
+  expect(fileVat(s, '2026-12-01', '2026-12-31').gesperrt).toBe(true)
+})
+
+it('storniert halbe Cent über Periodengrenzen symmetrisch, auch bei § 13b', () => {
+  const reversal = (base: ReturnType<typeof at>) => ({
+    ...at('2026-04-04', base.credit, base.debit, base.cents / 100),
+    reversalOf: base.id,
+  })
+  for (const [revenue, account, tax] of [
+    ['4400', '3806', 19.1],
+    ['4300', '3801', 7.04],
+  ] as const) {
+    const rows = [at('2026-03-03', '1800', revenue, 100.5), at('2026-03-03', '1800', account, tax)]
+    const s = book([...rows, ...rows.map(reversal)])
+    expect(vatReturn(s, '2026-03').due).toBe(Math.round(tax * 100))
+    expect(vatReturn(s, '2026-04')).toMatchObject({ blocked: [], due: -Math.round(tax * 100) })
+    expect(fileVat(s, '2026-04-01', '2026-04-30').kz83).toBe(-tax)
+  }
+  const row = at('2026-03-03', '1407', '3837', 19.1)
+  const s = book([row, reversal(row)])
+  const r = vatReturn(s, '2026-04', -10050)
+  expect(r.blocked).toEqual([])
+  expect(r.values).toEqual({ '84': -10050, '85': -1910, '67': -1910, '83': 0 })
+})
+it('sichert Skontobezüge und lässt ein nachvollziehbares Storno nach Festschreibung zu', () => {
+  const s = run(invoice('in'), { type: 'finalizeMonth', month: 1, confirm: true })
+  const copy = structuredClone(s)
+  delete copy.invoices[0].allowance!.entries
+  expect(schema.safeParse(copy).success).toBe(false)
+  expect(vatReturn(copy, '2026-01').values['66']).toBe(1862)
+  const changed = structuredClone(s)
+  changed.invoices[0].allowance!.split[0] = { rate: 7, net: 222, tax: 16 }
+  expect(schema.safeParse(changed).success).toBe(false)
+  const undone = run(s, { type: 'undoPayment', id: s.invoices[0].id, entry: 'pay' })
+  expect(vatReturn(undone, '2026-01').values['66']).toBe(1862)
+  expect(undone.sealHead).toBe(s.sealHead)
+})
+
+it('übernimmt älteren Bruttoskonto mit Hinweis, ohne die Buchungen umzuschreiben', async () => {
+  const s = invoice('in')
+  const group = s.invoices[0].allowance!
+  group.entries!.pop()
+  s.entries.pop()
+  const e = s.entries.at(-1)!
+  delete e.settlementHash
+  e.proof = 'Skonto zu Rechnung Ware'
+  e.cents = 238
+  const before = JSON.stringify(s)
+  const r = vatReturn(schema.parse(s), '2026-01')
+  expect(r.values['66']).toBe(1862)
+  expect(r.warnings.join(' ')).toContain('Brutto-Ausgleichsbuchung')
+  const { journalSource } = await import('../packages/accounting/statements.ts')
+  expect(journalSource(s).firm.legacyGross).toBe(true)
+  expect(JSON.stringify(s)).toBe(before)
+})
+
+it('mindert bei Eingangsskonto ohne Vorsteuerabzug den Bruttoaufwand', () => {
+  let s = small([
+    at('2026-01-03', '5400', '3300', 119),
+    { ...at('2026-01-20', '3300', '1800', 116.62), id: 'pay' },
+  ])
+  s = run(s, {
+    type: 'invoice',
+    payload: {
+      customer: 'Nordlicht',
+      direction: 'in',
+      description: 'Material',
+      cents: 11900,
+      due: '2026-01-25',
+    },
+  })
+  s = run(s, { type: 'approve', id: s.drafts[0].id })
+  s = run(s, { type: 'settlePayment', id: s.invoices[0].id, entry: 'pay', reason: 'Skonto', rate: 19 })
+  expect(s.entries.at(-1)).toMatchObject({ credit: '5730', debit: '3300', cents: 238 })
+  expect(balance(s).guv.jahresergebnis).toBe(-116.62)
+  expect(vatReturn(s, '2026-01').values).toEqual({ '83': 0 })
 })

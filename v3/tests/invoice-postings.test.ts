@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type State, type Action } from '../packages/core/schema.ts'
+import { auditSelection } from '../packages/reporting/audit-selection.ts'
+import { issuedHash } from '../packages/invoices/evidence.ts'
 import { balance } from '../packages/accounting/index.ts'
 import { datevBatch } from '../packages/accounting/datev.ts'
 import { nextYear } from '../packages/accounting/rollover.ts'
@@ -255,6 +257,37 @@ it('exportiert die gespeicherten XML-Originale mit Buchungs- und Stornobezug', a
   expect(strFromU8(files['Journal.csv'])).toContain('"order"')
   expect(strFromU8(files['Rechnungen.csv'])).toContain('"ST-1"')
   expect(strFromU8(files['index.xml'])).toContain('<ForeignKey><Name>RechnungID</Name>')
+  expect(auditSelection(next)).toMatchObject({ outgoingXml: 2, missing: [], documents: [] })
+  expect(strFromU8(files['Belegverzeichnis.html'])).toContain('Storno-000001.xml">Original-XML')
+  const old = structuredClone(issued)
+  delete old.letters[0].issuedHash
+  expect(schema.safeParse(old).success).toBe(true)
+  for (const sample of [old, issued, next]) {
+    for (const edit of [
+      (x: State) => (x.invoices[0].lines![0].text = 'Andere Leistung'),
+      (x: State) => (x.letters[0].stationery.address.street = 'Andere Straße'),
+      (x: State) => (x.invoices[0].due = '2026-03-10'),
+    ]) {
+      const wrong = structuredClone(sample)
+      edit(wrong)
+      expect(schema.safeParse(wrong).success).toBe(false)
+      await expect(auditZip(wrong)).rejects.toThrow('Festschreibung')
+    }
+  }
+  const incorrect = structuredClone(next)
+  incorrect.invoices[0].cancelled!.reason = 'Korrektur'
+  expect(schema.safeParse(incorrect).success).toBe(false)
   next.letters[0].einvoice += ' '
   await expect(auditZip(next)).rejects.toThrow('Festschreibung')
+})
+
+it('bindet PDF-Ausstellungsdaten auch im abweichenden Leistungsmonat an die Festschreibung', () => {
+  const issued = run(ready(), issue)
+  const sealed = run(issued, { type: 'finalizeMonth', month: 1, confirm: true })
+  const copy = structuredClone(sealed)
+  copy.invoices[0].lines![0].text = 'Abweichung'
+  expect(schema.safeParse(copy).success).toBe(false)
+  copy.letters[0].issuedHash = issuedHash(copy.invoices[0], copy.letters[0])
+  expect(schema.safeParse(copy).success).toBe(false)
+  expect(schema.safeParse(payment(sealed, 11900)).success).toBe(true)
 })

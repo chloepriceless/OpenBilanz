@@ -215,13 +215,14 @@ function renderUstva(m) {
   var von0 = a.gjVon || (jahr + '-01-01');
   var bis0 = a.gjBis || a.stichtag || (jahr + '-12-31');
   var vart = (S.unternehmen && S.unternehmen.versteuerungsart) === 'ist' ? 'ist' : 'soll';
-  var klein = (S.unternehmen && S.unternehmen.kleinunternehmer) === 'ja';
+  var klein = Ausgangsrechnung.istKleinunternehmer(S.unternehmen);
   var vartText = vart === 'ist'
     ? 'Ist-Versteuerung (§ 20 UStG) — die Umsatzsteuer entsteht mit dem ' +
       'Zahlungseingang; Erlöse zum Zahlungsdatum buchen. Über Forderungen gebuchte ' +
       'Rechnungen sperren die Aufbereitung des Zeitraums.'
-    : 'Soll-Versteuerung (§ 13 UStG, Regelfall) — die Umsatzsteuer entsteht mit ' +
-      'der Rechnungsstellung; Erlöse zum Rechnungsdatum buchen.';
+    : 'Soll-Versteuerung (§ 13 UStG, Regelfall) — Erlöse zum Leistungsdatum buchen. ' +
+      'Die Umsatzsteuer entsteht mit Ablauf des Voranmeldungszeitraums, in dem die Leistung ausgeführt wird. ' +
+      'Bei Anzahlungen gilt insoweit der Voranmeldungszeitraum des Zahlungseingangs.';
 
   var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>' +
     '<div class="kopf"><h1>Umsatzsteuer-Voranmeldung &ndash; ' + esc(a.bezeichnung) +
@@ -278,14 +279,20 @@ function renderUstva(m) {
   function zahl(id) { var el = m.querySelector('#' + id); return el ? Berechnung.num(el.value) : 0; }
   function zeigen() {
     var von = m.querySelector('#ustVon').value, bis = m.querySelector('#ustBis').value;
-    var u = Ustva.berechne(a.buchungen, von, bis, {
+    if (!von || !bis || von > bis || von < von0 || bis > bis0) {
+      document.getElementById('ustvaErgebnis').innerHTML =
+        '<div class="box box-warn">Bitte einen Zeitraum innerhalb des Abschlusses auswählen.</div>';
+      return;
+    }
+    var opt = {
       pruefeBemessungsgrundlagen: true,
       versteuerungsart: vart, kleinunternehmer: klein,
       eigeneKonten: (S.unternehmen && S.unternehmen.eigeneKonten) || [],
       rc13b: { netto19: zahl('ust13b19'), netto7: zahl('ust13b7') },
       gebucht13b: { drittlandNetto: zahl('ust13bDritt') },
       steuerfrei: { mitVorsteuer: zahl('ustSfMit'), ohneVorsteuer: zahl('ustSfOhne') }
-    });
+    };
+    var u = Store.journalVat(a.id, von, bis, opt) || Ustva.berechne(a.buchungen, von, bis, opt);
     if (u.gesperrt) {
       document.getElementById('ustvaErgebnis').innerHTML =
         '<div class="box box-warn"><b>Aufbereitung gesperrt</b>' + esc(u.sperrgrund) + '</div>';
@@ -317,6 +324,7 @@ function renderUstva(m) {
       (u.kz62 ? zeile('62', 'Entstandene Einfuhrumsatzsteuer', u.kz62) : '') +
       (u.kz65 ? zeile('65','Nachsteuer und Steuer infolge des Wechsels der Besteuerungsform',u.kz65) : '') +
       (u.kz69 ? zeile('69','Unrichtig oder unberechtigt ausgewiesene Steuer',u.kz69) : '') +
+      (u.kz39 ? zeile('39', 'Abzug der festgesetzten Sondervorauszahlung', u.kz39) : '') +
       zeile('83', 'Verbleibende Umsatzsteuer-Vorauszahlung', u.kz83, { summe: true }) +
       '</table>';
     h += '<div class="karte-hint" style="margin-top:8px">' +

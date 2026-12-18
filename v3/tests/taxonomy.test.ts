@@ -46,7 +46,7 @@ for (const edition of ['6.9', '6.10'] as const) {
         ['KLEINST', 'gGmbH'],
       ]) {
         const xml = statement(
-          { name: 'Test', rechtsform, steuernummer: '1234567890123' },
+          { name: 'Test', rechtsform, steuernummer: '5133081508159' },
           { ...annual, guvVerfahren },
           edition
         ).xml()

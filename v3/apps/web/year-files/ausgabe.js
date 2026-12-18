@@ -531,7 +531,7 @@ function renderEbilanz(m) {
     html += '<table class="liste"><thead><tr><th>Taxonomieposition</th><th>Konto</th>' +
       '<th>Bezeichnung</th><th class="rechts">Saldo (Soll minus Haben)</th></tr></thead><tbody>';
     kn.forEach(function (k) {
-      html += '<tr><td class="mono">'+esc(k.tag)+'</td><td>'+esc(k.nr)+'</td><td>'+esc(k.name)+
+      html += '<tr><td class="mono">'+esc(k.target)+'</td><td>'+esc(k.nr)+'</td><td>'+esc(k.name)+
         '</td><td class="rechts mono">'+geld(k.amount)+'</td></tr>';
     });
     html += '</tbody></table>';
@@ -564,7 +564,9 @@ function renderEbilanz(m) {
     }
   }
   if (select) select.onchange=()=>{ editionsByClosing.set(a,select.value); renderEbilanz(m) }
-  for(const id of ['dlEbilanz','dlInstanz','valBtn']) m.querySelector('#'+id).disabled = !edition || !report
+  m.querySelector('#dlEbilanz').disabled = !edition || !report?.validTaxNumber
+  m.querySelector('#dlInstanz').disabled = !edition || !(report?.validTaxNumber || report?.allowsPlaceholder)
+  m.querySelector('#valBtn').disabled = !edition || !report
   function herunterladen(form) {
     mitAktuellenWerten(a, function () {
       if (form === 'ebilanz' && !steuernummerZiffern()) {

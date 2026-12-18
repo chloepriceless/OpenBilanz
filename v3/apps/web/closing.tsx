@@ -17,7 +17,7 @@ import {
 import { balance } from '../../packages/accounting/index.ts'
 import { monthStatus } from '../../packages/accounting/closing.ts'
 import { datevBatch } from '../../packages/accounting/datev.ts'
-import { evidence } from '../../packages/accounting/seal.ts'
+import { evidence, matchesProof } from '../../packages/accounting/seal.ts'
 import { estimate, estimateBlock, deadlines } from '../../packages/tax/index.ts'
 import { comparison } from '../../packages/database/migration.ts'
 import { Button, day, download, Jump, money, Panel } from '../../packages/ui/index.tsx'
@@ -93,7 +93,7 @@ function Proof({ s, seal }: { s: State; seal: State['seals'][number] }) {
     if (!file) return
     try {
       const proof = JSON.parse(await file.text())
-      set(proof.hash === seal.hash && JSON.stringify(proof.journal) === JSON.stringify(journal))
+      set(matchesProof(s, proof, seal))
     } catch {
       set(false)
     }
@@ -104,9 +104,11 @@ function Proof({ s, seal }: { s: State; seal: State['seals'][number] }) {
       <p>{new Date(seal.at).toLocaleString('de-DE')}</p>
       <small>SHA-256 · {seal.hash}</small>
       <small>
-        {seal.format === 3
-          ? 'Format 3 · einschließlich Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
-          : 'Älteres Nachweisformat. Steuerfelder und Änderungsverlauf zusätzlich abgleichen.'}
+        {seal.format === 4
+          ? 'Format 4 · einschließlich Rechnungsdaten, Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
+          : seal.format === 3
+            ? 'Format 3 · einschließlich Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
+            : 'Älteres Nachweisformat. Steuerfelder und Änderungsverlauf zusätzlich abgleichen.'}
       </small>
       <p>Prüfnachweis mit Buchungstexten separat aufbewahren.</p>
       <Button

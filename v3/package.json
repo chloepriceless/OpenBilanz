@@ -56,6 +56,7 @@
     "tailwind-merge": "^3.7.3",
     "tesseract.js": "^6.0.1",
     "tesseract.js-core": "^6.1.2",
+    "validate-steuernummer": "1.7.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

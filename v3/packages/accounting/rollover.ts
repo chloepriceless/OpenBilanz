@@ -98,8 +98,7 @@ export function openingPlan(s: State) {
     result,
     issues,
     warnings,
-    assets:
-      assets.filter((a) => a.plan.some((p) => p.year === year)).length + legacyAssets(s).later.length,
+    assets: assets.filter((a) => !a.disposal).length + legacyAssets(s).later.length,
     invoices: invoices.length,
     receivables: sum(invoices.filter((i) => i.direction === 'out').map((i) => remaining(s, i))),
     payables: sum(invoices.filter((i) => i.direction === 'in').map((i) => remaining(s, i))),
@@ -198,7 +197,7 @@ export function nextYear(s: State, by: string) {
     n.invoices.push(next)
   }
   for (const a of assetRegister(s)) {
-    if (!a.plan.some((p) => p.year === n.year)) continue
+    if (a.disposal) continue
     n.assets.push({
       id: a.id,
       name: a.name,

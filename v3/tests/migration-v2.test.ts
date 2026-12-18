@@ -481,3 +481,36 @@ it('hält Buchungen vor dem Rumpfgeschäftsjahr aus dem V3-Journal heraus', asyn
   const [duplicates] = await preview(file({}, { buchungen: [b, b] }))
   expect(duplicates.blocked).toBe(true)
 })
+
+it('kombiniert Bestand ohne Buchwert und bereits gebuchte AfA im Brutto-Anlagenspiegel', async () => {
+  const { journalSource } = await import('../packages/accounting/statements.ts')
+  const { grossAssets } = await import('../packages/accounting/fiscal.ts')
+  const { acquisitions } = await import('../packages/accounting/assets.ts')
+  const anlagen = [
+    { ...laptop, anschaffungsdatum: '2023-01-03', anschaffungskosten: 3200, nutzungsdauer: 1 },
+    {
+      ...laptop,
+      id: 'B1',
+      anschaffungsdatum: '2024-01-03',
+      anschaffungskosten: 1700,
+      nutzungsdauer: 1,
+    },
+  ]
+  const buchungen = [
+    row('KA', '2024-01-01', '1800', '2900', 37500, 'Kapital'),
+    row('AN', '2024-01-03', '0650', '1800', 1700, 'Zugang'),
+    { ...row('AF', '2024-12-31', '6220', '0650', 1700, 'AfA'), afaQuelle: 'B1:2024' },
+  ]
+  const [c] = await preview(file({ anlagen }, { buchungen, ausgangsrechnungen: [] }))
+  const s = c.prepare()
+  expect(acquisitions(s)).toHaveLength(0)
+  const columns = grossAssets(journalSource(s).firm, '2024-01-01', '2024-12-31', {}, [])
+  expect(columns[0].values).toMatchObject({
+    gross: 4900,
+    'gross.addition': 1700,
+    'accDepr.DeprPeriod': 1700,
+    'accDepr.beginning': 3200,
+    all: 0,
+  })
+  expect(nextYear(s, 'Buchhaltung').assets).toHaveLength(2)
+})

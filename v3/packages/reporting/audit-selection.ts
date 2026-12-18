@@ -36,6 +36,8 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
   const sealed = new Set(intact(s) ? s.seals.map((x) => x.month) : [])
   const old = s.original?.closing.buchungen
   const sourceIds = new Set(Array.isArray(old) ? old.map((b) => b?.id) : [])
+  const originals = new Set(s.letters.filter((l) => l.einvoice).map((l) => l.invoice))
+  const credits = new Set(s.invoices.filter((i) => i.cancelled?.einvoice).map((i) => i.id))
   const rows = entries.map((e) => {
     const original = e.legacyIndex !== undefined && Array.isArray(old) ? old[e.legacyIndex] : undefined
     const hash = fileHash(e.fileRow) ?? (e.legacyId ? legacy.get(e.legacyId) : fileHash(original))
@@ -46,7 +48,9 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
         : e.debit === '9000' || e.credit === '9000'
           ? 'Eröffnung'
           : 'Journal'
-    return { e, document, hash, origin, sealed: sealed.has(monthOf(e.date)) }
+    const xml =
+      e.invoice && (e.credit === '1200' ? credits : originals).has(e.invoice) ? e.invoice : undefined
+    return { e, document, hash, origin, xml, sealed: sealed.has(monthOf(e.date)) }
   })
   const linked = new Set<string>()
   for (const row of [...rows, ...drives]) if (row.document) linked.add(row.document)
@@ -54,7 +58,7 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
   const broken = Array.from(linked).filter((id) => !ids.has(id))
   const documents = s.documents.filter((d) => linked.has(d.id) || extras.has(d.id))
   const unlinked = s.documents.filter((d) => !linked.has(d.id))
-  const missing = rows.filter(({ e, document }) => !document && !e.reversalOf)
+  const missing = rows.filter(({ e, document, xml }) => !document && !xml && !e.reversalOf)
   const income = s.profile === 'solo' ? incomeReport(s) : undefined
   return {
     rows,
@@ -64,6 +68,7 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
     documents,
     unlinked,
     missing,
+    outgoingXml: originals.size + credits.size,
     income,
     pdfs: documents.filter((d) => d.mime === 'application/pdf').length,
     unlocked: rows.filter((r) => !r.sealed).length,

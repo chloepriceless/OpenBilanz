@@ -3,7 +3,7 @@ import { statement } from '../packages/accounting/statements.ts'
 import { grossAssets } from '../packages/accounting/fiscal.ts'
 const firm = {
   name: 'Test GmbH',
-  steuernummer: '1234567890123',
+  steuernummer: '5133081508159',
   strasse: 'Weg',
   plz: '12345',
   ort: 'Hamburg',
@@ -39,7 +39,7 @@ for (const edition of ['6.9', '6.10'] as const) {
       'revisionStatus.revisionStatus.BG',
       'consolidationRange.consolidationRange.EA',
       'incomeStatementendswithBalProfit contextRef="D">false',
-      'idNo.type.companyId.ST13 contextRef="D">1234567890123',
+      'idNo.type.companyId.ST13 contextRef="D">5133081508159',
       'incomeClassification.trade',
       'reportElements.BVV',
       'accountingStandard.HAOE',
@@ -182,4 +182,115 @@ it('verteilt Überleitungswerte nur auf ausdrücklich angegebene Konten', () => 
   const costs = report.tax.transfers.filter((d) => d.tag.includes('otherCost'))
   expect(costs.map((d) => d.tag.split('.').at(-1)).sort()).toEqual(['administration', 'otherCost'])
   expect(costs.map((d) => d.value)).toEqual([10, 10])
+})
+
+for (const edition of ['6.9', '6.10'] as const) {
+  const full = { ...inputs, status: 'E', basis: 'HAOE', accounts, assets: 'none' }
+  it('erhält Hierarchie, Zielposition und belegte Nullsalden ' + edition, () => {
+    const report = statement(
+      firm,
+      { ...base, ebilanz: { ...full, accounts: accounts + '\n1200;0\n2910;0\n1950;0\n3065;0' } },
+      edition
+    )
+    const xml = report.xml()
+    expect(
+      xml.match(
+        /<de-gaap-ci:bs\.ass\.currAss\.receiv\.shareholders contextRef="I" unitRef="EUR" xsi:nil="true"\/>/g
+      )
+    ).toHaveLength(1)
+    for (const [nr, key] of [
+      ['1200', 'bs.ass.currAss.receiv'],
+      ['2910', 'bs.eqLiab.equity.subscribed.unpaidCap'],
+    ]) {
+      expect(report.balances.find((r) => r.nr === nr)).toMatchObject({ amount: 0, target: key })
+      expect(xml).toContain(key + ' contextRef="I" unitRef="EUR" decimals="2">0.00')
+    }
+    expect(report.balances.some((r) => ['1950', '3065'].includes(r.nr))).toBe(false)
+    expect(report.balances.find((r) => r.nr === '1800')?.target).toBe('bs.ass.currAss.cashEquiv.bank')
+    expect(report.balances.find((r) => r.nr === '4400')?.target).toMatch(/\.generalRateVAT$/)
+    for (const r of report.balances)
+      expect(xml).toContain(
+        '>de-gaap-ci:' + r.target + '</de-gaap-ci:detailedInformation.accountbalances.positionName>'
+      )
+  })
+  it('erfindet keine Endwerte oder Konten bei leerer GuV ' + edition, () => {
+    const empty = statement(
+      firm,
+      {
+        ...base,
+        werte: { aktiva: { 'B.IV': 25000 }, guv: {} },
+        ebilanz: { ...full, accounts: '1800;25000\n2900;-25000' },
+      },
+      edition
+    )
+    const opening = statement(
+      firm,
+      {
+        ...base,
+        art: 'EROEFFNUNGSBILANZ',
+        stichtag: base.gjVon,
+        werte: { aktiva: { 'B.IV': 25000 }, guv: {} },
+        ebilanz: {
+          ...full,
+          previous: '',
+          correction: '',
+          distribution: '',
+          contribution: '',
+          accounts: '1800;25000\n2900;-25000\n4400;0',
+        },
+      },
+      edition
+    )
+    expect(() => opening.xml()).toThrow('GuV')
+    expect(() => empty.xml()).toThrow('GuV')
+    expect(() => empty.validationXml()).toThrow('GuV')
+    const xml = statement(
+      firm,
+      {
+        ...base,
+        werte: { aktiva: { 'B.IV': 25150, 'B.II.1': 0 }, guv: { 'gkv.1': 150, 'gkv.8': 0 } },
+        ebilanz: full,
+      },
+      edition
+    ).xml()
+    expect(xml).toContain('receiv.trade contextRef="I" unitRef="EUR" xsi:nil="true"')
+    expect(xml).toContain('otherCost contextRef="D" unitRef="EUR" xsi:nil="true"')
+  })
+  it('sperrt unplausible Steuerkennungen in beiden Ausgaben ' + edition, () => {
+    for (const steuernummer of ['0000000000001', '5133081508158', '9198081508152', '']) {
+      const r = statement({ ...firm, steuernummer }, { ...base, ebilanz: full }, edition)
+      expect(() => r.xml()).toThrow(/Steuernummer/)
+      expect(() => r.validationXml()).toThrow(/Steuernummer/)
+      expect(r.validTaxNumber || r.allowsPlaceholder).toBe(false)
+    }
+  })
+}
+
+it('weist bei negativem Eigenkapital beide errechneten Fehlbeträge ohne erfundene Konten nach', () => {
+  const loss = {
+    ...base,
+    werte: { aktiva: {}, passiva: { 'P.C.2': 1000 }, guv: { 'gkv.8': 26000 } },
+    ebilanz: {
+      ...inputs,
+      basis: 'HAOE',
+      status: 'E',
+      assets: 'none',
+      accounts: '1800;-1000\n2900;-25000\n6310;26000',
+    },
+  }
+  const xml = statement(firm, loss, '6.10').xml()
+  for (const tag of [
+    'bs.ass.deficitNotCoveredByCapital',
+    'bs.eqLiab.equity.deficitNotCoveredByCapital',
+  ]) {
+    const tuple = xml
+      .split('<de-gaap-ci:detailedInformation.accountBalances>')
+      .slice(1)
+      .map((s) => s.split('</de-gaap-ci:detailedInformation.accountBalances>')[0])
+      .filter((s) => s.includes('>de-gaap-ci:' + tag + '<'))
+    expect(tuple).toHaveLength(1)
+    expect(tuple[0]).toContain('accountbalances.notPossible contextRef="D">true')
+    expect(tuple[0]).toContain('>1000.00<')
+  }
+  expect(statement(firm, loss, '6.9').xml()).not.toContain('accountbalances.notPossible')
 })

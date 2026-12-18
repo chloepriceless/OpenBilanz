@@ -19,7 +19,7 @@ export async function nativeStatements(page: Page) {
     status: 'ENTWURF',
   }
   const bytes = await legacy.backup.packen(
-    { unternehmen: { name: 'Beispiel GmbH', steuernummer: '1234567890123' }, abschluesse: [closing] },
+    { unternehmen: { name: 'Beispiel GmbH', steuernummer: '5133081508159' }, abschluesse: [closing] },
     pass
   )
   await click('V2-Datei öffnen')

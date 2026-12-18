@@ -296,8 +296,14 @@ it('liefert eine explizite DATEV-Monatsfreigabe und sperrt sie nach Änderung', 
     const zip = unzipSync((await api.exchange(token!, { type: 'download' })).data!)
     expect(strFromU8(zip['DATEV-Zuordnung.csv'])).toContain('EXTF_2026-02.csv')
     expect(zip['EXTF_2026-02.csv']).toBeTruthy()
-    s.entries[0].text = 'Geändert'
-    await db.save('werk', s.revision, { ...s, revision: s.revision + 1 })
+    await expect(db.save('werk', s.revision, { ...s, revision: s.revision + 1 })).rejects.toThrow(
+      'Prüfkette'
+    )
+    await db.save(
+      'werk',
+      s.revision,
+      run(s, { type: 'reverseEntry', id: 'pay', date, reason: 'Fehlbuchung' })
+    )
     await expect(api.exchange(token!, { type: 'download' })).rejects.toThrow('Stand')
   } finally {
     await db.close()
