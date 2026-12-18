@@ -1,4 +1,4 @@
-import { archiveWorkspace, independent } from '../accounting/year-files.ts'
+import { archiveWorkspace, independent, inPeriod } from '../accounting/year-files.ts'
 import { mentions } from '../invoices/ledger.ts'
 import { bankAccount, bankPairs } from '../accounting/split.ts'
 import { fileCount, decodeFile, v2Book, firmOf, type V2Record } from './v2.ts'
@@ -74,11 +74,13 @@ export async function preview(
       const year = Number(z.iso.date().parse(a.stichtag).slice(0, 4))
       const company = String(firm.name || a.bezeichnung || m)
       const entries = z.array(raw).parse(a.buchungen ?? [])
+      const ids = entries.map((e) => e.id).filter(Boolean)
+      check(new Set(ids).size === ids.length, 'Doppelte Buchungskennung im Abschluss.')
       const chain = legacy.audit.pruefe(entries)
       check(!chain.bruchId, 'Prüfkette ist unterbrochen')
       unsupported(firm, a, year, entries)
       const issues = entries.flatMap((e, row) =>
-        z.iso.date().safeParse(e.datum).success
+        inPeriod(a, e.datum)
           ? []
           : [
               {
@@ -103,9 +105,7 @@ export async function preview(
             check(!issue.locked, 'Festgeschriebene Buchung mit ungültigem Datum. Original prüfen.')
             const replacement = dates[issue.row]
             check(
-              replacement &&
-                z.iso.date().safeParse(replacement).success &&
-                replacement.startsWith(String(year) + '-'),
+              replacement && inPeriod(a, replacement),
               'Gültiges Ersatzdatum im Geschäftsjahr wählen'
             )
             changes.set(issue.row, replacement)
@@ -132,7 +132,9 @@ export async function preview(
               cents: Math.round(b.betrag * 100),
               locked: !!b.fest,
               legacy: true,
-              legacyId: b.id,
+              // V2 archives may predate booking IDs. The source index stays
+              // stable when rows in the editable journal move or are deleted.
+              ...(b.id ? { legacyId: b.id } : { legacyIndex: row }),
               proof: b.beleg?.name,
             }
           })
@@ -193,7 +195,13 @@ function unsupported(firm: V2Record, a: V2Record, year: number, entries: V2Recor
   if (a.art !== 'EROEFFNUNGSBILANZ') {
     const end = String(a.gjBis || a.stichtag),
       begin = String(a.gjVon || year + '-01-01')
-    if (end !== year + '-12-31' || !begin.startsWith(year + '-') || begin > end)
+    if (
+      end !== a.stichtag ||
+      end !== year + '-12-31' ||
+      !z.iso.date().safeParse(begin).success ||
+      !begin.startsWith(year + '-') ||
+      begin > end
+    )
       problems.push(
         'Abweichendes Wirtschaftsjahr ' +
           begin +

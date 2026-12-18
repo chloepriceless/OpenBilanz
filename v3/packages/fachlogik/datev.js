@@ -172,6 +172,7 @@
       else if (c === ';') { out.push(cur); cur = ''; }
       else { cur += c; }
     }
+    if (q) return null;
     out.push(cur);
     return out;
   }
@@ -207,11 +208,13 @@
     if (zeilen.length < 3) {
       return { fehler: 'Die Datei enthält keine Buchungszeilen.' };
     }
-    var start = String(splitCsv(zeilen[0])[12] || '').trim();
+    var kopf = splitCsv(zeilen[0]), felder = splitCsv(zeilen[1]);
+    if (!kopf || !felder) return { fehler: 'Nicht geschlossenes Anführungszeichen im DATEV-Kopf.' };
+    var start = String(kopf[12] || '').trim();
     var jahr = start.slice(0,4);
     if (!/^\d{8}$/.test(start) || !gueltig(jahr+'-'+start.slice(4,6)+'-'+start.slice(6)))
       return {fehler:'Ungültiger Geschäftsjahresbeginn im Kopfsatz.'};
-    var skl = String(splitCsv(zeilen[0])[13] || '').trim();
+    var skl = String(kopf[13] || '').trim();
     if (skl && skl !== '4')
       return { fehler: 'Sachkontenlänge ' + skl + ' wird nicht unterstützt — OpenBilanz arbeitet mit ' +
         'vierstelligen SKR04-Konten.' };
@@ -221,7 +224,7 @@
       return { fehler: 'Die Spaltenüberschriften enthalten unlesbare Zeichen (Zeichenkodierung nicht ' +
         'erkannt). Bitte die Datei aus DATEV als UTF-8 oder Windows-1252 (ANSI) exportieren. Es wurde ' +
         'nichts übernommen.' };
-    var spalten = splitCsv(zeilen[1]).map(function (s) { return s.toLowerCase().trim(); });
+    var spalten = felder.map(function (s) { return s.toLowerCase().trim(); });
     function idx(teil) {
       for (var i = 0; i < spalten.length; i++) {
         if (spalten[i].indexOf(teil) >= 0) return i;
@@ -236,7 +239,7 @@
     }
     /* "soll/haben-kennzeichen" - das längere Stück trennt die Spalte sicher von
      * der Umsatzspalte "Umsatz (ohne Soll/Haben-Kz)". */
-    var iUms = idx('umsatz'), iSH = idx('soll/haben-kennzeichen'), iKto = genau(['konto']),
+    var iUms = spalten.findIndex(function (s) { return /^umsatz(?:\s|$)/.test(s); }), iSH = idx('soll/haben-kennzeichen'), iKto = genau(['konto']),
         iGeg = idx('gegenkonto'), iDat = idx('belegdatum'), iTxt = idx('buchungstext'), iBeleg = genau(['belegfeld 1']);
     // Bevorzuge den exakten Spaltennamen auch bei vorangestelltem Gegenkonto.
     if (iKto < 0) iKto = spalten.findIndex(function (s) { return /^konto\b/.test(s); });
@@ -254,7 +257,7 @@
       var ablehnen = function (grund) {
         return { fehler: 'DATEV-Zeile ' + (r+1) + ': ' + grund + ' Es wurde nichts übernommen.' };
       };
-      if (z.length < 3) return problem;
+      if (!z || z.length < 3) return problem;
       var betrag = betragNum(z[iUms]);
       if (!(betrag > 0) || !isFinite(betrag)) return problem;
       var sh = String(z[iSH] || '').trim().toUpperCase();

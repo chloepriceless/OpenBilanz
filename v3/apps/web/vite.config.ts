@@ -47,7 +47,7 @@ export default defineConfig({
     },
   },
   plugins: [
-    yearFiles(!!validator['taxonomie/taxonomie.zip']),
+    yearFiles(!!validator['taxonomie/taxonomie.zip'], !!validator['taxonomie/taxonomy-6.10.zip']),
     react(),
     tailwindcss(),
     {

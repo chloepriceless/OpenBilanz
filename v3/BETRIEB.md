@@ -110,7 +110,7 @@ OB_DEMO=1 docker compose -p openbilanz-next -f docker/compose.yaml up -d --build
 
 ## Lokale Taxonomieprüfung
 
-Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyodide.sh` aus. Das Skript richtet Pyodide, Arelle und das Taxonomiepaket 6.9 ein. Baue anschließend in `v3/` mit `pnpm run bundle`. Der Build übernimmt die lokalen Dateien. Unter **Jahresakten → E-Bilanz** kann der Browser die Struktur damit lokal prüfen. Ohne das Paket bleibt die Konsistenzprüfung verfügbar. Mit installiertem Paket prüft `ARELLE=1 pnpm run browser` zusätzlich den tatsächlichen Validierungslauf.
+Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyodide.sh` aus. Das Skript richtet Pyodide, Arelle und das Taxonomiepaket 6.9 ein. Für 6.10 zusätzlich im Wurzelverzeichnis `bash tools/setup-taxonomie.sh 6.10` ausführen. Baue anschließend in `v3/` mit `pnpm run bundle`. Der Build übernimmt die lokalen Dateien. Unter **Jahresakten → E-Bilanz** kann der Browser die Struktur damit lokal prüfen. Ohne das Paket bleibt die Konsistenzprüfung verfügbar. Mit installiertem Paket prüft `ARELLE=1 pnpm run browser` zusätzlich den tatsächlichen Validierungslauf für 6.9. Mit `ARELLE=1 ARELLE610=1 pnpm run browser` beide Versionen prüfen. Die lokale Prüfung ersetzt keine ERiC-Prüfung.
 
 ## Sicherung und Migration
 

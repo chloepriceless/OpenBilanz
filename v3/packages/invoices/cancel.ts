@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../accounting/company.ts'
 import { postCancellation, invoiceGroups } from './postings.ts'
 import { gross } from '../accounting/split.ts'
 import { check, id, today, type Action, type State, type Entry } from '../core/schema.ts'
@@ -75,7 +76,7 @@ export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: numbe
     !derived || rate === undefined,
     'Der Steuersatz ergibt sich aus der Rechnung und wird nicht zusätzlich angegeben.'
   )
-  const small = i.direction === 'out' && (letter ? !!letter.small : !!s.business?.small)
+  const small = i.direction === 'out' && (letter ? !!letter.small : isSmallBusiness(s))
   const known = rate ?? (small ? 0 : undefined)
   check(
     derived || known !== undefined,

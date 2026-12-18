@@ -1,3 +1,4 @@
+import { journalStart } from './company.ts'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
 import { monthStatus } from './closing.ts'
@@ -23,7 +24,7 @@ export function datevBatch(s: State, month: number, advisor: string, client: str
     })
   const batch = legacy.datev.erzeuge(
     {
-      gjVon: s.year + '-01-01',
+      gjVon: journalStart(s),
       gjBis: period(s.year, month) + '-' + new Date(Date.UTC(s.year, month, 0)).getUTCDate(),
       bezeichnung: status.period,
       buchungen: rows,
@@ -34,7 +35,8 @@ export function datevBatch(s: State, month: number, advisor: string, client: str
   const [header, ...lines] = batch.split('\r\n')
   const fields = header.split(';')
   fields[8] = '"OpenBilanz v' + version + '"'
-  fields[14] = status.period.replace('-', '') + '01'
+  const monthStart = status.period.replace('-', '') + '01'
+  fields[14] = fields[12] > monthStart ? fields[12] : monthStart
   const output = [fields.join(';'), ...lines].join('\r\n')
   const parsed = legacy.datev.parse(output).buchungen
   check(

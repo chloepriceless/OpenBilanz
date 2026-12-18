@@ -337,14 +337,22 @@ try {
   await press('bsErzeugen')
   assert.match(await field('bsDok').innerText(), /Testbeschluss/)
   await nav('ebilanz')
-  assert.match((await download('dlInstanz')).toString(), /xbrli:xbrl/)
-  if (process.env.ARELLE) {
-    await press('valArelleBtn')
-    await page
-      .locator('#valErgebnis .arelle-log, #valErgebnis .m-fehler')
-      .first()
-      .waitFor({ timeout: 90000 })
-    assert.match(await field('valErgebnis').innerText(), /Strukturell gültig/)
+  for (const edition of ['6.9', '6.10']) {
+    await field('ebTaxonomie').selectOption(edition)
+    const instance = (await download('dlInstanz')).toString()
+    assert.match(instance, /xbrli:xbrl/)
+    assert.ok(instance.includes(edition === '6.9' ? 'de-gaap-ci-2025-04-01' : 'de-gaap-ci-2026-04-01'))
+    assert.ok(!instance.includes('transmissionNotYetPossible'))
+    assert.ok(instance.includes('accountbalances.accountNumber'))
+    assert.ok(instance.includes('Raumkosten'))
+    if (process.env.ARELLE && (edition === '6.9' || process.env.ARELLE610)) {
+      await press('valArelleBtn')
+      await page
+        .locator('#valErgebnis .arelle-log, #valErgebnis .m-fehler')
+        .first()
+        .waitFor({ timeout: 90000 })
+      assert.match(await field('valErgebnis').innerText(), /Strukturell gültig/)
+    }
   }
   await nav('druck')
   const report = await PDFDocument.load(await download('btnVollPdf'))
@@ -394,11 +402,12 @@ try {
     buchungen: [],
     ausgangsrechnungen: [],
   }
+  const current = { ...source.abschluesse[0], gjVon: '2025-07-01', vorjahrId: 'alt' }
   const snapshot = {
     version: 2,
     mandanten: [...source.mandanten, { id: 'zwei', name: 'Zweite GmbH' }],
     unternehmen: [...source.unternehmen, { mandantId: 'zwei', name: 'Zweite GmbH' }],
-    abschluesse: [...source.abschluesse, alt, { ...alt, mandantId: 'zwei', id: 'zweite' }],
+    abschluesse: [current, alt, { ...alt, mandantId: 'zwei', id: 'zweite' }],
   }
   const bytes = await legacy.backup.packen(snapshot, pass)
   await page.getByLabel('V2-Datei (OBZ oder JSON)').setInputFiles({
@@ -410,6 +419,14 @@ try {
   await click('Datei öffnen')
   await click('Als V3-Jahresakten übernehmen')
   await click('Alle Jahresakten')
+  await field('abschlussWahl').selectOption('JA-2026')
+  await nav('offenlegung')
+  assert.match(await field('ofDok').innerText(), /Vorjahr/i)
+  await nav('druck')
+  assert.match(await field('dok').innerText(), /Vorjahr/i)
+  assert.ok((await PDFDocument.load(await download('btnVollPdf'))).getPageCount() > 0)
+  const comparison = unzipSync(await download('btnStbPaket'))
+  assert.match(new TextDecoder().decode(comparison['bilanz.html']), /Vorjahr/i)
   await field('abschlussWahl').selectOption('alt')
   await page.getByText('Abweichendes Jahr', { exact: false }).last().waitFor({ state: 'attached' })
   await nav('buchhaltung')

@@ -92,7 +92,14 @@ declare const legacy: {
   statements: { erzeuge: (u: unknown, a: unknown, r: unknown, lib: unknown) => Promise<Uint8Array> }
   positions: { AKTIVA: Position[]; PASSIVA: Position[]; guvSchema: (v: string) => Position[] }
   taxonomy: {
-    KAPITAL: { nichtEingefordert: string }
+    forVersion(edition: '6.9' | '6.10'): {
+      STAND: string
+      BILANZ: Record<string, string>
+      KAPITAL: Record<string, string>
+      GUV: Record<string, string>
+      GUV_SUMMEN: Record<string, { el: string }[]>
+    }
+    KAPITAL: { gezeichnet: string; nichtEingefordert: string }
     VERSION: string
     bilanzElement: (id: string) => string | null
     guvElement: (id: string) => string | null
@@ -140,6 +147,7 @@ declare const legacy: {
       aktiva: object
       passiva: object
       guv: object
+      fehler: string[]
       kapitalGezeichnet: number | null
       kapitalNichtEingefordert: number
     }

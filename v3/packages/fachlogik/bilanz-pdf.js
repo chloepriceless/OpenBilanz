@@ -96,52 +96,53 @@
     var baum = seite === 'aktiva' ? P.AKTIVA : P.PASSIVA;
     var werte = seite === 'aktiva' ? r.bilanz.aktiva : r.bilanz.passiva;
     var kap = r.bilanz.kapital, z = [];
-    function push(nr, label, betrag, ebene) {
-      z.push({ nr: nr, label: label, betrag: betrag, ebene: ebene, betragText: geld(betrag) });
+    var vor = r.vorjahr && r.vorjahr.bilanz;
+    var v = vor ? vor[seite] : {}, kv = vor ? vor.kapital : {};
+    function push(nr, label, betrag, ebene, vorher) {
+      var row = { nr: nr, label: label, betrag: betrag, ebene: ebene,
+        betragText: geld(betrag) + (ebene === 'summe' ? ' EUR' : '') };
+      if (vor) row.vorjahrText = geld(vorher || 0);
+      z.push(row);
     }
+    function sichtbar(id) { return dzSichtbar(werte[id]) || dzSichtbar(v[id]); }
     baum.forEach(function (b) {
-      var sicht = dzSichtbar(werte[b.id]);
-      if (b.id === 'P.A' && kap.gezeichnet > 0) sicht = true;
-      if (!sicht) return;
-      push(b.nr, b.label, werte[b.id] || 0, 'B');
+      if (!sichtbar(b.id) && !(b.id === 'P.A' && (kap.gezeichnet > 0 || kv.gezeichnet > 0))) return;
+      push(b.nr, b.label, werte[b.id] || 0, 'B', v[b.id]);
       if (!b.kinder) return;
       b.kinder.forEach(function (k) {
-        // § 272 Abs. 1 S. 3 HGB: gezeichnetes Kapital mit offener Absetzung
-        if (seite === 'passiva' && k.id === 'P.A.I' && kap.nichtEingefordert > 0) {
-          push(k.nr, k.label, kap.gezeichnet, 'R');
-          push(null, 'Nicht eingeforderte ausstehende Einlagen', -kap.nichtEingefordert, 'davon');
-          push(null, 'Eingefordertes Kapital', kap.eingefordertesKapital, 'davon');
-          // Aufgliederung des eingeforderten Kapitals (informativ): wie viel ist
-          // tatsächlich eingezahlt und wie viel eingefordert, aber noch nicht eingezahlt.
-          push(null, 'davon eingezahlt', kap.eingezahlt || 0, 'davon');
-          if (kap.eingefordertOffen > 0) {
-            push(null, 'davon eingefordert, noch nicht eingezahlt', kap.eingefordertOffen, 'davon');
-          }
+        // § 272 Abs. 1 HGB, auch bei vollständiger Einzahlung im laufenden Jahr.
+        if (seite === 'passiva' && k.id === 'P.A.I' && (kap.nichtEingefordert > 0 || kv.nichtEingefordert > 0)) {
+          push(k.nr, k.label, kap.gezeichnet, 'R', kv.gezeichnet);
+          push(null, 'Nicht eingeforderte ausstehende Einlagen', -kap.nichtEingefordert, 'davon', -kv.nichtEingefordert);
+          push(null, 'Eingefordertes Kapital', kap.eingefordertesKapital, 'davon', kv.eingefordertesKapital);
+          push(null, 'davon eingezahlt', kap.eingezahlt || 0, 'davon', kv.eingezahlt);
+          if (kap.eingefordertOffen > 0 || kv.eingefordertOffen > 0)
+            push(null, 'davon eingefordert, noch nicht eingezahlt', kap.eingefordertOffen, 'davon', kv.eingefordertOffen);
           return;
         }
-        if (!dzSichtbar(werte[k.id])) return;
-        push(k.nr, k.label, werte[k.id] || 0, k.typ === 'R' ? 'R' : 'N');
-        // § 272 Abs. 1 S. 3 HGB: eingefordertes, noch nicht eingezahltes Kapital
-        if (seite === 'aktiva' && k.id === 'B.II' && kap.eingefordertOffen > 0) {
+        if (!sichtbar(k.id)) return;
+        push(k.nr, k.label, werte[k.id] || 0, k.typ === 'R' ? 'R' : 'N', v[k.id]);
+        if (seite === 'aktiva' && k.id === 'B.II' && (kap.eingefordertOffen > 0 || kv.eingefordertOffen > 0))
           push(null, 'davon eingefordertes, noch nicht eingezahltes Kapital',
-            kap.eingefordertOffen, 'davon');
-        }
+            kap.eingefordertOffen, 'davon', kv.eingefordertOffen);
       });
     });
-    var sW = seite === 'aktiva' ? r.bilanz.summeAktiva : r.bilanz.summePassiva;
-    z.push({ nr: null, label: seite === 'aktiva' ? 'Summe Aktiva' : 'Summe Passiva',
-      betrag: sW, ebene: 'summe', betragText: geld(sW) + ' EUR' });
+    var summe = seite === 'aktiva' ? 'summeAktiva' : 'summePassiva';
+    push(null, seite === 'aktiva' ? 'Summe Aktiva' : 'Summe Passiva', r.bilanz[summe], 'summe', vor && vor[summe]);
     return z;
   }
   function guvZeilen(a, r) {
     var P = getPositionen(), schema = P.guvSchema(a.guvVerfahren);
     return schema.map(function (p) {
       var w = r.guv.werte[p.id] || 0;
-      return {
+      var row = {
         nr: p.nr, label: p.label,
         ebene: (p.art === 'Z' || p.art === 'S') ? 'summe' : 'N',
-        betragText: (p.art === 'A' ? '-' : '') + geld(w) + ' EUR'
+        betragText: geld(p.art === 'A' ? -w : w) + ' EUR'
       };
+      if (r.vorjahr && r.vorjahr.guv.verfahren === r.guv.verfahren)
+        row.vorjahrText = geld((p.art === 'A' ? -1 : 1) * (r.vorjahr.guv.werte[p.id] || 0));
+      return row;
     });
   }
   function anhangAbsaetze(a) {
@@ -243,8 +244,9 @@
           neueSeite();
           drawCenterFit(u.name || u.firma || 'Unternehmen', st.y, 15, 9, bold); st.y -= 17;
           var kopfSub = ((u.plz || '') + ' ' + (u.ort || '')).trim();
+          if (u.registergericht) kopfSub += (kopfSub ? '  ·  ' : '') + u.registergericht;
           if (u.hrNummer) kopfSub += (kopfSub ? '  ·  ' : '') + u.hrNummer;
-          if (kopfSub) { drawCenter(kopfSub, st.y, 9.5, font, grau); st.y -= 22; } else st.y -= 8;
+          if (kopfSub) { drawCenterFit(kopfSub, st.y, 9.5, 7, font, grau); st.y -= 22; } else st.y -= 8;
           var istEB = a.art === 'EROEFFNUNGSBILANZ';
           drawCenter((a.entwurf ? 'Entwurf · ' : '') + (istEB ? 'Eröffnungsbilanz' : 'Jahresabschluss'), st.y, 15, bold); st.y -= 15;
           var z2 = 'zum ' + datumDe(a.stichtag) +
@@ -258,8 +260,10 @@
           var colGap = 26, colW = (innerW - colGap) / 2;
           var xA0 = ML, xAEnd = ML + colW, xP0 = ML + colW + colGap, xPEnd = contentRight;
           var yHead = st.y;
-          draw('AKTIVA', xA0, yHead, 9, bold);
-          draw('PASSIVA', xP0, yHead, 9, bold);
+          if (!r.vorjahr) {
+            draw('AKTIVA', xA0, yHead, 9, bold);
+            draw('PASSIVA', xP0, yHead, 9, bold);
+          }
           var yTop = yHead - 16;
           function renderSpalte(zeilen, x0, xEnd) {
             var yy = yTop, betragW = 70;
@@ -280,9 +284,36 @@
             });
             return yy;
           }
-          var yA = renderSpalte(bilanzZeilen('aktiva', r), xA0, xAEnd);
-          var yP = renderSpalte(bilanzZeilen('passiva', r), xP0, xPEnd);
-          st.y = Math.min(yA, yP) - 14;
+          // Full-width, paginated rows leave space for the comparative amounts (§ 265 Abs. 2 HGB).
+          function vergleich(titel, zeilen) {
+            var mitVorjahr = zeilen.some(function (z) { return z.vorjahrText; });
+            room(44);
+            draw(titel, ML, st.y, 9, bold);
+            drawRight('Geschäftsjahr', contentRight - 108, st.y, 9, bold);
+            if (mitVorjahr) drawRight('Vorjahr (EUR)', contentRight, st.y, 9, bold);
+            st.y -= 17;
+            zeilen.forEach(function (z) {
+              var fett = z.ebene === 'summe' || z.ebene === 'B';
+              var f = fett ? bold : z.ebene === 'davon' ? obl : font;
+              var x = ML + (fett ? 0 : z.ebene === 'davon' ? 22 : 10);
+              var lines = wrap((z.nr ? z.nr + ' ' : '') + z.label, contentRight - x - 218, 9, f);
+              room(lines.length * 12 + 6);
+              if (z.ebene === 'summe') line(ML, contentRight, st.y + 9, 0.6, grau);
+              drawRight(z.betragText, contentRight - 108, st.y, 9, f);
+              if (z.vorjahrText) drawRight(z.vorjahrText, contentRight, st.y, 9, f);
+              lines.forEach(function (ln) { draw(ln, x, st.y, 9, f); st.y -= 12; });
+              st.y -= 3;
+            });
+            st.y -= 8;
+          }
+          if (r.vorjahr) {
+            vergleich('AKTIVA', bilanzZeilen('aktiva', r));
+            vergleich('PASSIVA', bilanzZeilen('passiva', r));
+          } else {
+            var yA = renderSpalte(bilanzZeilen('aktiva', r), xA0, xAEnd);
+            var yP = renderSpalte(bilanzZeilen('passiva', r), xP0, xPEnd);
+            st.y = Math.min(yA, yP) - 14;
+          }
 
           // § 272 Abs. 1 S. 3 HGB Fußnote (eingefordertes offenes Kapital)
           if (r.bilanz.kapital.eingefordertOffen > 0) {
@@ -295,7 +326,8 @@
           /* --- GuV (nur Jahresabschluss) --- */
           if (!istEB) {
             st.y -= 6; sektionTitel('Gewinn- und Verlustrechnung');
-            guvZeilen(a, r).forEach(function (zz) {
+            if (r.vorjahr) vergleich('GuV', guvZeilen(a, r));
+            else guvZeilen(a, r).forEach(function (zz) {
               var f = zz.ebene === 'summe' ? bold : font;
               var lines = wrap((zz.nr ? zz.nr + ' ' : '') + zz.label, innerW - 95, 9, f);
               room(lines.length * 12.5 + 4);

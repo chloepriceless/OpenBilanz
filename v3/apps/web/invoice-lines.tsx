@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { useState } from 'react'
 import {
   TravelFields,
@@ -217,7 +218,7 @@ export function LineEditor({
 }) {
   const to = destination ?? customer?.address
   const discount = outgoing ? customer?.discount : undefined
-  const result = parseLines(lines, discount, outgoing, s.business?.small)
+  const result = parseLines(lines, discount, outgoing, isSmallBusiness(s))
   const { articles } = s
   const [expanded, expand] = useState<number[]>([])
   const [query, search] = useState(''),
@@ -375,7 +376,7 @@ export function LineEditor({
             ? matchGroup(s.pricing?.groups ?? [], r.sku, s.articles)
             : undefined
         const priced =
-          result?.items[i] ?? parseLines([r], discount, outgoing, s.business?.small)?.items[0]
+          result?.items[i] ?? parseLines([r], discount, outgoing, isSmallBusiness(s))?.items[0]
         const compact = !r.travel && !r.labor
         const details = expanded.includes(i)
         function field(key: 'text' | 'quantity' | 'unit' | 'rate', title: string) {
@@ -481,7 +482,7 @@ export function LineEditor({
                 {field('text', 'Bezeichnung der Anfahrt')}
                 <div className="pair">
                   {field('quantity', 'Anzahl Einsätze')}
-                  {outgoing && s.business?.small ? (
+                  {outgoing && isSmallBusiness(s) ? (
                     <small>§ 19 UStG</small>
                   ) : (
                     field('rate', 'USt Anfahrt (%)')
@@ -579,7 +580,7 @@ export function LineEditor({
                 <div className="line-inputs">
                   {field('quantity', r.labor ? 'Stunden' : 'Menge')}
                   {field('unit', r.labor ? 'Stundensatz netto (€)' : 'Einzelpreis netto (€)')}
-                  {outgoing && s.business?.small ? <small>§ 19 UStG</small> : field('rate', 'USt (%)')}
+                  {outgoing && isSmallBusiness(s) ? <small>§ 19 UStG</small> : field('rate', 'USt (%)')}
                 </div>
                 {compact && (
                   <small className="position-ref">
@@ -650,7 +651,7 @@ export function LineEditor({
                 )}
               </>
             )}
-            {outgoing && !s.business?.small && r.rate.trim() === '0' && (
+            {outgoing && !isSmallBusiness(s) && r.rate.trim() === '0' && (
               <TaxFields
                 category={r.category}
                 exemption={r.exemption}
@@ -687,7 +688,7 @@ export function LineEditor({
             <div className="sheet-total" aria-live="polite">
               <Labor lines={result.items} />
               <small>
-                {outgoing && s.business?.small ? (
+                {outgoing && isSmallBusiness(s) ? (
                   'Steuerbefreiung nach § 19 UStG'
                 ) : (
                   <>

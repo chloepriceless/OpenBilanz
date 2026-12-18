@@ -120,6 +120,9 @@
             'Offenlegung und die E-Bilanz ans Finanzamt (ELSTER/ERiC, § 5b EStG).',
       link: 'https://www.elster.de', linkText: 'elster.de (E-Bilanz)'
     },
+    feststellung: {
+      text: 'Beschluss der Gesellschafter über den Jahresabschluss und die Ergebnisverwendung dokumentieren.'
+    },
     aufbewahrung: {
       text: 'Keine Abgabe — im Unternehmen geordnet aufbewahren und auf Verlangen ' +
             '(z. B. Betriebsprüfung) vorlegen.'
@@ -176,11 +179,23 @@
         frist: iso(aufstellung),
         restTage: tagsZwischen(aufstellung, h),
         ampel: ampel(tagsZwischen(aufstellung, h)),
-        paragraph: istKlein ? '§ 264 Abs. 1 S. 4 HGB (6 Monate, kleine/Kleinst-KapG)'
+        paragraph: istKlein ? '§ 264 Abs. 1 S. 4 HGB (bis zu 6 Monate bei ordnungsgemäßem Geschäftsgang, kleine/Kleinst-KapG)'
                             : '§ 264 Abs. 1 S. 3 HGB (3 Monate, mittelgroße/große KapG)',
         art: 'aufstellung',
         sprung: { view: 'editor', abschlussId: a.id }
       });
+      if (unternehmen && ['GmbH', 'UG', 'gGmbH'].indexOf(unternehmen.rechtsform) >= 0) {
+        var beschluss = addMonate(stichtag, istKlein ? 11 : 8, true);
+        liste.push({
+          titel: 'Feststellung und Ergebnisverwendung · ' + bez,
+          frist: iso(beschluss),
+          restTage: tagsZwischen(beschluss, h),
+          ampel: ampel(tagsZwischen(beschluss, h)),
+          paragraph: '§ 42a Abs. 2 GmbHG (' + (istKlein ? 11 : 8) + ' Monate)',
+          art: 'feststellung',
+          sprung: { view: 'beschluesse', abschlussId: a.id }
+        });
+      }
       // Offenlegung: 12 Monate nach Stichtag (§ 325 Abs. 1a HGB)
       var offenlegung = addJahre(stichtag, 1);
       liste.push({

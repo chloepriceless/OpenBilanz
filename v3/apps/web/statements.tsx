@@ -197,6 +197,7 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
             >
               <option value="">Bitte wählen</option>
               <option>GmbH</option>
+              <option>gGmbH</option>
               <option>UG</option>
             </select>
           </label>

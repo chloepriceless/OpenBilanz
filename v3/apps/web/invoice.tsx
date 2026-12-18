@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { accountNumber } from '../../packages/invoices/giro.ts'
 import { unitEUR, lineLabel } from '../../packages/invoices/ledger.ts'
 import { useState } from 'react'
@@ -99,7 +100,7 @@ export function InvoiceExport({ s, i }: { s: State; i: State['invoices'][number]
             if (letter)
               for (const [k, v] of Object.entries(defaults))
                 if (v !== undefined && k !== 'clientEmail') f[k] = String(v)
-            const small = letter ? !!letter.small : !!s.business?.small
+            const small = letter ? !!letter.small : isSmallBusiness(s)
             const iban = accountNumber(f.iban)
             check(iban, 'IBAN prüfen.')
             const own = {

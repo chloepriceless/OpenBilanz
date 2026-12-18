@@ -542,7 +542,7 @@ var GLOSSAR = [
   { g: 'E-Bilanz, Buchhaltung & GoBD', t: 'E-Bilanz',
     e: 'Elektronische Übermittlung von Bilanz und GuV an das Finanzamt im XBRL-Format; Pflicht auch für die Eröffnungsbilanz (§ 5b EStG).' },
   { g: 'E-Bilanz, Buchhaltung & GoBD', t: 'Taxonomie',
-    e: 'Amtliches Gliederungsschema der E-Bilanz; die Finanzverwaltung gibt jährlich eine neue Kerntaxonomie heraus (aktuell Version 6.9).' },
+    e: 'Amtliches Gliederungsschema der E-Bilanz; die Version richtet sich nach dem Beginn des Wirtschaftsjahres. OpenBilanz unterstützt 6.9 und 6.10.' },
   { g: 'E-Bilanz, Buchhaltung & GoBD', t: 'XBRL',
     e: 'Standardisiertes XML-Format für Finanzberichte; die E-Bilanz wird als XBRL-Datei erzeugt.' },
   { g: 'E-Bilanz, Buchhaltung & GoBD', t: 'ERiC',

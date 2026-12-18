@@ -416,6 +416,10 @@ export function change(state: State, input: Action, actor: Actor) {
         const r = get(s.bank, a.id),
           e = get(s.entries, a.entry)
         check(
+          !s.drafts.some((d) => d.value.type === 'booking' && d.value.payload.bank === r.id),
+          'Für diesen Umsatz liegt bereits ein Entwurf vor.'
+        )
+        check(
           !corrections(s).has(e.id) &&
             !r.entry &&
             e.date === r.date &&

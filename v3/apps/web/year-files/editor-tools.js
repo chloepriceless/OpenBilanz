@@ -727,7 +727,7 @@ function dialogNeuerAbschluss(vorgabeArt) {
 }
 function neuerAbschluss(art) {
   var u = S.unternehmen || {};
-  var sk = Number(u.stammkapital) || 25000;
+  var sk = Number(u.stammkapital) || (u.rechtsform === 'UG' ? 0 : 25000);
   return {
     id: 'A-' + Date.now(),
     art: art,
@@ -738,7 +738,7 @@ function neuerAbschluss(art) {
     groessenklasseAuto: art === 'JAHRESABSCHLUSS',
     guvVerfahren: u.guvVerfahrenStandard || 'GKV',
     erfassungsmodus: 'DIREKT',
-    kapital: { gezeichnet: sk, eingezahlt: art === 'EROEFFNUNGSBILANZ' ? sk / 2 : sk,
+    kapital: { gezeichnet: sk, eingezahlt: art === 'EROEFFNUNGSBILANZ' && u.rechtsform !== 'UG' ? sk / 2 : sk,
                eingefordertOffen: 0 },
     werte: { aktiva: {}, passiva: {}, guv: {} },
     merkmale: { bilanzsumme: 0, umsatz: 0, arbeitnehmer: 0 },
@@ -770,10 +770,8 @@ var STANDARD_METHODEN =
  * ========================================================================= */
 var assiSchritt = 0;
 var ASSI_SCHRITTE = [
-  { titel: 'Kapital der GmbH',
-    text: 'Das Stammkapital laut Gesellschaftsvertrag und wie viel davon schon ' +
-      'eingezahlt ist. Mindeststammkapital der GmbH: 25.000 €, davon mindestens ' +
-      '12.500 € vor der Handelsregister-Anmeldung eingezahlt.',
+  { titel: 'Stammkapital',
+    text: 'Die tatsächlichen Einzahlungen eintragen. Bei einer GmbH-Bargründung vor Anmeldung mindestens ein Viertel jedes Geschäftsanteils und insgesamt mindestens 12.500 € einzahlen (§ 7 GmbHG). Bei UG-Gründung das gesamte Stammkapital in Geld einzahlen (§ 5a GmbHG).',
     felder: [
       { bereich: 'kapital', key: 'gezeichnet',
         label: 'Stammkapital (gezeichnetes Kapital, EUR)', sub: 'Nennbetrag laut Vertrag' },
@@ -839,7 +837,7 @@ function renderAssistent(m) {
   html += '<div class="karte"><h2>' + esc(s.titel) + '</h2>' +
     '<div class="karte-hint" style="margin-bottom:10px">' + s.text + '</div>';
   if (s.uebersicht) {
-    var pr = Berechnung.pruefe(a), r = pr.berechnung;
+    var pr = Berechnung.pruefe({ ...a, rechtsform:S.unternehmen?.rechtsform }), r = pr.berechnung;
     html += '<div class="status-zeile"><span>Summe Aktiva</span><span class="mono">' +
       geld(r.bilanz.summeAktiva) + ' EUR</span></div>' +
       '<div class="status-zeile"><span>Summe Passiva</span><span class="mono">' +

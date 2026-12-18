@@ -22,7 +22,7 @@ const views = [
 ]
 // The shared modules publish UMD exports. A private registry per mount keeps account
 // lists, active company and dialog state isolated from other V3 workspaces.
-export function yearFiles(arelle: boolean): Plugin {
+export function yearFiles(arelle: boolean, arelle610: boolean): Plugin {
   return {
     name: 'openbilanz-year-files',
     resolveId(id) {
@@ -40,6 +40,7 @@ export function yearFiles(arelle: boolean): Plugin {
      const self={Version:{app:version,commit:'V3',signatur:()=> 'OpenBilanz v'+version}}
      const Version=self.Version
      Store.arelle=${arelle}
+     Store.arelle610=${arelle610}
      ;(function(module,require){
      ${Object.keys(modules)
        .map((n) => read('../../../packages/fachlogik/' + n + '.js'))
@@ -67,6 +68,8 @@ export function validationFiles() {
     output[name] = '../../../public/' + name
   }
   add('taxonomie/taxonomie.zip')
+  if (existsSync(file('../../../../taxonomie/taxonomy-6.10.zip')))
+    output['taxonomie/taxonomy-6.10.zip'] = '../../../taxonomie/taxonomy-6.10.zip'
   for (const name of readdirSync(file(base + 'wheels')))
     if (/\.(whl|json)$/.test(name)) add('wheels/' + name)
   for (const name of readdirSync(file(base + 'pyodide')))

@@ -44,8 +44,8 @@ export function archiveWorkspace(book: V2Book) {
   for (const closing of b.abschluesse)
     for (const row of rows(closing.buchungen)) {
       check(
-        z.iso.date().safeParse(row.datum).success,
-        'Ungültiges Buchungsdatum in ' +
+        inPeriod(closing, row.datum),
+        'Ungültiges Buchungsdatum oder Datum außerhalb des Geschäftsjahres in ' +
           String(closing.bezeichnung || closing.id) +
           ' · ' +
           String(row.id || 'Buchung') +

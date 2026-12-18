@@ -1,13 +1,10 @@
+import { fileClosing, fileFirm, journalDate, journalStart } from './company.ts'
 import { gross, splitBooking } from './split.ts'
 import { settings } from '../tax/ustva.ts'
 import legacy from '../fachlogik/index.cjs'
 import { check, type State, type Booking, type Entry } from '../core/schema.ts'
 export const accounts = legacy.accounts.alleKonten().sort((a, b) => a.nr.localeCompare(b.nr))
-export function fileFirm(s: State) {
-  const book = s.yearFiles
-  const id = book?.abschluesse.find((a) => a.id === book.connected)?.mandantId
-  return book?.unternehmen.find((u) => u.mandantId === id) ?? s.original?.firm
-}
+export { fileFirm } from './company.ts'
 export function ownAccounts(s: State) {
   const own = fileFirm(s)?.eigeneKonten
   return Array.isArray(own) ? own : []
@@ -32,11 +29,11 @@ export function valid(s: State, b: Booking) {
     b.debit !== '9000' && b.credit !== '9000',
     'Konto 9000 ist für den automatischen Jahresvortrag reserviert.'
   )
-  const result = legacy.validate.pruefe(oldBooking(b))
-  check(!result.fehler.length, result.fehler.join(' · '))
   const lookup = finder(s)
+  const result = legacy.validate.pruefe(oldBooking(b), { kontoFinden: lookup })
+  check(!result.fehler.length, result.fehler.join(' · '))
   check(lookup(b.debit) && lookup(b.credit), 'Konto unbekannt')
-  check(b.date.startsWith(s.year + '-'), 'Datum außerhalb des Geschäftsjahres')
+  check(journalDate(s, b.date), 'Datum außerhalb des Geschäftsjahres')
   check(!s.closed.includes(Number(b.date.slice(5, 7))), 'Monat bereits abgeschlossen')
   if (b.document)
     check(
@@ -79,14 +76,16 @@ export function balance(s: State) {
   const { aktiva, passiva, guv, kapitalGezeichnet, kapitalNichtEingefordert } =
     legacy.transfer.salden2werte(salden, { guvVerfahren: 'GKV', eigeneKonten: ownAccounts(s) })
   const capital = kapitalGezeichnet ?? 0
+  const saved = fileClosing(s)
+  const annual = saved?.art === 'EROEFFNUNGSBILANZ' ? undefined : saved
   const closing = {
     art: 'JAHRESABSCHLUSS',
     guvVerfahren: 'GKV',
     erfassungsmodus: 'BUCHHALTUNG',
-    gjVon: s.year + '-01-01',
+    gjVon: journalStart(s),
     gjBis: s.year + '-12-31',
     stichtag: s.year + '-12-31',
-    groessenklasse: 'KLEINST',
+    groessenklasse: String(annual?.groessenklasse || 'KLEINST'),
     kapital: {
       gezeichnet: capital,
       eingezahlt: capital - kapitalNichtEingefordert,

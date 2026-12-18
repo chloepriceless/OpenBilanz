@@ -1,3 +1,4 @@
+import { statement, editions } from '../../../packages/accounting/statements.ts'
 import { numberTaken } from '../../../packages/invoices/cancel.ts'
 import {
   fileView,
@@ -48,6 +49,8 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
       afterSave = listener
     },
     fontkit: async () => (await import('@pdf-lib/fontkit')).default,
+    statement,
+    editions,
     connected: book.connected,
     modus: 'website',
     label,
@@ -85,6 +88,10 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
         aktiverMandant: active,
         abschluesse: closings().map(legacy.fileJournal.kurzinfo),
       })
+    },
+    // Resolve only within the currently selected company, including for synchronous printing.
+    vorjahr(id: string) {
+      return structuredClone(get(id))
     },
     async ladeAbschluss(id: string) {
       return structuredClone(get(id))

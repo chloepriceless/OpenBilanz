@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../accounting/company.ts'
 import { check, id, type State, type Action } from '../core/schema.ts'
 import { totals } from './ledger.ts'
 import { validateInvoice } from './index.ts'
@@ -11,7 +12,7 @@ export function addQuote(s: State, q: Extract<Action, { type: 'quote' }>['payloa
     !s.quotes.some((x) => x.number.toLowerCase() === q.number.toLowerCase()),
     'Angebotsnummer bereits vergeben.'
   )
-  if (s.business?.small)
+  if (isSmallBusiness(s))
     check(
       q.lines.every((l) => !l.rate),
       '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
@@ -27,7 +28,7 @@ export function addQuote(s: State, q: Extract<Action, { type: 'quote' }>['payloa
   )
   s.quotes.push({
     ...q,
-    small: s.business?.small || undefined,
+    small: isSmallBusiness(s) || undefined,
     id: key,
     paper: structuredClone(s.stationery),
   })

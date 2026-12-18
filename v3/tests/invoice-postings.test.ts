@@ -206,3 +206,21 @@ it('Steuerfreie Fälle und Nullsteuersatz bleiben getrennt, auch bei gleicher Ra
   expect(ku.entries).toMatchObject([{ debit: '1200', credit: '4184', cents: 10000 }])
   expect(vatReturn(ku, '2026-01')).toMatchObject({ blocked: [], values: { 48: 10000 } })
 })
+
+it('liest den in der Jahresakte gesetzten Kleinunternehmerstatus auch vor der ersten V3-Einstellung', async () => {
+  const { fileView } = await import('../packages/accounting/year-files.ts')
+  const activate = (s: State) =>
+    run(s, {
+      type: 'yearFile',
+      op: 'company',
+      mandant: 'standard',
+      firm: { ...fileView(s).unternehmen[0], kleinunternehmer: 'ja' },
+    })
+  const taxed = activate(ready())
+  expect(() => run(taxed, issue)).toThrow(/§ 19/)
+  const zero = activate(ready([{ ...line, rate: 0 }]))
+  const issued = run(zero, issue)
+  expect(issued.letters[0].small).toBe(true)
+  expect(issued.entries).toMatchObject([{ debit: '1200', credit: '4184', cents: 10000 }])
+  expect(run(run(taxed, { type: 'smallBusiness', enabled: false }), issue).letters[0].small).toBeFalsy()
+})

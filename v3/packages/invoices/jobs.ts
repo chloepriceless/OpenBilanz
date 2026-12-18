@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../accounting/company.ts'
 import {
   minute,
   duration,
@@ -371,13 +372,14 @@ export function updateJob(s: State, a: Command, ref: string, by: string) {
         )
         j.timers = j.timers!.filter((row) => row !== t)
       }
-      if (s.business?.small)
+      if (isSmallBusiness(s))
         check(
           a.payload.every((x) => !x.line.rate),
           '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
         )
       // Billable lines must be billable later: 0 % needs its category and reason now.
-      for (const r of a.payload) if (r.billable) checkTax([r.line], { small: s.business?.small }, false)
+      for (const r of a.payload)
+        if (r.billable) checkTax([r.line], { small: isSmallBusiness(s) }, false)
       check(
         a.payload.every(
           (r) =>

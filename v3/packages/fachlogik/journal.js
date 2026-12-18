@@ -25,6 +25,8 @@
     });
     return { id: a.id, art: a.art, bezeichnung: a.bezeichnung, stichtag: a.stichtag,
       groessenklasse: a.groessenklasse, status: a.status, geaendertAm: a.geaendertAm,
+      ...(a.aufgestelltAm ? { aufgestelltAm: a.aufgestelltAm } : {}),
+      ...(a.festgestelltAm ? { festgestelltAm: a.festgestelltAm } : {}),
       gjVon: a.gjVon, gjBis: a.gjBis, aktivitaet: aktivitaet,
       anzahl: buchungen.length, offen: offen, letzteBuchung: letzte,
       ustSonderMonate: Array.from(monate).sort() };

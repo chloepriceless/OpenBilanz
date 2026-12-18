@@ -266,7 +266,19 @@
               ' EUR, Passiva ' + kap0(r.bilanz.summePassiva) + ' EUR, Differenz ' +
               kap0(r.bilanz.differenz) + ' EUR.' });
     }
-    if (kap.gezeichnet > 0 && kap.gezeichnet < 25000 && (abschluss.rechtsform || 'GmbH') === 'GmbH') {
+    var form = abschluss.rechtsform || 'GmbH';
+    var ug = form === 'UG' && kap.gezeichnet < 25000;
+    if (abschluss.art === 'JAHRESABSCHLUSS') {
+      var start = abschluss.gjVon, ende = abschluss.gjBis;
+      if (typeof start === 'string' && typeof ende === 'string' &&
+          ende >= String(Number(start.slice(0,4)) + 1) + start.slice(4))
+        meldungen.push({ stufe: 'fehler', text: 'Geschäftsjahr länger als zwölf Monate (§ 240 Abs. 2 HGB).' });
+      if (abschluss.guvVerfahren === 'KLEINST' && abschluss.groessenklasse !== 'KLEINST')
+        meldungen.push({ stufe: 'fehler', text: 'Die verkürzte GuV ist Kleinstkapitalgesellschaften vorbehalten (§ 275 Abs. 5 HGB).' });
+      if (ug && r.guv.jahresergebnis > 0)
+        meldungen.push({ stufe: 'hinweis', text: 'Gesetzliche Rücklage der UG prüfen (§ 5a Abs. 3 GmbHG). Ein Viertel des um einen Verlustvortrag aus dem Vorjahr geminderten Jahresüberschusses einstellen.' });
+    }
+    if (kap.gezeichnet > 0 && kap.gezeichnet < 25000 && (form === 'GmbH' || form === 'gGmbH')) {
       meldungen.push({ stufe: 'warnung',
         text: 'Gezeichnetes Kapital ' + kap0(kap.gezeichnet) + ' EUR liegt unter dem ' +
               'Mindeststammkapital einer GmbH von 25.000 EUR (§ 5 Abs. 1 GmbHG).' });
@@ -275,11 +287,11 @@
       meldungen.push({ stufe: 'fehler',
         text: 'Eingezahltes plus eingefordertes Kapital übersteigt das gezeichnete Kapital.' });
     }
-    if (abschluss.art === 'EROEFFNUNGSBILANZ' && kap.gezeichnet >= 25000 &&
-        kap.eingezahlt < 12500) {
-      meldungen.push({ stufe: 'warnung',
-        text: 'Vor Anmeldung der GmbH müssen mind. 12.500 EUR eingezahlt sein ' +
-              '(§ 7 Abs. 2 GmbHG). Aktuell eingezahlt: ' + kap0(kap.eingezahlt) + ' EUR.' });
+    if (abschluss.art === 'EROEFFNUNGSBILANZ') {
+      if (ug && kap.eingezahlt < kap.gezeichnet)
+        meldungen.push({ stufe: 'warnung', text: 'Vor Anmeldung der UG ist das Stammkapital vollständig einzuzahlen. Sacheinlagen sind ausgeschlossen (§ 5a Abs. 2 GmbHG).' });
+      if (!ug && kap.gezeichnet >= 25000 && kap.eingezahlt < Math.max(12500, kap.gezeichnet / 4))
+        meldungen.push({ stufe: 'warnung', text: 'Bei Bargründung vor Anmeldung mindestens ein Viertel jedes Geschäftsanteils und insgesamt mindestens 12.500 EUR einzahlen (§ 7 Abs. 2 GmbHG). Sacheinlagen gesondert prüfen.' });
     }
     if (r.bilanz.fehlbetrag > 0) {
       meldungen.push({ stufe: 'warnung',

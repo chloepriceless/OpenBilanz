@@ -13,7 +13,11 @@ export function sourceRow(s: State) {
   const originals = new Map(
     (Array.isArray(source) ? source : []).map((b: Record<string, unknown>) => [b.id, b])
   )
-  return (e: Entry) => e.fileRow ?? (e.legacyId ? originals.get(e.legacyId) : undefined)
+  return (e: Entry): Record<string, unknown> | undefined => {
+    if (e.fileRow) return e.fileRow
+    if (e.legacyId) return originals.get(e.legacyId)
+    if (e.legacyIndex !== undefined && Array.isArray(source)) return source[e.legacyIndex]
+  }
 }
 
 // Only immutable journal fields. Attachments and payment matches may be added later.
@@ -34,6 +38,7 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
         e.text,
         e.reversalOf ?? null,
         e.legacyId ?? null,
+        ...(seal.format === 2 && e.legacyIndex !== undefined ? ['source', e.legacyIndex] : []),
         ...(e.split ? ['split', e.split.rate, e.split.tax] : []),
         ...(e.invoice ? ['invoice', e.invoice] : []),
         ...(e.taxOf ? ['taxOf', e.taxOf] : []),
@@ -68,7 +73,13 @@ export function legacyCorrections(s: State) {
   const source = s.original?.closing.buchungen
   if (Array.isArray(source)) {
     const old = new Set(source.filter((b) => b?.storniert || b?.stornoVon).map((b) => b.id))
-    for (const e of s.entries) if (e.legacyId && old.has(e.legacyId)) ids.add(e.id)
+    for (const e of s.entries) {
+      if (e.legacyId && old.has(e.legacyId)) ids.add(e.id)
+      if (e.legacyIndex !== undefined) {
+        const original = source[e.legacyIndex]
+        if (original?.storniert || original?.stornoVon) ids.add(e.id)
+      }
+    }
   }
   return ids
 }

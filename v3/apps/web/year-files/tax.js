@@ -556,23 +556,22 @@ function renderFristen(m) {
   html += '<div class="karte"><h2>Was ist abzugeben?</h2><table class="frist-tab"><tbody>' +
     fr('Eröffnungsbilanz', 'Zu Beginn des Handelsgewerbes (§ 242 Abs. 1 HGB). ' +
        'Elektronisch ans Finanzamt nach § 5b EStG.') +
-    fr('Jahresabschluss aufstellen', 'Bilanz + GuV + Anhang. Kleine/Kleinst-GmbH: ' +
-       'innerhalb von 6 Monaten nach dem Bilanzstichtag (§ 264 Abs. 1 S. 4 HGB), ' +
-       'kein Lagebericht.') +
+    fr('Jahresabschluss aufstellen', 'Grundsätzlich in den ersten drei Monaten des Folgegeschäftsjahrs. ' +
+       'Kleine und Kleinstgesellschaften dürfen bei ordnungsgemäßem Geschäftsgang bis zu sechs Monate nutzen (§ 264 Abs. 1 HGB).') +
+    fr('Feststellung und Ergebnisverwendung', 'Die Gesellschafter einer GmbH oder UG beschließen darüber in den ersten acht Monaten des Folgegeschäftsjahrs, bei kleinen und Kleinstgesellschaften in den ersten elf (§ 42a Abs. 2 GmbHG).') +
     fr('E-Bilanz ans Finanzamt', 'Bilanz und GuV elektronisch per Datenfernübertragung ' +
        '(§ 5b EStG), als XBRL über ERiC.') +
     fr('Offenlegung', 'Beim Unternehmensregister, innerhalb von 12 Monaten nach dem ' +
-       'Bilanzstichtag (§ 325 Abs. 1a HGB). Kleine GmbH: nur Bilanz + Anhang. ' +
-       'Kleinst-GmbH: nur Bilanz, Hinterlegung möglich (§ 326 HGB).') +
+       'Bilanzstichtag, bei kapitalmarktorientierten Gesellschaften grundsätzlich schon nach vier Monaten (§ 325 HGB). ' +
+       'Für Kleinstgesellschaften ist eine Hinterlegung der Bilanz mit Mitteilung zur Größenklasse möglich (§ 326 HGB).') +
     fr('Körperschaft-, Gewerbe-, Umsatzsteuererklärung', 'Elektronisch über ELSTER. ' +
        'Ohne Berater regulär 7 Monate nach Jahresende.') +
     '</tbody></table></div>';
 
   html += '<div class="karte"><h2>Wenn die Offenlegung versäumt wird</h2>' +
     '<div class="box box-warn"><b>Ordnungsgeld &ndash; § 335 HGB</b>' +
-    'Das Bundesamt für Justiz setzt bei verspäteter Offenlegung ein Ordnungsgeld fest ' +
-    '(mindestens 2.500 EUR). Bei verspäteter Nachholung: Kleinst-GmbH ab 500 EUR, ' +
-    'kleine GmbH ab 1.000 EUR.</div></div>';
+    'Das Bundesamt für Justiz kann ein Ordnungsgeldverfahren einleiten. Nach Zustellung der Androhung ' +
+    'die sechswöchige Frist zur Nachholung oder zum Einspruch beachten. Ermäßigungen sind an Voraussetzungen gebunden.</div></div>';
 
   html += '<div class="karte"><h2>Aufbewahrung</h2><table class="frist-tab"><tbody>' +
     fr('10 Jahre', 'Jahresabschlüsse, Eröffnungsbilanzen, Inventare, Handelsbücher ' +

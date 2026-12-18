@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { gross } from '../../packages/accounting/split.ts'
 import { DocumentButton } from './preview.tsx'
 import { jobForInvoice } from '../../packages/invoices/jobs.ts'
@@ -45,7 +46,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
   const needsRate =
     !i.lines &&
     !s.letters.some((l) => l.invoice === i.id) &&
-    !(i.direction === 'out' && s.business?.small)
+    !(i.direction === 'out' && isSmallBusiness(s))
   const kind = selected && settlementKind(i, selected)
   return (
     <div className="block">
@@ -199,7 +200,7 @@ function Account({ s, i, approve, doIt, save, setup }: { i: Invoice; setup: () =
       {i.direction === 'out' &&
         !i.legacy &&
         !s.letters.some((l) => l.invoice === i.id) &&
-        !(s.letters.find((l) => l.invoice === i.id)?.small ?? s.business?.small) &&
+        !(s.letters.find((l) => l.invoice === i.id)?.small ?? isSmallBusiness(s)) &&
         !job?.bills.some((b) => !b.final) &&
         approve &&
         !last &&

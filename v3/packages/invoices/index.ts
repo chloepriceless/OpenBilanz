@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../accounting/company.ts'
 import { bankAccount } from '../accounting/split.ts'
 import { gross } from '../accounting/split.ts'
 import { noticeStatus } from './notices.ts'
@@ -10,7 +11,7 @@ import { check, today, type State, type Entry } from '../core/schema.ts'
 import { reference, payments, totals, type Invoice } from './ledger.ts'
 
 export function validateInvoice(s: State, i: Omit<Invoice, 'id'>) {
-  if (i.direction === 'out' && i.lines) checkTax(i.lines, { small: s.business?.small }, false)
+  if (i.direction === 'out' && i.lines) checkTax(i.lines, { small: isSmallBusiness(s) }, false)
   check(
     i.direction === 'out' || !i.lines?.some((l) => l.category || l.exemption),
     'Steuerkategorien gelten nur für Ausgangsrechnungen.'

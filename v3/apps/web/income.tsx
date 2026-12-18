@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { useState } from 'react'
 import { Button, day, money } from '../../packages/ui/index.tsx'
 
@@ -17,9 +18,9 @@ export function Income({ s, save, edit, actor }: View) {
       <section className="stack">
         <h2>Kleinunternehmer · § 19 UStG</h2>
         <p>
-          Aktuell {b?.small ? 'aktiv' : 'inaktiv'}. Bei Aktivierung werden neue Ausgangspositionen ohne
-          Umsatzsteuer erstellt. PDFs erhalten den Befreiungshinweis. Alte Vorgänge und Serien vor der
-          Weiterverarbeitung prüfen.
+          Aktuell {isSmallBusiness(s) ? 'aktiv' : 'inaktiv'}. Bei Aktivierung werden neue
+          Ausgangspositionen ohne Umsatzsteuer erstellt. PDFs erhalten den Befreiungshinweis. Alte
+          Vorgänge und Serien vor der Weiterverarbeitung prüfen.
         </p>
         {actor.role === 'owner' && (
           <Form
@@ -33,7 +34,7 @@ export function Income({ s, save, edit, actor }: View) {
             }
           >
             <label className="check">
-              <input name="small" type="checkbox" defaultChecked={b?.small} />
+              <input name="small" type="checkbox" defaultChecked={isSmallBusiness(s)} />
               Befreiung für neue Ausgangsdokumente verwenden
             </label>
             <div className="tools">

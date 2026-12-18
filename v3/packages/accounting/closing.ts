@@ -1,3 +1,4 @@
+import { journalDate } from './company.ts'
 import { payments } from '../invoices/ledger.ts'
 import { assetRegister } from './assets.ts'
 import { check, today, sum, type State, type Entry, type Row } from '../core/schema.ts'
@@ -19,10 +20,9 @@ export function monthStatus(s: State, month: number) {
   const { rows, drafts: proposals } = pending(s, month)
   const unmatched = rows.length,
     drafts = proposals.length
-  const lookup=finder(s)
+  const lookup = finder(s)
   const invalid = entries.filter(
-    (e) =>
-      !e.date.startsWith(s.year + '-') || !lookup(e.debit) || !lookup(e.credit) || e.debit === e.credit
+    (e) => !journalDate(s, e.date) || !lookup(e.debit) || !lookup(e.credit) || e.debit === e.credit
   ).length
   const seal = s.seals.find((x) => x.month === month)
   const closed = s.closed.includes(month)
@@ -49,7 +49,7 @@ export function monthStatus(s: State, month: number) {
 
 export function validateBank(s: State, rows: Omit<Row, 'id'>[]) {
   for (const r of rows) {
-    check(r.date.startsWith(s.year + '-'), 'Bankdatum außerhalb des Geschäftsjahres')
+    check(journalDate(s, r.date), 'Bankdatum außerhalb des Geschäftsjahres')
     check(!s.closed.includes(monthOf(r.date)), 'Bankdatum liegt in einem gesperrten Monat')
   }
 }
@@ -73,5 +73,5 @@ export function reversalBlock(s: State, e: Entry) {
     s.invoices.some((i) => payments(i).includes(e.id) || i.allowance?.entries?.includes(e.id))
   )
     return 'Bei verknüpften Bankumsätzen oder Zahlungen ist ein direktes Storno gesperrt.'
-  if (!e.date.startsWith(s.year + '-')) return 'Buchung liegt außerhalb des Geschäftsjahres.'
+  if (!journalDate(s, e.date)) return 'Buchung liegt außerhalb des Geschäftsjahres.'
 }

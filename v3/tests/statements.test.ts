@@ -113,7 +113,14 @@ it('weist ein überzogenes Bankkonto im Kontennachweis unter Verbindlichkeiten g
     ...closing,
     buchungen: [
       ...closing.buchungen,
-      { id: 'T-UEBERZUG', datum: closing.gjBis, soll: '6300', haben: '1800', betrag: bank + 1000, text: 'Überziehung' },
+      {
+        id: 'T-UEBERZUG',
+        datum: closing.gjBis,
+        soll: '6300',
+        haben: '1800',
+        betrag: bank + 1000,
+        text: 'Überziehung',
+      },
     ],
   }
   const row = statement(u, overdrawn, '6.9').balances.find((b) => b.nr === '1800')
@@ -168,4 +175,50 @@ it('verrechnet Umsatzsteuer und Vorsteuer zu einem Saldo und führt die Konten i
     expect(sum('B.II') + 0).toBe((aktiva['B.II'] ?? 0) + 0)
     expect(sum('P.C.8') + 0).toBe(-(passiva['P.C.8'] ?? 0) + 0)
   }
+})
+
+it('prüft Länge, Beginn und GuV des Geschäftsjahrs auch für die lokale Vorschau', () => {
+  const { closing } = journalSource(demo(2026))
+  const long = { ...closing, gjVon: '2025-12-31' }
+  expect(() => statement(u, long).validationXml()).toThrow(/240/)
+  expect(() =>
+    statement(u, { ...closing, groessenklasse: 'KLEIN', guvVerfahren: 'KLEINST' }).xml()
+  ).toThrow(/275/)
+  const preview = statement({ name: 'Bildung gGmbH' }, direct, '6.10')
+  expect(preview.validationXml()).toContain('legalStatus.gGMBH')
+  expect(() => preview.xml(true)).toThrow(/Steuernummer/)
+  expect(() => statement(u, { ...direct, stichtag: '2025-07-01' }, '6.10').validationXml()).toThrow(
+    /Taxonomie/
+  )
+})
+
+it('weist den Kapitalnachweis dem Nennbetrag zu und sperrt negative Kassenbestände trotz Bankguthaben', () => {
+  const { closing } = journalSource(demo(2026))
+  const { werte, kapital, ...rest } = closing
+  const extra = (soll: string, haben: string) => ({
+    ...rest,
+    buchungen: [
+      ...rest.buchungen,
+      { id: 'neu', datum: rest.gjBis, soll, haben, betrag: 500, text: 'Einlage' },
+    ],
+  })
+  for (const edition of ['6.9', '6.10'] as const) {
+    const report = statement(u, extra('2910', '2900'), edition)
+    expect(report.balances.find((b) => b.nr === '2900')?.tag).toBe('bs.eqLiab.equity.subscribed.corp')
+    expect(report.xml()).toContain('>25500.00</de-gaap-ci:bs.eqLiab.equity.subscribed.corp>')
+    expect(() => statement(u, extra('1800', '1600'), edition).xml()).toThrow(/Kassenbestand/)
+  }
+})
+
+it('unterscheidet bei der Gründung UG und GmbH und prüft das Viertel bei höherem Stammkapital', () => {
+  const opening = {
+    ...direct,
+    kapital: { gezeichnet: 1000, eingezahlt: 500 },
+    werte: { aktiva: { 'B.IV': 500 } },
+  }
+  const notices = statement({ ...u, rechtsform: 'UG' }, opening).warnings.join(' ')
+  expect(notices).toContain('§ 5a Abs. 2')
+  expect(notices).not.toContain('25.000')
+  const large = { ...direct, kapital: { gezeichnet: 100000, eingezahlt: 12500 } }
+  expect(statement(u, large).warnings.join(' ')).toContain('§ 7 Abs. 2')
 })

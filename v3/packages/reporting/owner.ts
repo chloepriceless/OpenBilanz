@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../accounting/company.ts'
 import { sum, type State } from '../core/schema.ts'
 import { dashboard } from './index.ts'
 import { incomeReport, inventory, trips } from './business.ts'
@@ -33,7 +34,7 @@ export function ownerReport(s: State) {
         net: result.net,
         unresolved: result.open,
       },
-      smallBusiness: !!s.business?.small,
+      smallBusiness: isSmallBusiness(s),
       reorder: stock.filter((x) => x.reorder > 0).length,
       travelCost: sum(trips(s).map((d) => d.cost)),
     },

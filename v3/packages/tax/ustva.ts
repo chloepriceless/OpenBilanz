@@ -1,6 +1,7 @@
 // Umsatzsteuer-Voranmeldung aus dem V3-Journal. Die Kennzahlen rechnet die gemeinsame
 // Fachlogik (fachlogik/ustva.js); hier stehen Zeitraum, Einstellungen, Frist und die
 // Prüfungen, die das V3-Journal braucht. Kein ELSTER-Versand.
+import { isSmallBusiness } from '../accounting/company.ts'
 import { fileFirm, ownAccounts } from '../accounting/index.ts'
 import legacy from '../fachlogik/index.cjs'
 import { check, type State, type Entry } from '../core/schema.ts'
@@ -59,9 +60,6 @@ const euro = (c: number) =>
 export function settings(s: State): Settings {
   const firm = (fileFirm(s) ?? {}) as Record<string, unknown>
   const v = s.business?.vat
-  const small = s.business
-    ? s.business.small
-    : firm.kleinunternehmer === true || firm.kleinunternehmer === 'ja'
   return {
     period: v?.period ?? 'month',
     extension: v?.extension ?? false,
@@ -69,7 +67,7 @@ export function settings(s: State): Settings {
     // Ohne V3-Einstellung gilt die Versteuerungsart aus den übernommenen V2-Stammdaten, nach
     // dem Jahreswechsel die vorgetragene.
     cash: v ? v.cash : (s.business?.cash ?? firm.versteuerungsart === 'ist'),
-    small: !!small,
+    small: isSmallBusiness(s),
     configured: !!v,
   }
 }

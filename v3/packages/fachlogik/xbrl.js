@@ -176,8 +176,9 @@
       choice('genInfo.report.id.reportElement', 'reportElements', parts);
       choice('genInfo.report.id.statementType', 'statementType', [istEB ? 'EB' : 'E']);
       choice('genInfo.report.id.accountingStandard', 'accountingStandard', ['HGBM']);
-      if (options.legal === 'UG' || options.legal === 'GmbH')
-        choice('genInfo.company.id.legalStatus', 'legalStatus', [options.legal === 'UG' ? 'UG' : 'GMBH']);
+      var legal = { UG: 'UG', GmbH: 'GMBH', gGmbH: 'gGMBH' };
+      if (Object.hasOwn(legal, options.legal))
+        choice('genInfo.company.id.legalStatus', 'legalStatus', [legal[options.legal]]);
       // Pflichtangabe GuV-Format: zulässig sind nur GKV und UKV (de-gcd-Guidance).
       // Die Kleinst-GuV (§ 275 Abs. 5 HGB) ist ein verkürztes Gesamtkostenverfahren.
       if (!istEB)

@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { workerNames } from '../../packages/invoices/time-account.ts'
 import { ShiftFields, dayInput, readShift } from './shift-fields.tsx'
 import { useState, type ReactNode } from 'react'
@@ -288,8 +289,8 @@ export function JobEditor({
           min={0}
           max={100}
           name="rate"
-          readOnly={s.business?.small}
-          defaultValue={s.business?.small ? 0 : (j?.rate ?? s.pricing?.rate ?? q?.lines[0].rate ?? '')}
+          readOnly={isSmallBusiness(s)}
+          defaultValue={isSmallBusiness(s) ? 0 : (j?.rate ?? s.pricing?.rate ?? q?.lines[0].rate ?? '')}
         />
       </label>
       <label>
@@ -358,13 +359,13 @@ export function TimeEditor({
   const [internal, setInternal] = useState(!!item && !item.billable)
   const [kind, setKind] = useState(timer?.kind ?? item?.shift?.kind ?? 'Arbeit')
   const [rateText, setRate] = useState(
-    String(s.business?.small ? 0 : item?.billable ? item.line.rate : j.rate)
+    String(isSmallBusiness(s) ? 0 : item?.billable ? item.line.rate : j.rate)
   )
   const [tax, setTax] = useState<Tax>({
     category: item?.line.category,
     exemption: item?.line.exemption,
   })
-  const free = !internal && !s.business?.small && rateText.trim() === '0'
+  const free = !internal && !isSmallBusiness(s) && rateText.trim() === '0'
   const following = workDate ? plusDays(workDate, 1) : ''
   const split = overnight && to !== '00:00'
   const customer = s.contacts.find((c) => c.id === j.contactId)
@@ -409,7 +410,7 @@ export function TimeEditor({
               sections.map(({ date, shift }) => timeInput(f, date, shiftHours(shift), free ? tax : {})),
               undefined,
               true,
-              s.business?.small
+              isSmallBusiness(s)
             )
         check(
           !free || tax.category,
@@ -647,7 +648,7 @@ export function TimeEditor({
               min={0}
               max={100}
               name="rate"
-              readOnly={s.business?.small}
+              readOnly={isSmallBusiness(s)}
               value={rateText}
               onChange={(e) => setRate(e.target.value)}
             />
@@ -700,7 +701,7 @@ export function ItemsEditor({ s, j, save, close, item, mode }: ForJob & { item?:
       close={close}
       disabled={cart || !lines.length || (!!item && lines.length !== 1)}
       submit={async (f) => {
-        const result = parseLines(lines, c?.discount, true, s.business?.small)
+        const result = parseLines(lines, c?.discount, true, isSmallBusiness(s))
         check(result, 'Bitte Preise, Mengen und Steuersätze aller Positionen prüfen.')
         const payload = result.items.map((l, i) => {
           const date = l.workedOn || f.date

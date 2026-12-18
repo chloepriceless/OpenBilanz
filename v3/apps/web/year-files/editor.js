@@ -10,7 +10,7 @@ var bereich;
 /* ---- Erklaerungen zu jeder Position der Eroeffnungsbilanz -------------- */
 var ERKLAERUNG = {
   'kapital.gezeichnet': { was: 'Das im Gesellschaftsvertrag festgelegte Stammkapital (Nennbetrag). Bei der GmbH mindestens 25.000 € (§ 5 GmbHG).', beispiel: '25.000 € bei einer Standard-GmbH.' },
-  'kapital.eingezahlt': { was: 'Der Teil des Stammkapitals, der schon auf das Geschäftskonto eingezahlt ist. Vor der Handelsregister-Anmeldung müssen mindestens 12.500 € eingezahlt sein (§ 7 GmbHG).', beispiel: '12.500 € — die Hälfte zur Gründung eingezahlt.' },
+  'kapital.eingezahlt': { was: 'Der Teil des Stammkapitals, der schon auf das Geschäftskonto eingezahlt ist. Bei GmbH-Bargründung vor Anmeldung mindestens 25 % je Anteil und insgesamt mindestens 12.500 € einzahlen (§ 7 GmbHG). Für die UG gilt Volleinzahlung (§ 5a GmbHG).', beispiel: '12.500 € — die Hälfte zur Gründung eingezahlt.' },
   'kapital.eingefordertOffen': { was: 'Betrag, den die GmbH von den Gesellschaftern bereits angefordert hat, der aber noch nicht auf dem Konto ist. Erscheint als Forderung auf der Aktivseite.', beispiel: 'Meist 0 € — der Rest wird oft erst später eingefordert.' },
   'A':   { was: 'Alles, was dauerhaft dem Geschäftsbetrieb dient (länger als ein Jahr).', beispiel: 'Gebäude, Maschinen, Firmen-Pkw, langfristige Beteiligungen.' },
   'A.I': { was: 'Nicht-körperliche Werte: gekaufte Software, Lizenzen, Patente, ein entgeltlich erworbener Firmenwert.', beispiel: 'Eine als Sacheinlage eingebrachte Software-Lizenz, 4.000 €. Bei reiner Bargründung: 0 €.' },
@@ -102,7 +102,7 @@ function renderEditor(m) {
       opt('KLEINST', 'Verkürzt für Kleinstgesellschaften (§ 275 Abs. 5)', a.guvVerfahren) +
       '</select>');
   }
-  html += feldWrap('Größenklasse', '', '<select data-pfad="groessenklasse">' +
+  html += feldWrap('Größenklasse', 'Die Automatik prüft nur ein Jahr. Zwei aufeinanderfolgende Stichtage, Sonderfälle bei Neugründung und Ausschlüsse nach §§ 267, 267a HGB selbst prüfen.', '<select data-pfad="groessenklasse">' +
     opt('KLEINST', 'Kleinstkapitalgesellschaft (§ 267a)', a.groessenklasse) +
     opt('KLEIN', 'kleine Kapitalgesellschaft (§ 267 Abs. 1)', a.groessenklasse) +
     opt('MITTEL', 'mittelgroße Kapitalgesellschaft', a.groessenklasse) +
@@ -464,7 +464,7 @@ function aktualisiereStatus() {
       S.vorjahrLaedt = null;
     });
   }
-  var pr = Berechnung.pruefe(a, vj);
+  var pr = Berechnung.pruefe({ ...a, rechtsform:S.unternehmen?.rechtsform }, vj);
   var r = pr.berechnung;
 
   document.querySelectorAll('[data-zelle]').forEach(function (el) {

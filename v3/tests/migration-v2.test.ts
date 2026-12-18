@@ -1,5 +1,5 @@
 import legacy from '../packages/fachlogik/index.cjs'
-import { balance } from '../packages/accounting/index.ts'
+import { balance, valid } from '../packages/accounting/index.ts'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type Action, type State } from '../packages/core/schema.ts'
 import { reconciliation } from '../packages/banking/index.ts'
@@ -462,4 +462,22 @@ it('gleiche Rechnung in V2 und V3 ergibt dieselben Kontensalden, GuV und Voranme
       .map((e) => [e.debit, e.credit, e.cents])
       .sort()
   ).toEqual(expected.map((b) => [b.soll, b.haben, Math.round(b.betrag * 100)]).sort())
+})
+
+it('hält Buchungen vor dem Rumpfgeschäftsjahr aus dem V3-Journal heraus', async () => {
+  const b = row('B1', '2024-02-29', '6300', '1800', 100, 'Miete')
+  const short = { gjVon: '2024-03-01', ausgangsrechnungen: [], buchungen: [b] }
+  const [whole, one] = await preview(file({}, short), '', true)
+  expect(whole.blocked).toBe(true)
+  expect(one.issues).toHaveLength(1)
+  expect(() => one.prepare({ 0: '2024-02-28' })).toThrow(/Ersatzdatum/)
+  const state = one.prepare({ 0: '2024-03-01' })
+  expect(balance(state).closing.gjVon).toBe('2024-03-01')
+  expect(state.entries[0].date).toBe('2024-03-01')
+  expect(state.original?.closing.buchungen).toEqual([b])
+  expect(() => valid(state, { ...state.entries[0], date: b.datum })).toThrow(/Geschäftsjahr/)
+  const [locked] = await preview(file({}, { ...short, buchungen: [{ ...b, fest: true }] }))
+  expect(() => locked.prepare({ 0: '2024-03-01' })).toThrow(/Festgeschriebene/)
+  const [duplicates] = await preview(file({}, { buchungen: [b, b] }))
+  expect(duplicates.blocked).toBe(true)
 })

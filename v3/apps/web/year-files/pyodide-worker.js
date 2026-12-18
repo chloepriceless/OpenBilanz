@@ -23,7 +23,7 @@ var bereit = null;
 function melde(typ, text) { postMessage({ typ: typ, text: text }); }
 
 /* Laedt Pyodide, Arelle und die Taxonomie - nur beim ersten Aufruf. */
-function initialisieren() {
+function initialisieren(xml) {
   if (bereit) return bereit;
   bereit = (async function () {
     melde('status', 'Pyodide wird geladen …');
@@ -49,7 +49,12 @@ function initialisieren() {
       'await micropip.install(' + JSON.stringify(urls) + ')\n');
 
     melde('status', 'Amtliche Taxonomie wird geladen …');
-    var zip = new Uint8Array(await (await fetch('taxonomie/taxonomie.zip')).arrayBuffer());
+    const ns = /xmlns:de-gaap-ci="http:\/\/www\.xbrl\.de\/taxonomies\/de-gaap-ci-(\d{4}-04-01)"/.exec(xml);
+    const packages = {'2025-04-01':'taxonomie.zip','2026-04-01':'taxonomy-6.10.zip'};
+    if (!ns || !packages[ns[1]]) throw new Error('Unbekannte Taxonomie der XBRL-Instanz.');
+    const response = await fetch('taxonomie/' + packages[ns[1]]);
+    if (!response.ok) throw new Error('Das passende Taxonomiepaket fehlt.');
+    var zip = new Uint8Array(await response.arrayBuffer());
     pyodide.FS.writeFile('/taxonomie.zip', zip);
   })();
   return bereit;
@@ -57,7 +62,7 @@ function initialisieren() {
 
 onmessage = function (e) {
   if (!e.data || e.data.typ !== 'pruefe') return;
-  initialisieren().then(function () {
+  initialisieren(e.data.xml).then(function () {
     melde('status', 'Validierung läuft …');
     pyodide.FS.writeFile('/instanz.xml', e.data.xml);
     return pyodide.runPythonAsync([
@@ -65,7 +70,7 @@ onmessage = function (e) {
       'from arelle.RuntimeOptions import RuntimeOptions',
       '_opts = RuntimeOptions(entrypointFile="/instanz.xml",',
       '    internetConnectivity="offline", packages=["/taxonomie.zip"],',
-      '    validate=True, keepOpen=False, logFile="logToBuffer",',
+      '    validate=True, calcs="c10", keepOpen=False, logFile="logToBuffer",',
       '    logFormat="[%(levelname)s] [%(messageCode)s] %(message)s")',
       'with Session() as _s:',
       '    _s.run(_opts)',

@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../accounting/company.ts'
 import { postInvoice } from './postings.ts'
 import { accountNumber } from './giro.ts'
 import { plusDays } from '../automation/calendar.ts'
@@ -62,7 +63,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
   const rows = linesFor(i, a.rate, a)
   const buyer = s.contacts.find((c) => c.id === i.contactId)
   const buyerVat = buyer?.vatId
-  checkTax(rows, { small: s.business?.small, buyerVat, sellerVat: s.stationery.vatId })
+  checkTax(rows, { small: isSmallBusiness(s), buyerVat, sellerVat: s.stationery.vatId })
   check(accountNumber(s.stationery.iban), 'IBAN im Briefpapier prüfen.')
   if (a.giro)
     check(
@@ -70,7 +71,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
       'Für den QR-Code eine gültige deutsche IBAN, einen Firmennamen bis 70 Zeichen und eine einzeilige Rechnungsnummer angeben.'
     )
   const letter: Letter = {
-    small: s.business?.small || undefined,
+    small: isSmallBusiness(s) || undefined,
     invoice: i.id,
     ...(a.giro ? { giro: true } : {}),
     number: a.number,

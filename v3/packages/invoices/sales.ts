@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../accounting/company.ts'
 import { check, id, today, type State, type Action } from '../core/schema.ts'
 import type { Job } from './jobs.ts'
 import type { Quote } from './quotes.ts'
@@ -107,7 +108,7 @@ export function preparePaper(s: State, j: Job, p: Dispatch): Paper {
     'Dokumentnummer bereits vergeben.'
   )
   const lines = dispatchLines(s, j, p)
-  if (s.business?.small && p.kind !== 'delivery')
+  if (isSmallBusiness(s) && p.kind !== 'delivery')
     check(
       lines.every((l) => !l.rate),
       '§ 19 UStG aktiv. Ausgangspositionen ohne Umsatzsteuer anlegen.'
@@ -126,7 +127,7 @@ export function preparePaper(s: State, j: Job, p: Dispatch): Paper {
     subject,
     company: s.company,
     customer: j.customer,
-    small: (p.kind === 'confirmation' && s.business?.small) || undefined,
+    small: (p.kind === 'confirmation' && isSmallBusiness(s)) || undefined,
     paper: structuredClone(s.stationery),
     lines: structuredClone(lines),
   }

@@ -66,6 +66,20 @@ it('blockiert Bankvorgänge und Entwürfe im betroffenen Monat in beiden Richtun
   const imported = apply(draft, { type: 'approve', id: draft.drafts[0].id })
   expect(monthStatus(imported, 2).unmatched).toBe(1)
   expect(() => apply(imported, seal)).toThrow()
+  const pending = apply(imported, {
+    type: 'booking',
+    payload: {
+      date,
+      text,
+      cents,
+      debit: booking.debit,
+      credit: booking.credit,
+      bank: imported.bank[0].id,
+    },
+  })
+  expect(() => apply(pending, { type: 'match', id: imported.bank[0].id, entry: booking.id })).toThrow(
+    /Entwurf/
+  )
   const matched = apply(imported, { type: 'match', id: imported.bank[0].id, entry: booking.id })
   expect(() => apply(matched, undo)).toThrow('gesperrt')
   expect(() => apply(apply(matched, seal), { type: 'bank', payload: [row] })).toThrow('gesperrt')
@@ -158,4 +172,19 @@ it('exportiert nur den gewählten Kalendermonat und erhält Beträge, Konten und
   expect(() => datevBatch(s, 2, '1', 'x;')).toThrow()
   s.entries[0].text = '=SUM(A1)\nZweite Zeile'
   expect(datevBatch(s, 2, '1', '2')).toContain("'=SUM(A1) Zweite Zeile")
+})
+
+it('liest den DATEV-Umsatz unabhängig von der Spaltenfolge und erkennt abgeschnittene Zeilen', () => {
+  const s = start()
+  s.original = { firm: {}, closing: { gjVon: '2024-02-20' } }
+  const batch = datevBatch(s, 2, '1', '2')
+  expect(batch).toContain(';20240220;4;20240220;20240229;')
+  const lines = batch.trimEnd().split('\r\n')
+  for (const i of [1, 2]) {
+    const cols = lines[i].split(';')
+    ;[cols[0], cols[2]] = [cols[2], cols[0]]
+    lines[i] = cols.join(';')
+  }
+  expect(legacy.datev.parse(lines.join('\r\n')).buchungen).toEqual(legacy.datev.parse(batch).buchungen)
+  expect(legacy.datev.parse(batch.trimEnd().slice(0, -1))).toHaveProperty('fehler')
 })

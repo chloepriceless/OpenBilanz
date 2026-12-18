@@ -916,6 +916,7 @@ const snapshot = z.strictObject({
       reversalOf: key.optional(),
       legacy: z.boolean().optional(),
       legacyId: z.string().optional(),
+      legacyIndex: z.int().nonnegative().optional(),
       proof: z.string().optional(),
     })
   ),

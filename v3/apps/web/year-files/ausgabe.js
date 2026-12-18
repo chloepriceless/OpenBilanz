@@ -9,7 +9,7 @@ var Ausgabe = (function () {
  * greift nichts.
  * ========================================================================= */
 function veraltetBox(a) {
-  var abg = Abschluss.werteAbgleich(a);
+  var abg = Abschluss.werteAbgleich(a, S.unternehmen?.eigeneKonten);
   if (abg.aktuell) return '';
   var n = abg.abweichungen.length;
   return '<div class="box box-warn no-print" role="alert"><b>Werte nicht aktuell</b>' +
@@ -35,7 +35,7 @@ function bindeVeraltet(m, a) {
 }
 /* Führt einen Export nur mit aktuellen Werten aus; sonst Angebot „jetzt übernehmen". */
 function mitAktuellenWerten(a, weiter) {
-  var abg = Abschluss.werteAbgleich(a);
+  var abg = Abschluss.werteAbgleich(a, S.unternehmen?.eigeneKonten);
   if (abg.aktuell) { weiter(); return; }
   var liste = abg.abweichungen.slice(0, 5).map(Abschluss.abweichungText).join('\n') +
     (abg.abweichungen.length > 5 ? '\n…' : '');
@@ -48,24 +48,42 @@ function mitAktuellenWerten(a, weiter) {
 /* ===========================================================================
  * DRUCKANSICHT
  * ========================================================================= */
+function vorjahreswerte(a) {
+  if (!a.vorjahrId || a.art !== 'JAHRESABSCHLUSS') return null;
+  const v = Store.vorjahr(a.vorjahrId);
+  if (!v || v.art !== 'JAHRESABSCHLUSS' ||
+      Date.parse(a.gjVon) - Date.parse(v.stichtag) !== 86400000) return null;
+  return Berechnung.berechne(v);
+}
+function hinweiseAbschluss(a, u, rv) {
+  const hints = [];
+  if (a.art === 'JAHRESABSCHLUSS' && !rv)
+    hints.push('Keine Vorjahreswerte. Falls ein Vorjahr besteht, den unmittelbar vorausgehenden Jahresabschluss verknüpfen (§ 265 Abs. 2 HGB).');
+  if (rv && rv.guv.verfahren !== (a.guvVerfahren || 'GKV'))
+    hints.push('Abweichendes GuV-Verfahren. Vergleichswerte für die GuV ergänzen und fehlende Vergleichbarkeit im Anhang erläutern (§ 265 Abs. 2 HGB).');
+  if (!u.ort || !u.registergericht || !u.hrNummer)
+    hints.push('Sitz, Registergericht und Handelsregisternummer prüfen und ergänzen (§ 264 Abs. 1a HGB).');
+  return hints.map(t => '<div class="meldung m-warnung no-print">'+esc(t)+'</div>').join('');
+}
 function renderDruck(m) {
   var a = S.aktiv, u = S.unternehmen || {};
   if (!a) { setView('start'); return; }
   var r = Berechnung.berechne(a);
   var istJA = a.art === 'JAHRESABSCHLUSS';
+  const rv = vorjahreswerte(a);
   var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>' +
-    veraltetBox(a) +
+    veraltetBox(a) + hinweiseAbschluss(a, u, rv) +
     '<div class="btn-reihe no-print" style="margin-bottom:6px">' +
-    '<button class="btn btn-pri" id="btnVollPdf">Vollständiges PDF (ausfüllbar)</button>' +
+    '<button class="btn btn-pri" id="btnVollPdf">PDF-Entwurf (ausfüllbar)</button>' +
     '<button class="btn" id="btnDrucken">Drucken (Browser)</button>' +
     (istJA ? '<button class="btn" id="btnStbPaket">Steuerberater-Paket als ZIP</button>' : '') +
     '</div>' +
     '<div class="no-print" style="margin-bottom:14px;font-size:12px;color:#666;line-height:1.5">' +
-    'Das <b>vollständige PDF</b> enthält die komplette ' + (istJA ? 'Bilanz, GuV und Anhang' : 'Bilanz') +
+    'Der <b>PDF-Entwurf</b> enthält ' + (istJA ? 'Bilanz, GuV und Anhang' : 'Bilanz') +
     ' und ausfüllbare Felder für Ort, Datum und Unterschrift — <b>ohne gestempeltes Datum</b>, ' +
-    'also rückwirkend zum Stichtag ausfüllbar. Beim „Drucken (Browser)" blendet der Browser oben ' +
+    'bitte das tatsächliche Datum eintragen. Beim „Drucken (Browser)" blendet der Browser oben ' +
     'Datum/URL ein (im Druckdialog unter „Kopf- und Fußzeilen" abschaltbar).</div>';
-  html += '<div class="dok" id="dok">' + dokInhalt(a, u, r, null) + '</div>';
+  html += '<div class="dok" id="dok">' + dokInhalt(a, u, r, rv) + '</div>';
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
   bindeVeraltet(m, a);
@@ -78,7 +96,7 @@ function renderDruck(m) {
     if (typeof BilanzPdf === 'undefined') { alert('PDF-Modul nicht verfügbar.'); return; }
     var r = Berechnung.berechne(a);
     btnPdf.disabled = true;
-    BilanzPdf.erzeuge(u, a, r).then(function (bytes) {
+    BilanzPdf.erzeuge(u, { ...a, entwurf:true }, { ...r, vorjahr:rv }).then(function (bytes) {
       var blob = new Blob([bytes], { type: 'application/pdf' });
       var url = URL.createObjectURL(blob);
       var aEl = document.createElement('a');
@@ -94,22 +112,15 @@ function renderDruck(m) {
   }
   var btnPaket = m.querySelector('#btnStbPaket');
   if (btnPaket) btnPaket.onclick = function () {
-    mitAktuellenWerten(a, function () { erzeugeSteuerberaterPaket(a, u, Berechnung.berechne(a)); });
+    mitAktuellenWerten(a, function () { erzeugeSteuerberaterPaket(a, u, Berechnung.berechne(a), rv); });
   };
 
-  if (a.vorjahrId) {
-    Store.ladeAbschluss(a.vorjahrId).then(function (vja) {
-      if (vja && !vja.fehler) {
-        var rv = Berechnung.berechne(vja);
-        document.getElementById('dok').innerHTML = dokInhalt(a, u, r, rv);
-      }
-    });
-  }
+
 }
 
 /* Steuerberater-Paket: Bilanz/GuV/Anhang als HTML, Saldenliste/Journal als
  * CSV/JSON, DATEV-EXTF-Buchungsstapel und ein Manifest in einer ZIP. */
-function erzeugeSteuerberaterPaket(a, u, r) {
+function erzeugeSteuerberaterPaket(a, u, r, rv) {
   var basis = (a.bezeichnung || 'Abschluss').replace(/[^\w]+/g, '_');
   // Bilanz/GuV/Anhang als eigenständiges HTML (mit unseren Druck-Styles ge-inlined ginge auch,
   // aber das HTML-Snippet kann jeder Browser direkt öffnen).
@@ -121,7 +132,7 @@ function erzeugeSteuerberaterPaket(a, u, r) {
     '.rechts{text-align:right}.mono{font-family:"Courier New",monospace}' +
     '.dok-bilanz{display:grid;grid-template-columns:1fr 1fr;gap:24px}' +
     '.dok-sub{color:#666;font-size:12px;margin-top:2px}.dok-fussnote{font-size:11px;color:#555;margin-top:6px}' +
-    '</style></head><body>' + dokInhalt(a, u, r, null) + '</body></html>';
+    '</style></head><body>' + dokInhalt(a, u, r, rv) + '</body></html>';
 
   // Saldenliste als CSV
   var saldenCsv = 'Konto;Bezeichnung;Soll;Haben;Saldo\r\n';
@@ -180,6 +191,7 @@ function dokInhalt(a, u, r, rv) {
   var h = '';
   h += '<h1>' + esc(u.name || 'Unternehmen') + '</h1>';
   h += '<div class="dok-sub">' + esc((u.plz || '') + ' ' + (u.ort || '')) +
+       (u.registergericht ? ' &middot; ' + esc(u.registergericht) : '') +
        (u.hrNummer ? ' &middot; ' + esc(u.hrNummer) : '') + '</div>';
   h += '<h1 style="margin-top:14px">' + titel + '</h1>';
   h += '<div class="dok-sub">zum ' + datumDe(a.stichtag) +
@@ -241,7 +253,7 @@ function dokSeite(seite, r, rv) {
       b.kinder.forEach(function (k) {
         // § 272 Abs. 1 S. 3 HGB: gezeichnetes Kapital mit offener Absetzung
         // der nicht eingeforderten ausstehenden Einlagen
-        if (seite === 'passiva' && k.id === 'P.A.I' && kap.nichtEingefordert > 0) {
+        if (seite === 'passiva' && k.id === 'P.A.I' && (kap.nichtEingefordert > 0 || kapV?.nichtEingefordert > 0)) {
           h += dokZeileWert(k.nr, k.label, kap.gezeichnet,
                 kapV ? kapV.gezeichnet : null, 'R');
           h += dokDavonZeile('Nicht eingeforderte ausstehende Einlagen',
@@ -254,7 +266,7 @@ function dokSeite(seite, r, rv) {
         h += dokZeile(k, werte, werteV, k.typ === 'R' ? 'R' : 'N');
         // § 272 Abs. 1 S. 3 HGB: eingefordertes, noch nicht eingezahltes
         // Kapital gesondert unter den Forderungen ausweisen
-        if (seite === 'aktiva' && k.id === 'B.II' && kap.eingefordertOffen > 0) {
+        if (seite === 'aktiva' && k.id === 'B.II' && (kap.eingefordertOffen > 0 || kapV?.eingefordertOffen > 0)) {
           h += dokDavonZeile('davon eingefordertes, noch nicht eingezahltes Kapital',
                 kap.eingefordertOffen, kapV ? kapV.eingefordertOffen : null);
         }
@@ -283,6 +295,7 @@ function dokDavonZeile(label, w, v) {
     (v != null ? '  |  ' + geld(v) : '') + '</span></div>';
 }
 function dokGuv(a, r, rv) {
+  if (rv && rv.guv.verfahren !== r.guv.verfahren) rv = null;
   var schema = Positionen.guvSchema(a.guvVerfahren);
   var h = '';
   schema.forEach(function (p) {
@@ -291,8 +304,8 @@ function dokGuv(a, r, rv) {
     var summe = p.art === 'Z' || p.art === 'S';
     h += '<div class="dok-zeile' + (summe ? ' summe' : '') + '">' +
       '<span class="dz-lbl">' + p.nr + ' ' + esc(p.label) + '</span>' +
-      '<span class="dz-wert">' + (p.art === 'A' ? '−' : '') + geld(w) +
-      (rv ? '  |  ' + geld(v) : '') + ' EUR</span></div>';
+      '<span class="dz-wert">' + geld(p.art === 'A' ? -w : w) +
+      (rv ? '  |  ' + geld(p.art === 'A' ? -v : v) : '') + ' EUR</span></div>';
   });
   return h;
 }
@@ -328,26 +341,27 @@ function dokAnhang(a) {
  * ========================================================================= */
 /* Offenlegungs-Dokument: Umfang nach Größenklasse. Kleinst-/kleine GmbH legen
  * die GuV nicht offen (§ 326 HGB). */
-function offenlegungDok(a, u, r) {
+function offenlegungDok(a, u, r, rv) {
   var klasse = a.groessenklasse || 'KLEIN';
   var mitGuv = klasse === 'MITTEL' || klasse === 'GROSS';
   var h = '<h1>' + esc(u.name || 'Unternehmen') + '</h1>';
   h += '<div class="dok-sub">' + esc((u.plz || '') + ' ' + (u.ort || '')) +
-    (u.hrNummer ? ' &middot; ' + esc(u.hrNummer) : '') + '</div>';
+    (u.registergericht ? ' &middot; ' + esc(u.registergericht) : '') +
+       (u.hrNummer ? ' &middot; ' + esc(u.hrNummer) : '') + '</div>';
   h += '<h1 style="margin-top:14px">Jahresabschluss zur Offenlegung</h1>';
   h += '<div class="dok-sub">zum ' + datumDe(a.stichtag) +
     ' &middot; Geschäftsjahr ' + datumDe(a.gjVon) + ' bis ' + datumDe(a.gjBis) +
     '<br>' + klasseName(klasse) + '</div>';
   h += '<h2>Bilanz</h2><div class="dok-bilanz">' +
-    '<div class="col">' + dokSeite('aktiva', r, null) + '</div>' +
-    '<div class="col">' + dokSeite('passiva', r, null) + '</div></div>';
+    '<div class="col">' + dokSeite('aktiva', r, rv) + '</div>' +
+    '<div class="col">' + dokSeite('passiva', r, rv) + '</div></div>';
   if (r.bilanz.kapital.eingefordertOffen > 0) {
     h += '<p class="dok-fussnote">In den Forderungen und sonstigen ' +
       'Vermögensgegenständen sind ' + geld(r.bilanz.kapital.eingefordertOffen) +
       ' EUR eingefordertes, noch nicht eingezahltes Kapital enthalten ' +
       '(§ 272 Abs. 1 Satz 3 HGB).</p>';
   }
-  if (mitGuv) h += '<h2>Gewinn- und Verlustrechnung</h2>' + dokGuv(a, r, null);
+  if (mitGuv) h += '<h2>Gewinn- und Verlustrechnung</h2>' + dokGuv(a, r, rv);
   h += dokAnhang(a);
   h += '<div class="dok-fuss">Offenlegung nach § 325 HGB. Erstellt mit OpenBilanz.</div>';
   return h;
@@ -358,35 +372,32 @@ function renderOffenlegung(m) {
   if (a.art !== 'JAHRESABSCHLUSS') { setView('editor'); return; }
   var r = Berechnung.berechne(a);
   var klasse = a.groessenklasse || 'KLEIN';
-  var frist = '';
-  if (a.stichtag) {
-    var d = new Date(a.stichtag);
-    if (!isNaN(d.getTime())) { d.setFullYear(d.getFullYear() + 1); frist = d.toISOString().slice(0, 10); }
-  }
+  const rv = vorjahreswerte(a);
+  var frist = Fristen.naechsteFristen(u,[a]).find(f=>f.art==='offenlegung')?.frist;
   var umfang = klasse === 'KLEINST'
     ? 'nur die Bilanz (Hinterlegung statt Offenlegung möglich, § 326 Abs. 2 HGB)'
     : klasse === 'KLEIN'
     ? 'Bilanz und Anhang — die Gewinn- und Verlustrechnung ist nicht offenzulegen (§ 326 Abs. 1 HGB)'
-    : 'Bilanz, Gewinn- und Verlustrechnung, Anhang und Lagebericht';
+    : 'insbesondere Bilanz, Gewinn- und Verlustrechnung, Anhang, Lagebericht und Bestätigungsvermerk oder Versagungsvermerk. Der Entwurf enthält keinen Lagebericht und keinen Prüfungsvermerk';
 
   var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>' + veraltetBox(a);
   html += '<div class="kopf no-print"><h1>Offenlegung</h1>' +
     '<p>Jahresabschluss beim Unternehmensregister einreichen (§ 325 HGB).</p></div>';
   html += '<div class="box box-warn no-print"><b>Offenlegungspflicht</b>Jede GmbH ' +
-    'reicht ihren Jahresabschluss binnen zwölf Monaten nach dem Bilanzstichtag beim ' +
+    'reicht ihren Jahresabschluss grundsätzlich binnen zwölf Monaten nach dem Bilanzstichtag beim ' +
     'Unternehmensregister (unternehmensregister.de) ein' +
     (frist ? ' — für diesen Abschluss bis spätestens <b>' + datumDe(frist) + '</b>' : '') +
-    '. Bei Versäumnis droht ein Ordnungsgeld ab 2.500 EUR (§ 335 HGB). Einzureichen ' +
+    '. Für kapitalmarktorientierte Gesellschaften gilt grundsätzlich eine Frist von höchstens vier Monaten (§ 325 Abs. 4 HGB). ' +
+    'Bei Versäumnis droht ein Ordnungsgeldverfahren (§ 335 HGB). Einzureichen ' +
     'ist für diese Gesellschaft (' + klasseName(klasse) + '): ' + umfang + '.</div>';
-  html += '<div class="box box-info no-print">Die Einreichung erfolgt über das ' +
-    'Unternehmensregister als <b>PDF</b> (Dokument unten → „Drucken / als PDF ' +
-    'speichern") oder maschinenlesbar als <b>XBRL</b>. Der Offenlegungs-Datensatz ' +
-    'kann vom Steuer-E-Bilanz-Format abweichen — das aktuell geforderte Einreichungs' +
-    'format vor der Übermittlung prüfen.</div>';
+  html += '<div class="box box-info no-print">Vor der Einreichung Umfang und Dateiformat beim Unternehmensregister prüfen. ' +
+    'Bei Hinterlegung die Voraussetzungen nach § 326 Abs. 2 HGB mitteilen. ' +
+    'Die Steuer-XBRL-Datei enthält vertrauliche Steuer- und Kontendaten. Sie ist für die Offenlegung ungeeignet.</div>';
   html += '<div class="btn-reihe no-print">' +
     '<button class="btn btn-pri" id="ofDruck">Drucken / als PDF speichern</button>' +
-    '<button class="btn" id="ofXbrl">XBRL herunterladen</button></div>';
-  html += '<div class="dok" id="ofDok">' + offenlegungDok(a, u, r) + '</div>';
+    '<button class="btn" id="ofXbrl">Steuer-XBRL zur internen Prüfung</button></div>';
+  html += hinweiseAbschluss(a, u, rv);
+  html += '<div class="dok" id="ofDok">' + offenlegungDok(a, u, r, rv) + '</div>';
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
   bindeVeraltet(m, a);
@@ -394,9 +405,10 @@ function renderOffenlegung(m) {
     mitAktuellenWerten(a, function () { window.print(); });
   };
   m.querySelector('#ofXbrl').onclick = function () {
+    if (!confirm('Steuer-XBRL mit vertraulichen Daten zur internen Prüfung herunterladen? Diese Datei nicht veröffentlichen.')) return;
     mitAktuellenWerten(a, function () {
-      Store.erzeugeXBRL(u, a, 'instanz').then(function (res) {
-        ladeDatei(res.xml, res.dateiname || ('offenlegung_' + a.id + '.xml'),
+      Store.erzeugeXBRL(u, a, 'instanz', editionsByClosing.get(a)).then(function (res) {
+        ladeDatei(res.xml, res.dateiname || ('steuer-entwurf_' + a.id + '.xml'),
           'application/xml; charset=utf-8');
       }).catch(fehlerToast);
     });
@@ -406,27 +418,37 @@ function renderOffenlegung(m) {
 /* ===========================================================================
  * E-BILANZ
  * ========================================================================= */
+const editionsByClosing = new WeakMap()
 function renderEbilanz(m) {
   var a = S.aktiv;
   if (!a) { setView('start'); return; }
   var r = Berechnung.berechne(a);
   var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>' + veraltetBox(a);
   html += '<div class="kopf"><h1>E-Bilanz</h1>' +
-    '<p>Bilanz und GuV elektronisch ans Finanzamt &ndash; Pflicht für jede GmbH ' +
+    '<p>Bilanz und GuV elektronisch ans Finanzamt ' +
     '(§ 5b EStG), auch für die Eröffnungsbilanz.</p></div>';
 
+  const editions = Store.editions(String(a.art==='EROEFFNUNGSBILANZ' ? a.stichtag : a.gjVon || ''))
+  const edition = editions.includes(editionsByClosing.get(a)) ? editionsByClosing.get(a) : editions[0]
+  const taxonomy = edition && Taxonomie.forVersion(edition)
+  let report
+  try { report = Store.statement(S.unternehmen || {}, a, edition) } catch { /* Report malformed imports below. */ }
   /* 1. Datei erzeugen */
   html += '<div class="karte"><h2>1. E-Bilanz-Datei erzeugen ' +
-    '<span class="reg">&middot; Kerntaxonomie ' + Taxonomie.VERSION +
-    ', Stand ' + Taxonomie.STAND + '</span></h2>' +
-    '<div class="karte-hint">Der <b>EBilanz-Container</b> ist die Übermittlungsform; ' +
-    'die reine <b>XBRL-Instanz</b> dient zum Validieren.</div><div class="btn-reihe">' +
+    '</h2>' + (taxonomy ? '<label>Kerntaxonomie <select id="ebTaxonomie">' +
+      editions.map(t=>'<option'+(t===edition?' selected':'')+'>'+t+'</option>').join('') +
+      '</select></label> · Stand ' + taxonomy.STAND :
+      '<div class="meldung m-fehler">Keine unterstützte Taxonomie für diesen Zeitraum. Unterstützt sind Geschäftsjahresbeginne 2025 bis 2027.</div>') +
+    '<p>HGB-Entwurf zur fachlichen Prüfung. Keine Steuerüberleitung, ERiC-Prüfung oder Übermittlung. ' +
+    'Die reine XBRL-Instanz dient zur lokalen Validierung.</p>' +
+    (report ? report.warnings.map(w=>'<div class="meldung m-warnung">'+esc(w)+'</div>').join('') :
+      '<div class="meldung m-fehler">Abschlussdaten, Beträge und Gliederung prüfen.</div>') +
+    '<div class="btn-reihe">' +
     '<button class="btn btn-pri" id="dlEbilanz">EBilanz-Container herunterladen</button>' +
     '<button class="btn" id="dlInstanz">XBRL-Instanz herunterladen</button>' +
-    '</div>' + (steuernummerZiffern() ? '' :
-      '<div class="box box-warn"><b>Keine Steuernummer</b>Ohne Steuernummer in den ' +
-      'Stammdaten wird der EBilanz-Container nicht erzeugt. Die XBRL-Instanz zum ' +
-      'Validieren enthält einen Platzhalter.</div>') +
+    '</div>' + (/^(?!0{13})[0-9]{13}$/.test(steuernummerZiffern()) ? '' :
+      '<div class="box box-warn">Der Container erfordert eine 13-stellige Steuernummer. ' +
+      'Die XBRL-Prüfdatei kann einen Platzhalter enthalten.</div>') +
     '<div id="dlWarnungen"></div></div>';
 
   /* 2. Validieren */
@@ -434,13 +456,13 @@ function renderEbilanz(m) {
                                            : '2. Gegen die amtliche Taxonomie prüfen';
   var valHint = Store.modus === 'website'
     ? 'Schnelle Konsistenz- und Pflichtangaben-Prüfung im Browser.'
-    : 'Validierung mit Arelle gegen die Taxonomie ' + Taxonomie.VERSION +
+    : 'Validierung mit Arelle gegen die Taxonomie ' + edition +
       ' &ndash; findet Fehler vor der Übermittlung.';
   html += '<div class="karte"><div class="karte-kopf"><div>' +
     '<h2>' + valTitel + '</h2>' +
     '<div class="karte-hint">' + valHint + '</div></div>' +
     '<button class="btn btn-pri" id="valBtn">Jetzt prüfen</button></div>';
-  if (Store.arelle) {
+  if (edition && (edition==='6.10' ? Store.arelle610 : Store.arelle)) {
     html += '<div class="karte-hint" style="margin-top:11px">Arelle prüft lokal im Browser ' +
       'gegen die amtliche Taxonomie. Der erste Lauf lädt größere Dateien von dieser Installation.</div>' +
       '<button class="btn" id="valArelleBtn" style="margin-top:6px">' +
@@ -452,19 +474,10 @@ function renderEbilanz(m) {
 
   /* 3. Übermittlung */
   html += '<div class="karte"><h2>3. Übermittlung ans Finanzamt</h2>' +
-    '<div class="box box-warn"><b>Mein ELSTER kann keine E-Bilanz</b>' +
-    'Es gibt dort kein E-Bilanz-Formular und keinen XBRL-Upload. Die Übermittlung ' +
-    'läuft technisch über ERiC (ELSTER Rich Client).</div>' +
-    '<table class="frist-tab"><tbody>' +
-    fr('1. ERiC beziehen', 'Als Entwickler bei ELSTER registrieren (kostenlos, ' +
-       'elster.de/Entwickler) und ERiC herunterladen.') +
-    fr('2. Hersteller-ID + Zertifikat', 'Hersteller-ID beantragen, ELSTER-Organisations' +
-       'zertifikat der GmbH erstellen.') +
-    fr('3. Übermitteln', 'Den EBilanz-Container über eine ERiC-fähige Software senden ' +
-       '&ndash; z. B. das Open-Source-Projekt taxel (github.com/quambene/taxel).') +
-    fr('Alternative', 'Eine E-Bilanz-Software oder das Steuerbüro nur für den Versand ' +
-       'nutzen &ndash; die Daten sind hier bereits fertig erzeugt.') +
-    '</tbody></table></div>';
+    '<div class="box box-warn"><b>Vor der Übermittlung ergänzen</b>' +
+    'Der HGB-Entwurf allein reicht für die Abgabe nicht aus. Steuerliche Überleitung, Anlagenspiegel, ' +
+    'Kontennachweise und weitere Pflichtangaben mit dem Steuerbüro oder in geeigneter Software prüfen und ergänzen. ' +
+    'Dort den Datensatz mit ERiC prüfen und übermitteln. OpenBilanz versendet keine Daten.</div></div>';
 
   /* Werteübersicht */
   html += '<div class="karte"><h2>Werteübersicht (HGB-Position &rarr; Taxonomie)</h2>' +
@@ -474,13 +487,13 @@ function renderEbilanz(m) {
   var flachA = Positionen.flach(Positionen.AKTIVA);
   var flachP = Positionen.flach(Positionen.PASSIVA);
   flachA.concat(flachP).forEach(function (n) {
-    var el = Taxonomie.bilanzElement(n.id);
+    var el = (taxonomy || Taxonomie).bilanzElement(n.id);
     if (!el) return;
     var seite = n.id.charAt(0) === 'P' ? r.bilanz.passiva : r.bilanz.aktiva;
     html += werteZeile(n.nr + ' ' + n.label, el, seite[n.id] || 0);
   });
   if (a.art === 'JAHRESABSCHLUSS') {
-    Taxonomie.guvFakten(r.guv.verfahren, r.guv.schema, r.guv.werte).forEach(function (f) {
+    (taxonomy || Taxonomie).guvFakten(r.guv.verfahren, r.guv.schema, r.guv.werte).forEach(function (f) {
       html += werteZeile(f.summe ? '= ' + f.label : (f.kind ? '\u00a0\u00a0' : '') + f.nr + ' ' + f.label,
         f.el, f.wert);
     });
@@ -488,32 +501,27 @@ function renderEbilanz(m) {
   html += '</tbody></table></div>';
 
   /* Kontennachweis (unverdichtete Kontensalden, § 5b EStG / JStG 2024) */
-  var kn = (typeof Xbrl !== 'undefined' && Xbrl.kontennachweis) ? Xbrl.kontennachweis(a) : [];
+  var kn = report?.balances || [];
   html += '<div class="karte"><h2>Kontennachweis</h2>' +
-    '<div class="karte-hint">Unverdichtete Kontensalden je HGB-Position aus der ' +
-    'Buchhaltung. Für Wirtschaftsjahre ab 2025 sind sie zur E-Bilanz mitzugeben ' +
-    '(§ 5b EStG i. d. F. JStG 2024); diese Datei führt sie als Aufstellung mit.</div>';
-  if (!kn.length) {
-    html += '<div class="karte-hint">Keine Buchungen erfasst — ohne kontengenaue ' +
-      'Buchführung liegt kein Kontennachweis vor. In der E-Bilanz wird stattdessen ' +
-      'das Härtefall-Feld gesetzt.</div>';
-  } else {
-    html += '<table class="liste"><thead><tr><th>Position</th><th>Konto</th>' +
-      '<th>Bezeichnung</th><th class="rechts">Saldo</th></tr></thead><tbody>';
-    kn.forEach(function (g) {
-      g.konten.forEach(function (k, i) {
-        html += '<tr><td class="mono">' + (i === 0 ? esc(g.position) : '') + '</td>' +
-          '<td class="mono">' + esc(k.nr) + '</td><td>' + esc(k.name) + '</td>' +
-          '<td class="rechts mono">' + geld(k.saldo) + '</td></tr>';
-      });
+    '<p>Ab Wirtschaftsjahresbeginn 2025 gehören unverdichtete Kontensalden zur E-Bilanz (§ 5b EStG). ' +
+    'OpenBilanz erzeugt keine automatische Härtefallerklärung.</p>';
+  if (kn.length) {
+    html += '<table class="liste"><thead><tr><th>Taxonomieposition</th><th>Konto</th>' +
+      '<th>Bezeichnung</th><th class="rechts">Saldo (Soll minus Haben)</th></tr></thead><tbody>';
+    kn.forEach(function (k) {
+      html += '<tr><td class="mono">'+esc(k.tag)+'</td><td>'+esc(k.nr)+'</td><td>'+esc(k.name)+
+        '</td><td class="rechts mono">'+geld(k.amount)+'</td></tr>';
     });
     html += '</tbody></table>';
-  }
+  } else html += '<p>Keine Kontennachweise im Entwurf. Vor einer Einreichung prüfen.</p>';
   html += '</div>';
 
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
   bindeVeraltet(m, a);
+  const select = m.querySelector('#ebTaxonomie')
+  if (select) select.onchange=()=>{ editionsByClosing.set(a,select.value); renderEbilanz(m) }
+  for(const id of ['dlEbilanz','dlInstanz','valBtn']) m.querySelector('#'+id).disabled = !edition || !report
   function herunterladen(form) {
     mitAktuellenWerten(a, function () {
       if (form === 'ebilanz' && !steuernummerZiffern()) {
@@ -521,7 +529,7 @@ function renderEbilanz(m) {
           'Steuernummer eintragen - ohne sie wird der EBilanz-Container nicht erzeugt.');
         return;
       }
-      Store.erzeugeXBRL(S.unternehmen, a, form).then(function (r) {
+      Store.erzeugeXBRL(S.unternehmen, a, form, edition).then(function (r) {
         var box = document.getElementById('dlWarnungen');
         if (box) box.innerHTML = (r.warnungen || []).map(function (w) {
           return '<div class="meldung m-warnung">' + esc(w) + '</div>';
@@ -535,17 +543,18 @@ function renderEbilanz(m) {
   m.querySelector('#valBtn').onclick = function () {
     var box = document.getElementById('valErgebnis');
     box.innerHTML = '<div class="meldung m-info">Prüfung läuft &hellip;</div>';
-    Store.validiere(S.unternehmen, a).then(function (e) {
+    Store.validiere(S.unternehmen, a, edition).then(function (e) {
       box.innerHTML = ebilanzValErgebnis(e);
     }).catch(function () {
       box.innerHTML = '<div class="meldung m-fehler">Prüfung nicht möglich.</div>';
     });
   };
   var valArelle = m.querySelector('#valArelleBtn');
+  if (valArelle) valArelle.disabled = !report;
   if (valArelle) valArelle.onclick = function () {
     var box = document.getElementById('valErgebnis');
     box.innerHTML = '<div class="meldung m-info">Arelle-Prüfung wird vorbereitet &hellip;</div>';
-    Store.erzeugeXBRL(S.unternehmen, a, 'instanz').then(function (r) {
+    Store.erzeugeXBRL(S.unternehmen, a, 'instanz', edition).then(function (r) {
       return BrowserValidate.pruefeTaxonomie(r.xml, function (status) {
         box.innerHTML = '<div class="meldung m-info">' + esc(status) + '</div>';
       });
@@ -565,7 +574,7 @@ function ebilanzValErgebnis(e) {
   var amtlich = e.methode !== 'js-konsistenz';
   if (e.ok === true) {
     h += '<div class="status-ampel ampel-gut">✓ ' + (amtlich
-      ? 'Gültig &ndash; keine Beanstandungen gegen die amtliche Taxonomie.'
+      ? 'Strukturprüfung ohne Beanstandung.'
       : 'Keine Beanstandungen in der Konsistenzprüfung.') + '</div>';
   } else if (e.ok === false) {
     h += '<div class="status-ampel ampel-fehler">✕ ' + e.fehler.length +
@@ -612,7 +621,7 @@ function arelleErgebnis(log) {
   }
   h += '<div class="karte-hint" style="margin-top:8px">Arelle prüft den <b>formalen ' +
     'Aufbau</b> (XBRL-Struktur, Taxonomie-Konformität) &ndash; nicht die inhaltliche ' +
-    'Plausibilität wie Bilanzgleichung oder Pflichtangaben. Dafür ist „Jetzt prüfen".</div>' +
+    'Vollständigkeit. „Jetzt prüfen“ ergänzt lokale Plausibilitätskontrollen. Eine ERiC-Prüfung steht aus.</div>' +
     '<div class="karte-hint" style="margin-top:8px">Vollständiges Arelle-Protokoll:</div>' +
     '<pre class="arelle-log">' + esc(log || '(keine Ausgabe)') + '</pre></div>';
   return h;

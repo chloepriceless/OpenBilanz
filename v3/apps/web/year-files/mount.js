@@ -1,13 +1,19 @@
 // The caller owns persistence and the lifetime of this view.
-Store.erzeugeXBRL = async function (u,a,format) {
+Store.erzeugeXBRL = async function (u,a,format,edition) {
   const instance = format==='instanz'
-  const result = instance ? Xbrl.erzeugeXBRL(u || {}, a) : Xbrl.erzeugeEBilanz(u || {},a)
-  return {...result, dateiname:(instance?'xbrl-instanz_':'ebilanz_')+(a.id||'abschluss')+'.xml'}
+  const report = Store.statement(u || {}, a, edition)
+  const xml = instance ? report.validationXml() : report.xml(true)
+  return {xml, warnungen:[...report.warnings,...report.xmlErrors],
+    dateiname:(instance?'xbrl-instanz_':'ebilanz_')+(a.id||'abschluss')+'.xml'}
 }
-Store.validiere = async function(u,a) {
-  const instance=Xbrl.erzeugeXBRL(u||{},a)
-  const result=await BrowserValidate.pruefe(instance.xml,u||{},a)
-  return {...result,warnungen:[...(result.warnungen||[]),...(instance.warnungen||[])]}
+Store.validiere = async function(u,a,edition) {
+  const report = Store.statement(u || {}, a, edition)
+  if (report.xmlErrors.length) return {
+    ok:false,methode:'js-konsistenz',fehler:report.xmlErrors.map(text=>({code:'V3',text})),
+    warnungen:report.warnings
+  }
+  const result=await BrowserValidate.pruefe(report.xml(),u||{},a)
+  return {...result,warnungen:[...(result.warnungen||[]),...report.warnings]}
 }
 async function aktualisiereBackup(){
  const b=await Store.backupStatus()

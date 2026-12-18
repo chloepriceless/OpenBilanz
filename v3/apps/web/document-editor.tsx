@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { useState } from 'react'
 import { Button, money } from '../../packages/ui/index.tsx'
 import { check, cents, quote, type State } from '../../packages/core/schema.ts'
@@ -124,7 +125,7 @@ export function DocumentEditor({
     warn('')
     try {
       check(!contact || chosen, 'Kontakt nicht mehr verfügbar. Bitte erneut auswählen.')
-      const result = parseLines(lines, chosen?.discount, outgoing, s.business?.small)
+      const result = parseLines(lines, chosen?.discount, outgoing, isSmallBusiness(s))
       check(
         !lines.length || result,
         'Bitte Platzhalter ersetzen und alle Positionen und Mengen prüfen.'

@@ -1,3 +1,4 @@
+import { isSmallBusiness } from '../../packages/accounting/company.ts'
 import { choices, paymentBasis, previewPosting } from '../../packages/invoices/postings.ts'
 import { MailDraft } from './mail.tsx'
 import { nextNumber } from '../../packages/invoices/sales.ts'
@@ -378,7 +379,7 @@ export function PrintInvoice({
               e.preventDefault()
               const form = readForm(e.currentTarget)
               const { date, service, number, rate, giro, terms, einvoice, reference } = form
-              const free = !i.lines && rate === '0' && !s.business?.small
+              const free = !i.lines && rate === '0' && !isSmallBusiness(s)
               wait(true)
               warn('')
               try {
@@ -456,14 +457,14 @@ export function PrintInvoice({
                   min={0}
                   max={100}
                   name="rate"
-                  readOnly={s.business?.small}
-                  defaultValue={s.business?.small ? 0 : undefined}
+                  readOnly={isSmallBusiness(s)}
+                  defaultValue={isSmallBusiness(s) ? 0 : undefined}
                   onChange={(e) => setRate(e.target.value)}
                   required
                 />
               </label>
             )}
-            {!i.lines && !s.business?.small && rateText === '0' && (
+            {!i.lines && !isSmallBusiness(s) && rateText === '0' && (
               <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />
             )}
             {!basis && (
@@ -557,7 +558,9 @@ export function PrintInvoice({
                       <b>{money(b.cents)}</b>
                     </div>
                   ))}
-                  <small>Forderung {money(i.cents)} · Zahlung später vom Bankkonto an 1200 buchen.</small>
+                  <small>
+                    Forderung {money(i.cents)} · Zahlung später vom Bankkonto an 1200 buchen.
+                  </small>
                 </div>
               )}
               <small>

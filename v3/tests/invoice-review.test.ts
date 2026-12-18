@@ -8,7 +8,7 @@ import { makePDF, cancelPDF } from '../packages/invoices/pdf.ts'
 import { remaining } from '../packages/invoices/ledger.ts'
 import { open } from '../packages/invoices/index.ts'
 import { nextNumber } from '../packages/invoices/sales.ts'
-import { nextYear } from '../packages/accounting/rollover.ts'
+import { nextYear, openingPlan } from '../packages/accounting/rollover.ts'
 import { readFileSync } from 'node:fs'
 import { workload } from '../packages/reporting/tasks.ts'
 
@@ -372,6 +372,7 @@ it('F3/F4: Storno und Skonto überstehen den Jahreswechsel', () => {
     date: '2026-01-10',
     reason: 'Auftrag entfallen',
   })
+  expect(openingPlan(done).invoices).toBe(0)
   const next = schema.parse(nextYear(done, 'Lena'))
   expect(next.invoices[0].cancelled?.number).toBe('RE-2')
   expect(remaining(next, next.invoices[0])).toBe(0)

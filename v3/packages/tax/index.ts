@@ -1,3 +1,4 @@
+import { fileClosing, isSmallBusiness } from '../accounting/company.ts'
 import legacy from '../fachlogik/index.cjs'
 import { balance, fileFirm } from '../accounting/index.ts'
 import { today, type State } from '../core/schema.ts'
@@ -5,18 +6,17 @@ import { periods, vatReturn } from './ustva.ts'
 export function estimate(s: State) {
   if (s.profile === 'solo') return null
   const { closing, guv } = balance(s)
-  return legacy.tax.berechne(closing, guv)
+  return legacy.tax.berechne({ ...closing, steuer: fileClosing(s)?.steuer }, guv)
 }
 export function deadlines(s: State, day = today()) {
   if (s.profile === 'solo') return []
   const firm = fileFirm(s) ?? {}
-  // Die v3-Einstellung (§ 19 UStG) hat Vorrang vor den übernommenen v2-Stammdaten.
-  const small = s.business ? s.business.small : firm.kleinunternehmer
   const list = legacy.dates.naechsteFristen(
-    { ...firm, kleinunternehmer: small === true || small === 'ja' },
+    { rechtsform: 'GmbH', ...firm, kleinunternehmer: isSmallBusiness(s) },
     [
       {
         ...balance(s).closing,
+        ...fileClosing(s),
         id: 'current',
         bezeichnung: String(s.year),
         buchungen: s.entries.map((e) => ({ datum: e.date, soll: e.debit, haben: e.credit })),

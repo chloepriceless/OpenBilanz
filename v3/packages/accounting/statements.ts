@@ -2,19 +2,24 @@ import { z } from 'zod'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
 import type { V2Record } from '../database/v2.ts'
-import { balance, oldBooking, ownAccounts } from './index.ts'
+import { balance, oldBooking, ownAccounts, fileFirm } from './index.ts'
 import legacy from '../fachlogik/index.cjs'
 
 export function journalSource(s: State) {
+  const firm = fileFirm(s)
   const address = s.stationery?.address
   return {
     firm: {
       name: s.company,
       eigeneKonten: ownAccounts(s),
-      strasse: address?.street,
-      plz: address?.zip,
-      ort: address?.city,
-      steuernummer: s.stationery?.tax,
+      kontenNamen: firm?.kontenNamen,
+      rechtsform: firm?.rechtsform,
+      registergericht: asText(firm?.registergericht),
+      hrNummer: asText(firm?.hrNummer),
+      strasse: address?.street || asText(firm?.strasse),
+      plz: address?.zip || asText(firm?.plz),
+      ort: address?.city || asText(firm?.ort),
+      steuernummer: s.stationery?.tax || asText(firm?.steuernummer),
     },
     closing: { ...balance(s).closing, buchungen: s.entries.map(oldBooking) },
   }
@@ -77,12 +82,20 @@ export function company(firm: V2Record) {
     ort: asText(firm.ort),
     steuernummer: asText(firm.steuernummer),
     rechtsform:
-      asText(firm.rechtsform) || (/\bUG\b/i.test(name) ? 'UG' : /\bGmbH\b/i.test(name) ? 'GmbH' : ''),
+      asText(firm.rechtsform) ||
+      (/\bgGmbH\b/i.test(name)
+        ? 'gGmbH'
+        : /\bUG\b/i.test(name)
+          ? 'UG'
+          : /\bGmbH\b/i.test(name)
+            ? 'GmbH'
+            : ''),
   }
 }
 
-function ledger(a: Closing, errors: string[], own: unknown[]) {
-  const lookup = legacy.accounts.kontoFinderMit(own)
+function ledger(a: Closing, errors: string[], firm: V2Record) {
+  const own = Array.isArray(firm.eigeneKonten) ? firm.eigeneKonten : []
+  const lookup = legacy.accounts.kontoFinderMit(own, firm.kontenNamen)
   const totals = new Map<string, number>()
   const audit = legacy.audit.pruefe(a.buchungen)
   if (audit.bruchId) errors.push('Die Prüfkette des Journals ist unterbrochen.')
@@ -133,18 +146,27 @@ function ledger(a: Closing, errors: string[], own: unknown[]) {
     const tag =
       nr === '2910'
         ? legacy.taxonomy.KAPITAL.nichtEingefordert
-        : k.pos
-          ? legacy.taxonomy.bilanzElement(legacy.transfer.ausweis(k, cents / 100, vat)?.pos ?? k.pos)
-          : legacy.taxonomy.guvElement(legacy.accounts.KAT_GUV[k.kat ?? '']?.[a.guvVerfahren])
+        : k.seite === 'PASSIV' && k.pos === 'P.A.I'
+          ? legacy.taxonomy.KAPITAL.gezeichnet
+          : k.pos
+            ? legacy.taxonomy.bilanzElement(legacy.transfer.ausweis(k, cents / 100, vat)?.pos ?? k.pos)
+            : legacy.taxonomy.guvElement(legacy.accounts.KAT_GUV[k.kat ?? '']?.[a.guvVerfahren])
     if (!tag) {
       errors.push('Taxonomiezuordnung fehlt für Konto ' + nr)
       continue
     }
     salden[nr] = { soll: Math.max(cents, 0) / 100, haben: Math.max(-cents, 0) / 100 }
+    if (
+      typeof k.name !== 'string' ||
+      !k.name.trim() ||
+      /[^\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u.test(k.name)
+    )
+      errors.push('Kontobezeichnung für Konto ' + nr + ' prüfen.')
     balances.push({ nr, name: k.name, tag, amount: cents / 100 })
   }
-  const { aktiva, passiva, guv, kapitalGezeichnet, kapitalNichtEingefordert } =
+  const { aktiva, passiva, guv, kapitalGezeichnet, kapitalNichtEingefordert, fehler } =
     legacy.transfer.salden2werte(salden, { ...a, eigeneKonten: own })
+  for (const error of fehler) errors.push(error)
   const capital = kapitalGezeichnet ?? 0
   const calculated = {
     werte: { aktiva, passiva, guv },
@@ -190,9 +212,7 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   )
     errors.push('Firmendaten prüfen.')
   const direct = (a.erfassungsmodus ?? (a.buchungen.length ? 'BUCHHALTUNG' : 'DIREKT')) === 'DIREKT'
-  const journal = direct
-    ? null
-    : ledger(a, errors, Array.isArray(firm.eigeneKonten) ? firm.eigeneKonten : [])
+  const journal = direct ? null : ledger(a, errors, firm)
   if (journal?.unverified) warnings.push('Festgeschriebene Buchungen ohne Prüfwert vorhanden.')
   if (journal && !raw.werte && !raw.kapital) Object.assign(a, journal.calculated)
   const closing = { ...a, rechtsform: u.rechtsform, entwurf: true }
@@ -234,13 +254,23 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   if (!balances.length)
     warnings.push('Ohne Kontennachweis. Die Datei enthält keine Härtefallerklärung.')
   const xmlErrors = [...new Set(errors)]
-  if (!['GmbH', 'UG'].includes(u.rechtsform)) xmlErrors.push('Rechtsform GmbH oder UG auswählen.')
+  if (!['GmbH', 'UG', 'gGmbH'].includes(u.rechtsform))
+    xmlErrors.push('Rechtsform GmbH, gGmbH oder UG auswählen.')
+  const structuralErrors = [...xmlErrors]
   if (!/^(?!0{13})\d{13}$/.test(u.steuernummer)) xmlErrors.push('13-stellige Steuernummer eintragen.')
   const available = editions(a.gjVon ?? '')
   const taxonomy = edition ?? available[0]
   if (!available.includes(taxonomy))
     xmlErrors.push(
       'Keine passende Taxonomie gewählt. Unterstützt wird Geschäftsjahresbeginn 2025 bis 2027.'
+    )
+  if (!opening)
+    warnings.push(
+      'Der Einzelentwurf enthält keine Vorjahresspalte. Für den Vergleich nach § 265 Abs. 2 HGB in den Jahresakten das Vorjahr verknüpfen.'
+    )
+  if (!opening)
+    warnings.push(
+      'Der Anlagenspiegel ist im XML-Entwurf nicht enthalten. Vor einer Einreichung ergänzen.'
     )
   const opts = { version, legal: u.rechtsform, balances, taxonomy }
   return {
@@ -254,6 +284,13 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     errors: [...new Set(errors)],
     xmlErrors,
     warnings,
+    // Local validation only. The draft may omit the tax number but must
+    // use exactly the same taxonomy, balances and controls as the export.
+    validationXml() {
+      check(available.includes(taxonomy), 'Keine passende Taxonomie für diesen Zeitraum.')
+      check(!structuralErrors.length, structuralErrors.join(' '))
+      return legacy.xbrl.erzeugeXBRL(u, closing, opts).xml
+    },
     xml(wrapper = false) {
       check(!xmlErrors.length, xmlErrors.join(' '))
       const exportXml = wrapper ? legacy.xbrl.erzeugeEBilanz : legacy.xbrl.erzeugeXBRL

@@ -346,3 +346,64 @@ it('akzeptiert für neue Konten im verbundenen Journal nur vierstellige Nummern'
     run(start(), { op: 'company', firm: { ...company(start()), eigeneKonten: [konto] } })
   ).toThrow(/vierstellig/)
 })
+
+it('behält beim Jahreswechsel Mandantenkennung, Rechtsform und Stammdaten der verbundenen Firma', async () => {
+  const firm = {
+    ...company(start()),
+    mandantId: 'werft',
+    name: 'Werft UG',
+    rechtsform: 'UG',
+    ort: 'Kiel',
+    kontenNamen: { '6310': 'Büromiete' },
+  }
+  const [s] = await inspect(
+    new TextEncoder().encode(
+      JSON.stringify({
+        unternehmen: [firm],
+        abschluesse: [{ ...closing(start()), mandantId: 'werft' }],
+      })
+    )
+  )
+  const n = nextYear(s, owner.name)
+  expect(company(n)).toMatchObject(firm)
+  expect(closing(n)).toMatchObject({ mandantId: 'werft', stichtag: '2027-12-31' })
+  expect(fileView(n).mandanten[0].id).toBe('werft')
+  expect(run(n, { op: 'company', firm: { ...company(n), ort: 'Bonn' } }, 'werft')).toBeDefined()
+})
+
+it('erhält bei alten Zeilen ohne ID Belegangaben und Nachweise nach Bearbeiten und Löschen', async () => {
+  const { auditSelection } = await import('../packages/reporting/audit-selection.ts')
+  const original = [1, 2].map((n) => ({
+    ...row,
+    id: undefined,
+    belegnummer: '00' + n,
+    beleg: { name: n + '.pdf', sha256: String(n).repeat(64) },
+  }))
+  const [s] = await inspect(
+    new TextEncoder().encode(
+      JSON.stringify({
+        unternehmen: company(start()),
+        abschluesse: [{ ...closing(start()), buchungen: original }],
+      })
+    )
+  )
+  const rows = closing(s).buchungen as V2Record[]
+  expect(rows.map((b) => b.belegnummer)).toEqual(['001', '002'])
+  expect(auditSelection(s).rows.map((r) => r.hash)).toEqual(original.map((b) => b.beleg.sha256))
+  const remaining = save(s, rows[1])
+  const result = save(remaining, { ...rows[1], text: 'Büro' })
+  expect((closing(result).buchungen as V2Record[])[0]).toMatchObject({
+    belegnummer: '002',
+    beleg: original[1].beleg,
+  })
+  expect(result.original?.closing.buchungen).toEqual(JSON.parse(JSON.stringify(original)))
+})
+
+it('erkennt unternehmenseigene Konten auch bei der normalen Buchungsprüfung', async () => {
+  const { valid } = await import('../packages/accounting/index.ts')
+  const konto = { ...lookup('6310'), vorlage: '6310', name: 'Miete', nr: '9991' }
+  const s = run(start(), { op: 'company', firm: { ...company(start()), eigeneKonten: [konto] } })
+  expect(
+    valid(s, { debit: '9991', credit: '1800', text: 'Miete', date: row.datum, cents: 10000 })
+  ).toEqual([])
+})

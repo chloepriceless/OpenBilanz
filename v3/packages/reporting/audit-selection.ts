@@ -37,7 +37,8 @@ export function auditSelection(s: State, extras: ReadonlySet<string> = new Set()
   const old = s.original?.closing.buchungen
   const sourceIds = new Set(Array.isArray(old) ? old.map((b) => b?.id) : [])
   const rows = entries.map((e) => {
-    const hash = fileHash(e.fileRow) ?? (e.legacyId ? legacy.get(e.legacyId) : undefined)
+    const original = e.legacyIndex !== undefined && Array.isArray(old) ? old[e.legacyIndex] : undefined
+    const hash = fileHash(e.fileRow) ?? (e.legacyId ? legacy.get(e.legacyId) : fileHash(original))
     const document = e.document ?? (hash ? byHash.get(hash) : undefined)
     const origin =
       e.legacy || (e.legacyId && sourceIds.has(e.legacyId))

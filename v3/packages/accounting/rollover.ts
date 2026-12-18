@@ -90,7 +90,7 @@ export function openingPlan(s: State) {
           .map((a) => a.name)
           .join(', ')
     )
-  const invoices = s.invoices.filter((i) => !i.paidBy)
+  const invoices = s.invoices.filter((i) => !i.paidBy && !i.cancelled)
   return {
     year,
     rows,
@@ -233,7 +233,16 @@ export function nextYear(s: State, by: string) {
   if (firm) {
     const files = fileView(n)
     files.abschluesse[0].buchungen = []
-    files.unternehmen[0] = { ...structuredClone(firm), ...files.unternehmen[0] }
+    // Retain the identity of the connected firm, including its non-default
+    // tenant key. The new year's defaults must not change its legal form.
+    const mandantId = firm.mandantId || files.mandanten[0].id
+    files.mandanten[0].id = files.abschluesse[0].mandantId = mandantId
+    files.unternehmen[0] = {
+      ...files.unternehmen[0],
+      ...structuredClone(firm),
+      mandantId,
+      name: n.company,
+    }
     n.yearFiles = files
   }
   const b = balance(n),
