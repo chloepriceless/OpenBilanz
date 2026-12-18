@@ -86,7 +86,10 @@
   }
   function deleteBookings(bookings, targets) {
     const selected = new Set(targets)
-    const removed = bookings.filter((b) => selected.has(b) && canDelete(b))
+    // An imported reversal can refer to an open original. Keep that original
+    // while the reference exists, just as for deletion of a single journal row.
+    const referenced = new Set(bookings.filter((b) => b.stornoVon).map((b) => b.stornoVon))
+    const removed = bookings.filter((b) => selected.has(b) && canDelete(b) && !referenced.has(b.id))
     const removedSet = new Set(removed)
     const remaining = bookings.filter((b) => !removedSet.has(b))
     const affected = new Set(removed.filter((b) => b.stornoVon).map((b) => b.stornoVon))

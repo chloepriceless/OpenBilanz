@@ -1,10 +1,19 @@
 import { z } from 'zod'
 import legacy from '../fachlogik/index.cjs'
-import { check, empty, id, schema, type Action, type Entry, type State } from '../core/schema.ts'
+import {
+  account,
+  check,
+  empty,
+  id,
+  schema,
+  type Action,
+  type Entry,
+  type State,
+} from '../core/schema.ts'
 import { nativeBook, type V2Book, type V2Record as RecordData } from '../database/v2.ts'
 import { bankPairs } from './split.ts'
 import { balance, oldBooking } from './index.ts'
-import { corrections, monthOf } from './seal.ts'
+import { corrections, monthOf, sourceRow } from './seal.ts'
 import { numberTaken } from '../invoices/cancel.ts'
 import { payments } from '../invoices/ledger.ts'
 import { settings } from '../tax/ustva.ts'
@@ -122,12 +131,12 @@ export function protectedRows(s: State) {
   return keys
 }
 function project(s: State) {
-  const originals = new Map(rows(s.original?.closing.buchungen).map((b) => [b.id, b]))
+  const getRow = sourceRow(s)
   const keys = new Map(s.entries.map((e) => [e.id, rowId(e)]))
   const docs = new Map(s.documents.map((d) => [d.id, d]))
   const reversed = new Set(s.entries.map((e) => e.reversalOf).filter(Boolean))
   const projected = s.entries.map((e): RecordData => {
-    const saved = e.fileRow ?? (e.legacyId ? originals.get(e.legacyId) : undefined)
+    const saved = getRow(e)
     const native = {
       ...oldBooking(e),
       id: keys.get(e.id),
@@ -228,7 +237,9 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
     }
     const postingChanged =
       !previous ||
-      ['soll', 'haben', 'betrag', 'datum', 'text', 'stornoVon'].some((k) => previous.r[k] !== b[k])
+      ['soll', 'haben', 'betrag', 'datum', 'text', 'stornoVon', 'belegnummer', 'belegposition'].some(
+        (k) => previous.r[k] !== b[k]
+      )
     if (e && hasLink(e)) {
       check(!postingChanged, 'Gesperrte oder verknüpfte Buchung im V3-Journal prüfen.')
       if (
@@ -372,14 +383,16 @@ export function updateFiles(s: State, a: FileAction) {
           if (s.business.vat) s.business.vat.cash = s.business.cash
         }
       }
-      const used = new Set(all.flatMap((c) => rows(c.buchungen).flatMap((b) => [b.soll, b.haben])))
+      const used = new Set(
+        all.flatMap((c) => rows(c.buchungen).flatMap((b) => [String(b.soll), String(b.haben)]))
+      )
       const before = new Map(rows(firm?.eigeneKonten).map((k) => [k.nr, k]))
       const after = new Map(rows(u.eigeneKonten).map((k) => [k.nr, k]))
       check(after.size === rows(u.eigeneKonten).length, 'Doppelte Kontonummer.')
       const classification = (k: RecordData) => [k.vorlage, k.seite, k.pos, k.kat]
       for (const [nr, k] of before) {
         const next = after.get(nr)
-        if (used.has(nr))
+        if (used.has(String(nr)))
           check(
             next && same(classification(k), classification(next)),
             'Bebuchtes Konto muss erhalten bleiben.'
@@ -387,6 +400,8 @@ export function updateFiles(s: State, a: FileAction) {
       }
       for (const [nr, k] of after) {
         const old = before.get(nr)
+        if (!old && connected?.mandantId === m)
+          check(account.safeParse(nr).success, 'Das V3-Journal benötigt vierstellige Kontonummern.')
         if (!old || old.name !== k.name)
           check(typeof k.name === 'string' && k.name.trim(), 'Kontenbezeichnung fehlt.')
         if (old && same(classification(old), classification(k))) continue
@@ -422,7 +437,10 @@ export function updateFiles(s: State, a: FileAction) {
           check(same(fixed(old), fixed(c)), 'Festgeschriebene Rechnung nur über die Rechnung ändern.')
         }
         const existing = new Map(rows(old?.buchungen).map((b) => [b.id, b]))
+        const retained = new Set(rows(c.buchungen).map((b) => b.id))
         for (const row of rows(c.buchungen)) {
+          if (row.stornoVon && existing.has(row.stornoVon))
+            check(retained.has(row.stornoVon), 'Originalbuchung zum Storno muss erhalten bleiben.')
           const previous = existing.get(row.id)
           if (previous && same(previous, row) && old && same(period(old), period(c))) continue
           check(inPeriod(c, row.datum), 'Datum außerhalb des Geschäftsjahres oder ungültig.')

@@ -304,3 +304,49 @@ it('lässt deaktivierte Belegangaben intern unverändert und sperrt mehrdeutige 
     await db.close()
   }
 })
+
+it.each([
+  ['monatlich', '2024-01-31', '2024-02-29'],
+  ['quartalsweise', '2026-01-31', '2026-04-30'],
+  ['jaehrlich', '2024-02-29', '2025-02-28'],
+])('überspringt bei %s ab %s keinen kurzen Monat', (takt, letzteAusfuehrung, due) => {
+  const templates = require('../packages/fachlogik/vorlagen.js')
+  const template = { wiederkehrend: { takt, letzteAusfuehrung } }
+  expect(templates.naechsteFaelligkeit(template)).toBe(due)
+  expect(templates.istFaellig(template, due)).toBe(true)
+})
+
+it('unterdrückt Positionen bei ausgeschalteten Belegnummern auch bei direktem Export', () => {
+  const options = { receiptNumber: false, receiptPosition: true }
+  expect(journal.json(fixture, options)).not.toContain('belegposition')
+  expect(journal.csv(fixture, options)).toEqual(journal.csv(fixture))
+  expect(gdpdu.erzeuge(fixture, {}, options)).toEqual(gdpdu.erzeuge(fixture, {}))
+})
+
+it('unterscheidet beide Teilquartale und Teilmonate eines abweichenden Geschäftsjahres', () => {
+  for (const step of [1, 3]) {
+    const ranges = reports.periods('2024-02-15', '2025-02-14', step)
+    expect(ranges).toHaveLength(12 / step + 1)
+    expect(ranges[0]).toMatchObject({
+      from: '2024-02-15',
+      to: step === 1 ? '2024-02-29' : '2024-03-31',
+    })
+    expect(ranges.at(-1)).toMatchObject({
+      from: step === 1 ? '2025-02-01' : '2025-01-01',
+      to: '2025-02-14',
+    })
+  }
+})
+
+it('exportiert eigene Sachkonten nicht versehentlich als Personenkonten', () => {
+  const b = { ...row, soll: '10001' }
+  expect(() =>
+    legacy.datev.erzeuge({ ...period, buchungen: [b] }, { eigeneKonten: [{ nr: b.soll }] })
+  ).toThrow(/vierstellig/)
+})
+
+it('entfernt kein offenes Original einer festgeschriebenen Gegenbuchung', () => {
+  const original = { ...row, id: '1' }
+  const both = [original, { ...row, stornoVon: '1', fest: true }]
+  expect(utils.deleteBookings(both, both).bookings).toEqual(both)
+})

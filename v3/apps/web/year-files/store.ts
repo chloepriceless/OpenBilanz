@@ -61,9 +61,12 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
       exportiertAm: book.exported?.at,
       aenderungen: current.revision - (book.exported?.revision ?? 0),
     }),
+    connectedCompany: () => !!book.connected && !!get(book.connected),
     usedAccount: (nr: string) =>
       closings().some(
-        (c) => Array.isArray(c.buchungen) && c.buchungen.some((b) => b.soll === nr || b.haben === nr)
+        (c) =>
+          Array.isArray(c.buchungen) &&
+          c.buchungen.some((b) => String(b.soll) === String(nr) || String(b.haben) === String(nr))
       ),
     getMandant: () => active,
     setMandant: (m: string) => {

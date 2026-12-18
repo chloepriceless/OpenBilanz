@@ -21,6 +21,32 @@
     )
   }
   const cents = (b) => Math.round(Number(b.betrag) * 100)
+  // Fiscal years can intersect two distinct first quarters or even two
+  // occurrences of the same month. Keep both, clipped to their actual dates.
+  function periods(from, to, step) {
+    const ranges = []
+    const index = (s) => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7)) - 1
+    if (
+      ![1, 3].includes(step) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(to) ||
+      from > to
+    )
+      throw Error('Zeitraum des Geschäftsjahres prüfen.')
+    for (let i = index(from) - (index(from) % step); i <= index(to); i += step) {
+      const year = Math.floor(i / 12),
+        month = i % 12
+      const start = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
+      const end = new Date(Date.UTC(year, month + step, 0)).toISOString().slice(0, 10)
+      ranges.push({
+        year,
+        number: month / step + 1,
+        from: start < from ? from : start,
+        to: end > to ? to : end,
+      })
+    }
+    return ranges
+  }
   function select(a, o) {
     return (a.buchungen || [])
       .filter(
@@ -473,5 +499,5 @@
       '\n%%EOF\n'
     return new TextEncoder().encode(pdf)
   }
-  return { select, groups, generate }
+  return { periods, select, groups, generate }
 })

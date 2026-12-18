@@ -159,13 +159,26 @@ try {
   await field('aliasNr').locator('option[value="6310"]').waitFor({ state: 'attached' })
   assert.match(await field('aliasNr').innerText(), /Raumkosten/)
   await tab('export')
-  for (const kind of ['journal', 'accounts']) {
+  for (const [kind, period] of [
+    ['journal', 'year'],
+    ['accounts', 'year'],
+    ['journal', 'month'],
+    ['accounts', 'quarter'],
+  ]) {
     await press(kind + 'Print')
     await press('bookingReportTab2')
     await press('bookingReportTab1')
+    if (period !== 'year') {
+      await page.locator('input[name="bookingReportPeriod"][value="' + period + '"]').check()
+      if (period === 'month') await field('bookingReportMonth').selectOption({ label: 'Dezember 2026' })
+      else await field('bookingReportQuarter').selectOption({ label: 'Q4 2026' })
+    }
     const report = page.waitForEvent('download', { timeout: 5000 })
     await press('bookingReportGo')
-    const bytes = await readFile(await (await report).path())
+    const download = await report
+    const month = period === 'month' ? '12' : period === 'quarter' ? '10' : '01'
+    assert.ok(download.suggestedFilename().endsWith('_2026-' + month + '-01_2026-12-31.pdf'))
+    const bytes = await readFile(await download.path())
     assert.ok((await PDFDocument.load(bytes)).getPageCount() > 0)
     const pdfText = bytes
       .toString('latin1')

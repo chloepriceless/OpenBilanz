@@ -48,7 +48,7 @@
         feld(b.datum), feld(b.soll), feld(b.haben),
         betrag2(b.betrag).replace('.', ','), feld(b.text),
         b.fest ? 'ja' : 'nein'
-      ].concat(options.receiptNumber ? [feld(b.belegnummer)] : [], options.receiptPosition ? [feld(b.belegposition)] : []).join(';');
+      ].concat(options.receiptNumber ? [feld(b.belegnummer)] : [], options.receiptNumber && options.receiptPosition ? [feld(b.belegposition)] : []).join(';');
     });
     return zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');
   }
@@ -59,7 +59,7 @@
     var a = abschluss || {}, u = unternehmen || {};
     var von = a.gjVon || a.stichtag || '';
     var bis = a.gjBis || a.stichtag || '';
-    var spaltenXml = SPALTEN.filter(function(s){return (s.name !== 'Belegnummer' || options.receiptNumber) && (s.name !== 'Belegposition' || options.receiptPosition);}).map(function (s) {
+    var spaltenXml = SPALTEN.filter(function(s){return (s.name !== 'Belegnummer' || options.receiptNumber) && (s.name !== 'Belegposition' || options.receiptNumber && options.receiptPosition);}).map(function (s) {
       var typ = s.typ === 'num' ? '<Numeric><Accuracy>2</Accuracy></Numeric>'
         : s.typ === 'date' ? '<Date><Format>YYYY-MM-DD</Format></Date>'
         : '<AlphaNumeric/>';

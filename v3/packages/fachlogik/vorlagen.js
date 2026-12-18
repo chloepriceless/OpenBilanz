@@ -91,7 +91,8 @@
       // Noch nie ausgefuehrt - faellig "heute" (Aufrufer entscheidet via istFaellig).
       return iso(new Date());
     }
-    var d = new Date(ref.getFullYear(), ref.getMonth() + MONATE[w.takt], ref.getDate());
+    var d = new Date(ref.getFullYear(), ref.getMonth() + MONATE[w.takt] + 1, 0);
+    d.setDate(Math.min(ref.getDate(), d.getDate()));
     return iso(d);
   }
 

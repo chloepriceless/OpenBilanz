@@ -401,6 +401,8 @@
     options = options || {};
     a = a || {}; u = u || {};
     var bu = a.buchungen || [];
+    var eigene = new Set((u.eigeneKonten || []).map(function (k) { return String(k.nr); }));
+    function unpassend(nr) { return eigene.has(String(nr)) && !/^\d{4}$/.test(nr); }
     var jahr = String(a.gjBis || a.stichtag || '').slice(0, 4) ||
                String(new Date().getFullYear());
     var wjBeginn = String(a.gjVon || (jahr + '-01-01')).replace(/-/g, '');
@@ -427,6 +429,8 @@
           !/^\d+$/.test(b.haben) || String(b.soll) === String(b.haben) || !(wert > 0) ||
           !Number.isSafeInteger(Math.round(wert * 100)) || Math.abs(wert * 100 - Math.round(wert * 100)) > 0.0001)
         throw Error('DATEV – Datum, Konten und Betrag in Buchung ' + (i+1) + ' prüfen.');
+      if (unpassend(b.soll) || unpassend(b.haben))
+        throw Error('DATEV – eigene Sachkonten müssen vierstellig sein. Buchung ' + (i+1) + ' prüfen.');
       var ttmm = ttmmAus(b.datum);
       var umsatz = wert.toFixed(2).replace('.', ',');
       /* OpenBilanz bucht die Steuer separat: auf Automatikkonten die DATEV-

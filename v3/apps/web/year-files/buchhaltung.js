@@ -447,6 +447,7 @@ function renderBuchhaltung(m) {
   if (!a.protokoll) a.protokoll = [];
   if (!a.importLog) a.importLog = [];
   a.buchungen.forEach(function (b, i) { if (!b.id) b.id = 'B-leg-' + i; });
+  var storniertIds = stornierteIds(a.buchungen);
   var html = '<div class="kopf karte-kopf"><div><div class="auftakt">SKR04 · ' +
     esc(a.bezeichnung) + '</div><h1>Buchhaltung</h1></div>' +
     '<button class="btn" data-z="editor">' + symbol('abschluss') + 'Zur Bilanz</button></div>' +
@@ -543,7 +544,7 @@ function renderBuchhaltung(m) {
     '</div></div><div class="btn-reihe">' +
     (offeneBu > festMoeglich ? '<span class="karte-hint">' + (offeneBu-festMoeglich) + ' über den V3-Monatsabschluss festschreiben</span>' : '') +
     (festMoeglich ? '<button class="btn" id="buFest">' + (offeneBu===festMoeglich ? 'Alle ' + offeneBu + ' offenen' : festMoeglich + ' offene') + ' festschreiben</button>' : '') +
-    (appFeatureEnabled('bulk-delete-bookings') && a.status !== 'FESTGESTELLT' && a.buchungen.some(b=>canDelete(a,b))
+    (appFeatureEnabled('bulk-delete-bookings') && a.status !== 'FESTGESTELLT' && a.buchungen.some(b=>canDelete(a,b) && !storniertIds.has(b.id))
       ? '<button class="btn btn-gefahr" id="buDeleteAll">Alle löschbaren Buchungen löschen</button>' : '') +
     '<button class="btn" id="buUebernehmen">Salden in Bilanz/GuV übernehmen</button>' +
     '</div></div>';
@@ -553,7 +554,6 @@ function renderBuchhaltung(m) {
     html += journalWerkzeuge(a.buchungen);
     html += '<div class="tabelle"><table class="liste"><thead><tr><th>Datum</th><th>Text</th><th>Soll</th>' +
       '<th>Haben</th><th class="rechts">Betrag</th>' + receiptHeader() + '<th>Beleg</th><th></th></tr></thead><tbody>';
-    var storniertIds = stornierteIds(a.buchungen);   // einmal je Darstellung, nicht je Zeile
     a.buchungen.forEach(function (b, i) {
       var aktion = journalAktion(a, b, i, storniertIds);
       var belegZelle = b.beleg
@@ -1639,8 +1639,9 @@ function canDelete(a,b) {
 }
 function journalAktion(a, b, i, storniertIds) {
   var linked = Store.protectedRow(a.id,b.id);
-  if (b.fest || linked) {
-    var weg = storniertIds || stornierteIds(a.buchungen);
+  var weg = storniertIds || stornierteIds(a.buchungen);
+  if (a.status === 'FESTGESTELLT') return '<span class="bu-tag">festgestellt</span>';
+  if (b.fest || linked || weg.has(b.id)) {
     if (b.storniert || weg.has(b.id)) return '<span class="bu-tag">storniert</span>';
     if (b.stornoVon) return '<span class="bu-tag">Storno</span>';
     if (linked && !istRechnungsbuchung(b)) return '<span class="bu-tag">Im V3-Journal prüfen</span>';

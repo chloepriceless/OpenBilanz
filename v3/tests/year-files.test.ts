@@ -2,6 +2,7 @@ import { it, expect, vi } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type State } from '../packages/core/schema.ts'
 import { archiveWorkspace, fileView, type FileAction } from '../packages/accounting/year-files.ts'
+import { digest } from '../packages/accounting/seal.ts'
 import { balance, lookup } from '../packages/accounting/index.ts'
 import { journalSource, statement } from '../packages/accounting/statements.ts'
 import { nextYear } from '../packages/accounting/rollover.ts'
@@ -250,6 +251,7 @@ it('erkennt neue Bankpaare im verbundenen Journal und storniert beide Zeilen gem
   expect(reconciliation(withBank)[0].entry).toBe(net.id)
   const entries = closing(s).buchungen as V2Record[]
   expect(() => save(s, entries[0])).toThrow()
+  expect(() => save(s, { ...entries[0], belegnummer: '21' }, entries[1])).toThrow(/verknüpfte/)
   const posted = entries.map((e) => ({ ...e, fest: true, festAm: '2026-02-01T10:00:00Z' }))
   legacy.audit.fortschreiben(posted)
   const locked = save(s, ...posted)
@@ -307,4 +309,40 @@ it('aktualisiert die Fristen im V3-Journal sofort bei Änderung der Unternehmens
   expect(upcoming(s)).toBe(true)
   const n = run(s, { op: 'company', firm: { ...company(s), kleinunternehmer: 'ja' } })
   expect(upcoming(n)).toBe(false)
+})
+
+it('bewahrt Belegfelder aus dem Einzelimport über Monatsabschluss und spätere Buchungen', async () => {
+  const b = { ...row, belegnummer: '001', belegposition: '02' }
+  const [s] = await inspect(
+    new TextEncoder().encode(
+      JSON.stringify({
+        unternehmen: company(start()),
+        abschluesse: [{ ...closing(start()), buchungen: [b] }],
+      })
+    )
+  )
+  const sealed = change(s, { type: 'finalizeMonth', month: 1, confirm: true }, owner)
+  const old = structuredClone(sealed)
+  delete old.seals[0].format
+  expect(schema.safeParse(old).success).toBe(false)
+  old.seals[0].hash = digest(old, old.seals[0])
+  expect(schema.safeParse(old).success).toBe(true)
+  const rows = closing(sealed).buchungen as V2Record[]
+  expect(rows[0]).toMatchObject(b)
+  const next = schema.parse(save(sealed, ...rows, { ...row, id: 'second', datum: '2026-03-01' }))
+  expect(next.seals).toEqual(sealed.seals)
+  for (const state of [sealed, next]) {
+    const tampered = structuredClone(state)
+    const source =
+      tampered.entries[0].fileRow ?? (tampered.original!.closing.buchungen as V2Record[])[0]
+    source.belegnummer = '002'
+    expect(schema.safeParse(tampered).success).toBe(false)
+  }
+})
+
+it('akzeptiert für neue Konten im verbundenen Journal nur vierstellige Nummern', () => {
+  const konto = { ...lookup('6310'), vorlage: '6310', name: 'X', nr: '12345' }
+  expect(() =>
+    run(start(), { op: 'company', firm: { ...company(start()), eigeneKonten: [konto] } })
+  ).toThrow(/vierstellig/)
 })

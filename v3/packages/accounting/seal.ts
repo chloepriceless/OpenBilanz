@@ -1,37 +1,52 @@
 import { intactSplits } from './split.ts'
 import legacy from '../fachlogik/index.cjs'
-import type { State } from '../core/schema.ts'
+import type { Entry, State } from '../core/schema.ts'
 
 type Seal = State['seals'][number]
 export const monthOf = (date: string) => Number(date.slice(5, 7))
 export const period = (year: number, month: number) => year + '-' + String(month).padStart(2, '0')
 
+// A single V2 import keeps its original rows separately until the first edit.
+// Use the same source for display and proof before and after that transition.
+export function sourceRow(s: State) {
+  const source = s.original?.closing.buchungen
+  const originals = new Map(
+    (Array.isArray(source) ? source : []).map((b: Record<string, unknown>) => [b.id, b])
+  )
+  return (e: Entry) => e.fileRow ?? (e.legacyId ? originals.get(e.legacyId) : undefined)
+}
+
 // Only immutable journal fields. Attachments and payment matches may be added later.
 export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
   const { id, previous, at, by, month, revision } = seal
+  // Previously issued proofs must still validate with their original list of fields.
+  const saved = seal.format === 2 ? sourceRow(s) : undefined
   const rows = s.entries
     .filter((e) => monthOf(e.date) === month)
-    .map((e) => [
-      e.id,
-      e.date,
-      e.debit,
-      e.credit,
-      e.cents,
-      e.text,
-      e.reversalOf ?? null,
-      e.legacyId ?? null,
-      ...(e.split ? ['split', e.split.rate, e.split.tax] : []),
-      ...(e.invoice ? ['invoice', e.invoice] : []),
-      ...(e.taxOf ? ['taxOf', e.taxOf] : []),
-      ...(e.legacy ? ['legacy'] : []),
-      ...(e.depreciation ? [e.depreciation] : []),
-      ...(e.series ? ['series', e.series] : []),
-      ...(e.fileRow?.belegnummer || e.fileRow?.belegposition
-        ? ['receipt', e.fileRow.belegnummer || '', e.fileRow.belegposition || '']
-        : []),
-    ])
+    .map((e) => {
+      const row = saved?.(e)
+      return [
+        e.id,
+        e.date,
+        e.debit,
+        e.credit,
+        e.cents,
+        e.text,
+        e.reversalOf ?? null,
+        e.legacyId ?? null,
+        ...(e.split ? ['split', e.split.rate, e.split.tax] : []),
+        ...(e.invoice ? ['invoice', e.invoice] : []),
+        ...(e.taxOf ? ['taxOf', e.taxOf] : []),
+        ...(e.legacy ? ['legacy'] : []),
+        ...(e.depreciation ? [e.depreciation] : []),
+        ...(e.series ? ['series', e.series] : []),
+        ...(row?.belegnummer || row?.belegposition
+          ? ['receipt', row.belegnummer || '', row.belegposition || '']
+          : []),
+      ]
+    })
   return {
-    format: 'OpenBilanz-Journal-1',
+    format: seal.format === 2 ? 'OpenBilanz-Journal-2' : 'OpenBilanz-Journal-1',
     company: s.company,
     year: s.year,
     month,

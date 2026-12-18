@@ -31,13 +31,13 @@
   function csv(abschluss, options) {
     options = options || {};
     var bu = (abschluss && abschluss.buchungen) || [];
-    var zeilen = ['Datum;Soll;Haben;Betrag;Text;Festgeschrieben' + (options.receiptNumber ? ';Belegnummer' : '') + (options.receiptPosition ? ';Belegposition' : '')];
+    var zeilen = ['Datum;Soll;Haben;Betrag;Text;Festgeschrieben' + (options.receiptNumber ? ';Belegnummer' : '') + (options.receiptNumber && options.receiptPosition ? ';Belegposition' : '')];
     bu.forEach(function (b) {
       zeilen.push([
         feld(b.datum), feld(b.soll), feld(b.haben),
         betrag2(b.betrag).replace('.', ','), feld(b.text),
         b.fest ? 'ja' : 'nein'
-      ].concat(options.receiptNumber ? [feld(b.belegnummer)] : [], options.receiptPosition ? [feld(b.belegposition)] : []).join(';'));
+      ].concat(options.receiptNumber ? [feld(b.belegnummer)] : [], options.receiptNumber && options.receiptPosition ? [feld(b.belegposition)] : []).join(';'));
     });
     return '﻿' + zeilen.join('\r\n') + '\r\n';
   }
@@ -61,7 +61,7 @@
           betrag: Math.round((Number(b.betrag) || 0) * 100) / 100,
           text: b.text || '', festgeschrieben: !!b.fest,
           ...(options.receiptNumber ? { belegnummer: b.belegnummer || '' } : {}),
-          ...(options.receiptPosition ? { belegposition: b.belegposition || '' } : {})
+          ...(options.receiptNumber && options.receiptPosition ? { belegposition: b.belegposition || '' } : {})
         };
       })
     }, null, 2);

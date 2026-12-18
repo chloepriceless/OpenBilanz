@@ -152,6 +152,15 @@ function showBookingReportDialog(a, kind, kontoDropdown) {
       'November',
       'Dezember',
     ]
+  const start = a.gjVon || year + '-01-01',
+    end = a.gjBis || a.stichtag
+  const months = BookingReports.periods(start, end, 1)
+  const quarters = BookingReports.periods(start, end, 3)
+  function choices(ranges, label) {
+    return ranges
+      .map((r, i) => '<option value="' + i + '">' + label(r.number) + ' ' + r.year + '</option>')
+      .join('')
+  }
   var margins = [
     ['top', 'Oben', 3.7],
     ['bottom', 'Unten', 3.2],
@@ -165,12 +174,10 @@ function showBookingReportDialog(a, kind, kontoDropdown) {
       title +
       '</h2><div class="btn-reihe" role="tablist"><button class="btn btn-pri" id="bookingReportTab1" role="tab" aria-selected="true">Einstellungen</button><button class="btn" id="bookingReportTab2" role="tab" aria-selected="false">Seitenränder</button></div><div id="bookingReportSettings" role="tabpanel"><div class="booking-report-settings">' +
       '<fieldset><legend>Zeitraum</legend><div class="booking-report-period-row"><label><input type="radio" name="bookingReportPeriod" value="month"> Monat</label> <select id="bookingReportMonth">' +
-      mNames
-        .map(function (n, i) {
-          return '<option value="' + (i + 1) + '">' + n + '</option>'
-        })
-        .join('') +
-      '</select></div><div class="booking-report-period-row"><label><input type="radio" name="bookingReportPeriod" value="quarter"> Quartal</label> <select id="bookingReportQuarter"><option>1</option><option>2</option><option>3</option><option>4</option></select></div><label><input type="radio" name="bookingReportPeriod" value="year" checked> Wirtschaftsjahr</label></fieldset>' +
+      choices(months, (n) => mNames[n - 1]) +
+      '</select></div><div class="booking-report-period-row"><label><input type="radio" name="bookingReportPeriod" value="quarter"> Quartal</label> <select id="bookingReportQuarter">' +
+      choices(quarters, (n) => 'Q' + n) +
+      '</select></div><label><input type="radio" name="bookingReportPeriod" value="year" checked> Wirtschaftsjahr</label></fieldset>' +
       '<fieldset><legend>Auswertungsbereich</legend><label><input type="radio" name="bookingReportScope" value="stack"> Stapel</label><label><input type="radio" name="bookingReportScope" value="journal"> Journal</label><label><input type="radio" name="bookingReportScope" value="all" checked> Alle Buchungen</label></fieldset>' +
       '<fieldset><legend>Format (A4)</legend><label><input type="radio" name="bookingReportOrient" value="portrait"> Hoch</label><label><input type="radio" name="bookingReportOrient" value="landscape" checked> Quer</label></fieldset></div>' +
       (journal
@@ -225,26 +232,13 @@ function showBookingReportDialog(a, kind, kontoDropdown) {
   }
   get('bookingReportGo').onclick = function () {
     try {
-      var from = a.gjVon || year + '-01-01',
-        to = a.gjBis || a.stichtag,
-        per = radio('bookingReportPeriod')
-      if (per !== 'year') {
-        var first =
-            per === 'month'
-              ? Number(get('bookingReportMonth').value)
-              : (Number(get('bookingReportQuarter').value) - 1) * 3 + 1,
-          last = first + (per === 'month' ? 0 : 2)
-        const reportYear = first > Number(to.slice(5, 7)) ? from.slice(0, 4) : year
-        var f = reportYear + '-' + String(first).padStart(2, '0') + '-01',
-          t =
-            reportYear +
-            '-' +
-            String(last).padStart(2, '0') +
-            '-' +
-            String(new Date(Date.UTC(+reportYear, last, 0)).getUTCDate()).padStart(2, '0')
-        from = from > f ? from : f
-        to = to < t ? to : t
-      }
+      const per = radio('bookingReportPeriod')
+      const { from, to } =
+        per === 'month'
+          ? months[get('bookingReportMonth').selectedIndex]
+          : per === 'quarter'
+            ? quarters[get('bookingReportQuarter').selectedIndex]
+            : { from: start, to: end }
       var o = Object.assign(
         {
           kind: kind,
@@ -371,6 +365,8 @@ function bindAccounts(m, a, render) {
       vorlage = field('ekVorlage').value
     if (!/^\d+$/.test(nr) || !name)
       return alert('Bitte numerische Kontonummer und Bezeichnung eingeben.')
+    if (!edit && Store.connectedCompany() && nr.length !== 4)
+      return alert('Das V3-Journal benötigt vierstellige Kontonummern.')
     if (!edit && SKR04.kontoFinden(nr)) return alert('Konto ' + nr + ' gibt es bereits.')
     const v = SKR04.standardKonto(vorlage)
     let item
@@ -394,6 +390,7 @@ function bindAccounts(m, a, render) {
 // A V3-generated cancellation can already exceed DATEV's limit before adding
 // a receipt prefix. Only shorten unpositioned copies with explicit consent.
 function datevExport(a, company) {
+  company = { ...company, eigeneKonten: S.unternehmen?.eigeneKonten }
   const opts = receiptOptions()
   if (!opts.receiptPosition) return Datev.erzeuge(a, company, opts)
   const long = (b) => !b.belegposition && (String(b.text || '').length > 60 || /[\r\n]/.test(b.text))
