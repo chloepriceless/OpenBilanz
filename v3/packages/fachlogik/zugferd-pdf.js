@@ -30,11 +30,12 @@
   var UBL = (typeof module !== 'undefined' && module.exports) ?
     require('./xrechnung-ubl.js') :
     (typeof self !== 'undefined' ? self : this).XRechnungUBL;
-  var api = factory(UBL);
+  var api = factory(UBL, root && root.DateUI);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ZugferdPdf = api;
-})(typeof self !== 'undefined' ? self : this, function (UBL) {
+})(typeof self !== 'undefined' ? self : this, function (UBL, DateUI) {
   'use strict';
+  function displayDate(iso) { return DateUI ? DateUI.format(iso) : iso; }
 
   /* ---- pdf-lib-Verfügbarkeit prüfen / lazy laden ----------------------- */
 
@@ -203,17 +204,17 @@
     function zeile(text) { rs(text, dy); dy += 14; }
     rs(belegTitel(rechnung), 0, { bold: true, size: 14 });
     zeile('Nummer:        ' + (rechnung.nummer || '(Entwurf)'));
-    zeile('Datum:         ' + (rechnung.datum || ''));
+    zeile('Datum:         ' + displayDate(rechnung.datum || ''));
     if (rechnung.stornoVon) {
       zeile('Storniert:     Rechnung ' + rechnung.stornoVon +
-        (rechnung.stornoVonDatum ? ' vom ' + rechnung.stornoVonDatum : ''));
+        (rechnung.stornoVonDatum ? ' vom ' + displayDate(rechnung.stornoVonDatum) : ''));
     }
     if (rechnung.leistungszeitraumVon && rechnung.leistungszeitraumBis) {
-      zeile('Leistungszeitraum: ' + rechnung.leistungszeitraumVon + ' bis ' + rechnung.leistungszeitraumBis);
+      zeile('Leistungszeitraum: ' + displayDate(rechnung.leistungszeitraumVon) + ' bis ' + displayDate(rechnung.leistungszeitraumBis));
     } else if (rechnung.leistungsdatum) {
-      zeile('Leistungsdatum: ' + rechnung.leistungsdatum);
+      zeile('Leistungsdatum: ' + displayDate(rechnung.leistungsdatum));
     }
-    if (rechnung.faelligkeit) zeile('Fällig bis:    ' + rechnung.faelligkeit);
+    if (rechnung.faelligkeit) zeile('Fällig bis:    ' + displayDate(rechnung.faelligkeit));
     /* Header rechts darf nicht in die Tabelle laufen. */
     y = Math.min(y, headerY - dy - 10);
     /* Positionen-Tabelle */

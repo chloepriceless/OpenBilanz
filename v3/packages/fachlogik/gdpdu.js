@@ -34,29 +34,32 @@
     { name: 'Haben',           typ: 'alpha' },
     { name: 'Betrag',          typ: 'num' },
     { name: 'Buchungstext',    typ: 'alpha' },
-    { name: 'Festgeschrieben', typ: 'alpha' }
+    { name: 'Festgeschrieben', typ: 'alpha' },
+    { name: 'Belegnummer', typ: 'alpha' },
+    { name: 'Belegposition', typ: 'alpha' }
   ];
 
   /* CSV: reine Datenzeilen (ohne Kopf - die Spalten beschreibt die index.xml). */
-  function csv(abschluss) {
+  function csv(abschluss, options) {
+    options = options || {};
     var bu = (abschluss && abschluss.buchungen) || [];
     var zeilen = bu.map(function (b) {
       return [
         feld(b.datum), feld(b.soll), feld(b.haben),
         betrag2(b.betrag).replace('.', ','), feld(b.text),
         b.fest ? 'ja' : 'nein'
-      ].join(';');
+      ].concat(options.receiptNumber ? [feld(b.belegnummer)] : [], options.receiptPosition ? [feld(b.belegposition)] : []).join(';');
     });
     return zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');
   }
 
-  /* index.xml nach GDPdU-Beschreibungsstandard (gdpdu-01-09-2004.dtd): URL ist
-   * reiner Text (#PCDATA), das Satzformat heißt VariableLength. */
-  function indexXml(abschluss, unternehmen, csvDateiname) {
+  /* index.xml nach GDPdU-Beschreibungsstandard (gdpdu-01-09-2004.dtd). */
+  function indexXml(abschluss, unternehmen, csvDateiname, options) {
+    options = options || {};
     var a = abschluss || {}, u = unternehmen || {};
     var von = a.gjVon || a.stichtag || '';
     var bis = a.gjBis || a.stichtag || '';
-    var spaltenXml = SPALTEN.map(function (s) {
+    var spaltenXml = SPALTEN.filter(function(s){return (s.name !== 'Belegnummer' || options.receiptNumber) && (s.name !== 'Belegposition' || options.receiptPosition);}).map(function (s) {
       var typ = s.typ === 'num' ? '<Numeric><Accuracy>2</Accuracy></Numeric>'
         : s.typ === 'date' ? '<Date><Format>YYYY-MM-DD</Format></Date>'
         : '<AlphaNumeric/>';
@@ -96,14 +99,14 @@
       '</DataSet>\n';
   }
 
-  function erzeuge(abschluss, unternehmen) {
+  function erzeuge(abschluss, unternehmen, options) {
     var basis = String((abschluss && abschluss.bezeichnung) || 'Abschluss')
       .replace(/[^\w]+/g, '_');
     var csvName = 'Buchungsjournal_' + basis + '.csv';
     return {
       csvDateiname: csvName,
-      csv: csv(abschluss),
-      indexXml: indexXml(abschluss, unternehmen, csvName)
+      csv: csv(abschluss, options),
+      indexXml: indexXml(abschluss, unternehmen, csvName, options)
     };
   }
 

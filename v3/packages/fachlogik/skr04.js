@@ -238,41 +238,36 @@
    * den Unternehmensdaten). Jeder Eintrag hat dieselbe Form wie ein KONTEN-
    * Eintrag (nr, name, seite, pos|kat) und wird aus einem Vorlage-Konto
    * abgeleitet, damit die Bilanz-/GuV-Zuordnung stimmt. */
-  var eigene = [];
-  function eigeneListe(arr) {
-    return (Array.isArray(arr) ? arr : []).filter(function (k) { return k && k.nr; }).map(function (k) {
-      return { nr: String(k.nr), name: k.name || String(k.nr), seite: k.seite,
-               pos: k.pos, kat: k.kat, vorlage: k.vorlage, eigen: true };
+  var standard = new Map(VOLL.concat(KONTEN).map(function(k){ return [k.nr, k]; }));
+  function standardKonto(nr) { return standard.get(nr) || null; }
+  // Ein eigener Klassifikations-Snapshot bleibt bei Rahmenupdates maßgeblich.
+  // Jeder Server-Aufruf bekommt einen isolierten Finder ohne globale Mandantendaten.
+  function kontoFinderMit(arr, namen) {
+    var eigene = new Map();
+    (Array.isArray(arr) ? arr : []).forEach(function(k) {
+      if (!k || !k.nr) return;
+      var nr = String(k.nr);
+      eigene.set(nr, {nr: nr, name: k.name || nr, seite: k.seite, pos: k.pos, kat: k.kat,
+        vorlage: k.vorlage, eigen: true, rahmenKonflikt: standard.has(nr)});
     });
-  }
-  function setEigene(arr) { eigene = eigeneListe(arr); }
-  /* Eingebaute (kuratiert + voll) + eigene Konten — Basis aller Auswahllisten. */
-  function alleKonten() { return KONTEN.concat(VOLL, eigene); }
-
-  function kontoFinden(nr) {
-    var i;
-    for (i = 0; i < KONTEN.length; i++) if (KONTEN[i].nr === nr) return KONTEN[i];
-    for (i = 0; i < VOLL.length; i++) if (VOLL[i].nr === nr) return VOLL[i];
-    for (i = 0; i < eigene.length; i++) if (eigene[i].nr === nr) return eigene[i];
-    return null;
-  }
-  /* Kontosuche, die zusätzlich die übergebenen eigenen Konten (Unternehmens-
-   * daten.eigeneKonten) kennt — ohne sie global zu registrieren. Für Aufrufer
-   * ohne setEigene(), etwa den Server, der mehrere Mandanten bedient. */
-  function kontoFinderMit(arr) {
-    var liste = eigeneListe(arr);
-    return function (nr) {
-      var k = kontoFinden(nr);
-      if (k) return k;
-      for (var i = 0; i < liste.length; i++) if (liste[i].nr === nr) return liste[i];
-      return null;
+    function finden(nr) {
+      var k = eigene.get(nr) || standardKonto(nr);
+      return k && namen && Object.hasOwn(namen,nr) && namen[nr] ? {...k, name:namen[nr]} : k;
+    }
+    finden.alle = function() {
+      return Array.from(new Set(KONTEN.concat(VOLL).map(function(k){return k.nr;}).concat(Array.from(eigene.keys()))), finden);
     };
+    return finden;
   }
+  var aktiv = kontoFinderMit([]);
+  function setEigene(arr, namen) { aktiv = kontoFinderMit(arr, namen); }
+  function alleKonten() { return aktiv.alle(); }
+  function kontoFinden(nr) { return aktiv(nr); }
   function vvKonten() {
     return KONTEN.filter(function (k) { return k.vv; });
   }
 
   return { KONTEN: KONTEN, KAT_GUV: KAT_GUV, EB_KONTO: EB_KONTO,
            kontoFinden: kontoFinden, vvKonten: vvKonten,
-           setEigene: setEigene, alleKonten: alleKonten, kontoFinderMit: kontoFinderMit };
+           standardKonto: standardKonto, setEigene: setEigene, alleKonten: alleKonten, kontoFinderMit: kontoFinderMit };
 });

@@ -1,7 +1,7 @@
 import { suggestion } from '../../packages/documents/suggestions.ts'
 import { useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { accounts, ownAccounts } from '../../packages/accounting/index.ts'
+import { accountOptions } from '../../packages/accounting/index.ts'
 import { AccountHelp, chosenRate, TaxChoice } from './booking-tax.tsx'
 import { settings } from '../../packages/tax/ustva.ts'
 import { suggest } from '../../packages/automation/index.ts'
@@ -72,7 +72,7 @@ export function Form({
   const suggested = row?.cents ?? hint?.amount
   const price = () =>
     input('price', 'Betrag in EUR', suggested ? (suggested / 100).toFixed(2).replace('.', ',') : '')
-  const options = [...accounts, ...ownAccounts(s)]
+  const options = accountOptions(s)
     .filter((a) => a?.nr && a.nr !== '9000')
     .map((a) => [a.nr, a.nr + ' · ' + a.name])
   const counters = options.filter(([n]) => n !== '1800')

@@ -53,6 +53,47 @@ node -e 'process.stdout.write(JSON.parse(process.env.OB_USERS)[0].token)' | pbco
 
 Starte den Dienst mit `pnpm start`. Öffne [den lokalen Server](http://127.0.0.1:3300/?server) und füge den Schlüssel unter **Eigener Server** ein. Nach dem Neuladen musst du dich erneut verbinden. Die Datenbank und Sicherungen geschützt aufbewahren. Node kann für SQLite eine Experimentalwarnung ausgeben.
 
+### Jahresakten konfigurieren
+
+Der private V3-Server liest beim Start optional `config/openbilanz.conf` relativ zum Arbeitsverzeichnis. Kopiere bei Bedarf die [Beispieldatei](config/openbilanz.conf.example). Eine andere Datei wählst du mit `pnpm start --config /pfad/zur/datei.conf`. Das unterstützte HOCON-Teilformat kennt Objekte, Punktpfade, skalare Werte sowie Kommentare mit `#` und `//`. Zeichenketten mit Sonderzeichen in doppelte Anführungszeichen setzen. Unbekannte Optionen oder ungültige Werte brechen den Start ab.
+
+Die Reihenfolge ist Standardwerte, Datei, Umgebungsvariablen und zuletzt wiederholbares `--set`. Mit `pnpm start --set 'features.booking-search=true'` aktivierst du die Suche für einen Start. Auf dem Server ist von den Schaltern zunächst nur `booking-templates` aktiv. Die Beispieldatei schaltet zusätzlich Suche und beide PDF-Berichte ein. In der lokalen Webanwendung sind diese drei Funktionen bereits aktiv. Dort gilt standardmäßig die automatische DATEV-Erkennung und der Browserkalender.
+
+| Einstellung | Bedeutung |
+| --- | --- |
+| `server.host`, `server.port` | `OB_HOST` und `PORT` überschreiben die Dateiangaben. Standard ist `127.0.0.1:3300`. |
+| `storage.data-directory` | Verzeichnis für den optionalen Navigationskontext und standardmäßig für `openbilanz.sqlite`. `storage.database` oder `OB_DB` wählen eine bestimmte SQLite-Datei. Ein gesetztes `DATABASE_URL` verwendet weiterhin PostgreSQL. Für Verwaltungsbefehle denselben Datenbankzugang über die Umgebung setzen. |
+| `display.date-format` | `dd.MM.yyyy`, `yyyy-MM-dd`, `dd/MM/yyyy`, `MM/dd/yyyy` oder `dd-MM-yyyy`. Die Datenhaltung bleibt bei ISO-Kalendertagen. |
+| `datev.import.encoding` | `utf-8` als Serverstandard, `windows-1252`, `iso-8859-1`, `utf-16le`, `utf-16be` oder `auto`. DATEV-Export bleibt UTF-8 mit BOM. |
+| `booking-search.max-results` | 1 bis 10 000, standardmäßig 10 Treffer. |
+| `features.*` | [Bedienung der Jahresakten](HANDBUCH.md#buchungsoptionen-der-jahresakten). `light-blue-buttons` und `light-pink-buttons` färben gewöhnliche bzw. warnende Schaltflächen. `receipt-position` wirkt nur zusammen mit `receipt-number`. |
+| `features.persistent-context` | Speichert Mandant, Abschluss und Seite getrennt je Zugang und Arbeitsbereich als atomar ersetzte JSON-Datei unter `navigation-context/`. Nach erneutem Anmelden öffnet sich die letzte gültige Ansicht. Der Schlüssel wird dabei nicht gespeichert. Deaktivieren lässt vorhandene Dateien unverändert. |
+
+Der Server nutzt die bestehende V3-Anmeldung. Die E-Bilanz-Prüfung läuft weiterhin lokal im Browser. V2-Schalter für einen Python-Prozess, Taxonomiepfade und ungeschützten Netzwerkbetrieb gelten hier nicht.
+
+### Buchungs-API für einen Arbeitsbereich
+
+Die Schnittstelle ist standardmäßig aus. Aktiviere sie ausschließlich im privaten Server mit `api.enabled=true`, der vorhandenen Arbeitsbereichs-ID in `api.workspace` oder `OPENBILANZ_API_WORKSPACE` und einem eigenen zufälligen Schlüssel in `OPENBILANZ_API_TOKEN` oder `api.token` mit mindestens 24 druckbaren ASCII-Zeichen ohne Leerzeichen. Verwende einen eigenen Schlüssel, getrennt von den Benutzerzugängen. Er erlaubt Lesen und Schreiben für **alle Mandanten in diesem Arbeitsbereich**. Er gehört weder ins Repository noch in die Browserkonfiguration.
+
+Beide Endpunkte erwarten `Authorization: Bearer <Schlüssel>`. `GET /api/config` liefert die UI-Einstellungen ohne Schlüssel oder Datenpfade. `mandant` bezeichnet den Mandanten innerhalb der Jahresakten und hat den Standardwert `standard`. Das vierstellige `jahr` bezieht sich auf den Abschlussstichtag. Fehlende Mandanten und Abschlüsse werden nicht automatisch angelegt.
+
+```sh
+curl -H "Authorization: Bearer $OPENBILANZ_API_TOKEN" \
+  'http://127.0.0.1:3300/api/buchungen?mandant=standard&jahr=2025'
+```
+
+Die Antwort enthält `mandant`, `jahr`, `abschlussId` sowie `buchungen` in gespeicherter Reihenfolge einschließlich festgeschriebener Sätze und Stornos. Deaktivierte Belegfelder fehlen. Für vollständige Sicherungen den Bestandsexport verwenden.
+
+`POST /api/buchungen/upsert?mandant=standard&jahr=2025` erwartet JSON in UTF-8. Bei aktivierten Belegfeldern kann der Inhalt so aussehen.
+
+```json
+{"datum":"2025-03-15","soll":"6855","haben":"1830","text":"Kontoführungsgebühr","betrag":12.34,"belegnummer":"0017","belegposition":"12"}
+```
+
+Der Schlüssel besteht exakt aus Datum, Sollkonto, Habenkonto und Text. Eine Änderung eines Schlüsselwerts kann eine neue Buchung erzeugen. Ein neuer Satz erhält eine ID und HTTP 201. Eine Aktualisierung behält die ID und liefert HTTP 200. Der Betrag ist positiv mit höchstens zwei Nachkommastellen. Fehlende Belegfelder bleiben unverändert. Leere Zeichenketten löschen aktive Angaben. Inaktive Felder dürfen nur leer sein. Antworten enthalten `aktion`, `buchung` und `warnungen`. Prüfe die Warnungen vor der Festschreibung.
+
+V3 schreibt über die normale Revisionsprüfung und protokolliert die Änderung. Bei parallelen Änderungen zuerst den aktuellen Stand neu laden. HTTP 400 steht für ungültige Daten, 401 für eine fehlende oder falsche Anmeldung und 404 für eine inaktive API oder fehlende Daten. HTTP 409 meldet unter anderem mehrdeutige Treffer, Festschreibungen, festgestellte Abschlüsse, Stornos, Verknüpfungen und Versionskonflikte. Eine automatische Festschreibung findet nicht statt.
+
 ## Desktop
 
 Nach dem Bundle startet `pnpm run desktop` die Electron-Oberfläche mit einem lokalen Dienst auf einem freien Loopback-Port. Ohne Konfiguration wird ein separater Demo-Mandant angelegt. Für den Zugriff auf einen vorhandenen Mandanten `OB_DB` als absoluten SQLite-Pfad und `OB_TENANT` setzen. Keine signierten Installationspakete.

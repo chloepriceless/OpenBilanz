@@ -134,6 +134,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
   const [s, set] = useState<State>(vault?.initial ?? demo),
     [actor, setActor] = useState(vault?.actor ?? personal),
     [remote, setRemote] = useState<ReturnType<typeof api>>()
+  const [fileConfig, configureFiles] = useState<import('../../packages/sdk/index.ts').FileSettings>()
   const [fileView, openFiles] = useState('')
   const archived = independent(s)
   const canOpenFiles = actor.role === 'owner' && s.profile === 'capital'
@@ -314,8 +315,10 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     move(-1)
     setModel(response.model)
     enableRouting(!!response.routing)
+    configureFiles(response.files)
+    openFiles(response.files?.context ? 'restore' : '')
     setRemote(client.select(response.actor.tenant))
-    go(independent(response.state) ? 'Jahresakten' : 'Übersicht')
+    go(independent(response.state) || response.files?.context ? 'Jahresakten' : 'Übersicht')
   }
   async function refresh() {
     if (isDemo || saving.current) return
@@ -439,6 +442,9 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
       <React.Suspense fallback={<p>Jahresakten werden geöffnet …</p>}>
         <Files
           vies={remote?.vies}
+          options={remote ? fileConfig?.options : undefined}
+          restore={fileView === 'restore' ? fileConfig?.context : undefined}
+          remember={remote?.remember}
           key={scope}
           s={s}
           initial={fileView}
@@ -722,7 +728,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
           ) : page === 'Jahresakten' || (archived && page !== 'Protokoll') ? (
             canOpenFiles ? (
               <React.Suspense fallback={<p>Jahresakten laden …</p>}>
-                <FileLauncher s={s} open={openFiles} />
+                <FileLauncher local={!remote && !isDemo} s={s} open={openFiles} />
               </React.Suspense>
             ) : (
               <p>Jahresakten können durch die Inhaberin oder den Inhaber geöffnet werden.</p>

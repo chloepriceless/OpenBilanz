@@ -94,3 +94,7 @@ Einmalcode.txt
 
 # interne Planungsunterlagen (Entwürfe, Prüfberichte, Sitzungsnotizen), nie committen
 .planning/
+
+# Private V3 server options and saved navigation
+/v3/config/openbilanz.conf
+/v3/navigation-context/

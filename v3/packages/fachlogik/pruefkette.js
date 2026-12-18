@@ -92,7 +92,7 @@
       b.id || '', b.datum || '', b.soll || '', b.haben || '',
       (Math.round((Number(b.betrag) || 0) * 100) / 100).toFixed(2),
       String(b.text || '')
-    ].join('|');
+    ].join('|') + ((b.belegnummer || b.belegposition) ? '\nBeleg:' + JSON.stringify([b.belegnummer || '', b.belegposition || '']) : '');
   }
   function hashFuer(vorHash, b) {
     return sha256(vorHash + '\n' + kanonisch(b));
@@ -136,7 +136,7 @@
 
   /* Unveränderliche Felder einer festgeschriebenen Buchung (Vergleich). */
   function festWerte(b) {
-    return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon]);
+    return JSON.stringify([b.id,b.soll,b.haben,b.datum,b.betrag,b.text,b.festAm,b.stornoVon,b.belegnummer || "",b.belegposition || ""]);
   }
   /* Geschützter Zustand einer festgeschriebenen Buchung b im neuen Stand n:
    * '' (erhalten) oder der Grund ('fehlt' | 'abweichend' | 'beleg' | 'zeitraum').

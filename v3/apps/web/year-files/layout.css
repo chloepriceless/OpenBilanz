@@ -504,3 +504,30 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 #leave {white-space:nowrap; margin-left:auto;}
 @media(max-width:680px){#modus, #tour {display:none} #leave {font-size:12px;padding:7px;}}
 @media print { .workspace {height:auto;overflow:visible} }
+
+
+/* Deutsches Datumsfeld mit nativem Kalender (ISO-Wert bleibt im Originalfeld). */
+.de-date{display:flex;position:relative;align-items:center;gap:6px;min-width:0}
+.de-date-text{min-width:0;flex:1;font-variant-numeric:tabular-nums}
+.de-date-text[aria-invalid="true"]{border-color:#b42318;outline-color:#b42318}
+.de-date-picker{flex:0 0 36px;height:36px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:inherit;font-size:21px;cursor:pointer}
+.de-date-picker:disabled{opacity:.5;cursor:default}
+.de-date-native{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;padding:0;border:0;pointer-events:none}
+.de-date-fallback{flex-wrap:wrap}
+.de-date-fallback .de-date-native{position:static;width:100%;height:auto;opacity:1;padding:8px 10px;border:1px solid var(--line);pointer-events:auto}
+
+/* Account management and PDF report controls */
+.account-section-divider{border:0;border-top:1px solid var(--line);margin:24px 0 18px}
+#bookingReportSettings .booking-report-settings{display:grid;grid-template-columns:1fr;gap:12px;margin:12px 0}
+#bookingReportSettings fieldset{min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:6px}
+#bookingReportSettings fieldset > label:not(.feld),#bookingReportSettings .booking-report-period-row > label{display:flex;align-items:center;gap:8px;padding:5px 0}
+#bookingReportSettings input[type=radio]{width:auto;margin:0;padding:0;flex:0 0 auto;accent-color:var(--akzent)}
+#bookingReportSettings .booking-report-period-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#bookingReportSettings .booking-report-period-row label{min-width:125px}
+#bookingReportSettings .booking-report-period-row select{width:auto;min-width:120px}
+.light-blue-buttons .btn:not(.btn-pri):not(.btn-gefahr),.light-blue-buttons .de-date-picker{background:var(--akzent-l)}
+.light-blue-buttons .btn:not(.btn-pri):not(.btn-gefahr):hover,.light-blue-buttons .de-date-picker:hover:not(:disabled){background:#d7e5f1}
+
+/* Optional light pink background for destructive/red-label controls. */
+.light-pink-buttons .btn-gefahr,.light-pink-buttons .btn-warn{background:#fff5f8;color:var(--fehler);border-color:#efd3dd}
+.light-pink-buttons .btn-gefahr:hover,.light-pink-buttons .btn-warn:hover{background:#fce8ef}

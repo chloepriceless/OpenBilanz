@@ -27,7 +27,12 @@ type Options = {
   legal: string
   balances: { nr: string; name: string; tag: string; amount: number }[]
 }
+type ReceiptOptions = { receiptNumber: boolean; receiptPosition: boolean }
 declare const legacy: {
+  receipts: {
+    fromFeatures(f: Record<string, boolean>): ReceiptOptions
+    project(b: Record<string, unknown>, o: ReceiptOptions): Record<string, unknown>
+  }
   invoices: {
     pruefeVergabe(old: unknown, next: unknown, all: unknown[], current?: boolean): void
     buchungenAusRechnung(
@@ -62,9 +67,21 @@ declare const legacy: {
   }
   datev: {
     automatik(nr: string): { art: 'USt' | 'VSt' | 'kombi'; satz: number | null } | null
-    erzeuge(a: unknown, u: unknown): string
-    parse(text: string): {
-      buchungen?: { datum: string; betrag: number; soll: string; haben: string; text: string }[]
+    erzeuge(a: unknown, u: unknown, options?: ReceiptOptions): string
+    parse(
+      text: string,
+      options?: ReceiptOptions
+    ): {
+      fehler?: string
+      buchungen?: {
+        datum: string
+        betrag: number
+        soll: string
+        haben: string
+        text: string
+        belegnummer?: string
+        belegposition?: string
+      }[]
     }
   }
   ubl: {
@@ -102,7 +119,8 @@ declare const legacy: {
   }
   accounts: {
     KAT_GUV: Record<string, Record<string, string>>
-    kontoFinderMit(own: unknown[]): (n: string) => Account | undefined
+    standardKonto(n: string): Account | null
+    kontoFinderMit(own: unknown[], aliases?: unknown): (n: string) => Account | undefined
     kontoFinden(n: string): Account | undefined
     KONTEN: Account[]
     alleKonten(): Account[]
@@ -126,7 +144,12 @@ declare const legacy: {
       kapitalNichtEingefordert: number
     }
   }
-  validate: { pruefe(b: unknown): { fehler: string[]; warnungen: string[] } }
+  validate: {
+    pruefe(
+      b: unknown,
+      context?: { kontoFinden: (n: string) => Account | undefined }
+    ): { fehler: string[]; warnungen: string[] }
+  }
   tax: {
     berechne(
       a: unknown,

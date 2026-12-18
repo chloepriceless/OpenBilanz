@@ -164,9 +164,9 @@ function erzeugeSteuerberaterPaket(a, u, r) {
     { name: 'manifest.json', content: JSON.stringify(manifest, null, 2) }
   ];
   if (a.buchungen && a.buchungen.length) {
-    dateien.push({ name: 'journal.csv', content: JournalExport.csv(a) });
-    dateien.push({ name: 'journal.json', content: JournalExport.json(a) });
-    try { dateien.push({ name: 'datev-extf.csv', content: Datev.erzeuge(a, {}) }); } catch(e) { fehlerToast(e); return; }
+    dateien.push({ name: 'journal.csv', content: JournalExport.csv(a, receiptOptions()) });
+    dateien.push({ name: 'journal.json', content: JournalExport.json(a, receiptOptions()) });
+    try { dateien.push({ name: 'datev-extf.csv', content: datevExport(a, {}) }); } catch(e) { fehlerToast(e); return; }
   }
 
   var zip = StbPaket.baueZip(dateien);

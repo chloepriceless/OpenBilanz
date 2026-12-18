@@ -1,4 +1,8 @@
 {
+  "date-ui": "DateUI",
+  "receipt-fields": "ReceiptFields",
+  "booking-utils": "BookingUtils",
+  "booking-reports": "BookingReports",
   "positionen": "Positionen",
   "berechnung": "Berechnung",
   "taxonomie": "Taxonomie",

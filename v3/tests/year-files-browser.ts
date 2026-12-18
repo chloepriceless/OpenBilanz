@@ -9,6 +9,7 @@ import { fileView } from '../packages/accounting/year-files.ts'
 import { chromium } from 'playwright'
 import { strict as assert } from 'node:assert'
 import { randomBytes } from 'node:crypto'
+import { serverConfig } from '../apps/server/config.ts'
 import { createServer } from '../apps/server/server.ts'
 import { sqlite } from '../packages/database/server.ts'
 import { empty } from '../packages/core/schema.ts'
@@ -44,7 +45,16 @@ Object.assign(first.yearFiles.unternehmen[0], {
   },
 })
 await db.save('files', null, first)
-const app = await createServer(db, [{ name: 'Ada', role: 'owner', tenant: 'files', token }])
+const prefsDir = await mkdtemp(join(tmpdir(), 'ob-settings-'))
+const cfg = serverConfig(
+  [
+    '--set',
+    'features { persistent-context=true booking-search=true receipt-number=true receipt-position=true journal-print=true accounts-print=true } datev.import.encoding=auto',
+  ],
+  {},
+  prefsDir
+)
+const app = await createServer(db, [{ name: 'Ada', role: 'owner', tenant: 'files', token }], true, cfg)
 const base = await app.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch()
 const page = await browser.newPage({ locale: 'de-DE' })
@@ -110,6 +120,12 @@ try {
   const write = async (id: string) => {
     await Promise.all([saved(), press(id)])
   }
+  await field('buDatum-de').fill('31.02.2026')
+  await press('buAdd')
+  assert.equal(await field('buDatum-de').getAttribute('aria-invalid'), 'true')
+  await field('buDatum-de').fill('30.12.2026')
+  await field('buBelegNr').fill('00123')
+  await field('buBelegPos').fill('07')
   await field('buBetrag').fill('125,50')
   await field('buText').fill('Miete')
   for (const [id, nr] of [
@@ -122,9 +138,41 @@ try {
   await write('buAdd')
   assert.equal((await state()).entries[0].cents, 12550)
   await page.locator('[data-bu-edit]').first().click()
+  assert.equal(await field('bueBelegNr').inputValue(), '00123')
+  await field('bueBelegPos').fill('09')
   await field('bueBetrag').fill('129,50')
   await write('bueOk')
   assert.equal((await state()).entries[0].cents, 12950)
+  assert.equal((await state()).entries[0].fileRow?.belegposition, '09')
+  assert.equal((await state()).entries[0].date, '2026-12-30')
+  await field('bookingSearch').fill('MI et')
+  await page.locator('[data-copy]').first().click()
+  assert.equal(await field('buSoll').inputValue(), '6310')
+  assert.equal(await field('buBelegNr').inputValue(), '')
+  assert.equal((await state()).entries.length, 1)
+  await tab('konten')
+  await field('aliasNr').focus()
+  await field('aliasNr').selectOption('6310')
+  await field('aliasName').fill('Raumkosten')
+  await write('aliasSave')
+  await field('aliasNr').focus()
+  await field('aliasNr').locator('option[value="6310"]').waitFor({ state: 'attached' })
+  assert.match(await field('aliasNr').innerText(), /Raumkosten/)
+  await tab('export')
+  for (const kind of ['journal', 'accounts']) {
+    await press(kind + 'Print')
+    await press('bookingReportTab2')
+    await press('bookingReportTab1')
+    const report = page.waitForEvent('download', { timeout: 5000 })
+    await press('bookingReportGo')
+    const bytes = await readFile(await (await report).path())
+    assert.ok((await PDFDocument.load(bytes)).getPageCount() > 0)
+    const pdfText = bytes
+      .toString('latin1')
+      .replace(/\\([0-7]{3})/g, (_, n) => String.fromCharCode(parseInt(n, 8)))
+    assert.match(pdfText, /00123/)
+    if (kind === 'accounts') assert.match(pdfText, /Raumkosten/)
+  }
   await tab('konten')
   await field('ekNr').fill('9991')
   await field('ekName').fill('Eigenes Konto')
@@ -143,6 +191,11 @@ try {
     { datevBeraterNr: '12345', datevMandantNr: '123' }
   )
   const file = { name: 'test.csv', mimeType: 'text/csv', buffer: Buffer.from(batch, 'latin1') }
+  await field('datevImpDatei').setInputFiles(file)
+  await field('datevEncoding').selectOption('windows-1252')
+  await page.locator('[data-import-discard=datevImp]').click()
+  assert.equal(await field('datevImpVorschau').innerText(), '')
+  assert.equal(await field('datevImpDatei').inputValue(), '')
   await field('datevImpDatei').setInputFiles(file)
   await write('dtvImpUebernehmen')
   assert.equal((await state()).entries.at(-1)?.debit, '9991')
@@ -285,7 +338,8 @@ try {
   assert.ok(report.getForm().getFields().length >= 2)
   const zip = unzipSync(await download('btnStbPaket'))
   assert.match(new TextDecoder().decode(zip['journal.csv']), /Miete/)
-  assert.ok(zip['datev-extf.csv'].length > 80)
+  assert.match(new TextDecoder().decode(zip['datev-extf.csv']), /00123/)
+  assert.match(new TextDecoder().decode(zip['journal.json']), /00123/)
   await nav('offenlegung')
   assert.match((await download('ofXbrl')).toString(), /xbrli:xbrl/)
   await nav('buchhaltung')
@@ -302,8 +356,17 @@ try {
   assert.match((await download('gdpduExport')).toString(), /Miete/)
   assert.match((await readFile(await (await indexDownload).path())).toString(), /DataSet/)
   assert.deepEqual(errors, [])
+  const revision = (await state()).revision
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/navigation-context') && r.ok()),
+    nav('editor'),
+  ])
+  await page.goto(base + '/?server#token=' + token)
+  await page.locator('#main h1').first().waitFor()
+  assert.equal(await field('abschlussWahl').inputValue(), 'JA-2026')
+  assert.equal((await state()).revision, revision)
   await click('Zurück zu OpenBilanz 3')
-  await page.getByRole('heading', { name: 'Jahresakten', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Jahresakten', exact: true }).first().waitFor()
   await page.goto(base + '/')
   await click('V2-Datei öffnen')
   const pass = 'Test-Sicherung-2026'
@@ -336,9 +399,14 @@ try {
   await click('Alle Jahresakten')
   await field('abschlussWahl').selectOption('alt')
   await page.getByText('Abweichendes Jahr', { exact: false }).last().waitFor({ state: 'attached' })
+  await nav('buchhaltung')
+  await field('bookingSearch').fill('Miete')
+  await page.locator('[data-copy]').first().waitFor()
   await field('mandantWahl').selectOption('zwei')
   await field('abschlussWahl').locator('option[value=zweite]').waitFor({ state: 'attached' })
   await nav('buchhaltung')
+  await field('bookingSearch').fill('Miete')
+  await field('bookingSearchHits').getByText('Keine Treffer.').waitFor()
   await field('buBetrag').fill('55,55')
   await field('buDatum').fill('2025-05-01')
   await field('buText').fill('Im Altbestand ergänzt')
@@ -512,4 +580,5 @@ try {
   await browser.close()
   await app.close()
   await db.close()
+  await rm(prefsDir, { recursive: true, force: true })
 }

@@ -4,10 +4,24 @@ import { schema, type Action, type State, check } from '../core/schema.ts'
 import type { Actor } from '../permissions/index.ts'
 import type { WorkspaceSummary } from '../reporting/index.ts'
 import type { Request, Result } from './services.ts'
+import {
+  preferences,
+  navigation,
+  type Navigation,
+  type Preferences,
+} from '../accounting/preferences.ts'
+export type FileSettings = { options: Preferences; context?: Navigation }
 export interface Client {
+  remember?(context: Navigation): Promise<void>
   vies?(ustid: string): Promise<unknown>
   service?(tenant: string, revision: number, request: Request): Promise<Result>
-  load(): Promise<{ actor: Actor; state: State; model?: string; routing?: boolean }>
+  load(): Promise<{
+    actor: Actor
+    state: State
+    model?: string
+    routing?: boolean
+    files?: FileSettings
+  }>
   route?: RequestRoute
   submit(revision: number, action: Action): Promise<State>
   explain(
@@ -23,9 +37,9 @@ export interface Client {
   select(tenant: string): Client
 }
 export const api = (token: string, base = '/api', tenant?: string): Client => {
-  async function request(url: string, body?: object) {
+  async function request(url: string, body?: object, method = body ? 'POST' : 'GET') {
     const response = await fetch(base + url, {
-      method: body ? 'POST' : 'GET',
+      method,
       headers: {
         ...(tenant !== undefined ? { 'X-OpenBilanz-Tenant': tenant } : {}),
         Authorization: 'Bearer ' + token,
@@ -41,6 +55,7 @@ export const api = (token: string, base = '/api', tenant?: string): Client => {
     return result
   }
   return {
+    remember: (context) => request('/navigation-context', context, 'PUT'),
     vies: (ustid) => request('/vies', { ustid, confirm: true }),
     service: (tenant, revision, input) => request('/services', { tenant, revision, request: input }),
     route: (from, to) => request('/route', { from, to, tenant, confirm: true }),
@@ -61,10 +76,25 @@ export const api = (token: string, base = '/api', tenant?: string): Client => {
     modify: (input) => request('/team', input),
     list: () => request('/workspaces'),
     select: (key) => api(token, base, key),
-    async load(): Promise<{ actor: Actor; state: State; model?: string; routing?: boolean }> {
-      const { actor, state, model, routing } = await request('/state')
+    async load(): Promise<{
+      actor: Actor
+      state: State
+      model?: string
+      routing?: boolean
+      files?: FileSettings
+    }> {
+      const { actor, state, model, routing, files } = await request('/state')
       check(tenant === undefined || actor.tenant === tenant, 'Firma prüfen')
-      return { actor, model, routing, state: schema.parse(state) }
+      return {
+        actor,
+        model,
+        routing,
+        state: schema.parse(state),
+        files: files && {
+          options: preferences.parse(files.options),
+          context: navigation.optional().parse(files.context),
+        },
+      }
     },
     async submit(revision: number, action: Action) {
       return schema.parse(await request('/actions', { revision, action, tenant }))

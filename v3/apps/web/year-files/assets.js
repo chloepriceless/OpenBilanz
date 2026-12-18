@@ -232,7 +232,7 @@ function renderAnlagen(m) {
     'Dreifache der linearen, gedeckelt auf 30 %. Das erste Jahr wird monatsgenau ' +
     'gerechnet (§ 7 EStG).</div>';
 
-  SKR04.setEigene((S.unternehmen && S.unternehmen.eigeneKonten) || []);
+  SKR04.setEigene(S.unternehmen?.eigeneKonten, S.unternehmen?.kontenNamen);
   var kontoOpt = SKR04.alleKonten().filter(function (k) {
     return /^0/.test(k.nr) && (k.pos === 'A.I' || k.pos === 'A.II');
   }).map(function (k) {

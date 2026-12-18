@@ -196,7 +196,8 @@
     return d.slice(6, 8) + d.slice(4, 6);
   }
 
-  function parse(text) {
+  function parse(text, options) {
+    options = options || {};
     var roh = String(text || '').replace(/^﻿/, '')
       .replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     var zeilen = roh.split('\n').filter(function (l) { return l.length > 0; });
@@ -235,8 +236,10 @@
     }
     /* "soll/haben-kennzeichen" - das längere Stück trennt die Spalte sicher von
      * der Umsatzspalte "Umsatz (ohne Soll/Haben-Kz)". */
-    var iUms = idx('umsatz'), iSH = idx('soll/haben-kennzeichen'), iKto = idx('konto'),
-        iGeg = idx('gegenkonto'), iDat = idx('belegdatum'), iTxt = idx('buchungstext');
+    var iUms = idx('umsatz'), iSH = idx('soll/haben-kennzeichen'), iKto = genau(['konto']),
+        iGeg = idx('gegenkonto'), iDat = idx('belegdatum'), iTxt = idx('buchungstext'), iBeleg = genau(['belegfeld 1']);
+    // Bevorzuge den exakten Spaltennamen auch bei vorangestelltem Gegenkonto.
+    if (iKto < 0) iKto = spalten.findIndex(function (s) { return /^konto\b/.test(s); });
     var iBu = genau(['bu-schlüssel', 'bu-schluessel', 'bu']), iWkz = genau(['wkz umsatz']),
         iKurs = genau(['kurs']), iBasis = genau(['basis-umsatz']), iGu = idx('generalumkehr');
     if (iUms < 0 || iKto < 0 || iGeg < 0 || iDat < 0 || iSH < 0) {
@@ -285,7 +288,15 @@
       var mmdd = bd.slice(2)+bd.slice(0,2);
       var datum = (Number(jahr) + (mmdd < start.slice(4) ? 1 : 0)) + '-' + bd.slice(2) + '-' + bd.slice(0,2);
       if (!gueltig(datum)) return problem;
-      var text = String(iTxt >= 0 ? z[iTxt] : '').trim();
+      var rawText = String(iTxt >= 0 ? z[iTxt] || '' : '');
+      var pos = options.receiptNumber && options.receiptPosition && /^(\d+)\. (.*)$/.exec(rawText);
+      var text = pos ? pos[2] : rawText.trim();
+      var receipt = {};
+      if (options.receiptNumber) {
+        receipt.belegnummer = String(iBeleg >= 0 ? z[iBeleg] || '' : '').trim();
+        if (!/^\d*$/.test(receipt.belegnummer)) return ablehnen('Nichtnumerisches Belegfeld 1.');
+        if (options.receiptPosition) receipt.belegposition = pos ? pos[1] : '';
+      }
       /* Steuer bestimmen: Automatikkonto (ohne BU bzw. BU 40) oder BU-Schlüssel. */
       var bu = feld(z, iBu).replace(/^0+(?=\d)/, '');
       if (bu === '0') bu = '';
@@ -352,7 +363,7 @@
       var brutto = Math.round(betrag * 100) / 100;
       var gruppe = r + 1;
       if (!steuer) {
-        buchungen.push({ datum: datum, betrag: brutto, soll: soll, haben: haben, text: text });
+        buchungen.push({ ...receipt, datum: datum, betrag: brutto, soll: soll, haben: haben, text: text });
         gruppen.push(gruppe);
         continue;
       }
@@ -365,11 +376,11 @@
       var stCent = Math.round(brutto * 100 * steuer.satz / (100 + steuer.satz));
       var nettoCent = Math.round(brutto * 100) - stCent;
       var andere = seite === soll ? haben : soll;
-      buchungen.push({ datum: datum, betrag: nettoCent / 100,
+      buchungen.push({ ...receipt, datum: datum, betrag: nettoCent / 100,
         soll: seite === soll ? seite : andere, haben: seite === soll ? andere : seite,
         text: text });
       gruppen.push(gruppe);
-      if (stCent > 0) { buchungen.push({ datum: datum, betrag: stCent / 100,
+      if (stCent > 0) { buchungen.push({ ...receipt, datum: datum, betrag: stCent / 100,
         soll: seite === soll ? stKonto : andere, haben: seite === soll ? andere : stKonto,
         text: (text ? text + ' · ' : '') + (steuer.art === 'VSt' ? 'Vorsteuer ' : 'USt ') + steuer.satz + ' %' });
         gruppen.push(gruppe);
@@ -386,7 +397,8 @@
    * Buchungsstapel, Version 13). Spaltenreihenfolge nach DATEV-Format-
    * beschreibung; vor Übergabe an den Steuerberater dessen DATEV-Import
    * gegenprüfen. */
-  function erzeuge(a, u) {
+  function erzeuge(a, u, options) {
+    options = options || {};
     a = a || {}; u = u || {};
     var bu = a.buchungen || [];
     var jahr = String(a.gjBis || a.stichtag || '').slice(0, 4) ||
@@ -422,8 +434,15 @@
        * Steuerfreie Automatikkonten (Satz 0) errechnen keine Steuer und
        * bleiben ohne BU, damit DATEV sie wie vorgesehen zuordnet. */
       var buSchluessel = errechnetSteuer(automatik(b.soll)) || errechnetSteuer(automatik(b.haben)) ? '40' : '';
+      var beleg = options.receiptNumber ? String(b.belegnummer || '') : '';
+      var pos = options.receiptNumber && options.receiptPosition ? String(b.belegposition || '') : '';
+      if (!/^\d{0,36}$/.test(beleg) || !/^\d*$/.test(pos))
+        throw Error('DATEV – Belegfeld 1 (max. 36 Ziffern) oder Position in Buchung ' + (i+1) + ' prüfen.');
+      var text = (pos ? pos + '. ' : '') + String(b.text || '');
+      if (options.receiptNumber && options.receiptPosition && (text.length > 60 || /[\r\n]/.test(text)))
+        throw Error('DATEV-Buchungstext inkl. Position ist zu lang oder mehrzeilig in Buchung ' + (i+1));
       zeilen.push([umsatz, '"S"', '"EUR"', '', '', '', b.soll, b.haben, buSchluessel,
-        ttmm, '', '', '', q(String(b.text || '').replace(/[\r\n\t]+/g,' ').slice(0, 60))].join(';'));
+        ttmm, beleg ? q(beleg) : '', '', '', q(text.replace(/[\r\n\t]+/g,' ').slice(0, 60))].join(';'));
     });
     return '﻿' + kopf + '\r\n' + spalten + '\r\n' +
       zeilen.join('\r\n') + (zeilen.length ? '\r\n' : '');

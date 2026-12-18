@@ -331,6 +331,14 @@ function syncInvoices(s: State, prior: RecordData, closing: RecordData) {
   }
 }
 
+export function inPeriod(closing: RecordData, value: unknown) {
+  const end = String(closing.gjBis || closing.stichtag)
+  const start = String(closing.gjVon || end.slice(0, 4) + '-01-01')
+  return (
+    typeof value === 'string' && z.iso.date().safeParse(value).success && value >= start && value <= end
+  )
+}
+
 export function updateFiles(s: State, a: FileAction) {
   const book = fileView(s)
   check(s.profile === 'capital', 'Jahresakten erfordern das Profil für Kapitalgesellschaften.')
@@ -363,19 +371,34 @@ export function updateFiles(s: State, a: FileAction) {
           s.business.cash = u.versteuerungsart === 'ist'
           if (s.business.vat) s.business.vat.cash = s.business.cash
         }
-        for (const k of rows(firm?.eigeneKonten))
-          if (s.entries.some((e) => e.credit === k.nr || e.debit === k.nr))
-            check(
-              rows(u.eigeneKonten).some(
-                (x) =>
-                  x.nr === k.nr &&
-                  x.vorlage === k.vorlage &&
-                  x.seite === k.seite &&
-                  x.kat === k.kat &&
-                  x.pos === k.pos
-              ),
-              'Bebuchtes Konto muss erhalten bleiben.'
-            )
+      }
+      const used = new Set(all.flatMap((c) => rows(c.buchungen).flatMap((b) => [b.soll, b.haben])))
+      const before = new Map(rows(firm?.eigeneKonten).map((k) => [k.nr, k]))
+      const after = new Map(rows(u.eigeneKonten).map((k) => [k.nr, k]))
+      check(after.size === rows(u.eigeneKonten).length, 'Doppelte Kontonummer.')
+      const classification = (k: RecordData) => [k.vorlage, k.seite, k.pos, k.kat]
+      for (const [nr, k] of before) {
+        const next = after.get(nr)
+        if (used.has(nr))
+          check(
+            next && same(classification(k), classification(next)),
+            'Bebuchtes Konto muss erhalten bleiben.'
+          )
+      }
+      for (const [nr, k] of after) {
+        const old = before.get(nr)
+        if (!old || old.name !== k.name)
+          check(typeof k.name === 'string' && k.name.trim(), 'Kontenbezeichnung fehlt.')
+        if (old && same(classification(old), classification(k))) continue
+        check(
+          typeof nr === 'string' && /^\d+$/.test(nr) && (old || !legacy.accounts.standardKonto(nr)),
+          'Ungültige oder bereits vergebene Kontonummer.'
+        )
+        const v = legacy.accounts.standardKonto(String(k.vorlage))
+        check(
+          v && v.seite !== 'EBK' && same(classification(k), [k.vorlage, v.seite, v.pos, v.kat]),
+          'Kontenzuordnung prüfen.'
+        )
       }
       if (firm) book.unternehmen[book.unternehmen.indexOf(firm)] = u
       else book.unternehmen.push(u)
@@ -397,6 +420,19 @@ export function updateFiles(s: State, a: FileAction) {
         } else {
           const fixed = (x?: RecordData) => rows(x?.ausgangsrechnungen).filter((r) => r.fest)
           check(same(fixed(old), fixed(c)), 'Festgeschriebene Rechnung nur über die Rechnung ändern.')
+        }
+        const existing = new Map(rows(old?.buchungen).map((b) => [b.id, b]))
+        for (const row of rows(c.buchungen)) {
+          const previous = existing.get(row.id)
+          if (previous && same(previous, row) && old && same(period(old), period(c))) continue
+          check(inPeriod(c, row.datum), 'Datum außerhalb des Geschäftsjahres oder ungültig.')
+          for (const k of ['belegnummer', 'belegposition']) {
+            if (row[k] !== undefined)
+              check(
+                typeof row[k] === 'string' && /^\d*$/.test(row[k]),
+                'Belegangaben müssen Ziffernfolgen sein.'
+              )
+          }
         }
         legacy.audit.pruefeStand(old, c, m)
         if (c.id === book.connected && old) {

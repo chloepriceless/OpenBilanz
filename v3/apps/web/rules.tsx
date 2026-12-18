@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Trash2, ArrowUp, ArrowDown, Plus, ChevronRight, Pause, Play } from 'lucide-react'
 import { type State, type Action, cents, rule } from '../../packages/core/schema.ts'
-import { accounts, ownAccounts, finder } from '../../packages/accounting/index.ts'
+import { accountOptions, finder } from '../../packages/accounting/index.ts'
 import { type Rule, testRule } from '../../packages/automation/rules.ts'
 import { Button, day, money, Panel } from '../../packages/ui/index.tsx'
 import type { Save } from './forms.tsx'
@@ -189,7 +189,7 @@ export function RuleForm({ s, save, original }: { s: State; save: Save; original
           <label>
             Gegenkonto
             <select value={account} onChange={(e) => choose(e.target.value)}>
-              {[...accounts, ...ownAccounts(s)]
+              {accountOptions(s)
                 .filter((x) => x.nr !== '1800' && x.nr !== '9000')
                 .map((x) => (
                   <option key={x.nr} value={x.nr}>

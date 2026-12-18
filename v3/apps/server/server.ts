@@ -22,6 +22,9 @@ import { tools } from '../mcp/tools.ts'
 import { workspaceSummary } from '../../packages/reporting/index.ts'
 import { advisorZip } from '../../packages/reporting/advisor.ts'
 import { grants, advisorTenant, oauth, users, type Users } from './auth.ts'
+import { serverConfig, contextStore } from './config.ts'
+import { bookingAccess, bookingRoutes } from './bookings.ts'
+import { navigation } from '../../packages/accounting/preferences.ts'
 const tenantHeader = {
   name: 'X-OpenBilanz-Tenant',
   in: 'header',
@@ -61,7 +64,8 @@ export async function checkVies(input: unknown, send = fetch) {
 export async function createServer(
   db: Store & { directory?: Directory; links?: Links },
   accounts: Users,
-  web = true
+  web = true,
+  config = serverConfig()
 ) {
   const auth = users.parse(accounts)
   check(new Set(auth.map((a) => a.token)).size === auth.length, 'Doppelte Zugangsschlüssel')
@@ -126,6 +130,11 @@ export async function createServer(
         .send({ error: 'Eingabedaten prüfen', fields: error.issues.map((i) => i.path.join('.')) })
     return reply.code(400).send({ error: 'Anfrage nicht verarbeitet' })
   })
+  check(
+    !auth.some((a) => a.token === config.api?.token),
+    'Separaten Schlüssel für die Buchungs-API verwenden.'
+  )
+  bookingRoutes(app, db, config)
   const integration = services(db)
   if (integration.minutes) {
     let timer: ReturnType<typeof setInterval>
@@ -290,17 +299,39 @@ export async function createServer(
       .send(Buffer.from(bytes))
   })
   app.route({
-    method: ['GET', 'POST'],
+    method: ['GET', 'POST', 'PUT'],
     url: '/api/:route',
     handler: async (req, reply) => {
       const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] || ''
+      const { route } = req.params as { route: string }
+      if (
+        route === 'config' &&
+        req.method === 'GET' &&
+        bookingAccess(config.api, req.headers.authorization)
+      )
+        return config.options
       const configured = grants(token, auth)
       const access = configured.length ? configured : await managed(db.directory, token)
       if (!access.length) return reply.code(401).send({ error: 'Zugang verweigert' })
       const tenant = req.headers['x-openbilanz-tenant']
       const actor = tenant === undefined ? access[0] : access.find((a) => a.tenant === tenant)
       if (!actor) return reply.code(403).send({ error: 'Zugang verweigert' })
-      const { route } = req.params as { route: string }
+      if (route === 'config' && req.method === 'GET') return config.options
+      const context =
+        actor.role === 'owner' && config.options.features['persistent-context']
+          ? contextStore(config.directory, token, actor.tenant)
+          : undefined
+      if (route === 'navigation-context') {
+        if (!context) return reply.code(404).send({ error: 'Kontext deaktiviert' })
+        if (req.method === 'GET') return { context: context.read() ?? null }
+        if (req.method === 'PUT') {
+          const value = navigation.parse(req.body)
+          context.write(value)
+          return { context: value }
+        }
+        return reply.code(405).send({ error: 'Methode nicht erlaubt' })
+      }
+      if (req.method === 'PUT') return reply.code(405).send({ error: 'Methode nicht erlaubt' })
       if (route === 'vies' && req.method === 'POST') {
         if (actor.role !== 'owner') return reply.code(403).send({ error: 'Nur für Inhaber der Firma' })
         try {
@@ -407,6 +438,10 @@ export async function createServer(
           ? {
               state,
               actor,
+              files:
+                actor.role === 'owner'
+                  ? { options: config.options, context: context?.read() }
+                  : undefined,
               routing: canRoute(actor.tenant, actor.role) || undefined,
               model: model?.tenant === actor.tenant ? model.label : undefined,
             }

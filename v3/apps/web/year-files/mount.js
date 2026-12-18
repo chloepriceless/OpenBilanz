@@ -20,13 +20,32 @@ function nachSpeichern() {
   return schreibeBackup(BackupHandle).then(aktualisiereBackup,fehlerToast)
 }
 Store.onSave(() => nachSpeichern().catch(fehlerToast))
+let navigationReady=false, pendingNavigation=Promise.resolve()
+function saveNavigation(){
+  if(!navigationReady || !AppConfig.features['persistent-context'] || !Store.remember)return
+  const c={mandantId:S.aktiverMandant,abschlussId:S.aktiv?.id||null,view:S.view}
+  pendingNavigation=pendingNavigation.then(()=>Store.remember(c)).catch(fehlerToast)
+}
 async function boot(){
-  await ladeMandantState(Store.getMandant(),'start')
+  DateUI.configure(AppConfig.dateFormat)
+  if(AppConfig.customDates) DateUI.install(document,signal)
+  for(const name of ['light-blue-buttons','light-pink-buttons'])
+    document.body.classList.toggle(name,AppConfig.features[name])
+  const context=AppConfig.features['persistent-context'] && Store.restore
+  if(context && (await Store.ladeState()).mandanten.some(m=>m.id===context.mandantId)){
+    await ladeMandantState(context.mandantId,'start')
+    const closing=context.abschlussId ? await Store.ladeAbschluss(context.abschlussId) : null
+    if(!context.abschlussId || closing){
+      const page=Navigation.verfuegbar(closing).find(p=>p.id===context.view)
+      if(page){ S.aktiv=closing; setView(page.id) }
+    }
+  } else await ladeMandantState(Store.getMandant(),'start')
+  navigationReady=true
   if(initial && initial!=='start'){
     const view=Navigation.verfuegbar(Navigation.aktuell()).find(v=>v.id===initial)
-    if(view)Navigation.oeffnen(view,Navigation.aktuell())
+    if(view)await Navigation.oeffnen(view,Navigation.aktuell())
     initial=null
-  }
+  } else saveNavigation()
 }
 document.getElementById('leave').onclick=()=>mitSpeichern(leave)
 if(Store.beispiel){

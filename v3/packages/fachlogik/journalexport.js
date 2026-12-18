@@ -28,21 +28,23 @@
   }
 
   /* Buchungsjournal als CSV (Semikolon-getrennt, mit Kopfzeile, BOM für Excel). */
-  function csv(abschluss) {
+  function csv(abschluss, options) {
+    options = options || {};
     var bu = (abschluss && abschluss.buchungen) || [];
-    var zeilen = ['Datum;Soll;Haben;Betrag;Text;Festgeschrieben'];
+    var zeilen = ['Datum;Soll;Haben;Betrag;Text;Festgeschrieben' + (options.receiptNumber ? ';Belegnummer' : '') + (options.receiptPosition ? ';Belegposition' : '')];
     bu.forEach(function (b) {
       zeilen.push([
         feld(b.datum), feld(b.soll), feld(b.haben),
         betrag2(b.betrag).replace('.', ','), feld(b.text),
         b.fest ? 'ja' : 'nein'
-      ].join(';'));
+      ].concat(options.receiptNumber ? [feld(b.belegnummer)] : [], options.receiptPosition ? [feld(b.belegposition)] : []).join(';'));
     });
     return '﻿' + zeilen.join('\r\n') + '\r\n';
   }
 
   /* Buchungsjournal als JSON mit Metadaten. */
-  function json(abschluss) {
+  function json(abschluss, options) {
+    options = options || {};
     var a = abschluss || {};
     return JSON.stringify({
       format: 'openbilanz-journal',
@@ -57,7 +59,9 @@
         return {
           datum: b.datum || null, soll: b.soll || null, haben: b.haben || null,
           betrag: Math.round((Number(b.betrag) || 0) * 100) / 100,
-          text: b.text || '', festgeschrieben: !!b.fest
+          text: b.text || '', festgeschrieben: !!b.fest,
+          ...(options.receiptNumber ? { belegnummer: b.belegnummer || '' } : {}),
+          ...(options.receiptPosition ? { belegposition: b.belegposition || '' } : {})
         };
       })
     }, null, 2);

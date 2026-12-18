@@ -23,22 +23,25 @@
 })(typeof self !== 'undefined' ? self : this, function (Journal) {
   'use strict';
 
-  // Lokale Kalenderfelder verwenden, NICHT toISOString()/UTC: addMonate/addJahre
-  // bauen lokale Mitternachts-Dates; toISOString() verschoebe sie in jeder
-  // Zeitzone oestlich von UTC (alle deutschen Nutzer) um einen Tag/Monat zurueck.
   function iso(d) {
-    var m = d.getMonth() + 1, t = d.getDate();
-    return d.getFullYear() + '-' + (m < 10 ? '0' + m : m) + '-' + (t < 10 ? '0' + t : t);
+    if (!(d instanceof Date) || isNaN(d.getTime())) return '';
+    return String(d.getFullYear()).padStart(4, '0') + '-' +
+      String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0');
   }
   function parse(s) {
     if (s instanceof Date) return isNaN(s.getTime()) ? null : s;
     if (!s) return null;
-    var str = String(s);
-    // Reines Datum "JJJJ-MM-TT" als LOKALE Mitternacht parsen: new Date(str) waere
-    // UTC-Mitternacht und ergaebe in westlichen Zeitzonen den Vortag (getDate() -1).
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str);
-    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
-    var d = new Date(str);
+    var text = String(s);
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    if (m) {
+      var y = Number(m[1]), mon = Number(m[2]), day = Number(m[3]);
+      var local = new Date(y, mon - 1, day);
+      if (local.getFullYear() !== y || local.getMonth() !== mon - 1 ||
+          local.getDate() !== day) return null;
+      return local;
+    }
+    var d = new Date(text);
     return isNaN(d.getTime()) ? null : d;
   }
   function letzterTagImMonat(d) {

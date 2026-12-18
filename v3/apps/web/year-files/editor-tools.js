@@ -28,8 +28,7 @@ function eingabeWert(n) {
 }
 function datumDe(iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return '–';
-  var t = String(iso).split('-');
-  return t.length === 3 ? t[2] + '.' + t[1] + '.' + t[0] : iso;
+  return DateUI.format(iso);
 }
 /* ISO-Zeitstempel als „TT.MM.JJJJ HH:MM". */
 function zeitstempelDe(iso) {
@@ -383,12 +382,13 @@ function setView(view) {
   menue(false);
   stammdatenGeaendert = false;
   S.view = view;
-  SKR04.setEigene((S.unternehmen && S.unternehmen.eigeneKonten) || []);
+  SKR04.setEigene(S.unternehmen?.eigeneKonten, S.unternehmen?.kontenNamen);
   renderNav();
   var m = document.getElementById('main');
   document.body.scrollTo(0, 0);
   m.focus({preventScroll:true});
   Navigation.render(view, m);
+  saveNavigation();
   barrierefrei();
 }
 async function oeffneAbschluss(id, ziel) {

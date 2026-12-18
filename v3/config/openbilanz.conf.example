@@ -1,0 +1,30 @@
+# Beispiel für den privaten V3-Server. Als config/openbilanz.conf speichern.
+# Die eingebauten Standardwerte stehen in apps/server/config.ts.
+server {
+  host = "127.0.0.1"
+  port = 3300
+}
+storage.data-directory = "."
+# storage.database = "/pfad/zur/bisherigen/openbilanz.sqlite"
+datev.import.encoding = "utf-8"
+display.date-format = "dd.MM.yyyy"
+booking-search.max-results = 10
+
+features {
+  booking-search = true
+  booking-templates = true
+  journal-print = true
+  accounts-print = true
+  receipt-number = false
+  receipt-position = false
+  bulk-delete-bookings = false
+  light-blue-buttons = false
+  light-pink-buttons = false
+  persistent-context = false
+}
+
+# Erst mit eigenem OPENBILANZ_API_TOKEN und der richtigen Arbeitsbereichs-ID aktivieren.
+api {
+  enabled = false
+  workspace = null
+}

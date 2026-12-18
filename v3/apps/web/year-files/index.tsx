@@ -10,6 +10,12 @@ import {
   independent,
   type FileAction,
 } from '../../../packages/accounting/year-files.ts'
+import { FileOptions, localOptions } from './preferences.tsx'
+import {
+  defaults,
+  type Preferences,
+  type Navigation,
+} from '../../../packages/accounting/preferences.ts'
 import { fileStore } from './store.ts'
 import layout from './layout.html?raw'
 import style from './layout.css?raw'
@@ -70,13 +76,24 @@ export function Example({ multi }: { multi: boolean }) {
 
 type Props = {
   example?: boolean
+  options?: Preferences
+  restore?: Navigation
+  remember?: (context: Navigation) => Promise<void>
   vies?: (ustid: string) => Promise<unknown>
   s: State
   label: string
   save: (a: FileAction, cb: (s: State) => void) => Promise<void>
   exit: () => void
 }
-export function FileLauncher({ s, open }: { s: State; open: (key: string) => void }) {
+export function FileLauncher({
+  s,
+  open,
+  local,
+}: {
+  local?: boolean
+  s: State
+  open: (key: string) => void
+}) {
   return (
     <section className="stack">
       <h2>{independent(s) ? 'Vollständiger Bestand' : 'Finanzbuchhaltung und Jahresabschluss'}</h2>
@@ -85,6 +102,7 @@ export function FileLauncher({ s, open }: { s: State; open: (key: string) => voi
           ? 'Dieser Arbeitsbereich führt alle übernommenen Mandanten und Geschäftsjahre. Wähle Firma und Abschluss in der Jahresakte.'
           : 'Das aktuelle Geschäftsjahr verwendet das V3-Journal. Weitere Abschlüsse, abweichende Geschäftsjahre und Eröffnungsbilanzen führst du hier in eigenen Akten.'}
       </p>
+      {local && <FileOptions />}
       <div className="tools">
         {links.map(([key, name]) => (
           <Button key={key} className={key === 'start' ? 'primary' : ''} onClick={() => open(key)}>
@@ -100,7 +118,18 @@ export function FileLauncher({ s, open }: { s: State; open: (key: string) => voi
   )
 }
 
-export function Files({ s, label, save, exit, initial, vies, example }: Props & { initial: string }) {
+export function Files({
+  s,
+  label,
+  save,
+  exit,
+  initial,
+  vies,
+  example,
+  options,
+  restore,
+  remember,
+}: Props & { initial: string }) {
   const host = useRef<HTMLDivElement>(null)
   const latest = useRef({ s, save, exit })
   latest.current = { s, save, exit }
@@ -141,7 +170,15 @@ export function Files({ s, label, save, exit, initial, vies, example }: Props & 
     const stop = () => {
       if (!store.saving() && !signal.aborted) latest.current.exit()
     }
-    mount(scope, { ...store, vies, beispiel: example }, stop, signal, version, initial).catch((e) => {
+    const config = options ?? (example || vies ? defaults : localOptions())
+    mount(
+      scope,
+      { ...store, vies, beispiel: example, config, restore, remember },
+      stop,
+      signal,
+      version,
+      initial
+    ).catch((e) => {
       if (!signal.aborted) warn(e.message)
     })
     return () => {

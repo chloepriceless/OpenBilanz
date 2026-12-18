@@ -12,7 +12,13 @@ export function ownAccounts(s: State) {
   const own = fileFirm(s)?.eigeneKonten
   return Array.isArray(own) ? own : []
 }
-export const finder = (s: State) => legacy.accounts.kontoFinderMit(ownAccounts(s))
+export function accountOptions(s: State) {
+  const lookup = finder(s)
+  const numbers = new Set([...accounts, ...ownAccounts(s)].map((a) => a.nr))
+  return Array.from(numbers, (nr) => lookup(nr)!).filter(Boolean)
+}
+export const finder = (s: State) =>
+  legacy.accounts.kontoFinderMit(ownAccounts(s), fileFirm(s)?.kontenNamen)
 export const lookup = legacy.accounts.kontoFinden
 export const oldBooking = (b: Booking) => ({
   datum: b.date,

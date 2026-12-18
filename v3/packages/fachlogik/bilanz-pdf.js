@@ -24,10 +24,10 @@
  *   istVerfuegbar()        -> Boolean
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(root && root.DateUI);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BilanzPdf = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (DateUI) {
   'use strict';
 
   /* ---- pdf-lib laden (Browser lazy / Node require) ---------------------- */
@@ -74,6 +74,7 @@
   }
   function dzSichtbar(w) { return Math.abs(Number(w) || 0) >= 0.005; }
   function datumDe(iso) {
+    if (DateUI) return DateUI.format(iso);
     if (!iso) return '–';
     var t = String(iso).split('-');
     return t.length === 3 ? t[2] + '.' + t[1] + '.' + t[0] : String(iso);

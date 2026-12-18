@@ -17,6 +17,7 @@ const views = [
   'assets',
   'procedure',
   'export',
+  'extensions',
   'mount',
 ]
 // The shared modules publish UMD exports. A private registry per mount keeps account

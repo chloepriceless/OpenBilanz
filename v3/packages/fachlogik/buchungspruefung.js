@@ -34,6 +34,8 @@
     var w = [], f = [];
     if (!b || typeof b !== 'object') return { ok: false, fehler: ['Buchung fehlt'], warnungen: [] };
 
+    if (!/^\d*$/.test(b.belegnummer ?? '') || !/^\d*$/.test(b.belegposition ?? ''))
+      f.push('Belegnummer und Belegposition dürfen nur Ziffern enthalten.');
     // Pflichtfelder
     if (!b.soll) f.push('Soll-Konto fehlt');
     if (!b.haben) f.push('Haben-Konto fehlt');
@@ -49,8 +51,9 @@
     // Konto-Konsistenz: Aufwand/Aufwand und Ertrag/Ertrag sind meist Fehlbuchungen
     var SKR04 = ladeSkr04();
     if (SKR04) {
-      var sK = SKR04.kontoFinden(String(b.soll || ''));
-      var hK = SKR04.kontoFinden(String(b.haben || ''));
+      var finden = kontext.kontoFinden || SKR04.kontoFinden;
+      var sK = finden(String(b.soll || ''));
+      var hK = finden(String(b.haben || ''));
       if (b.soll && !sK) w.push('Soll-Konto ' + b.soll + ' nicht im Kontenrahmen');
       if (b.haben && !hK) w.push('Haben-Konto ' + b.haben + ' nicht im Kontenrahmen');
       if (sK && hK) {
@@ -100,7 +103,7 @@
    *
    * Rueckgabe: { ok, fehler[], warnungen[], buchung, aenderungen[{feld, alt, neu}] }
    *   buchung ist eine Kopie; das Original wird nicht veraendert. */
-  var BEARBEITBAR = ['datum', 'betrag', 'text', 'soll', 'haben'];
+  var BEARBEITBAR = ['belegnummer', 'belegposition', 'datum', 'betrag', 'text', 'soll', 'haben'];
 
   function bearbeite(alt, felder, kontext) {
     kontext = kontext || {};

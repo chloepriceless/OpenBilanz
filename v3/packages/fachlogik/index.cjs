@@ -1,5 +1,6 @@
 // Business logic shared by OpenBilanz 2 and 3. v2 gets generated copies in public/shared (tools/sync-fachlogik.js).
 module.exports = {
+  receipts: require('./receipt-fields.js'),
   fileJournal: require('./journal.js'),
   invoices: require('./ausgangsrechnung.js'),
   datev: require('./datev.js'),

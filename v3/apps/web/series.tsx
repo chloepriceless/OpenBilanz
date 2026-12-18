@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Plus, Repeat2 } from 'lucide-react'
 import { occurrences } from '../../packages/automation/recurring.ts'
-import { accounts, ownAccounts } from '../../packages/accounting/index.ts'
+import { accountOptions } from '../../packages/accounting/index.ts'
 import { cents, today, type State, type Action } from '../../packages/core/schema.ts'
 import { Button, day, money, Panel } from '../../packages/ui/index.tsx'
 type Props = { s: State; approve: boolean; save: (a: Action) => Promise<void> }
@@ -167,7 +167,7 @@ export function Recurring(props: Props) {
               <label key={k}>
                 {k === 'debit' ? 'Soll' : 'Haben'}
                 <select name={k} defaultValue={k === 'debit' ? '6310' : '1800'}>
-                  {[...accounts, ...ownAccounts(s)]
+                  {accountOptions(s)
                     .filter((a) => a.nr !== '9000')
                     .map((a) => (
                       <option key={a.nr} value={a.nr}>

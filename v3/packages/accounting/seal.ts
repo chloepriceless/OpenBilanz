@@ -26,6 +26,9 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
       ...(e.legacy ? ['legacy'] : []),
       ...(e.depreciation ? [e.depreciation] : []),
       ...(e.series ? ['series', e.series] : []),
+      ...(e.fileRow?.belegnummer || e.fileRow?.belegposition
+        ? ['receipt', e.fileRow.belegnummer || '', e.fileRow.belegposition || '']
+        : []),
     ])
   return {
     format: 'OpenBilanz-Journal-1',

@@ -13,6 +13,8 @@ nachvollziehbar, welcher Programmstand einen Abschluss erzeugt hat.
 
 ### OpenBilanz 3 – Jahresakten
 
+- Die [Erweiterungen aus PR #6 von PeterAdamczyk](https://github.com/chloepriceless/OpenBilanz/pull/6) sind für die V3-Jahresakten angepasst. Dazu gehören die Suche über mehrere Jahre, Kontenbezeichnungen, Belegnummern und Positionen, DATEV-Zeichensätze sowie Journal und Sachkonten als PDF. [Bedienung](v3/HANDBUCH.md#buchungsoptionen-der-jahresakten)
+- Auf dem privaten Server lassen sich Buchungsfunktionen und die letzte Ansicht konfigurieren. Die separate [Buchungs-API](v3/BETRIEB.md#buchungs-api-für-einen-arbeitsbereich) ist standardmäßig deaktiviert und auf einen Arbeitsbereich begrenzt.
 - Die Webanwendung und die Serververwaltung lesen auch komplette V2-Datenordner. Die Links `?beispiel` und `?demo` öffnen ein oder drei Übungsjahre.
 - Bankimport, Storno, Belegverweise und Monatsabschluss sind mit dem V3-Journal abgestimmt. Eine direkt gewählte OBZ-Datei wird auch bei Änderungen an Anlagen und Vorlagen aktualisiert.
 - Die bisherigen 20 Arbeitsbereiche sind unter **Jahresakten** verfügbar. Dazu gehören die Direkteingabe, DATEV-Import, zusätzliche Bankkonten, Eingangsrechnungen und Gutschriften, Anlagenabgänge, Steuerauswertungen, Offenlegung, Beschlüsse und Verfahrensdokumentation.
