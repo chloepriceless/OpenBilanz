@@ -173,7 +173,7 @@ function renderStart(m) {
         '<span class="tag ' + (fest ? 'tag-fest">Festgestellt' : 'tag-entwurf">Entwurf') + '</span>' +
         (ja ? '<button class="btn btn-sm" data-journal="' + esc(a.id) + '">Journal' +
           (a.offen ? ' · ' + a.offen + ' offen' : '') + '</button>' : '') +
-        (firma.loeschenAktiv ? '<button class="btn btn-sm btn-gefahr" data-abdel="' + esc(a.id) + '">Löschen</button>' : '') + '</div>';
+        (firma.loeschenAktiv && !fest && a.id !== Store.connected ? '<button class="btn btn-sm btn-gefahr" data-abdel="' + esc(a.id) + '">Löschen</button>' : '') + '</div>';
     });
     html += '</div><p id="leer"' + (liste.length ? ' hidden' : '') + '>Noch kein Abschluss angelegt.</p>' +
       '<button class="text-btn" id="alle" hidden>Alle Abschlüsse anzeigen</button></section></div>' +
@@ -241,7 +241,9 @@ function renderStart(m) {
     el.onclick = async function () {
       if (!confirm('Diesen Abschluss endgültig löschen?')) return;
       var id = el.dataset.abdel;
-      if (!await Store.loescheAbschluss(id)) return fehlerToast('Abschluss konnte nicht gelöscht werden.');
+      try {
+        if (!await Store.loescheAbschluss(id)) return fehlerToast('Abschluss konnte nicht gelöscht werden.');
+      } catch (e) { return fehlerToast(e); }
       if (S.aktiv && S.aktiv.id === id) S.aktiv = null;
       S.abschluesse = (await Store.ladeState()).abschluesse || [];
       setView('start');

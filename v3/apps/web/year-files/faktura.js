@@ -406,9 +406,9 @@ function renderRechnungen(m) {
               '<td>' + esc(storno ? 'STORNORECHNUNG' : (r.status || 'ENTWURF')) + (r.fest ? ' 🔒' : '') + '</td>' +
               '<td class="rechts">' +
               '<button class="btn-mini" data-ar-edit="' + idx + '">' +
-              (r.fest ? 'ansehen' : 'bearbeiten') + '</button> ' +
+              (r.fest || a.status === 'FESTGESTELLT' ? 'ansehen' : 'bearbeiten') + '</button> ' +
               '<button class="btn-mini" data-ar-xml="' + idx + '">XML</button>' +
-              (r.fest ? '' : ' <button class="btn-mini btn-warn" data-ar-del="' + idx + '">löschen</button>') +
+              (r.fest || a.status === 'FESTGESTELLT' ? '' : ' <button class="btn-mini btn-warn" data-ar-del="' + idx + '">löschen</button>') +
               '</td></tr>';
     });
     html += '</tbody></table>';
@@ -421,6 +421,7 @@ function renderRechnungen(m) {
 
   m.innerHTML = html;
 
+  m.querySelector('#arNeu').disabled = a.status === 'FESTGESTELLT';
   m.querySelector('#arNeu').onclick = function () { arEditor(m, -1); };
   m.querySelectorAll('[data-ar-edit]').forEach(function (b) {
     b.onclick = function () { arEditor(m, parseInt(b.dataset.arEdit, 10)); };
@@ -474,7 +475,7 @@ function arEditor(m, idx) {
   var bestehend = idx >= 0 ? a.ausgangsrechnungen[idx] : null;
   var r = bestehend ? JSON.parse(JSON.stringify(bestehend))
                     : arNeuEntwurf(a, u);
-  var fest = !!r.fest;
+  var fest = !!r.fest || a.status === 'FESTGESTELLT';
   /* Hilfsfunktion: Kundenliste als <option> */
   function kundenOpt() {
     if (!u.kunden.length) {
@@ -583,7 +584,7 @@ function arEditor(m, idx) {
       '<button class="btn btn-pri" id="arXml">XRechnung-UBL herunterladen</button> ' +
       '<button class="btn" id="arXmlCii">XRechnung-CII herunterladen</button> ' +
       '<button class="btn" id="arPdf" hidden>ZUGFeRD-PDF herunterladen</button> ' +
-      (Ausgangsrechnung.stornierbar(r) ? '' : '<button class="btn btn-warn" id="arStorno">Stornorechnung erstellen</button> ') +
+      (a.status === 'FESTGESTELLT' || Ausgangsrechnung.stornierbar(r) ? '' : '<button class="btn btn-warn" id="arStorno">Stornorechnung erstellen</button> ') +
       '<button class="btn" id="arClose">Schließen</button>' +
       '</div>';
   } else {

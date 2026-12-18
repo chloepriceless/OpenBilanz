@@ -93,6 +93,7 @@ function anlagenspiegelHtml(jahr) {
 function afaBuchungenErzeugen(jaId, m) {
   Store.ladeAbschluss(jaId).then(function (ja) {
     if (!ja) { alert('Jahresabschluss konnte nicht geladen werden.'); return; }
+    if (ja.status === 'FESTGESTELLT') return fehlerToast('Der Abschluss ist festgestellt und schreibgeschützt.');
     var gjEnde = ja.gjBis || ja.stichtag || '';
     var jahr = parseInt(String(gjEnde).slice(0, 4), 10);
     if (!jahr) { alert('Der Jahresabschluss hat kein Geschäftsjahr.'); return; }
@@ -160,12 +161,12 @@ function afaBuchungenErzeugen(jaId, m) {
     }
     ja.protokoll.push({ zeit: new Date().toISOString(),
       text: neu + ' Anlagen-Buchung(en) (AfA/Abgang) aus dem Anlagenverzeichnis übernommen' });
-    Store.speichereAbschluss(ja).then(function (g) {
+    return Store.speichereAbschluss(ja).then(function (g) {
       if (g && !g.fehler && S.aktiv && S.aktiv.id === ja.id) S.aktiv = g;
       hinweisToast(neu + ' Anlagen-Buchung(en) im Jahresabschluss erzeugt. Dort „Salden ' +
         'übernehmen" überträgt sie in Bilanz und GuV.');
     });
-  });
+  }).catch(fehlerToast);
 }
 /* Dialog: Abgang (Verkauf/Verschrottung) und Teilwertabschreibung erfassen. */
 function dialogAnlageSonderfall(i) {
@@ -287,13 +288,13 @@ function renderAnlagen(m) {
     feldWrap('Geschäftsjahr', 'Jahreszahl des Geschäftsjahresendes', '<input type="number" id="anSpiegelJahr" value="' +
       jahrJetzt + '">') + '</div><div id="anSpiegel"></div></div>';
 
-  var jas = S.abschluesse.filter(function (x) { return x.art === 'JAHRESABSCHLUSS'; });
+  var jas = S.abschluesse.filter(function (x) { return x.art === 'JAHRESABSCHLUSS' && x.status !== 'FESTGESTELLT'; });
   html += '<div class="karte"><h2>AfA-Buchungen übernehmen</h2>' +
     '<div class="karte-hint">Erzeugt für jedes Anlagegut die AfA-Buchung des ' +
     'Geschäftsjahres im Buchungsjournal des gewählten Jahresabschlusses (Soll ' +
     'Abschreibungskonto / Haben Anlagekonto). Anschließend dort „Salden übernehmen".</div>';
   if (!jas.length) {
-    html += '<div class="karte-hint">Noch kein Jahresabschluss vorhanden.</div>';
+    html += '<div class="karte-hint">Kein bearbeitbarer Jahresabschluss vorhanden.</div>';
   } else {
     html += '<div class="gitter g2">' +
       feldWrap('Jahresabschluss', '', '<select id="anJa">' + jas.map(function (x) {

@@ -246,6 +246,8 @@ Unter **SKR04-Konten und Buchungshilfe** kannst du nach Kontonummer, Name oder E
 
 Öffne **Alle Jahresakten** und vergleiche Mandanten, Zeiträume, Kontensalden, Rechnungsnummern und Anlagen mit der Quelle. Prüfe bei festgeschriebenen Buchungen auch die Prüfkette. Sichere den neuen Arbeitsbereich als OB3 und bewahre die ursprüngliche Datei auf. Die Kopien werden unabhängig voneinander fortgeführt.
 
+**Festgestellte Abschlüsse.** Ein übernommener Abschluss mit dem Status `FESTGESTELLT` ist schreibgeschützt. Das gilt auch für Buchungen und Stornos im verbundenen Journal. Du kannst den DATEV-Stapel weiterhin herunterladen. Der Download ändert den gespeicherten Exportzeitpunkt im Abschluss nicht.
+
 **Ein Kalenderjahr ins V3-Journal übernehmen.** Wähle unter **Arbeitsbereich → Sicherung einlesen** den einzelnen Abschluss. Damit stehen auch Aufträge, Bankabgleich und Freigabe zur Verfügung. Benötigst du die früheren Abschlussmasken, öffne **Jahresakten** im neu angelegten Arbeitsbereich.
 
 **Ausgangsrechnungen im Journal prüfen.** Bei der Übernahme aus V2 und beim Öffnen früherer V3-Bestände erfolgen keine nachträglichen Rechnungsbuchungen. V2 hat beim Festschreiben bereits Forderung, Erlös und gegebenenfalls Umsatzsteuer gebucht. Prüfe das ursprüngliche Journal und gleiche die übernommene Forderung über 1200 aus. Das V2-Original bleibt maßgeblich. Eine frühere V3-Rechnung kann auch ohne Journalbuchung vorliegen.
@@ -336,6 +338,8 @@ Die [Hinweise des BMF zur Datenüberlassung](https://ao.bundesfinanzministerium.
 
 - **Abschluss → Jahresabschluss → Folgejahr vorbereiten** zeigt die Eröffnungssätze gegen 9000 und den Ergebnisvortrag auf 2970 oder 2978. Die Übernahme prüft Salden, Konten und Bilanzsummen. Prüfe offene Vorgänge vor der Übernahme. Das Folgejahr ist eine eigenständige Momentaufnahme. Änderungen am Vorjahr werden nicht synchronisiert.
 - Offene Posten behalten die ursprünglichen Rechnungsbeträge und bereits geleistete Zahlungen. Laufende Anlagen behalten ihre ursprüngliche Nutzungsdauer. Auch offene Aufgaben, Regeln, fortgeführte Serien und laufende Verzeichnispositionen werden kopiert. Bankumsätze, Originaldateien und Entwürfe bleiben im Vorjahr. Vorträge erscheinen im neuen Journal und werden aus Bankabgleich und Zahlungsfluss herausgehalten.
+
+Beim Jahreswechsel übernimmt V3 für die verbundene Kapitalgesellschaft die Größenklasse des Vorjahres als Ausgangswert. Prüfe sie für das neue Geschäftsjahr unter **Jahresakten → Bilanz & GuV**.
 
 Beim Jahreswechsel werden offene Aufträge samt zugehörigem Angebot übernommen. Ausgeglichene Abschläge bleiben als Referenz erhalten. Offene Rechnungen werden wie bisher vorgetragen. Ungeprüfte Entwürfe bleiben im Vorjahr, daher vor dem Wechsel den Posteingang prüfen und anschließend nur im neuen Jahr weiterarbeiten.
 

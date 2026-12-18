@@ -221,6 +221,7 @@ function renderEditor(m) {
   m.innerHTML = html + '</section>';
   Bereiche.binden(m, bereich, function (id) { bereich = id; });
   bindeEditor(m);
+  if (a.status === 'FESTGESTELLT') m.querySelectorAll('[data-pfad],[data-pos],#edSpeichern').forEach(el => { el.disabled = true; });
   m.querySelectorAll('[data-csprung]').forEach(function (el) {
     el.onclick = function () {
       var ziel = el.dataset.csprung;
@@ -390,10 +391,10 @@ function anhangKarte(a) {
 /* ---- Editor: Ereignisse ------------------------------------------------ */
 function bindeEditor(m) {
   m.querySelectorAll('[data-z]').forEach(function (el) {
-    el.onclick = function () { speichereStill(function () { setView(el.dataset.z); }); };
+    el.onclick = function () { mitSpeichern(function () { setView(el.dataset.z); }); };
   });
   m.querySelectorAll('[data-v]').forEach(function (el) {
-    el.onclick = function () { speichereStill(function () { setView(el.dataset.v); }); };
+    el.onclick = function () { mitSpeichern(function () { setView(el.dataset.v); }); };
   });
   var sp = m.querySelector('#edSpeichern');
   if (sp) sp.onclick = function () {
@@ -433,7 +434,7 @@ function bindeEditor(m) {
 function aktualisiereStatus() {
   var a = S.aktiv;
   // Größenklasse automatisch
-  if (a.groessenklasseAuto) {
+  if (a.groessenklasseAuto && a.status !== 'FESTGESTELLT') {
     var vor = Berechnung.berechne(a);
     var merk = {
       bilanzsumme: vor.bilanz.summeAktiva,

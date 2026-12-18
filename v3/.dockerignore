@@ -1,3 +1,6 @@
-*
-!dist/
-!dist/**
+**
+!dist/server/index.mjs
+!dist/server/manage.mjs
+!dist/hosting/index.mjs
+!dist/intake/index.mjs
+!dist/web/dist/**

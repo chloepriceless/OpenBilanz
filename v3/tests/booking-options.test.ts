@@ -274,6 +274,8 @@ it('lässt deaktivierte Belegangaben intern unverändert und sperrt mehrdeutige 
     { ...row, id: '1' },
     { ...row, id: '2', text: 'Doppelt' },
     { ...row, id: '3', text: 'Doppelt' },
+    { ...row, id: '4', text: 'Alte Konten', soll: 6310, haben: 1800 },
+    { ...row, id: '5', text: 'Gesperrt', soll: 6310, haben: 1800, fest: true },
   ]
   await db.save('t', null, archiveWorkspace(fixture))
   const headers = { authorization: 'Bearer ' + token }
@@ -294,10 +296,15 @@ it('lässt deaktivierte Belegangaben intern unverändert und sperrt mehrdeutige 
     expect((await save(row)).statusCode).toBe(400)
     const blank = { ...row, belegnummer: '', belegposition: '', betrag: 2.99 }
     expect((await save({ ...blank, text: 'Doppelt' })).statusCode).toBe(409)
+    const updated = await save({ ...blank, text: 'Alte Konten' })
+    expect(updated.statusCode).toBe(200)
+    expect(updated.json().buchung.id).toBe('4')
+    expect((await save({ ...blank, text: 'Gesperrt' })).statusCode).toBe(409)
     const ok = await save(blank)
     expect(ok.statusCode, ok.body).toBe(200)
     expect(ok.json().buchung).not.toHaveProperty('belegposition')
     const rows = fileView((await db.read('t'))!).abschluesse[0].buchungen as object[]
+    expect(rows).toHaveLength(5)
     expect(rows[0]).toMatchObject({ ...row, betrag: 2.99 })
   } finally {
     await app.close()

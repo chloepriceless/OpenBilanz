@@ -175,7 +175,12 @@ export function fileView(s: State): Files {
         kleinunternehmer: small ? 'ja' : 'nein',
       })
     a.buchungen = project(s)
-    if (a.erfassungsmodus === 'BUCHHALTUNG' && !a.geaendertAm && !s.original)
+    if (
+      a.status !== 'FESTGESTELLT' &&
+      a.erfassungsmodus === 'BUCHHALTUNG' &&
+      !a.geaendertAm &&
+      !s.original
+    )
       Object.assign(a, balance(s).closing)
   }
   return book
@@ -202,8 +207,8 @@ export function intactFiles(s: State) {
       (e) =>
         !e.fileRow ||
         (e.fileRow.datum === e.date &&
-          e.fileRow.soll === e.debit &&
-          e.fileRow.haben === e.credit &&
+          String(e.fileRow.soll) === e.debit &&
+          String(e.fileRow.haben) === e.credit &&
           Math.round(Number(e.fileRow.betrag) * 100) === e.cents &&
           (!e.fileRow.fest || e.locked))
     )
@@ -366,7 +371,10 @@ export function updateFiles(s: State, a: FileAction) {
     if (a.op === 'export') book.exported = { at: new Date().toISOString(), revision: s.revision + 1 }
     if (a.op === 'clear') {
       check(connected?.mandantId !== m, 'Der aktuelle V3-Arbeitsbereich bleibt erhalten.')
-      for (const c of all) legacy.audit.pruefeStand(c, null, m)
+      for (const c of all) {
+        check(c.status !== 'FESTGESTELLT', 'Ein festgestellter Abschluss muss erhalten bleiben.')
+        legacy.audit.pruefeStand(c, null, m)
+      }
       book.unternehmen = book.unternehmen.filter((u) => u !== firm)
       book.abschluesse = book.abschluesse.filter((c) => c.mandantId !== m)
     }
@@ -423,6 +431,7 @@ export function updateFiles(s: State, a: FileAction) {
       check(a.closing && typeof a.closing.id === 'string' && a.closing.id, 'Abschlusskennung fehlt.')
       const old = book.abschluesse.find((x) => x.id === a.closing!.id)
       check(!old || old.mandantId === m, 'Abschluss gehört einem anderen Mandanten.')
+      check(old?.status !== 'FESTGESTELLT', 'Der Abschluss ist festgestellt und schreibgeschützt.')
       if (a.op === 'remove') {
         check(old && old.id !== book.connected, 'Der verbundene Abschluss kann nicht gelöscht werden.')
         legacy.audit.pruefeStand(old, null, m)

@@ -71,7 +71,9 @@ page.on('pageerror', (e) => {
 page.on('console', (e) => {
   if (e.type() === 'error') console.error(e.text().slice(0, 200))
 })
+let cancelCopy = false
 page.on('dialog', async (d) => {
+  if (cancelCopy && d.message().includes('kopierte Buchung')) return d.dismiss()
   if (d.type() === 'confirm') await d.accept()
   else await d.dismiss()
 })
@@ -146,6 +148,12 @@ try {
   assert.equal((await state()).entries[0].fileRow?.belegposition, '09')
   assert.equal((await state()).entries[0].date, '2026-12-30')
   await field('bookingSearch').fill('MI et')
+  await field('buDatum-de').fill('16.12.2026')
+  cancelCopy = true
+  await page.locator('[data-copy]').first().click()
+  assert.equal(await field('buDatum').inputValue(), '2026-12-16')
+  assert.equal(await field('buText').inputValue(), '')
+  cancelCopy = false
   await page.locator('[data-copy]').first().click()
   assert.equal(await field('buSoll').inputValue(), '6310')
   assert.equal(await field('buBelegNr').inputValue(), '')
@@ -395,19 +403,29 @@ try {
   const alt = {
     ...source.abschluesse[0],
     id: 'alt',
+    status: 'FESTGESTELLT',
     bezeichnung: 'Abweichendes Jahr',
     gjVon: '2024-07-01',
     gjBis: '2025-06-30',
     stichtag: '2025-06-30',
-    buchungen: [],
+    buchungen: [
+      { id: 'vorjahr', datum: '2025-04-04', soll: '6310', haben: '1800', betrag: 18, text: 'Vorjahr' },
+    ],
     ausgangsrechnungen: [],
   }
   const current = { ...source.abschluesse[0], gjVon: '2025-07-01', vorjahrId: 'alt' }
   const snapshot = {
     version: 2,
     mandanten: [...source.mandanten, { id: 'zwei', name: 'Zweite GmbH' }],
-    unternehmen: [...source.unternehmen, { mandantId: 'zwei', name: 'Zweite GmbH' }],
-    abschluesse: [current, alt, { ...alt, mandantId: 'zwei', id: 'zweite' }],
+    unternehmen: [
+      { ...source.unternehmen[0], loeschenAktiv: true },
+      { mandantId: 'zwei', name: 'Zweite GmbH' },
+    ],
+    abschluesse: [
+      current,
+      alt,
+      { ...alt, mandantId: 'zwei', id: 'zweite', status: 'ENTWURF', buchungen: [] },
+    ],
   }
   const bytes = await legacy.backup.packen(snapshot, pass)
   await page.getByLabel('V2-Datei (OBZ oder JSON)').setInputFiles({
@@ -430,8 +448,27 @@ try {
   await field('abschlussWahl').selectOption('alt')
   await page.getByText('Abweichendes Jahr', { exact: false }).last().waitFor({ state: 'attached' })
   await nav('buchhaltung')
+  assert.ok(await field('buAdd').isDisabled())
   await field('bookingSearch').fill('Miete')
   await page.locator('[data-copy]').first().waitFor()
+  await tab('export')
+  assert.match((await download('dtvExport')).toString(), /Vorjahr/)
+  await nav('rechnungen')
+  assert.ok(await field('arNeu').isDisabled())
+  await nav('editor')
+  assert.ok(await field('edSpeichern').isDisabled())
+  await nav('anlagen')
+  assert.deepEqual(
+    await field('anJa')
+      .locator('option')
+      .evaluateAll((options) => options.map((option) => option.getAttribute('value'))),
+    ['JA-2026']
+  )
+  await nav('stammdaten')
+  assert.equal(await field('datenReset').count(), 0)
+  await nav('start')
+  assert.equal(await page.locator('[data-abdel=alt]').count(), 0)
+  assert.equal(await page.locator('[data-abdel=JA-2026]').count(), 1)
   await field('mandantWahl').selectOption('zwei')
   await field('abschlussWahl').locator('option[value=zweite]').waitFor({ state: 'attached' })
   await nav('buchhaltung')

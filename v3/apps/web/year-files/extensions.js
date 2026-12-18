@@ -105,12 +105,14 @@ function bindBookingSearch(m, a, waehleKonto) {
           return m.querySelector('#' + id)
         }
         if (
-          ['buBetrag', 'buText', 'buSoll', 'buHaben', 'buBelegNr', 'buBelegPos', 'buBeleg'].some(
-            function (id) {
-              var el = field(id)
-              return el && el.value
-            }
-          ) &&
+          (field('buDatum').value !== field('buDatum').defaultValue ||
+            field('buDatum-de')?.getAttribute('aria-invalid') === 'true' ||
+            ['buBetrag', 'buText', 'buSoll', 'buHaben', 'buBelegNr', 'buBelegPos', 'buBeleg'].some(
+              function (id) {
+                var el = field(id)
+                return el && el.value
+              }
+            )) &&
           !confirm('Die bisherige Eingabe durch die kopierte Buchung ersetzen?')
         )
           return

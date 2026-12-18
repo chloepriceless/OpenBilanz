@@ -360,13 +360,17 @@ it('behält beim Jahreswechsel Mandantenkennung, Rechtsform und Stammdaten der v
     new TextEncoder().encode(
       JSON.stringify({
         unternehmen: [firm],
-        abschluesse: [{ ...closing(start()), mandantId: 'werft' }],
+        abschluesse: [{ ...closing(start()), mandantId: 'werft', groessenklasse: 'MITTEL' }],
       })
     )
   )
   const n = nextYear(s, owner.name)
   expect(company(n)).toMatchObject(firm)
-  expect(closing(n)).toMatchObject({ mandantId: 'werft', stichtag: '2027-12-31' })
+  expect(closing(n)).toMatchObject({
+    mandantId: 'werft',
+    groessenklasse: 'MITTEL',
+    stichtag: '2027-12-31',
+  })
   expect(fileView(n).mandanten[0].id).toBe('werft')
   expect(run(n, { op: 'company', firm: { ...company(n), ort: 'Bonn' } }, 'werft')).toBeDefined()
 })
@@ -406,4 +410,48 @@ it('erkennt unternehmenseigene Konten auch bei der normalen Buchungsprüfung', a
   expect(
     valid(s, { debit: '9991', credit: '1800', text: 'Miete', date: row.datum, cents: 10000 })
   ).toEqual([])
+})
+
+it('bewahrt festgestellte Abschlüsse in kompletten Archiven und verbundenen Journalen', async () => {
+  const b = fileView(start())
+  const a = b.abschluesse[0]
+  a.status = 'FESTGESTELLT'
+  a.buchungen = [row]
+  const archive = archiveWorkspace(b)
+  expect(() => run(archive, { op: 'save', closing: { ...a, buchungen: [] } })).toThrow(/festgestellt/i)
+  expect(() => run(archive, { op: 'remove', closing: a })).toThrow(/festgestellt/i)
+  expect(() => run(archive, { op: 'clear' })).toThrow(/festgestellt/i)
+  expect(run(archive, { op: 'export' }).yearFiles?.exported).toBeDefined()
+  const [connected] = await inspect(
+    new TextEncoder().encode(JSON.stringify({ unternehmen: b.unternehmen, abschluesse: [a] }))
+  )
+  expect(() => save(connected)).toThrow(/festgestellt/i)
+  expect(() =>
+    change(
+      connected,
+      { type: 'reverseEntry', id: connected.entries[0].id, date: '2026-04-04', reason: 'Korrektur' },
+      owner
+    )
+  ).toThrow(/festgestellt/i)
+  expect(connected.entries).toHaveLength(1)
+  expect(() =>
+    change(
+      connected,
+      {
+        type: 'booking',
+        payload: { debit: '6310', credit: '1800', date: '2026-05-01', text: 'Miete', cents: 10000 },
+      },
+      owner
+    )
+  ).toThrow(/festgestellt/i)
+})
+
+it('erhält bei numerischen V2-Konten die Bearbeitbarkeit und die Originalzeile', async () => {
+  const b = { ...row, soll: 6310, haben: 1800 }
+  const [s] = await inspect(
+    new TextEncoder().encode(JSON.stringify({ ...closing(start()), buchungen: [b] }))
+  )
+  const changed = save(s, { ...b, text: 'Korrigiert' })
+  expect(changed.entries[0]).toMatchObject({ debit: '6310', credit: '1800', text: 'Korrigiert' })
+  expect(changed.original?.closing.buchungen).toEqual([b])
 })

@@ -229,10 +229,12 @@ export function nextYear(s: State, by: string) {
       ref: '9000',
       revision: ++n.revision,
     })
+  const before = balance(s)
   const firm = fileFirm(s)
   if (firm) {
     const files = fileView(n)
     files.abschluesse[0].buchungen = []
+    files.abschluesse[0].groessenklasse = before.closing.groessenklasse
     // Retain the identity of the connected firm, including its non-default
     // tenant key. The new year's defaults must not change its legal form.
     const mandantId = firm.mandantId || files.mandanten[0].id
@@ -245,8 +247,7 @@ export function nextYear(s: State, by: string) {
     }
     n.yearFiles = files
   }
-  const b = balance(n),
-    before = balance(s)
+  const b = balance(n)
   check(
     b.bilanz.ausgeglichen &&
       Math.round(b.bilanz.summeAktiva * 100) === Math.round(before.bilanz.summeAktiva * 100) &&

@@ -388,6 +388,10 @@ function setView(view) {
   document.body.scrollTo(0, 0);
   m.focus({preventScroll:true});
   Navigation.render(view, m);
+  if (S.aktiv?.status === 'FESTGESTELLT' && Navigation.verfuegbar(S.aktiv).some(x => x.id === view && x.abschluss)) {
+    m.insertAdjacentHTML('afterbegin', '<div class="box box-info no-print">Der Abschluss ist festgestellt und schreibgeschützt.</div>');
+    m.querySelectorAll('[data-st],#ksBrutto,#ksDatum,#bwaKomSpeichern,#bwaKommentar,[data-werte-uebernehmen]').forEach(el => { el.disabled = true; });
+  }
   saveNavigation();
   barrierefrei();
 }
@@ -530,10 +534,10 @@ function renderStammdaten(m) {
       '<label class="checkz"><input type="checkbox" id="loeschToggle"' +
       (loeschAktiv ? ' checked' : '') + '>' +
       '<span>Löschen von Abschlüssen erlauben &ndash; blendet einen ' +
-      '&bdquo;löschen&ldquo;-Schalter an jedem Abschluss sowie das Zurücksetzen ' +
-      'dieses Mandanten ein. Standardmäßig aus, damit nichts versehentlich gelöscht ' +
-      'wird.</span></label>';
-    if (loeschAktiv) {
+      '&bdquo;löschen&ldquo;-Schalter bei löschbaren Abschlüssen ein. ' +
+      'Verbundene und festgestellte Abschlüsse bleiben erhalten.</span></label>';
+    var geschuetzt = Store.connectedCompany() || S.abschluesse.some(a => a.status === 'FESTGESTELLT');
+    if (loeschAktiv && !geschuetzt) {
       html += '<div class="box box-warn" style="margin-top:12px"><b>Mandant ' +
         'zurücksetzen</b>Löscht die Unternehmensdaten und alle Abschlüsse dieses Mandanten ' +
         'unwiderruflich und stellt den leeren Anfangszustand her &ndash; etwa, um ' +
@@ -576,7 +580,7 @@ function renderStammdaten(m) {
       S.unternehmen = null; S.abschluesse = []; S.aktiv = null;
       hinweisToast('Daten dieses Mandanten gelöscht.');
       return boot();
-    }).finally(function () { app.inert = mandantLaedt = false; });
+    }).catch(fehlerToast).finally(function () { app.inert = mandantLaedt = false; });
   };
 
   m.querySelector('#stammSpeichern').onclick = function () {
@@ -824,7 +828,7 @@ function assiSetz(a, f, v) {
 }
 function renderAssistent(m) {
   var a = S.aktiv;
-  if (!a || a.art !== 'EROEFFNUNGSBILANZ') { setView(a ? 'editor' : 'start'); return; }
+  if (!a || a.status === 'FESTGESTELLT' || a.art !== 'EROEFFNUNGSBILANZ') { setView(a ? 'editor' : 'start'); return; }
   if (assiSchritt < 0) assiSchritt = 0;
   if (assiSchritt >= ASSI_SCHRITTE.length) assiSchritt = ASSI_SCHRITTE.length - 1;
   var s = ASSI_SCHRITTE[assiSchritt], n = ASSI_SCHRITTE.length;
@@ -896,6 +900,10 @@ async function speichereStill(beiErfolg) {
   var a = S.aktiv;
   if (!a || a.mandantId && a.mandantId !== Store.getMandant()) {
     throw new Error('Abschluss und aktiver Mandant stimmen nicht überein.');
+  }
+  if (a.status === 'FESTGESTELLT') {
+    fehlerToast(new Error('Der Abschluss ist festgestellt und schreibgeschützt.'));
+    return;
   }
   var app = document.getElementById('app');
   speicherungLaeuft = abschlussGeaendert = true;

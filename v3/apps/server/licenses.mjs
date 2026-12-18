@@ -6,7 +6,9 @@ const pkgs = JSON.parse(
 )
 const content = [
   'German postcode centroids · GeoNames https://www.geonames.org/ · https://download.geonames.org/export/zip/DE.zip · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ · averaged and rounded per postal code by OpenBilanz',
-  'OpenBilanz 3.0 · https://github.com/chloepriceless/OpenBilanz',
+  'OpenBilanz ' +
+    JSON.parse(readFileSync('package.json', 'utf8')).version +
+    ' · https://github.com/chloepriceless/OpenBilanz',
   readFileSync('../LICENSE', 'utf8'),
 ]
 for (const dependencies of Object.values(pkgs)) {

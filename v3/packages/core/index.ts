@@ -1,3 +1,4 @@
+import { fileClosing } from '../accounting/company.ts'
 import { independent, updateFiles } from '../accounting/year-files.ts'
 import { splitBooking } from '../accounting/split.ts'
 import { settings } from '../tax/ustva.ts'
@@ -32,6 +33,7 @@ export function change(state: State, input: Action, actor: Actor) {
   const a = action.parse(input)
   authorize(actor, needed(a))
   check(!independent(state) || a.type === 'yearFile', 'Diesen Bestand unter Jahresakten bearbeiten.')
+  const fixed = fileClosing(state)?.status === 'FESTGESTELLT'
   const s = structuredClone(state)
   const at = new Date().toISOString()
   const ref = ('id' in a ? a.id : undefined) ?? id()
@@ -40,6 +42,7 @@ export function change(state: State, input: Action, actor: Actor) {
   if (draft.success) {
     const value = draft.data
     if (value.type === 'booking') {
+      check(!fixed, 'Der Abschluss ist festgestellt und schreibgeschützt.')
       valid(s, value.payload)
       const bank = value.payload.bank
       if (bank)
@@ -566,6 +569,12 @@ export function change(state: State, input: Action, actor: Actor) {
     }
   if (s.business && ['recordJob', 'removeJobItem', 'article', 'archiveArticle'].includes(a.type))
     check(businessIntact(s), 'Artikel oder Leistung im Lager verwendet. Bestand und Zuordnung prüfen.')
+  // Issuing, settling and cancelling invoices can also post journal entries.
+  if (fixed)
+    check(
+      JSON.stringify(s.entries) === JSON.stringify(state.entries),
+      'Der Abschluss ist festgestellt und schreibgeschützt.'
+    )
   const assignments =
     a.type === 'linkProofs'
       ? a.rows

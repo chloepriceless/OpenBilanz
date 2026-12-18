@@ -88,7 +88,7 @@ function renderSteuer(m) {
 
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () {
-    speichereStill(function () { setView('editor'); });
+    mitSpeichern(function () { setView('editor'); });
   };
   m.querySelectorAll('[data-st]').forEach(function (el) {
     var ev = el.type === 'checkbox' ? 'change' : 'input';
@@ -361,7 +361,7 @@ function renderKapst(m) {
     '</div></div><div id="ksErgebnis"></div>';
   m.innerHTML = html;
   m.querySelector('[data-z]').onclick = function () {
-    speichereStill(function () { setView('editor'); });
+    mitSpeichern(function () { setView('editor'); });
   };
   function zeile(lbl, betrag, summe) {
     return '<tr class="' + (summe ? 'zeile-summe' : 'zeile-R') + '"><td class="p-lbl">' +

@@ -37,6 +37,7 @@ function bindeVeraltet(m, a) {
 function mitAktuellenWerten(a, weiter) {
   var abg = Abschluss.werteAbgleich(a, S.unternehmen?.eigeneKonten);
   if (abg.aktuell) { weiter(); return; }
+  if (a.status === 'FESTGESTELLT') return alert('Die Salden weichen vom festgestellten Abschluss ab. Bitte vor dem Export prüfen.');
   var liste = abg.abweichungen.slice(0, 5).map(Abschluss.abweichungText).join('\n') +
     (abg.abweichungen.length > 5 ? '\n…' : '');
   if (!confirm('Die Bilanz- und GuV-Werte stimmen nicht mit den Buchungen überein:\n\n' + liste +

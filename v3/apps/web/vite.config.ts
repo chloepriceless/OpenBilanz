@@ -98,11 +98,15 @@ export default defineConfig({
           ...Object.keys(bundle).filter((f) => f.startsWith('assets/')),
           ...Object.keys(assets),
         ]
-        const cache = createHash('sha256')
-          .update(JSON.stringify(files))
-          .update(readFileSync(path('./year-files/pyodide-worker.js')))
-          .digest('hex')
-          .slice(0, 16)
+        // Fixed URLs must also invalidate installed offline copies when their content changes.
+        const hash = createHash('sha256').update(JSON.stringify(files))
+        for (const relative of [
+          './index.html',
+          './public/manifest.webmanifest',
+          ...Object.values(assets),
+        ])
+          hash.update(readFileSync(path(relative)))
+        const cache = hash.digest('hex').slice(0, 16)
         this.emitFile({
           type: 'asset',
           fileName: 'sw.js',

@@ -843,6 +843,9 @@ function renderBuchhaltung(m) {
   }
 
   m.innerHTML = html + '</section>';
+  if (a.status === 'FESTGESTELLT') {
+    m.querySelectorAll('input[type=file],#buAdd,#umbAdd,#buFest,#buUebernehmen,#ebUebernehmen').forEach(el => { el.disabled = true; });
+  }
   Bereiche.binden(m, bereich, function (id) { bereich = id; });
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
   bindeJournal(m, a.buchungen);
@@ -1273,6 +1276,11 @@ function renderBuchhaltung(m) {
       datevBeraterNr: (m.querySelector('#dtvBerater') || {}).value,
       datevMandantNr: (m.querySelector('#dtvMandant') || {}).value
     }); } catch(e) { fehlerToast(e); return; }
+    function herunterladen() {
+      ladeDatei(txt, 'EXTF_Buchungsstapel_' + (a.bezeichnung || 'Abschluss')
+        .replace(/[^\w]+/g, '_') + '.csv', 'text/csv;charset=utf-8');
+    }
+    if (a.status === 'FESTGESTELLT') return herunterladen();
     var anzahl = (a.buchungen || []).length;
     Belege.sha256Hex(txt).then(function (hash) {
       var letzter = a.letzterDatevExport;
@@ -1293,15 +1301,10 @@ function renderBuchhaltung(m) {
       }
       a.letzterDatevExport = { hash: hash, anzahl: anzahl, zeit: new Date().toISOString() };
       speichereStill(function () {
-        ladeDatei(txt, 'EXTF_Buchungsstapel_' + (a.bezeichnung || 'Abschluss')
-          .replace(/[^\w]+/g, '_') + '.csv', 'text/csv;charset=utf-8');
+        herunterladen();
         hinweisToast(diffText);
       });
-    }).catch(function () {
-      // Hash nicht verfuegbar -> Export trotzdem ausliefern
-      ladeDatei(txt, 'EXTF_Buchungsstapel_' + (a.bezeichnung || 'Abschluss')
-        .replace(/[^\w]+/g, '_') + '.csv', 'text/csv;charset=utf-8');
-    });
+    }).catch(herunterladen);
   };
   /* SHA-256 und Dateiname der Importdatei an das Parser-Ergebnis hängen —
    * Grundlage der Wiederholungserkennung im Importprotokoll. */

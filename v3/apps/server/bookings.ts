@@ -81,7 +81,11 @@ export function bookingRoutes(app: FastifyInstance, db: Store, config: Config) {
       delete b[k]
     }
     const matches = rows.filter(
-      (x) => x.datum === b.datum && x.soll === b.soll && x.haben === b.haben && x.text === b.text
+      (x) =>
+        x.datum === b.datum &&
+        String(x.soll) === b.soll &&
+        String(x.haben) === b.haben &&
+        x.text === b.text
     )
     if (matches.length > 1) return fail(409, 'Buchungsschlüssel nicht eindeutig')
     const old = matches[0]
