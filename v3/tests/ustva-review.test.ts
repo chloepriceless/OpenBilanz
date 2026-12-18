@@ -225,6 +225,8 @@ it('14: erfasste Abgaben zählen auch ohne gespeicherte Einstellung', () => {
 })
 
 it('15: Hinweis zum Voranmeldungszeitraum folgt § 18 Abs. 2 Satz 6 UStG (2021 bis 2026)', () => {
+  expect(frequencyHint(2024)).toContain('7.500')
+  expect(frequencyHint(2025)).toContain('9.000')
   expect(frequencyHint(2026)).toMatch(/voraussichtliche Steuer/)
   expect(frequencyHint(2026)).not.toMatch(/im Jahr der Gründung und im Folgejahr \(/)
   expect(frequencyHint(2027)).toMatch(/Gründung/)

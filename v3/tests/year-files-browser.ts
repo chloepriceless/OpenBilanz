@@ -18,6 +18,9 @@ const token = randomBytes(32).toString('hex')
 const first = empty('Muster GmbH', 2026)
 first.yearFiles = fileView(first)
 Object.assign(first.yearFiles.unternehmen[0], {
+  sitz: 'Berlin',
+  registergericht: 'Amtsgericht Charlottenburg',
+  geschaeftsfuehrer: ['Ada Beispiel', 'Max Muster'],
   kunden: [
     {
       id: 'k1',
@@ -263,7 +266,17 @@ try {
     const [d] = await Promise.all([page.waitForEvent('download'), press(id)])
     return readFile(await d.path())
   }
-  assert.match((await download('arXmlCii')).toString(), /CrossIndustryInvoice/)
+  const cii = (await download('arXmlCii')).toString()
+  assert.match(cii, /CrossIndustryInvoice/)
+  assert.match(
+    cii,
+    /<ram:Description>[^<]*Sitz: Berlin[^<]*Amtsgericht Charlottenburg[^<]*Ada Beispiel, Max Muster/
+  )
+  const ubl = (await download('arXml')).toString()
+  assert.match(
+    ubl,
+    /<cbc:CompanyLegalForm>[^<]*Sitz: Berlin[^<]*Amtsgericht Charlottenburg[^<]*Ada Beispiel, Max Muster/
+  )
   const hybrid = await download('arPdf')
   const pdf = await PDFDocument.load(hybrid)
   assert.ok(pdf.catalog.lookup(PDFName.of('Names'), PDFDict).has(PDFName.of('EmbeddedFiles')))
@@ -300,6 +313,10 @@ try {
       buffer,
       mimeType: name.endsWith('pdf') ? 'application/pdf' : 'text/xml',
     })
+    if (name === 'eingang.pdf') {
+      await field('erLeistung').fill('2026-12-01')
+      await field('erEingang').fill('2026-12-03')
+    } else await field('erBerichtigung').fill('2026-12-16')
     await write('erUebernehmen')
     assert.deepEqual(
       (await state()).entries.slice(-2).map((e) => [e.debit, e.credit, e.cents]),
@@ -310,6 +327,9 @@ try {
   await field('ksBrutto').fill('1000')
   await field('ksDatum').fill('2026-03-16')
   assert.match(await field('ksErgebnis').innerText(), /736,25/)
+  await field('ksBrutto').fill('1004')
+  assert.match(await field('ksErgebnis').innerText(), /13,80/)
+  await field('ksBrutto').fill('1000')
   await Promise.all([saved(), nav('ustva')])
   await field('ustVon').fill('2026-01-01')
   await field('ustBis').fill('2026-12-31')
@@ -338,6 +358,7 @@ try {
     .getByText(/Testperson/)
     .first()
     .waitFor()
+  assert.match(await page.locator('#main .dok').first().innerText(), /OB3-Sicherung/)
   await nav('beschluesse')
   await field('bsTyp').selectOption('freitext')
   await field('bsFtTitel').fill('Testbeschluss')

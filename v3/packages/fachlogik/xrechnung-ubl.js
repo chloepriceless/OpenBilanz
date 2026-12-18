@@ -28,10 +28,10 @@
  *     bank? { iban, bic, institut? }, registergericht?, hrNummer? }
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./ustid.js') : root);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.XRechnungUBL = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (ids) {
   'use strict';
 
   /* ---- Konstanten ------------------------------------------------------ */
@@ -142,6 +142,27 @@
     return EU_OHNE_DE.indexOf(String(land || 'DE').trim().toUpperCase()) >= 0;
   }
 
+  function ausfuhrFehler(land) {
+    var code = String(land || '').toUpperCase().trim();
+    if (!code) return 'Land des Kunden in der Anschrift angeben (BT-55).';
+    if (code === 'DE' || code === 'EL' || lieferlandEU(code))
+      return 'Ausfuhrlieferung braucht eine Kundenanschrift außerhalb der EU (BT-55, BT-80).';
+    return '';
+  }
+  // Standardfälle mit Ausgangsort Deutschland. Eine USt-IdNr. belegt keinen Warentransport.
+  function euFehler(ware, kaeufer, verkaeufer, land) {
+    var id = String(kaeufer || '').toUpperCase().replace(/\s/g, '');
+    var prefix = id.slice(0, 2);
+    if (!(ids.UstId || ids).passtFormat(id) || !lieferlandEU(prefix === 'EL' ? 'GR' : prefix) ||
+        prefix === 'GR' || (!ware && prefix === 'XI'))
+      return 'USt-IdNr. des Kunden aus einem anderen EU-Staat prüfen (§§ 6a, 14a UStG).';
+    if (!/^DE\d{9}$/.test(String(verkaeufer || '').toUpperCase().replace(/\s/g, '')))
+      return 'Eigene USt-IdNr. für den deutschen Aussteller prüfen (§ 14a UStG).';
+    if (ware && !lieferlandEU(land))
+      return 'Innergemeinschaftliche Lieferung braucht eine Lieferanschrift in einem anderen EU-Staat (BT-80).';
+    return '';
+  }
+
   /* Angaben, ohne die eine XRechnung die Geschäftsregeln verletzt. Die
    * Rechnung selbst bleibt nach § 14 UStG gültig, daher nur Hinweise im
    * Pflichtcheck; der XML-/PDF-Export in faktura.js sperrt bei Lücken. */
@@ -209,7 +230,11 @@
     }
     /* BR-IC-12: Lieferland (BT-80) ist Pflicht und muss ein anderer
      * EU-Mitgliedstaat sein. OpenBilanz nimmt das Land des Kunden. */
-    if (bes === 'INNERGEM_LIEFERUNG' && !lieferlandEU(k.land)) {
+    if (bes === 'INNERGEM_LIEFERUNG' || bes === 'INNERGEM_LEISTUNG') {
+      var problem = euFehler(bes === 'INNERGEM_LIEFERUNG', k.ustId, e.ustId, k.land);
+      if (problem && k.ustId && e.ustId) fehler.push(problem);
+    }
+    if (bes === 'INNERGEM_LIEFERUNG' && !lieferlandEU(k.land) && !fehler.some(function (x) { return x.indexOf('BT-80') >= 0; })) {
       fehler.push('Lieferland (BT-80) muss ein anderer EU-Mitgliedstaat sein — Land des Kunden ist „' +
         (k.land || 'DE') + '". Kundendaten prüfen.');
     }
@@ -269,6 +294,7 @@
     /* PartyLegalEntity: rechtliche Firmenbezeichnung + ggf. HR-Nr. */
     var legal = tag('cbc:RegistrationName', esc(e.name || ''));
     if (e.hrNummer) legal += tag('cbc:CompanyID', esc(e.hrNummer));
+    if (e.rechtsangaben) legal += tag('cbc:CompanyLegalForm', esc(e.rechtsangaben));
     p += tag('cac:PartyLegalEntity', legal);
     /* Kontakt-Block. */
     var c = '';
@@ -465,7 +491,7 @@
   }
 
   return {
-    positionsNetto: positionsNetto, elektronischeAdresse: elektronischeAdresse,
+    lieferlandEU: lieferlandEU, ausfuhrFehler: ausfuhrFehler, euFehler: euFehler, positionsNetto: positionsNetto, elektronischeAdresse: elektronischeAdresse,
     render: render, pruefe: pruefe, summen: summen, exportLuecken: exportLuecken,
     STEUERLOGIK: STEUERLOGIK, CUSTOMIZATION_ID: CUSTOMIZATION_ID,
     PROFILE_ID: PROFILE_ID, lieferland: lieferland

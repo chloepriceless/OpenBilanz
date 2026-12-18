@@ -58,23 +58,40 @@ export function Income({ s, save, edit, actor }: View) {
             </div>
           </Form>
         )}
-        <small>
-          Grenzwerte für den Regelfall nach § 19 Abs. 1 UStG · 25.000 € im Vorjahr und 100.000 € im
-          laufenden Jahr. Maßgeblichen Umsatz, Gründungsjahr und Berechtigung selbst prüfen. Keine
-          automatische Umstellung.
-        </small>
-        {b?.current !== undefined &&
-          (b.current > 10000000 ? (
-            <p role="alert">
-              Der eingetragene Jahresumsatz überschreitet 100.000 €. Steuerstatus prüfen.
-            </p>
-          ) : (
-            <small>Abstand zum Jahresgrenzwert laut Eingabe · {money(10000000 - b.current)}</small>
-          ))}
-        {(b?.prior ?? 0) > 2500000 && (
-          <p role="alert">
-            Der eingetragene Vorjahresumsatz überschreitet 25.000 €. Steuerstatus prüfen.
-          </p>
+        {s.year < 2025 ? (
+          <small>
+            Für Altjahre die damaligen Umsatzgrenzen, die Umsatzprognose und die Berechtigung nach der
+            damaligen Fassung des § 19 UStG prüfen.
+          </small>
+        ) : (
+          <>
+            <small>
+              Grenzwerte für den Regelfall nach § 19 Abs. 1 UStG · 25.000 € im Vorjahr und 100.000 € im
+              laufenden Jahr. Im Jahr der Tätigkeitsaufnahme gilt die Grenze von 25.000 €. Maßgeblichen
+              Umsatz und Berechtigung selbst prüfen. Keine automatische Umstellung.
+            </small>
+            {b?.current !== undefined &&
+              (b.current > 10000000 ? (
+                <p role="alert">
+                  Der eingetragene Jahresumsatz überschreitet 100.000 €. Steuerstatus prüfen.
+                </p>
+              ) : (
+                <small>
+                  Abstand zur Regelgrenze ab dem zweiten Jahr · {money(10000000 - b.current)}
+                </small>
+              ))}
+            {(b?.current ?? 0) > 2500000 && (b?.current ?? 0) <= 10000000 && (
+              <p>
+                Bei Tätigkeitsaufnahme in diesem Jahr ist die Grenze von 25.000 € überschritten. Den
+                Umsatz ab der Überschreitung prüfen.
+              </p>
+            )}
+            {(b?.prior ?? 0) > 2500000 && (
+              <p role="alert">
+                Der eingetragene Vorjahresumsatz überschreitet 25.000 €. Steuerstatus prüfen.
+              </p>
+            )}
+          </>
         )}
       </section>
       <section className="stack">

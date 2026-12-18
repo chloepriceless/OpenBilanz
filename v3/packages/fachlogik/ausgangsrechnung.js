@@ -109,6 +109,9 @@
        * (§ 139c AO, Form DE123456789-00001) ist keine USt-IdNr. und gehört
        * nicht als BT-31 auf die Rechnung. */
       ustId:           r.ustId           || '',
+      rechtsangaben: [d.rechtsform === 'UG' ? 'UG (haftungsbeschränkt)' : d.rechtsform, d.sitz && 'Sitz: ' + d.sitz, r.registergericht || d.registergericht,
+        Array.isArray(d.geschaeftsfuehrer) && d.geschaeftsfuehrer.length && 'Geschäftsführung: ' + d.geschaeftsfuehrer.join(', '),
+        d.aufsichtsratsvorsitz && 'Aufsichtsratsvorsitz: ' + d.aufsichtsratsvorsitz].filter(Boolean).join(' · '),
       registergericht: r.registergericht || d.registergericht || '',
       hrNummer:        r.hrNummer        || d.hrNummer        || '',
       ansprechpartner: r.ansprechpartner || (d.geschaeftsfuehrer || [])[0] || '',
@@ -204,6 +207,26 @@
    *
    * Rückgabe: Array von Buchungs-Objekten (id, datum, soll, haben, betrag,
    * text), die der Aufrufer direkt in a.buchungen pushen kann. */
+  function buchungsdatum(r) {
+    if (r.art === 'STORNO') return r.datum;
+    function gueltig(d) {
+      return /^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(d)) &&
+        new Date(d).toISOString().slice(0,10) === d;
+    }
+    var von = r.leistungszeitraumVon, bis = r.leistungszeitraumBis;
+    if ((von || bis) && (!gueltig(von) || !gueltig(bis) || von > bis ||
+        (r.leistungsdatum && r.leistungsdatum !== bis)))
+      throw Error('Leistungszeitraum prüfen. Als Leistungsdatum das Ende angeben oder das Einzelterminfeld leeren.');
+    var tag = bis || r.leistungsdatum;
+    if (!gueltig(tag) || !gueltig(r.datum)) throw Error('Gültiges Leistungs- und Rechnungsdatum erforderlich.');
+    if (tag > r.datum) throw Error('Vorausrechnungen gesondert prüfen und manuell buchen.');
+    if (r.besonderheit === 'INNERGEM_LIEFERUNG') {
+      // § 18b UStG: spätestens im auf die Lieferung folgenden Monat.
+      var grenze = new Date(Date.UTC(+tag.slice(0,4), +tag.slice(5,7) + 1, 0)).toISOString().slice(0,10);
+      return r.datum < grenze ? r.datum : grenze;
+    }
+    return tag.slice(0,7) === r.datum.slice(0,7) ? r.datum : tag;
+  }
   function buchungenAusRechnung(r, idStamp, aktuell) {
     var stamp = String(idStamp || Date.now());
     var out = [];
@@ -219,13 +242,14 @@
           UBL.positionsNetto(menge,preis) <= 0) throw Error('Menge und Preis prüfen. Mindestens ein Cent pro Position.');
       if (standard && ![7,19].includes(Number(p.ustSatz))) throw Error('Steuersatz 7 oder 19 % wählen.');
     });
+    var datum = aktuell || r.leistungsdatum || r.leistungszeitraumBis ? buchungsdatum(r) : r.datum;
     var perSatz = UBL.summen(r).agg.gruppen;
     var i = 0;
     /* Stornorechnung: dieselben Sätze mit vertauschtem Soll und Haben,
      * datiert auf die Stornorechnung (Berichtigung im Storno-Zeitraum). */
     var storno = r.art === 'STORNO';
     function satz(id, gegen, betrag, text) {
-      return { id: id, datum: r.datum,
+      return { id: id, datum: datum,
         soll: storno ? gegen : KTO.forderungLuL, haben: storno ? KTO.forderungLuL : gegen,
         betrag: betrag, text: text.slice(0, 200) };
     }
@@ -252,7 +276,7 @@
     return out;
   }
 
-  function pruefeRechnung(r, a) {
+  function pruefeRechnung(r, a, aktuell) {
     var bis = a.gjBis || a.stichtag;
     var von = a.gjVon || String(bis).slice(0,4)+'-01-01';
     if (!bis || !/^\d{4}-\d{2}-\d{2}$/.test(r.datum) || isNaN(Date.parse(r.datum)) ||
@@ -265,7 +289,16 @@
       var sf = steuerfallFehler(r.besonderheit, e.kleinunternehmer);
       if (sf) throw Error(sf);
     }
-    var rows = buchungenAusRechnung(r, 'probe');
+    if (aktuell && r.art !== 'STORNO') {
+      var leistung = r.leistungszeitraumBis || r.leistungsdatum;
+      if (leistung < von || r.leistungszeitraumVon && r.leistungszeitraumVon < von || buchungsdatum(r) < von) throw Error('Leistung außerhalb des Geschäftsjahrs gesondert prüfen.');
+      if (r.besonderheit === 'INNERGEM_LIEFERUNG' || r.besonderheit === 'INNERGEM_LEISTUNG') {
+        var k = r.kundeSnapshot || {};
+        var problem = UBL.euFehler(r.besonderheit === 'INNERGEM_LIEFERUNG', k.ustId, e && e.ustId, k.land);
+        if (problem) throw Error(problem);
+      }
+    }
+    var rows = buchungenAusRechnung(r, 'probe', aktuell);
     var s = UBL.summen(r);
     if (s.netto !== r.netto || s.ust !== r.ust || s.brutto !== r.brutto ||
         rows.reduce(function (sum,b) { return sum + Math.round(100*b.betrag); }, 0) !== Math.round(100*r.brutto))
@@ -349,7 +382,7 @@
       return (j.ausgangsrechnungen || []).some(function(b){return b.fest && b.nummer===r.nummer;});
     })) throw Error('Rechnungsnummer bereits vergeben oder leer.');
     if (r.art === 'STORNO') pruefeStorno(alt, a, r);
-    pruefeRechnung(r, alt);
+    pruefeRechnung(r, alt, aktuell);
     var stamp = /^B-AR-(.+)-0$/.exec(r.buchungId);
     if (!stamp) throw Error('Buchungsverweis fehlt.');
     if (aktuell && r.art === 'STORNO') aktuell = stornoKonto(alt,r);
@@ -361,7 +394,7 @@
   }
 
   return {
-    pruefeRechnung: pruefeRechnung, pruefeVergabe: pruefeVergabe, stornoKonto: stornoKonto,
+    buchungsdatum: buchungsdatum, pruefeRechnung: pruefeRechnung, pruefeVergabe: pruefeVergabe, stornoKonto: stornoKonto,
     KONTEN: KTO, konten: konten,
     defaults: defaults,
     eigeneAusUnternehmen: eigeneAusUnternehmen,

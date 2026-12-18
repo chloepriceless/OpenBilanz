@@ -194,8 +194,10 @@ it('Steuerfreie Fälle und Nullsteuersatz bleiben getrennt, auch bei gleicher Ra
     { ...zero, category: 'G' },
     { ...zero, category: 'Z' },
   ])
-  expect(() => run(base, issue)).toThrow(/Erlöskonto/)
-  const s = run(base, { ...issue, revenue: { E: '4100' } })
+  const abroad = { ...issue, address: { street: 'Kai 2', zip: '8001', city: 'Zürich', country: 'CH' } }
+  expect(() => run(base, issue)).toThrow(/BT-55/)
+  expect(() => run(base, abroad)).toThrow(/Erlöskonto/)
+  const s = run(base, { ...abroad, revenue: { E: '4100' } })
   expect(s.entries.map((e) => e.credit)).toEqual(['4100', '4120', '4290'])
   const r = vatReturn(s, '2026-01')
   expect(r).toMatchObject({ blocked: [], values: { 48: 10000, 43: 10000, 87: 10000, 83: 0 } })

@@ -205,7 +205,9 @@ export function Stationery({ s, save, close }: Props & { close: () => void }) {
         </label>
         <small>
           Gilt für neue Angebote, Auftragsdokumente und Rechnungen. Stelle die Angaben vor der
-          Ausstellung vollständig zusammen.
+          Ausstellung vollständig zusammen.{' '}
+          {s.profile !== 'solo' &&
+            'Prüfe insbesondere Rechtsform, Sitz, Registergericht und -nummer, alle Geschäftsführer und gegebenenfalls den Aufsichtsratsvorsitz (§ 35a GmbHG).'}
         </small>
         {error && <p role="alert">{error}</p>}
         <Button type="submit" className="primary" disabled={busy}>
@@ -387,9 +389,13 @@ export function PrintInvoice({
                   type: 'issue',
                   manual: form.manual === 'on' || undefined,
                   revenue:
-                    codes.length && !form.manual && !basis
-                      ? Object.fromEntries(codes.map((code) => [code, form[code] || undefined]))
-                      : undefined,
+                    form.manual || basis
+                      ? form.AE
+                        ? { AE: form.AE }
+                        : undefined
+                      : codes.length
+                        ? Object.fromEntries(codes.map((code) => [code, form[code] || undefined]))
+                        : undefined,
                   giro: giro === 'on' || undefined,
                   einvoice: einvoice === 'on' || undefined,
                   id: i.id,
@@ -467,26 +473,34 @@ export function PrintInvoice({
             {!i.lines && !isSmallBusiness(s) && rateText === '0' && (
               <TaxFields category={tax.category} exemption={tax.exemption} change={setTax} />
             )}
-            {!basis && (
-              <>
-                {codes.map((code) => (
-                  <label key={code}>
-                    Erlöskonto für {code}
-                    <select name={code} defaultValue="">
-                      <option value="">Bitte auswählen</option>
-                      {Object.entries(choices[code]).map(([nr, label]) => (
-                        <option key={nr} value={nr}>
-                          {nr} · {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-                <label className="check">
-                  <input type="checkbox" name="manual" />
-                  Ohne Journalbuchung ausstellen (bereits gebucht oder manuelle Buchung)
+            {codes
+              .filter((code) => !basis || code === 'AE')
+              .map((code) => (
+                <label key={code}>
+                  {code === 'AE'
+                    ? 'Reverse Charge – Steuerfall (auch ohne Journalbuchung)'
+                    : 'Erlöskonto für ' + code}
+                  <select name={code} defaultValue="">
+                    <option value="">Bitte auswählen</option>
+                    {Object.entries(choices[code]).map(([nr, label]) => (
+                      <option key={nr} value={nr}>
+                        {nr} · {label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-              </>
+              ))}
+            {!basis && (
+              <label className="check">
+                <input type="checkbox" name="manual" />
+                Ohne Journalbuchung ausstellen (bereits gebucht oder manuelle Buchung)
+              </label>
+            )}
+            {(i.lines?.some((l) => l.category === 'K') || tax.category === 'K') && (
+              <small>
+                Warenbewegung ins übrige EU-Gebiet nachweisen, USt-IdNr. bestätigen lassen und
+                Zusammenfassende Meldung prüfen. Die Formatprüfung genügt dafür nicht.
+              </small>
             )}
             <label className="check">
               <input
@@ -501,8 +515,10 @@ export function PrintInvoice({
               XRechnung (UBL) erzeugen und mit der Rechnung speichern
             </label>
             <small>
-              Pflicht für Rechnungen an Unternehmen ab 2027 bei mehr als 800.000 € Vorjahresumsatz, ab
-              2028 für alle. Braucht die E-Mail-Adresse des Kunden sowie Telefon und USt-IdNr. oder
+              {isSmallBusiness(s)
+                ? 'Für Kleinunternehmer ist die Ausstellung einer E-Rechnung freiwillig (§ 34a UStDV).'
+                : 'Für inländische B2B-Umsätze grundsätzlich ab 2027 bei mehr als 800.000 € Vorjahresumsatz, sonst ab 2028. Ausnahmen und Übergangsregeln prüfen.'}{' '}
+              Braucht die E-Mail-Adresse des Kunden sowie Telefon und USt-IdNr. oder
               Handelsregisternummer im Briefpapier.
             </small>
             <label>

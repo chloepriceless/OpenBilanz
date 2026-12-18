@@ -37,6 +37,7 @@ export function change(state: State, input: Action, actor: Actor) {
   const s = structuredClone(state)
   const at = new Date().toISOString()
   const ref = ('id' in a ? a.id : undefined) ?? id()
+  const journal: NonNullable<State['log'][number]['journal']> = []
   let description: string = a.type
   const draft = proposal.safeParse(a)
   if (draft.success) {
@@ -70,7 +71,7 @@ export function change(state: State, input: Action, actor: Actor) {
   } else
     switch (a.type) {
       case 'yearFile':
-        description = updateFiles(s, a)
+        description = updateFiles(s, a, journal)
         break
       case 'approve':
       case 'reject': {
@@ -588,6 +589,7 @@ export function change(state: State, input: Action, actor: Actor) {
   const links = assignments.map((row) => ({ ...row, hash: get(s.documents, row.document).hash }))
   s.log.push({
     ...(links.length ? { links } : {}),
+    ...(journal.length ? { journal } : {}),
     at,
     by: actor.name,
     action: description,

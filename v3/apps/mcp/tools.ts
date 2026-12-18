@@ -32,7 +32,7 @@ import { ownerReport } from '../../packages/reporting/owner.ts'
 import { cashflow, report } from '../../packages/reporting/index.ts'
 import { balance, missing } from '../../packages/accounting/index.ts'
 import { open } from '../../packages/invoices/index.ts'
-import { deadlines, estimate } from '../../packages/tax/index.ts'
+import { deadlines, estimate, estimateBlock } from '../../packages/tax/index.ts'
 import { authorize, type Actor } from '../../packages/permissions/index.ts'
 
 const filters = z.strictObject({
@@ -101,7 +101,7 @@ export function tools(store: Store, actor: Actor) {
     (s) =>
       estimate(s) ?? {
         available: false,
-        reason: 'Keine persönliche Steuerberechnung für Einzelunternehmen.',
+        reason: estimateBlock(s),
       }
   )
   view(

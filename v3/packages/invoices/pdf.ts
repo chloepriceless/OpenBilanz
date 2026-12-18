@@ -385,7 +385,11 @@ export async function makePDF(
     const notes = (
       l.small
         ? [smallText]
-        : [...new Set(lines.filter((r) => categoryOf(r) !== 'S').map((r) => reasonOf(r)))]
+        : [
+            ...new Set(
+              lines.filter((r) => categoryOf(r) !== 'S').map((r) => reasonOf(r, false, l.euService))
+            ),
+          ]
     ).flatMap((v) => wrap(v, 507, 10, bold))
     if (y + 120 + detail.length * 18 + notes.length * 14 > end) page()
     y += 24

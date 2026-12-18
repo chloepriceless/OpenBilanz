@@ -90,6 +90,57 @@
     return { abzug: abzug, rest: cent(vortrag - abzug) };
   }
 
+  // § 4 SolzG: Bruchteile eines Cents entfallen.
+  function soliBetrag(basis) {
+    return Math.floor(Math.round(basis * 100) * 11 / 200) / 100;
+  }
+  function sperrgrund(a, firma) {
+    var st = a.steuer || {}, jahr = vzAus(a);
+    if (firma && firma.rechtsform === 'gGmbH')
+      return 'gGmbH: Steuerbegünstigung und steuerpflichtige Geschäftsbetriebe getrennt prüfen. Keine pauschale Steuerschätzung.';
+    var minimum = jahr >= 2027 ? 280 : 200;
+    if (st.hebesatz != null && st.hebesatz !== '' && n(st.hebesatz) < minimum)
+      return 'Hebesatz der Gemeinde prüfen. Mindesthebesatz ' + minimum + ' % (§§ 16, 36 GewStG).';
+    if (!st.erweiterteKuerzung) {
+      if (jahr && jahr < 2025 && (n(st.gezahlteGrundsteuer) || n(st.grundsteuerAufwand)))
+        return 'Einfache Grundstückskürzung vor 2025 gesondert berechnen. Grundsteueraufwand gilt erst ab 2025.';
+      if (n(st.gezahlteGrundsteuer) && st.grundsteuerAufwand == null)
+        return 'Altbestand mit gezahlter Grundsteuer. Den als Betriebsausgabe erfassten Betrag neu eingeben, gegebenenfalls 0.';
+      if (n(st.grundsteuerAufwand) < 0) return 'Grundsteuererstattung gesondert prüfen.';
+    }
+    return '';
+  }
+  function bilanzvortrag(ab) {
+    return cent(ab.werte && ab.werte.passiva && ab.werte.passiva['P.A.IV']);
+  }
+  function verwendungsFehler(firma, ab, erg, s, bilanz) {
+    if (![s.aussch, s.ruecklage, erg].every(Number.isFinite) || s.aussch < 0 || s.ruecklage < 0)
+      return 'Nur gültige, nicht negative Beträge für Ausschüttung und Rücklage angeben.';
+    if (firma.rechtsform === 'gGmbH' && s.aussch > 0)
+      return 'Keine Gewinnausschüttung an Gesellschafter bei Gemeinnützigkeit (§ 55 AO).';
+    var vortrag = bilanzvortrag(ab);
+    var verlust = Math.max(0, -vortrag);
+    var kapital = n(ab.kapital && ab.kapital.gezeichnet) || n(firma.stammkapital);
+    if (firma.rechtsform === 'UG' && erg > 0) {
+      if (!kapital || kapital >= 25000 || (n(firma.stammkapital) && kapital !== n(firma.stammkapital)))
+        return 'Bitte Stammkapital und Anwendung des § 5a Abs. 5 GmbHG vor einem individuellen Beschluss prüfen.';
+      if (s.verlust == null || !Number.isFinite(s.verlust) || s.verlust < 0)
+        return 'Verlustvortrag aus dem Vorjahr angeben, gegebenenfalls 0.';
+      if (cent(s.verlust) !== verlust)
+        return 'Verlustvortrag stimmt nicht mit dem Abschluss (P.A.IV) überein. Bitte Bilanz prüfen.';
+      var rest = Math.max(0, Math.round(erg * 100) - Math.round(verlust * 100));
+      var minimum = Math.ceil(rest / 4);
+      if (Math.round(s.ruecklage * 100) < minimum)
+        return 'Gesetzliche Rücklage der UG nach § 5a Abs. 3 GmbHG mindestens ' +
+          (minimum / 100).toFixed(2).replace('.', ',') + ' EUR. Die gesamte Einstellung für dieses Jahr angeben.';
+    }
+    if (cent(s.aussch + s.ruecklage) > Math.max(0, cent(erg + vortrag)))
+      return 'Gewinn- oder Verlustvortrag berücksichtigen. Der verbleibende Betrag reicht nicht aus (§ 29 GmbHG).';
+    if (bilanz && s.aussch > 0 && (!kapital || cent(bilanz.eigenkapital - s.aussch) < kapital))
+      return 'Kapitalerhalt nach § 30 GmbHG gesondert prüfen. Das verbleibende Eigenkapital deckt das Stammkapital nicht sicher.';
+    return '';
+  }
+
   /* berechnet die Steuern.
    * abschluss: Abschluss-Objekt mit .steuer-Block und (für JA) GuV-Werten.
    * guvErgebnis: Ergebnis von Berechnung.rechneGuv (optional, sonst 0).      */
@@ -115,6 +166,12 @@
     }
 
     var hebesatz = n(st.hebesatz) || 400;
+    var minimum = vz >= 2027 ? 280 : 200;
+    if (hebesatz < minimum) {
+      hinweise.push('Unzulässiger Hebesatz. Untergrenze mit ' + minimum + ' % berechnet. Gemeindesatz prüfen.');
+      hebesatz = minimum;
+    }
+    var grundsteuer = st.grundsteuerAufwand == null ? n(st.gezahlteGrundsteuer) : n(st.grundsteuerAufwand);
     var divid = n(st.beteiligungsertraege);
     var veraeuss = n(st.veraeusserungsgewinne);
     var nichtAbzb = n(st.nichtAbziehbareAufwendungen);
@@ -189,9 +246,11 @@
         Math.round(kstQuote * 100) + ' %)', betrag: -vvKst.abzug });
     }
     var satz = kstSatz(vz);
-    var kst = cent(zvE * satz);
+    // § 31 Abs. 1 Satz 2 KStG: einzelne Steuerbeträge zugunsten der
+    // Gesellschaft auf volle Euro runden, ohne vorherige Cent-Rundung.
+    var kst = Math.floor(Math.round(zvE * 100) * Math.round(satz * 100) / 10000);
     kstSchritte.push({ text: '= zu versteuerndes Einkommen', betrag: zvE, summe: true });
-    kstSchritte.push({ text: 'Körperschaftsteuer ' + Math.round(satz * 100) + ' %' +
+    kstSchritte.push({ text: 'Körperschaftsteuer ' + Math.round(satz * 100) + ' % (§ 31 Abs. 1 KStG)' +
       (vz && vz >= 2028 ? ' (VZ ' + vz + ')' : ''), betrag: kst });
 
     // § 26 KStG - Anrechnung ausländischer Quellensteuer auf die KSt. Der
@@ -202,7 +261,7 @@
     // Bemessungsgrundlage des Solidaritätszuschlags (§ 3 Abs. 1 Nr. 1 SolzG) -
     // der Soli wird deshalb erst nach der Anrechnung bemessen.
     var auslQuSt = n(st.auslQuellensteuer);
-    var quStAnrechenbar = auslQuSt > 0 ? cent(Math.min(auslQuSt, kst)) : 0;
+    var quStAnrechenbar = auslQuSt > 0 ? Math.min(Math.ceil(cent(auslQuSt)), kst) : 0;
     if (auslQuSt > 0) {
       kstSchritte.push({ text: '- anrechenbare ausländische Quellensteuer (§ 26 KStG)' +
         (quStAnrechenbar < auslQuSt ? ' - auf den Höchstbetrag begrenzt' : ''),
@@ -210,7 +269,7 @@
     }
     // Solidaritätszuschlag auf die festgesetzte (um die § 26-Anrechnung
     // geminderte) Körperschaftsteuer, § 3 Abs. 1 Nr. 1 SolzG.
-    var soli = cent((kst - quStAnrechenbar) * SOLI_SATZ);
+    var soli = soliBetrag(kst - quStAnrechenbar);
     kstSchritte.push({ text: 'Solidaritätszuschlag 5,5 %', betrag: soli });
 
     /* ---- Gewerbesteuer ---- */
@@ -260,14 +319,14 @@
       gewerbeertrag = cent(gewerbeertrag - kuerz);
       gewSchritte.push({ text: '- erweiterte Kürzung Grundbesitz ' +
         '(§ 9 Nr. 1 Satz 2 GewStG)', betrag: -kuerz });
-    } else if (n(st.gezahlteGrundsteuer) > 0) {
+    } else if (!st.erweiterteKuerzung && grundsteuer > 0 && (!vz || vz >= 2025)) {
       /* § 9 Nr. 1 Satz 1 GewStG i. d. F. des JStG 2024 (ab Erhebungszeitraum
        * 2025): Kürzung um die im Erhebungszeitraum als Betriebsausgabe erfasste
        * Grundsteuer für den zum Betriebsvermögen gehörenden Grundbesitz - kein
        * Prozentsatz eines Einheits-/Grundsteuerwerts mehr. */
-      var kuerzE = cent(n(st.gezahlteGrundsteuer));
+      var kuerzE = cent(grundsteuer);
       gewerbeertrag = cent(gewerbeertrag - kuerzE);
-      gewSchritte.push({ text: '- einfache Kürzung: gezahlte Grundsteuer ' +
+      gewSchritte.push({ text: '- einfache Kürzung: Grundsteueraufwand ' +
         '(§ 9 Nr. 1 Satz 1 GewStG)', betrag: -kuerzE });
     }
     if (gewerbeertrag < 0) gewerbeertrag = 0;
@@ -336,7 +395,7 @@
     };
   }
 
-  return { berechne: berechne, kstSatz: kstSatz, verlustabzug: verlustabzug,
+  return { bilanzvortrag: bilanzvortrag, sperrgrund: sperrgrund, soli: soliBetrag, verwendungsFehler: verwendungsFehler, berechne: berechne, kstSatz: kstSatz, verlustabzug: verlustabzug,
            mindestbestQuoteKSt: mindestbestQuoteKSt,
            KST_SATZ: KST_SATZ, SOLI_SATZ: SOLI_SATZ, GEWST_MESSZAHL: GEWST_MESSZAHL,
            GEWST_HZ_FREIBETRAG: GEWST_HZ_FREIBETRAG, cent: cent };

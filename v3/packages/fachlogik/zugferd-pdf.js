@@ -271,6 +271,15 @@
       schreibe(rechnung.zahlungsbedingungen, { size: 9 });
       y -= lineH;
     }
+    var recht = [eigene.rechtsangaben, eigene.hrNummer].filter(Boolean).join(' · ');
+    while (recht) {
+      platz(lineH);
+      var teil = recht.slice(0, 100);
+      if (teil.length < recht.length && teil.lastIndexOf(' ') > 0) teil = teil.slice(0, teil.lastIndexOf(' '));
+      schreibe(teil, { size: 8 });
+      y -= lineH;
+      recht = recht.slice(teil.length).trim();
+    }
     /* Fußzeile mit Seitenzahl auf jeder Seite */
     var ust = (eigene.ustId || eigene.stNr) ?
       (eigene.ustId ? 'USt-IdNr. ' + eigene.ustId : 'St.-Nr. ' + eigene.stNr) : '';

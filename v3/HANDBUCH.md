@@ -71,6 +71,8 @@ Bei Kapitalgesellschaften mit Sollversteuerung bucht **Ausstellen und PDF laden*
 
 **Sonderfälle.** Bei Steuerbefreiung, Reverse Charge und nicht im Inland steuerbaren Leistungen wählst du das Erlöskonto in der Maske. Der Nullsteuersatz nach § 12 Abs. 3 läuft über 4290 und Kennzahl 87. Für Kleinunternehmer verwendet die automatische Buchung ab 2026 Konto 4184. Die bisherige Zuordnung von 4185 bleibt für Altbestände erhalten. Grundlage sind der [DATEV-Kontenrahmen SKR04](https://www.datev.de/web/de/shop/produkt-details/kontenrahmen-datev-skr-04-11175) und die [Vordrucke zur Voranmeldung 2026](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/2025-12-29-vordruckmuster-USt-voranmeldung-2026.pdf?__blob=publicationFile&v=7).
 
+**EU-Rechnungen.** Bei Reverse Charge wählst du auch ohne Journalbuchung zwischen Inland und einer sonstigen EU-Leistung. Für Warenlieferungen verwendet V3 die Kundenanschrift als Lieferanschrift. Weicht das Ziel ab, prüfe den Fall gesondert. Nordirland (XI) zählt bei Waren zum Gemeinschaftsgebiet. Das Format der USt-IdNr. allein belegt weder ihre Gültigkeit noch die Warenbewegung. Prüfe Bestätigung, Nachweise und Zusammenfassende Meldung. Vervollständige vor der Ausstellung das Briefpapier einschließlich Fußzeile. In den Jahresakten kommen Sitz, Registerdaten und Geschäftsführung aus den Stammdaten. Bereits ausgestellte Belege bleiben unverändert.
+
 **Ohne Journalbuchung ausstellen** ist für bereits manuell gebuchte Rechnungen und Fälle wie Vorausrechnungen, jahresübergreifende Leistungen oder abweichende Steuersätze vorgesehen. Im Einzelprofil mit EÜR und bei Istversteuerung außerhalb der Kleinunternehmerregelung erfolgt die Ausstellung automatisch ohne Journalbuchung. Prüfe die Buchung separat. Bei diesen Rechnungen erzeugt auch das Storno keine Journalzeilen.
 
 ## Entwurf fortsetzen
@@ -330,6 +332,8 @@ Unter **Verzeichnis → Währungsrechner** kannst du eine Forderung oder Verbind
 
 Die [Hinweise des BMF zur Datenüberlassung](https://ao.bundesfinanzministerium.de/ao/2025/Anhaenge/BMF-Schreiben-und-gleichlautende-Laendererlasse/Anhang-33/anlage.html) erläutern die Strukturinformationen. Welche Unterlagen im Einzelfall erforderlich sind, richtet sich nach der Prüfungsanforderung. Prüfe auch Vorsysteme, weitere Originale und Verfahrensdokumentation. Ein ZIP allein belegt keine GoBD-Konformität.
 
+**Verlauf offener Buchungen.** Nach Änderungen über Jahresakten oder Buchungs-API enthält die OB3-Sicherung zu jeder betroffenen Zeile den vorherigen und neuen Stand mit Revision, Zeitpunkt und Bearbeiter. Die Übersicht der Jahresakten bietet den Verlauf je Mandant als JSON an. Bewahre ihn geschützt auf, da er auch frühere Belegdaten enthalten kann. Im Prüfungspaket zeigt `Buchungsverlauf.csv` ausgewählte Buchungsfelder für den verbundenen Abschluss. Die OBZ-Datei enthält diesen V3-Verlauf nicht. Frühere Änderungen lassen sich damit nicht rückwirkend rekonstruieren. Sichere den Bestand regelmäßig und schreibe die Buchungen zeitnah fest.
+
 ## Kanzlei und Jahreswechsel
 
 - **Kanzlei** erstellt ein unverschlüsseltes ZIP für einen Monat oder das ganze Jahr. Es enthält Journal, Soll- und Habensummen pro Konto, Belegindex, vorhandene Festschreibungsnachweise und ein Manifest mit SHA-256-Prüfsummen. Belegdateien und EXTF-Stapel je gebuchtem Monat sind optional. Der Belegindex verweist über die Beleg-ID auf das Journal. Enthaltene Belegdateien werden vor dem Export geprüft. Nur über einen geschützten Kanal weitergeben. Ein Paket kann auch noch offene Monate enthalten.
@@ -398,6 +402,18 @@ In der lokalen Webanwendung und im Tresor findest du **Optionen für Jahresakten
 - **Buchungen-Export** berücksichtigt aktive Belegfelder in CSV, JSON, Journal- und Sachkonten-PDF. Das gilt auch für GDPdU und das Steuerberaterpaket. Ausgeblendete Angaben bleiben im gespeicherten Bestand, in Sicherungen und der Prüfkette. Für eine vollständige Übergabe beide Felder aktivieren.
 - **Journal als PDF** und **Sachkonten als PDF** bieten Zeitraum, offene oder festgeschriebene Buchungen, Ausrichtung und Seitenränder. Im Sachkonto ergibt sich der Anfangssaldo aus früheren Buchungen desselben Abschlusses einschließlich gebuchter Vorträge. Manuelle Bilanzwerte fließen dort nicht ein. Separate Umsatzsteuerspalten bleiben ohne Werte, wenn die Steuer als eigener Satz vorliegt. Die PDF-Schrift unterstützt WinAnsi. Bei nicht darstellbaren Zeichen bricht der Export mit einem Hinweis ab.
 - **Alle löschbaren Buchungen löschen** ist standardmäßig ausgeschaltet. Sichere den Bestand vorher. Nach Bestätigung entfernt V3 alle einzeln löschbaren Zeilen des aktiven Abschlusses, auch außerhalb eines Journalfilters. Festgeschriebene und über das V3-Journal geschützte Zeilen bleiben bestehen. Die Anzahl wird protokolliert. Übernimm die Salden anschließend bei Bedarf erneut.
+
+### Umsatzsteuer und Ergebnisverwendung
+
+**Eingangsrechnungen.** Beim Import einer regulären E-Rechnung mit Vorsteuer gibst du das Leistungsdatum und den erstmaligen Erhalt der ordnungsgemäßen Rechnung an. Bei einer Leistung am 31. Januar und Eingang am 5. Februar erfasst V3 den Aufwand im Januar und stellt die Vorsteuer auf 1434 zurück. Im Februar bucht V3 sie auf 1401 oder 1406 um und berücksichtigt sie in Kennzahl 66. Ergänze sie dort kein zweites Mal. Prüfe Anzahlungen, Abrechnung durch den Leistungsempfänger, teilweise abziehbare Vorsteuer und jahresübergreifende Buchungen gesondert. Für eine Entgeltminderung gib das Datum der Änderung an.
+
+**Reverse Charge beim Bezug.** Bestätige nur EU-Dienstleistungen nach [§ 13b Abs. 1 UStG](https://www.gesetze-im-internet.de/ustg_1980/__13b.html) mit 19 % und den im Formular genannten Voraussetzungen. V3 bucht sie im Leistungsmonat. Der Import speichert den Nettobetrag für Kennzahl 46. Für ältere Buchungen ohne diese Angabe schätzt V3 die Grundlage aus der gebuchten Steuer. Gleiche die vollen Euro mit den Originalrechnungen ab. Prüfe andere Fälle, insbesondere Bauleistungen und Drittland, gesondert.
+
+**Fristen.** Im verbundenen Journal gelten die hinterlegte Voranmeldungsperiode und Dauerfristverlängerung auch in den Jahresakten. Erfasste Abgaben werden berücksichtigt. Bei offenen Altterminen prüfe, ob die Abgabe nur noch nicht in V3 dokumentiert ist. Ohne Konfiguration oder bei eigenständigen Jahresakten ist die Monatsannahme zu überprüfen.
+
+**Steuerschätzung.** Verwende für die einfache Grundstückskürzung ab 2025 die als Betriebsausgabe erfasste Grundsteuer. Bestätige bei übernommenen Zahlungswerten den Aufwand erneut, gegebenenfalls mit null. Prüfe den tatsächlichen Hebesatz der Gemeinde. Ohne Eingabe schätzt V3 mit 400 %. Für die gGmbH ist eine gesonderte Beurteilung der steuerpflichtigen Tätigkeiten erforderlich.
+
+**Ergebnisverwendung.** Gleiche die Bilanz mit den Buchungen ab und kontrolliere den Gewinn- oder Verlustvortrag unter P.A.IV. Bei der UG bestätige den Verlustvortrag als positiven Betrag oder null und gib die gesamte Einstellung für dieses Jahr an. Prüfe Kapitalerhalt, Satzung und weitere Ausschüttungssperren im Einzelfall. Der Kapitalertragsteuer-Assistent dient dem Regelfall ohne Kirchensteuer. Prüfe den steuerlichen Zuflusstag und fasse gleichzeitig fällige Ausschüttungen vor der Abrundung der abzuführenden Kapitalertragsteuer zusammen.
 
 ## Jahresabschluss und E-Bilanz
 

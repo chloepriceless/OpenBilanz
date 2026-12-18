@@ -385,6 +385,14 @@ function renderRechnungen(m) {
     '<tr><td>Storniert</td><td class="rechts mono">' + stor + '</td></tr>' +
     '</tbody></table></div>';
 
+  var pruefen = a.ausgangsrechnungen.filter(function (r) {
+    if (!r.fest || r.art === 'STORNO' || r.status === 'STORNIERT') return false;
+    var row = (a.buchungen || []).find(b => b.id === r.buchungId);
+    try { return !row || row.datum.slice(0,7) !== Ausgangsrechnung.buchungsdatum(r).slice(0,7); }
+    catch (_) { return true; }
+  });
+  if (pruefen.length) html += '<div class="box box-warn">Leistungszeitraum und Buchungsmonat dieser Rechnungen prüfen: ' +
+    esc(pruefen.map(r => r.nummer).join(', ')) + '. Bestehende Buchungen bleiben unverändert.</div>';
   /* Liste */
   html += '<div class="karte"><h2>Rechnungen</h2>';
   if (!a.ausgangsrechnungen.length) {
@@ -718,7 +726,7 @@ function arEditor(m, idx) {
       alert('Pflichtcheck fehlgeschlagen:\n\n' + pr.fehler.join('\n'));
       return;
     }
-    try { Ausgangsrechnung.pruefeRechnung(r,a); }
+    try { Ausgangsrechnung.pruefeRechnung({...r,ausstellerSnapshot:eigene},a,true); }
     catch (e) { alert(e.message); return; }
     var problem = exportProblem(r, eigene);
     if (problem && !confirm(problem+'\nNach Festschreibung sind XRechnung und ZUGFeRD für diese Rechnung dauerhaft gesperrt. Nur fortfahren, wenn du keine elektronische Ausgabe benötigst. Trotzdem ohne Export festschreiben?')) return;

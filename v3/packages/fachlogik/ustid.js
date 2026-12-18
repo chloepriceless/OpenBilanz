@@ -156,6 +156,11 @@
     return { ok: true, land: land, normalisiert: u };
   }
 
-  return { pruefe: pruefe, normalisiere: normalisiere,
+  function passtFormat(id) {
+    var re = FORMAT[id.slice(0, 2)];
+    return !!re && re.test(id);
+  }
+
+  return { pruefe: pruefe, normalisiere: normalisiere, passtFormat: passtFormat,
            LAENDER: Object.keys(FORMAT).sort() };
 });

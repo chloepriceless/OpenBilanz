@@ -7,6 +7,8 @@ import {
   sealablePair,
   type FileAction,
 } from '../../../packages/accounting/year-files.ts'
+import { withVatDates } from '../../../packages/tax/index.ts'
+import { today } from '../../../packages/core/schema.ts'
 import type { State } from '../../../packages/core/schema.ts'
 import legacy from '../../../packages/fachlogik/index.cjs'
 import type { V2Record } from '../../../packages/database/v2.ts'
@@ -56,6 +58,10 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
     label,
     unterstuetztExport: true,
     saving: () => busy,
+    history: () =>
+      current.log.flatMap(({ revision, at, by, journal }) =>
+        (journal ?? []).filter((j) => j.mandant === active).map((j) => ({ revision, at, by, ...j }))
+      ),
     protectedRow: (closing: string, key: string) => closing === book.connected && locked.has(key),
     canSeal: (closing: string, key: string) =>
       closing !== book.connected || !locked.has(key) || pairs.has(key),
@@ -64,6 +70,12 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
       exportiertAm: book.exported?.at,
       aenderungen: current.revision - (book.exported?.revision ?? 0),
     }),
+    deadlines: (firm: unknown, summaries: unknown[], day = today()) =>
+      withVatDates(
+        book.connected && get(book.connected) ? current : undefined,
+        legacy.dates.naechsteFristen(firm, summaries, day),
+        day
+      ),
     connectedCompany: () => !!book.connected && !!get(book.connected),
     usedAccount: (nr: string) =>
       closings().some(

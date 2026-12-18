@@ -35,6 +35,7 @@ function renderBeschluesse(m) {
 
   var bsTyp = m.querySelector('#bsTyp');
   function spez() { document.getElementById('bsSpez').innerHTML = bsSpezHtml(bsTyp.value); }
+  bsTyp.closest('.karte').addEventListener('input', function () { m.querySelector('#bsDok').replaceChildren(); });
   bsTyp.onchange = spez;
   spez();
   m.querySelector('#bsErzeugen').onclick = function () { bsErzeugen(m); };
@@ -53,6 +54,11 @@ function bsSpezHtml(typ) {
         return '<option value="' + esc(x.id) + '">' + esc(x.bezeichnung) + '</option>';
       }).join('') + '</select>');
     if (typ === 'ergebnis') {
+      if (S.unternehmen?.rechtsform === 'UG') {
+        h += feldWrap('Verlustvortrag aus dem Vorjahr (EUR)', 'Mit P.A.IV abgleichen und als positiven Betrag oder 0 bestätigen',
+          '<input class="zahl" type="text" inputmode="decimal" id="bsVerlust">');
+        h += '<div class="karte-hint">Die gesamte Einstellung in die gesetzliche Rücklage für dieses Jahr angeben. Bereits eingestellte Beträge einschließen, nicht doppelt buchen. Kapitalerhalt und weitere Ausschüttungssperren prüfen.</div>';
+      }
       h += feldWrap('Ausschüttung an Gesellschafter (EUR)', 'leer = keine Ausschüttung',
         '<input class="zahl" type="text" inputmode="decimal" id="bsAussch">');
       h += feldWrap('Einstellung in Gewinnrücklagen (EUR)', 'leer = keine Einstellung',
@@ -95,6 +101,7 @@ function bsSpezHtml(typ) {
 
 /* Liest das Formular, erzeugt das Dokument (laedt bei Bedarf den Abschluss). */
 function bsErzeugen(m) {
+  m.querySelector('#bsDok').replaceChildren();
   var typ = m.querySelector('#bsTyp').value;
   function wert(id) { var el = m.querySelector(id); return el ? el.value : ''; }
   var gemein = {
@@ -105,10 +112,22 @@ function bsErzeugen(m) {
   if (typ === 'feststellung' || typ === 'ergebnis') {
     var sel = m.querySelector('#bsAbschluss');
     if (!sel) { alert('Bitte zuerst einen Jahresabschluss anlegen.'); return; }
-    var spez = { aussch: Berechnung.num(wert('#bsAussch')),
+    var verlust = wert('#bsVerlust').trim();
+    if (typ === 'ergebnis' && [verlust, wert('#bsAussch'), wert('#bsRuecklage')].some(function (v) {
+      return v.trim() && !/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:[,.]\d{1,2})?$/.test(v.trim());
+    })) return alert('Beträge als nicht negative Eurobeträge mit höchstens zwei Nachkommastellen eingeben.');
+    var spez = { verlust: verlust ? Berechnung.num(verlust) : null, aussch: Berechnung.num(wert('#bsAussch')),
                  ruecklage: Berechnung.num(wert('#bsRuecklage')) };
     Store.ladeAbschluss(sel.value).then(function (ab) {
       if (!ab) { alert('Jahresabschluss konnte nicht geladen werden.'); return; }
+      if (!Abschluss.werteAbgleich(ab, S.unternehmen?.eigeneKonten).aktuell)
+        return alert('Die Abschlusswerte weichen von den Buchungen ab. Bitte zuerst die Salden prüfen und übernehmen.');
+      var result = Berechnung.berechne(ab);
+      if (!result.bilanz.ausgeglichen) return alert('Bitte die Bilanz vor der Beschlussfassung ausgleichen.');
+      if (typ === 'ergebnis') {
+        var problem = Steuer.verwendungsFehler(S.unternehmen || {}, ab, result.guv.jahresergebnis, spez, result.bilanz);
+        if (problem) return alert(problem);
+      }
       bsDokZeigen(m, beschlussDok(typ, gemein, spez, ab));
     });
     return;
@@ -185,15 +204,9 @@ function beschlussText(typ, s, ab, dat) {
   if (typ === 'ergebnis') {
     var r2 = Berechnung.berechne(ab);
     var erg = r2.guv.jahresergebnis || 0;
-    if (erg < 0) {
-      return '<h2>Verwendung des Jahresergebnisses</h2>' +
-        '<p>Das Geschäftsjahr zum ' + dat(ab.stichtag) + ' schließt mit einem ' +
-        'Jahresfehlbetrag von ' + geld(-erg) + ' EUR.</p>' +
-        '<p>Der Jahresfehlbetrag wird auf neue Rechnung vorgetragen (Verlustvortrag).</p>' +
-        '<p class="dok-fussnote">Rechtsgrundlage: § 29 GmbHG.</p>';
-    }
+    var alt = Steuer.bilanzvortrag(ab);
     var aussch = Berechnung.cent(s.aussch), ruecklage = Berechnung.cent(s.ruecklage);
-    var vortrag = Berechnung.cent(erg - aussch - ruecklage);
+    var vortrag = Berechnung.cent(erg + alt - aussch - ruecklage);
     var zeile = function (lbl, betrag) {
       return '<tr><td style="padding:3px 14px 3px 0">' + lbl + '</td>' +
         '<td style="text-align:right;font-variant-numeric:tabular-nums">' +
@@ -201,19 +214,15 @@ function beschlussText(typ, s, ab, dat) {
     };
     var h = '<h2>Verwendung des Jahresergebnisses</h2>' +
       '<p>Das Geschäftsjahr zum ' + dat(ab.stichtag) + ' schließt mit einem ' +
-      'Jahresüberschuss von ' + geld(erg) + ' EUR. Über die Verwendung wird wie folgt ' +
+      (erg < 0 ? 'Jahresfehlbetrag von ' : 'Jahresüberschuss von ') + geld(Math.abs(erg)) + ' EUR. Über die Verwendung wird wie folgt ' +
       'beschlossen:</p><table style="margin:8px 0 4px"><tbody>' +
+      (alt ? zeile(alt < 0 ? 'Abzüglich Verlustvortrag aus dem Vorjahr' : 'Zuzüglich Gewinnvortrag aus dem Vorjahr', Math.abs(alt)) : '') +
       zeile('Ausschüttung an die Gesellschafter', aussch) +
-      zeile('Einstellung in die Gewinnrücklagen', ruecklage) +
-      zeile('Vortrag auf neue Rechnung (Gewinnvortrag)', vortrag) +
+      zeile(S.unternehmen?.rechtsform === 'UG' && erg > 0 ? 'Einstellung in die gesetzliche Rücklage (§ 5a GmbHG)' : 'Einstellung in die Gewinnrücklagen', ruecklage) +
+      zeile(vortrag < 0 ? 'Verbleibender Verlustvortrag' : 'Vortrag auf neue Rechnung (Gewinnvortrag)', vortrag) +
       '</tbody></table>';
     if (aussch > 0) {
       h += '<p>Die Ausschüttung wird im Verhältnis der Geschäftsanteile ausgezahlt.</p>';
-    }
-    if (vortrag < -0.005) {
-      h += '<p class="dok-fussnote" style="color:#a23">Hinweis: Ausschüttung und ' +
-        'Einstellung übersteigen den Jahresüberschuss um ' + geld(-vortrag) +
-        ' EUR — bitte die Beträge prüfen.</p>';
     }
     return h + '<p class="dok-fussnote">Rechtsgrundlage: § 29 GmbHG.</p>';
   }

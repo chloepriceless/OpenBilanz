@@ -415,7 +415,7 @@ function klasseName(k) {
 /* Felder der Unternehmensdaten, deren Änderungen protokolliert werden. */
 var STAMM_FELDER = [
   ['name', 'Firmenname'], ['rechtsform', 'Rechtsform'], ['strasse', 'Straße'],
-  ['plz', 'PLZ'], ['ort', 'Ort'], ['registergericht', 'Registergericht'],
+  ['plz', 'PLZ'], ['ort', 'Ort'], ['sitz', 'Sitz'], ['aufsichtsratsvorsitz', 'Aufsichtsratsvorsitz'], ['registergericht', 'Registergericht'],
   ['hrNummer', 'Handelsregisternummer'], ['finanzamt', 'Finanzamt'],
   ['steuernummer', 'Steuernummer'], ['wirtschaftsidnr', 'Wirtschafts-IdNr.'],
   ['gruendungsdatum', 'Gründungsdatum'], ['geschaeftsjahrTyp', 'Geschäftsjahr'],
@@ -473,6 +473,8 @@ function renderStammdaten(m) {
   html += f('strasse', 'Straße und Hausnummer');
   html += '<div class="gitter g2" style="gap:13px">' +
           f('plz', 'PLZ') + f('ort', 'Ort') + '</div>';
+  html += f('sitz', 'Satzungssitz', 'laut Handelsregister, auch bei gleicher Geschäftsanschrift');
+  html += f('aufsichtsratsvorsitz', 'Aufsichtsratsvorsitz', 'Vor- und Nachname, falls vorhanden');
   html += f('registergericht', 'Registergericht', 'z. B. Amtsgericht Berlin (Charlottenburg)');
   html += f('hrNummer', 'Handelsregisternummer', 'z. B. HRB 123456');
   html += '</div></div>';
@@ -501,7 +503,7 @@ function renderStammdaten(m) {
             [['soll', 'Soll-Versteuerung (nach vereinbarten Entgelten)'],
              ['ist', 'Ist-Versteuerung (nach vereinnahmten Entgelten)']]);
   html += f('kleinunternehmer', 'Kleinunternehmer § 19 UStG',
-            'ohne USt-Ausweis; Umsatzgrenze 25.000 € (Vorjahr) / 100.000 € (laufend)', 'select',
+            'ohne USt-Ausweis, ab 2025 gelten 25.000 € im Gründungsjahr, danach 25.000 € Vorjahr / 100.000 € laufend', 'select',
             [['nein', 'nein — Regelbesteuerung'],
              ['ja', 'ja — Kleinunternehmerregelung']]);
   html += '</div></div>';

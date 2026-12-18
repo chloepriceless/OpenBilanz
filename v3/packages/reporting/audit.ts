@@ -294,6 +294,48 @@ export async function auditZip(
       (x.links ?? []).map((l) => [x.revision, x.at, x.by, l.entry, l.document, l.hash])
     )
   )
+  const journalRow = (row?: Record<string, unknown>) =>
+    row
+      ? JSON.stringify(
+          Object.fromEntries(
+            [
+              'id',
+              'datum',
+              'text',
+              'soll',
+              'haben',
+              'betrag',
+              'belegnummer',
+              'belegposition',
+              'leistungsdatum',
+              'rechnungsdatum',
+              'rechnungseingang',
+              'euNetto',
+              'eRechnungHash',
+            ]
+              .filter((key) => ['string', 'number'].includes(typeof row[key]))
+              .map((key) => [key, row[key]])
+          )
+        )
+      : ''
+  table(
+    'Buchungsverlauf',
+    'Änderungen über die Jahresakten und die Buchungs-API im verbundenen Journal. Vorher und Nachher enthalten Buchungsfelder als JSON ohne eingebettete Belege.',
+    'Revision:0 ZeitpunktUTC Benutzer Mandant Abschluss Vorher Nachher',
+    s.log.flatMap((x) =>
+      (x.journal ?? [])
+        .filter((j) => j.connected && j.closing === s.yearFiles?.connected)
+        .map((j) => [
+          x.revision,
+          x.at,
+          x.by,
+          j.mandant,
+          j.closing,
+          journalRow(j.before),
+          journalRow(j.after),
+        ])
+    )
+  )
   const counts = finish()
   files['Belegverzeichnis.html'] = register(s, a, paths, copies)
   files['Hinweise.txt'] =

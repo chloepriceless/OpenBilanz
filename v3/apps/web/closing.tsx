@@ -18,7 +18,7 @@ import { balance } from '../../packages/accounting/index.ts'
 import { monthStatus } from '../../packages/accounting/closing.ts'
 import { datevBatch } from '../../packages/accounting/datev.ts'
 import { evidence } from '../../packages/accounting/seal.ts'
-import { estimate, deadlines } from '../../packages/tax/index.ts'
+import { estimate, estimateBlock, deadlines } from '../../packages/tax/index.ts'
 import { comparison } from '../../packages/database/migration.ts'
 import { Button, day, download, Jump, money, Panel } from '../../packages/ui/index.tsx'
 import type { State, Action } from '../../packages/core/schema.ts'
@@ -62,6 +62,8 @@ function Year({ s }: { s: State }) {
               {money(tax.gewst.betrag * 100)}
             </p>
           </details>
+        ) : s.profile !== 'solo' ? (
+          <p>{estimateBlock(s)}</p>
         ) : (
           <p>
             Einzelunternehmen · Die EÜR-Arbeitsübersicht findest du unter Betrieb. Eine persönliche
@@ -69,7 +71,7 @@ function Year({ s }: { s: State }) {
           </p>
         )}
       </section>
-      {tax && (
+      {s.profile !== 'solo' && (
         <section>
           <h2>Fristen</h2>
           {deadlines(s).map((f, i) => (

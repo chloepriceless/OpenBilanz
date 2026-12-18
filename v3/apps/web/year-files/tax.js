@@ -40,7 +40,7 @@ function renderSteuer(m) {
       ' value="' + anzeige + '">');
   }
   html += '<div class="karte"><h2>Angaben</h2><div class="gitter g2">';
-  html += sf('hebesatz', 'Gewerbesteuer-Hebesatz (%)', 'Ihrer Gemeinde, z. B. 400');
+  html += sf('hebesatz', 'Gewerbesteuer-Hebesatz (%)', 'Ihrer Gemeinde, leer für Schätzung mit 400 %', 'leer0');
   html += sf('nichtAbziehbareAufwendungen', 'Nicht abziehbare Betriebsausgaben (EUR)',
     'z. B. 30 % Bewirtung, Geschenke');
   html += sf('beteiligungsertraege', 'Beteiligungserträge / Dividenden (EUR)', '§ 8b KStG');
@@ -50,8 +50,8 @@ function renderSteuer(m) {
     'auf ausländische Dividenden, § 26 KStG');
   html += sf('immobilienertrag', 'Begünstigter Grundstücksertrag (EUR)',
     'bei erweiterter Kürzung');
-  html += sf('gezahlteGrundsteuer', 'Im Geschäftsjahr gezahlte Grundsteuer (EUR)',
-    'einfache Kürzung § 9 Nr. 1 Satz 1 GewStG');
+  html += sf('grundsteuerAufwand', 'Als Betriebsausgabe erfasste Grundsteuer (EUR)',
+    'ab 2025 für betrieblichen Grundbesitz (§ 9 Nr. 1 GewStG)', 'leer0');
   html += '</div><div class="gitter" style="margin-top:12px">';
   html += sf('beteiligungUnter10', 'Streubesitz: Beteiligung unter 10 %',
     'Dividende voll körperschaftsteuerpflichtig (§ 8b Abs. 4 KStG)', 'check');
@@ -103,6 +103,11 @@ function renderSteuer(m) {
   steuerErgebnis(a);
 }
 function steuerErgebnis(a) {
+  var grund = Steuer.sperrgrund(a, S.unternehmen);
+  if (grund) {
+    document.getElementById('steuerErgebnis').innerHTML = '<div role="alert" class="box box-warn">' + esc(grund) + '</div>';
+    return;
+  }
   var guv = Berechnung.rechneGuv(a);
   var s = Steuer.berechne(a, guv);
   function tab(titel, schritte) {
@@ -274,6 +279,7 @@ function renderUstva(m) {
   function zeigen() {
     var von = m.querySelector('#ustVon').value, bis = m.querySelector('#ustBis').value;
     var u = Ustva.berechne(a.buchungen, von, bis, {
+      pruefeBemessungsgrundlagen: true,
       versteuerungsart: vart, kleinunternehmer: klein,
       eigeneKonten: (S.unternehmen && S.unternehmen.eigeneKonten) || [],
       rc13b: { netto19: zahl('ust13b19'), netto7: zahl('ust13b7') },
@@ -340,6 +346,10 @@ function renderKapst(m) {
   var a = S.aktiv;
   if (!a) { setView('start'); return; }
   if (a.art !== 'JAHRESABSCHLUSS') { setView('editor'); return; }
+  if (S.unternehmen?.rechtsform === 'gGmbH') {
+    m.innerHTML = '<div class="box box-warn">Keine Gewinnausschüttung an Gesellschafter bei Gemeinnützigkeit (§ 55 AO). Sonderfälle getrennt prüfen.</div>';
+    return;
+  }
   a.kapst = a.kapst || {};
   var html = '<span class="zurueck" data-z="editor">&larr; zurück zum Editor</span>';
   html += '<div class="kopf"><h1>Kapitalertragsteuer &ndash; ' + esc(a.bezeichnung) +
@@ -372,8 +382,12 @@ function renderKapst(m) {
     var brutto = Berechnung.num(m.querySelector('#ksBrutto').value);
     var datum = m.querySelector('#ksDatum').value;
     a.kapst.brutto = brutto; a.kapst.datum = datum;
+    if (brutto < 0) {
+      m.querySelector('#ksErgebnis').textContent = 'Eine Ausschüttung darf nicht negativ sein.';
+      return;
+    }
     var kapst = Berechnung.cent(brutto * 0.25);
-    var soli = Berechnung.cent(kapst * 0.055);
+    var soli = Steuer.soli(kapst);
     var abzug = Berechnung.cent(kapst + soli);
     var frist = datum;
     var h = '<div class="karte"><h2>Berechnung</h2><table class="pos-tab">' +
@@ -382,7 +396,9 @@ function renderKapst(m) {
       zeile('Solidaritätszuschlag 5,5 % der Kapitalertragsteuer', soli) +
       zeile('= einzubehaltender Steuerabzug', abzug, true) +
       zeile('= Nettoauszahlung an die Gesellschafter', Berechnung.cent(brutto - abzug), true) +
+      zeile('KapESt abzuführen bei einziger Ausschüttung zu diesem Zeitpunkt', Math.floor(kapst)) +
       '</table><div class="karte-hint" style="margin-top:8px">' +
+      'Für die Abführung die Kapitalertragsteuer aller gleichzeitig fälligen Ausschüttungen zuerst addieren, dann auf volle Euro abrunden (§ 44 Abs. 1 EStG). ' +
       (frist ? 'Abführung bei bestätigtem Zufluss am <b>' + datumDe(frist) + '</b>. ' : '') +
       'Buchung: der einbehaltene Steuerabzug auf Konto 3700 (Verbindlichkeiten aus ' +
       'Steuern), die Nettoauszahlung über das Bankkonto. Den ' +
@@ -517,7 +533,7 @@ function renderFristen(m) {
     'kleinen GmbH.</p></div>';
 
   // Lebende Fristen-Uebersicht aus dem aktuellen Datenbestand
-  var liveFristen = Fristen.naechsteFristen(S.unternehmen, S.abschluesse);
+  var liveFristen = Store.deadlines(S.unternehmen, S.abschluesse);
   if (liveFristen.length) {
     html += '<div class="karte"><h2>Aktuelle Fristen (aus deinen Daten)</h2>' +
       '<div class="karte-hint">Berechnet aus den Stichtagen deiner angelegten ' +

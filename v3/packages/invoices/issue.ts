@@ -6,6 +6,7 @@ import { giroText } from './giro.ts'
 import { check, type Action, type State } from '../core/schema.ts'
 import { totals, type Invoice, type Line } from './ledger.ts'
 import { numberTaken } from './cancel.ts'
+import legacy from '../fachlogik/index.cjs'
 import { checkTax } from './tax.ts'
 import { xrechnung } from './xrechnung.ts'
 export type Letter = State['letters'][number]
@@ -64,6 +65,20 @@ export function prepareLetter(s: State, a: Issue): Letter {
   const buyer = s.contacts.find((c) => c.id === i.contactId)
   const buyerVat = buyer?.vatId
   checkTax(rows, { small: isSmallBusiness(s), buyerVat, sellerVat: s.stationery.vatId })
+  if (rows.some((l) => l.category === 'G')) {
+    const problem = legacy.ubl.ausfuhrFehler(a.address.country)
+    check(!problem, problem)
+  }
+  const goods = rows.some((l) => l.category === 'K')
+  const reverseCharge = rows.some((l) => l.category === 'AE')
+  check(!reverseCharge || a.revenue?.AE, 'Reverse Charge bitte als Inland oder EU-Leistung einordnen.')
+  const euService = reverseCharge && a.revenue?.AE === '4336'
+  for (const isGoods of [true, false]) {
+    if (isGoods ? goods : euService) {
+      const problem = legacy.ubl.euFehler(isGoods, buyerVat, s.stationery.vatId, a.address.country)
+      check(!problem, problem)
+    }
+  }
   check(accountNumber(s.stationery.iban), 'IBAN im Briefpapier prüfen.')
   if (a.giro)
     check(
@@ -71,6 +86,7 @@ export function prepareLetter(s: State, a: Issue): Letter {
       'Für den QR-Code eine gültige deutsche IBAN, einen Firmennamen bis 70 Zeichen und eine einzeilige Rechnungsnummer angeben.'
     )
   const letter: Letter = {
+    ...(euService ? { euService: true } : {}),
     small: isSmallBusiness(s) || undefined,
     invoice: i.id,
     ...(a.giro ? { giro: true } : {}),

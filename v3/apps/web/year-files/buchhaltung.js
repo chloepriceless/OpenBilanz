@@ -215,6 +215,15 @@ function eRechnungVorschau(m, a, parsed) {
     '<tr><td>Bruttobetrag</td><td class="rechts mono">' + geld(r.brutto) + '</td></tr>' +
     '</tbody></table>' + warnBox + posBlock +
     '<div class="gitter g2" style="margin-top:10px">' +
+    (r.reverseCharge ?
+      feldWrap('Leistungsdatum', 'bei einem Leistungszeitraum dessen Ende', '<input type="date" id="erLeistung" required>') +
+      '<label><input type="checkbox" id="erEuDienst"> EU-Dienstleistung (§ 13b Abs. 1 UStG), 19 %, ohne Anzahlung' +
+      (klein ? ', ohne Vorsteuerabzug' : ', voller Vorsteuerabzug') + '. Andere Fälle manuell buchen.</label>' :
+      r.gutschrift ?
+      feldWrap('Datum der Entgeltänderung', 'Berichtigungszeitpunkt nach § 17 UStG prüfen', '<input type="date" id="erBerichtigung" required>') :
+      !klein && r.ust ?
+      feldWrap('Leistungsdatum', 'bei einem Leistungszeitraum dessen Ende', '<input type="date" id="erLeistung" required>') +
+      feldWrap('Rechnung erhalten am', 'Erstmaliger Zugang der ordnungsgemäßen Rechnung (§ 15 UStG)', '<input type="date" id="erEingang" required>') : '') +
     feldWrap('Aufwandskonto', (klein ? 'Konto für den Bruttobetrag (§ 19 UStG, kein Vorsteuerabzug)'
       : 'Konto für den Nettobetrag') + ' (aufklappen oder tippen)',
       kontoDropdown('id="erKonto"', '6300')) +
@@ -231,11 +240,14 @@ function eRechnungVorschau(m, a, parsed) {
     var hash = parsed.dateiHash || null;
     /* Buchungssätze aus Importe.eRechnungBuchungen: Gutschrift umgekehrt,
      * § 19 ohne Vorsteuer, Reverse Charge auf 1407/3837. */
-    var satz = Importe.eRechnungBuchungen(r, { konto: konto, kleinunternehmer: klein });
+    var satz = Importe.eingangsZeilen(r, { konto: konto, kleinunternehmer: klein,
+      berichtigung: box.querySelector('#erBerichtigung')?.value,
+      euDienst: box.querySelector('#erEuDienst')?.checked, leistung: box.querySelector('#erLeistung')?.value, zugang: box.querySelector('#erEingang')?.value });
+    if (satz.buchungen?.some(b => !inYear(a, b.datum)))
+      return alert('Die Buchungen betreffen unterschiedliche oder andere Geschäftsjahre. Aufwand und Vorsteuer getrennt prüfen und manuell buchen.');
     if (satz.fehler) { alert(satz.fehler); return; }
     satz.buchungen.forEach(function (b, i) {
-      vorgemerkt.push({ id: 'B-ER-' + stamp + '-' + i, datum: r.datum, betrag: Berechnung.cent(b.betrag),
-        text: b.text, soll: b.soll, haben: b.haben, eRechnungHash: hash });
+      vorgemerkt.push({ ...b, id: 'B-ER-' + stamp + '-' + i, betrag: Berechnung.cent(b.betrag), eRechnungHash: hash });
     });
     var n = vorgemerkt.length;
     if(!importZeilen(a,vorgemerkt))return;

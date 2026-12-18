@@ -355,7 +355,40 @@ export function inPeriod(closing: RecordData, value: unknown) {
   )
 }
 
-export function updateFiles(s: State, a: FileAction) {
+type Changes = NonNullable<State['log'][number]['journal']>
+// Record changes server-side from both snapshots, never from the editable file protocol.
+// Older archives without unique row IDs use position as a fallback to preserve every row.
+function trace(
+  journal: Changes,
+  book: Files,
+  mandant: string,
+  closing: string,
+  from: unknown,
+  to: unknown
+) {
+  const prior = rows(from),
+    next = rows(to)
+  const unique = (list: RecordData[]) =>
+    list.every((b) => b.id) && new Set(list.map((b) => b.id)).size === list.length
+  const byId = unique(prior) && unique(next)
+  const index = (list: RecordData[]) => new Map(list.map((b, i) => [byId ? b.id : i, b]))
+  const old = index(prior),
+    current = index(next)
+  for (const key of new Set([...old.keys(), ...current.keys()])) {
+    const before = old.get(key),
+      after = current.get(key)
+    if (same(before, after)) continue
+    journal.push({
+      mandant,
+      closing,
+      connected: book.connected === closing,
+      ...(before ? { before: structuredClone(before) } : {}),
+      ...(after ? { after: structuredClone(after) } : {}),
+    })
+  }
+}
+
+export function updateFiles(s: State, a: FileAction, journal: Changes) {
   const book = fileView(s)
   check(s.profile === 'capital', 'Jahresakten erfordern das Profil für Kapitalgesellschaften.')
   const m = a.mandant
@@ -374,6 +407,7 @@ export function updateFiles(s: State, a: FileAction) {
       for (const c of all) {
         check(c.status !== 'FESTGESTELLT', 'Ein festgestellter Abschluss muss erhalten bleiben.')
         legacy.audit.pruefeStand(c, null, m)
+        trace(journal, book, m, String(c.id), c.buchungen, [])
       }
       book.unternehmen = book.unternehmen.filter((u) => u !== firm)
       book.abschluesse = book.abschluesse.filter((c) => c.mandantId !== m)
@@ -435,6 +469,7 @@ export function updateFiles(s: State, a: FileAction) {
       if (a.op === 'remove') {
         check(old && old.id !== book.connected, 'Der verbundene Abschluss kann nicht gelöscht werden.')
         legacy.audit.pruefeStand(old, null, m)
+        trace(journal, book, m, String(old.id), old.buchungen, [])
         book.abschluesse = book.abschluesse.filter((x) => x !== old)
       } else {
         const c: RecordData = clean({ ...a.closing, mandantId: m })
@@ -462,6 +497,7 @@ export function updateFiles(s: State, a: FileAction) {
           }
         }
         legacy.audit.pruefeStand(old, c, m)
+        trace(journal, book, m, String(c.id), old?.buchungen, c.buchungen)
         if (c.id === book.connected && old) {
           check(same(period(old), period(c)), 'Zeitraum des verbundenen Journals ist festgelegt.')
           mergeRows(s, old, c, firm!)

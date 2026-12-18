@@ -34,6 +34,7 @@ declare const legacy: {
     project(b: Record<string, unknown>, o: ReceiptOptions): Record<string, unknown>
   }
   invoices: {
+    buchungsdatum(r: unknown): string
     pruefeVergabe(old: unknown, next: unknown, all: unknown[], current?: boolean): void
     buchungenAusRechnung(
       invoice: {
@@ -85,6 +86,9 @@ declare const legacy: {
     }
   }
   ubl: {
+    ausfuhrFehler(land?: string): string
+    lieferlandEU(land?: string): boolean
+    euFehler(goods: boolean, buyer?: string, seller?: string, country?: string): string
     render(i: unknown, u: unknown): string
     pruefe(i: unknown, u: unknown): { ok: boolean; fehler: string[] }
     summen(i: unknown): { brutto: number }
@@ -159,6 +163,15 @@ declare const legacy: {
     ): { fehler: string[]; warnungen: string[] }
   }
   tax: {
+    sperrgrund(a: unknown, firma?: unknown): string
+    soli(basis: number): number
+    verwendungsFehler(
+      firma: unknown,
+      ab: unknown,
+      erg: number,
+      s: unknown,
+      bilanz?: { eigenkapital: number }
+    ): string
     berechne(
       a: unknown,
       profit: { jahresergebnis: number; werte: Record<string, number> }
@@ -175,7 +188,16 @@ declare const legacy: {
       u: unknown,
       a: unknown,
       today: string
-    ): { frist: string; titel: string; restTage: number }[]
+    ): {
+      frist: string
+      titel: string
+      restTage: number
+      art: string
+      ampel: string
+      paragraph: string
+      sprung: unknown
+      uebermittlung: unknown
+    }[]
     uebermittlungFuer(art: string): { text: string; link?: string; linkText?: string } | null
     ustvaFrist(
       to: string,
@@ -214,6 +236,10 @@ declare const legacy: {
   }
   mt940: { parse(s: string): BankResult }
   files: {
+    eingangsZeilen(
+      r: unknown,
+      opt: unknown
+    ): { fehler?: string; buchungen?: { datum: string; soll: string; haben: string; betrag: number }[] }
     bankSteuerFehler(account: string, incoming: boolean, rate: number): string
     bankBuchungen(
       row: { eingang: boolean; betrag: number; zweck: string },

@@ -8,6 +8,9 @@ export async function business(page: Page, server = false) {
   if (!server) {
     await click('EÜR')
     await page.getByText('Kleinunternehmer · § 19 UStG').waitFor()
+    await fill('Gesamtumsatz laufendes Jahr in € (optional)', '26000')
+    await click('Steuerstatus speichern')
+    await page.getByText(/Bei Tätigkeitsaufnahme in diesem Jahr ist die Grenze/).waitFor()
     await click('Fahrtenbuch')
     await click('Fahrt erfassen')
     await fill('Fahrzeug oder Kennzeichen', 'KI-OB 42')

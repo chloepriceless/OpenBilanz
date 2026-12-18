@@ -159,6 +159,7 @@ const revenueAccounts = z.strictObject({
   AE: z.enum(['4336', '4337']).optional(),
 })
 const letter = z.strictObject({
+  euService: z.boolean().optional(),
   small: z.boolean().optional(),
   giro: z.boolean().optional(),
   invoice: key,
@@ -976,6 +977,17 @@ const snapshot = z.strictObject({
       at: z.iso.datetime(),
       by: label,
       action: label,
+      journal: z
+        .array(
+          z.strictObject({
+            mandant: z.string(),
+            closing: z.string(),
+            connected: z.boolean(),
+            before: source.optional(),
+            after: source.optional(),
+          })
+        )
+        .optional(),
       links: z
         .array(z.strictObject({ entry: key, document: key, hash }))
         .max(100)

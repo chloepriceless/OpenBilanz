@@ -53,11 +53,12 @@ export function invoiceGroups(i: Invoice, letter: Letter, revenue: Revenue) {
 
 function rows(i: Invoice, letter: Letter, revenue: Revenue) {
   // Bei späterer Rechnungsstellung die Leistung im Leistungsmonat erfassen (§ 13 Abs. 1 Nr. 1a UStG).
-  const date = letter.service.slice(0, 7) === letter.date.slice(0, 7) ? letter.date : letter.service
   check(
-    letter.service <= letter.date && date.slice(0, 4) === letter.date.slice(0, 4),
+    letter.service <= letter.date && letter.service.slice(0, 4) === letter.date.slice(0, 4),
     'Vorausrechnungen und jahresübergreifende Leistungen bitte manuell buchen.'
   )
+  const dates = { datum: letter.date, leistungsdatum: letter.service }
+  const date = legacy.invoices.buchungsdatum(dates)
   const base = {
     date,
     text: ('Rechnung ' + letter.number + ' · ' + i.customer).slice(0, 400).trim(),
@@ -66,13 +67,10 @@ function rows(i: Invoice, letter: Letter, revenue: Revenue) {
   const result: Booking[] = []
   for (const [credit, g] of invoiceGroups(i, letter, revenue)) {
     // Innergemeinschaftliche Lieferung (§ 18b UStG): Rechnung, spätestens Ende des Folgemonats.
-    let booked = date
-    if (credit === '4125') {
-      const limit = new Date(Date.UTC(+letter.service.slice(0, 4), +letter.service.slice(5, 7) + 1, 0))
-        .toISOString()
-        .slice(0, 10)
-      booked = letter.date < limit ? letter.date : limit
-    }
+    const booked =
+      credit === '4125'
+        ? legacy.invoices.buchungsdatum({ ...dates, besonderheit: 'INNERGEM_LIEFERUNG' })
+        : date
     result.push({ ...base, date: booked, credit, cents: g.net })
     const tax = Math.round((g.net * g.rate) / 100)
     if (g.ust && tax) result.push({ ...base, credit: g.ust, cents: tax })

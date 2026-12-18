@@ -165,7 +165,9 @@ it('F1: 0 % braucht Steuerkategorie und Grund, Reverse Charge die USt-IdNr.', as
   const eu = ready([{ ...zero, category: 'K' }], { vatId: 'ATU12345678' })
   expect(() => run(eu, issueOf(eu))).toThrow(/Eigene USt-IdNr/)
   const own = run(eu, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
-  expect(run(own, issueOf(own)).letters[0].stationery.vatId).toBe('DE999999999')
+  expect(
+    run(own, issueOf(own, { address: { ...address, country: 'AT' } })).letters[0].stationery.vatId
+  ).toBe('DE999999999')
   // Posten ohne Positionen: Kategorie kommt mit der Ausstellung.
   let plain = run(empty('Test GmbH', 2026), { type: 'stationery', payload: paper })
   plain = run(plain, {
@@ -357,7 +359,7 @@ it('F5: Ausstellen erzeugt und speichert die XRechnung, Storno als Gutschrift', 
   const eu = run(rc, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
   const reverse = run(eu, issueOf(eu, { einvoice: true, revenue: { AE: '4336' } })).letters[0].einvoice!
   expect(reverse).toContain(
-    '<cac:TaxCategory><cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent><cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG).</cbc:TaxExemptionReason>'
+    '<cac:TaxCategory><cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent><cbc:TaxExemptionReason>Steuerschuldnerschaft des Leistungsempfängers (§ 3a Abs. 2 UStG, Art. 196 MwStSystRL).</cbc:TaxExemptionReason>'
   )
   expect(reverse).toContain('<cbc:IdentificationCode>AT</cbc:IdentificationCode>')
 })
@@ -383,4 +385,38 @@ it('F3/F4: Storno und Skonto überstehen den Jahreswechsel', () => {
     reason: 'Zahlungsdifferenz',
   })
   expect(schema.parse(nextYear(settled, 'Lena')).invoices).toEqual([])
+})
+
+it('Reverse Charge bleibt auch ohne Journalbuchung eindeutig und BT-33 enthält das Briefpapier', () => {
+  const ae = ready([{ ...consulting, rate: 0, category: 'AE' }], { vatId: 'ATU13585627' })
+  const eu = run(ae, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
+  expect(() => run(eu, issueOf(eu, { manual: true }))).toThrow(/einordnen/)
+  const letter = run(eu, issueOf(eu, { manual: true, einvoice: true, revenue: { AE: '4336' } }))
+    .letters[0]
+  expect(letter.euService).toBe(true)
+  expect(letter.einvoice).toContain('Art. 196')
+  expect(letter.einvoice).toContain('<cbc:CompanyLegalForm>' + paper.footer + '</cbc:CompanyLegalForm>')
+  const goods = ready([{ ...consulting, rate: 0, category: 'K' }], { vatId: 'DE123456789' })
+  const domestic = run(goods, { type: 'stationery', payload: { ...paper, vatId: 'DE999999999' } })
+  expect(() => run(domestic, issueOf(domestic, { address: { ...address, country: 'AT' } }))).toThrow(
+    /Kunden/
+  )
+})
+
+it('Nordirland zählt für Waren zum Gemeinschaftsgebiet auch ohne elektronische Rechnung', () => {
+  const addr = { street: 'Port 1', zip: 'BT1 1AA', city: 'Belfast', country: 'XI' }
+  const base = (category: 'K' | 'G') =>
+    run(ready([{ ...consulting, rate: 0, category }], { vatId: 'XI123456789' }), {
+      type: 'stationery',
+      payload: { ...paper, vatId: 'DE999999999' },
+    })
+  const goods = base('K')
+  const exported = base('G')
+  const issued = run(goods, issueOf(goods, { address: addr, einvoice: true }))
+  expect(issued.letters[0].einvoice).toContain('<cbc:IdentificationCode>XI</cbc:IdentificationCode>')
+  expect(issued.entries[0].credit).toBe('4125')
+  for (const einvoice of [true, false])
+    expect(() => run(exported, issueOf(exported, { address: addr, einvoice }))).toThrow(
+      /außerhalb der EU/
+    )
 })

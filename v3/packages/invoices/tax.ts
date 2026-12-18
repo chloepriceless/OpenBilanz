@@ -43,9 +43,16 @@ export const smallText = 'Steuerbefreiung für Kleinunternehmer gemäß § 19 US
 export const categoryOf = (l: Pick<Line, 'category'>, small = false): Category =>
   small ? 'E' : (l.category ?? 'S')
 // The legally required wording of a category always stays; a note only adds to it.
-export function reasonOf(l: Pick<Line, 'category' | 'rate' | 'exemption'>, small = false) {
+export function reasonOf(
+  l: Pick<Line, 'category' | 'rate' | 'exemption'>,
+  small = false,
+  euService = false
+) {
   if (small) return smallText
-  const text: string = categories[categoryOf(l)].text
+  const text: string =
+    euService && l.category === 'AE'
+      ? 'Steuerschuldnerschaft des Leistungsempfängers (§ 3a Abs. 2 UStG, Art. 196 MwStSystRL).'
+      : categories[categoryOf(l)].text
   const note = l.exemption?.trim()
   if (!note) return text
   return !text || note.includes(text) ? note : text + ' ' + note

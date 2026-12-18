@@ -248,6 +248,9 @@ it('begrenzt die externe API auf den freigegebenen Bestand und verwendet die V3-
     })
     const s = (await db.read('t'))!
     expect(s.entries[0].cents).toBe(2500)
+    expect(s.log.at(-1)?.journal).toMatchObject([
+      { mandant: 'standard', connected: true, before: { betrag: row.betrag }, after: { betrag: 25 } },
+    ])
     expect(s.revision).toBe(2)
     const closing = fileView(s).abschluesse[0]
     const sealed = [{ ...result.buchungen[0], fest: true }]

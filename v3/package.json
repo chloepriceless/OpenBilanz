@@ -15,6 +15,7 @@
     "ids": "tsx apps/intake/ids.ts",
     "intake": "tsx apps/intake/index.ts",
     "test": "vitest run",
+    "test:steuerrecht": "vitest run tests/steuerrecht.test.ts tests/tax.test.ts tests/ustva.test.ts tests/ustva-review.test.ts tests/booking-options.test.ts tests/year-files.test.ts tests/audit.test.ts tests/invoice-review.test.ts tests/invoice-postings.test.ts tests/invoice-round2.test.ts tests/taxonomy.test.ts",
     "desktop": "pnpm --filter @openbilanz/desktop exec electron main.cjs",
     "browser": "tsx tests/browser.ts && tsx tests/year-files-browser.ts",
     "bundle": "pnpm run build && node apps/server/bundle.mjs",

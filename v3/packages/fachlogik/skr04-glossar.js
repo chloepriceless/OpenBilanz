@@ -335,7 +335,7 @@
     '4184': 'Steuerfreie Erlöse nach § 19 Abs. 1 UStG. Konto für Kleinunternehmer im SKR04 2026. Voranmeldung Kz 48.',
     '4290': 'Umsätze zum Nullsteuersatz nach § 12 Abs. 3 UStG. Die Bemessungsgrundlage gehört in Kz 87.',
     '4185': 'Erlöse ohne Umsatzsteuer-Ausweis als Kleinunternehmer (§ 19 UStG, Grenzen ab 2025: ' +
-      '25.000 € Vorjahr / 100.000 € laufendes Jahr). Achtung: kein Vorsteuerabzug.',
+      'ab 2025 gelten 25.000 € im Gründungsjahr, danach 25.000 € Vorjahr / 100.000 € laufendes Jahr). Achtung: kein Vorsteuerabzug.',
     '4800': 'Bestandsveränderungen unfertiger und fertiger Erzeugnisse. Das Konto sorgt dafür, ' +
       'dass Produktion und Verbrauch periodengerecht in der GuV landen (§ 275 Abs. 2 Nr. 2 HGB).',
     '4820': 'Andere aktivierte Eigenleistungen. Eigene Arbeits- oder Materialleistungen für ' +

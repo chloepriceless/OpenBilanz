@@ -28,15 +28,15 @@ function verfahrensDok(u) {
   h += '<h2>3. Buchführung</h2>' +
     '<p><b>Eingesetzte Software:</b> ' + f('software', 'OpenBilanz') + '</p>' +
     '<p><b>Kontenrahmen:</b> ' + f('kontenrahmen', 'SKR04') + '</p>' +
-    '<p>Die Buchungssätze werden im Buchungsjournal erfasst. Nach Abschluss ' +
-    'eines Zeitraums werden die Buchungen <b>festgeschrieben</b>; festgeschriebene ' +
-    'Buchungen sind unveränderlich und nicht mehr löschbar. Korrekturen erfolgen ' +
-    'ausschließlich über <b>Stornobuchungen</b>; jede Festschreibung und jeder ' +
-    'Storno wird im Änderungsprotokoll vermerkt (§ 146 Abs. 4 AO).</p>';
+    '<p>Bei Änderungen über Jahresakten oder Buchungs-API zeichnet OpenBilanz 3 die betroffenen ' +
+    'Journalzeilen mit vorherigem und neuem Stand, Zeitpunkt und Bearbeiter auf. Der Verlauf ' +
+    'beginnt mit der Nutzung dieser Funktion. Die Anwendung sperrt festgeschriebene Zeilen ' +
+    'gegen Bearbeitung und Löschung. Korrekturen erfolgen über Stornobuchungen (§ 146 Abs. 4 AO).</p>';
   h += '<h2>4. Datensicherung und IT</h2>' +
     '<p><b>Datensicherung — Ort und Rhythmus:</b> ' + f('datensicherung') + '</p>' +
-    '<p>Die Daten werden lokal gehalten; eine vollständige Sicherungsdatei wird ' +
-    'exportiert und an einem getrennten Ort aufbewahrt.</p>';
+    '<p>Der Buchungsverlauf ist Bestandteil der OB3-Sicherung. Ein OBZ-Export der Jahresakten ' +
+    'enthält diesen V3-Verlauf nicht. Speicherort, Zugriffsrechte, Sicherungsrhythmus und ' +
+    'Wiederherstellungsprüfung sind für den tatsächlichen Betrieb zu dokumentieren.</p>';
   h += '<h2>5. Aufbewahrung</h2>' +
     '<p><b>Aufbewahrungsort der Unterlagen:</b> ' + f('aufbewahrungsort') + '</p>' +
     '<p>Es gelten die gesetzlichen Aufbewahrungsfristen: 10 Jahre für ' +
@@ -76,7 +76,7 @@ function renderVerfahrensdoku(m) {
     fld('software', 'Eingesetzte Software', 'Standard: OpenBilanz') +
     fld('kontenrahmen', 'Kontenrahmen', 'SKR04 oder SKR03') +
     fld('datensicherung', 'Datensicherung — Ort und Rhythmus',
-      'z. B. .obz-Datei wöchentlich auf externe Platte') +
+      'Betriebsart, Speicherort, OB3-Sicherungen, Zugriff und Wiederherstellung') +
     fld('aufbewahrungsort', 'Aufbewahrungsort der Unterlagen', '') +
     '</div><div class="gitter" style="margin-top:12px">' +
     fld('belegerfassung', 'Erfassung und Behandlung der Belege', '', 'area') +

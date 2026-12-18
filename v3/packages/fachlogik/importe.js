@@ -428,6 +428,8 @@
    * mit 19 % auf 1407/3837 (UStVA Kz 46/47 bzw. 84/85). */
   function eRechnungBuchungen(r, opt) {
     opt = opt || {};
+    if (r.typCode && !/^(?:380|381|396)$/.test(r.typCode))
+      return { fehler: 'Belegtyp ' + r.typCode + ' gesondert prüfen und manuell buchen. Anzahlungen, Rechnungskorrekturen und Abrechnung durch den Leistungsempfänger erfordern eine eigene Zuordnung.' };
     var konto = String(opt.konto || '6300'), klein = !!opt.kleinunternehmer;
     var nr = r.nummer || '', basis = 'Eingangsrechnung ' + (r.verkaeufer ? r.verkaeufer + ' ' : '') + nr;
     if (r.gutschrift) basis = 'Gutschrift ' + (r.verkaeufer ? r.verkaeufer + ' ' : '') + nr;
@@ -446,7 +448,7 @@
         'Anzahlung gegen 3300 ausgleichen, damit sie nicht doppelt als Aufwand erscheint.');
     }
     if (r.reverseCharge) {
-      var rc = Math.round(netto * 0.19);
+      var rc = Math.round(netto * 19 / 100);
       hinweise.push('Reverse Charge (§ 13b UStG): 19 % Steuer ' + (rc / 100).toFixed(2).replace('.', ',') +
         ' € auf 3837 angenommen. In der UStVA Kz 46/47 bzw. bei Drittland/Bauleistung Kz 84/85 prüfen.');
       add(konto, '3300', netto, basis);
@@ -489,6 +491,48 @@
       out.forEach(function (b) { var s = b.soll; b.soll = b.haben; b.haben = s; });
     }
     return { buchungen: out, hinweise: hinweise };
+  }
+  // Standard-Eingangsrechnung ohne Anzahlung. Leistungs- und Vorsteuerzeitraum
+  // getrennt abbilden, die Verbindlichkeit entsteht dabei in voller Höhe.
+  function eingangsZeilen(r, opt) {
+    var satz = eRechnungBuchungen(r, opt);
+    if (satz.fehler) return satz;
+    if (r.reverseCharge) {
+      if (!opt.euDienst || r.gutschrift || r.ust || _c(r.vorauszahlung) > 0 || !gueltig(opt.leistung) || !gueltig(r.datum))
+        return { fehler: 'Nur bestätigte EU-Dienstleistungen mit 19 % nach § 13b Abs. 1 UStG und Leistungsdatum automatisch buchen. Andere Fälle manuell prüfen.' };
+      return { buchungen: satz.buchungen.map(function(b) {
+        var zeile = Object.assign({}, b, { datum: opt.leistung, leistungsdatum: opt.leistung, rechnungsdatum: r.datum });
+        if (b.haben === '3837') zeile.euNetto = _c(r.netto) / 100;
+        return zeile;
+      }) };
+    }
+    if (r.gutschrift) {
+      if (!gueltig(opt.berichtigung)) return { fehler: 'Zeitpunkt der Entgeltänderung für die Berichtigung prüfen (§ 17 UStG).' };
+      return { buchungen: satz.buchungen.map(function(b) {
+        return Object.assign({}, b, { datum: opt.berichtigung, rechnungsdatum: r.datum });
+      }) };
+    }
+    if (opt.kleinunternehmer || !r.ust)
+      return { buchungen: satz.buchungen.map(function(b) { return Object.assign({}, b, { datum: r.datum }); }) };
+    function gueltig(d) {
+      return /^\d{4}-\d\d-\d\d$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10) === d;
+    }
+    var leistung = opt.leistung, zugang = opt.zugang;
+    if (!gueltig(leistung) || !gueltig(zugang) || !gueltig(r.datum) || zugang < r.datum)
+      return { fehler: 'Leistungsdatum und erstmaligen Rechnungseingang prüfen. Der Eingang darf nicht vor der Rechnung liegen.' };
+    if (_c(r.vorauszahlung) > 0 || ['1434','1406','1401'].indexOf(opt.konto) >= 0)
+      return { fehler: 'Anzahlungen und Sonderfälle der Vorsteuer gesondert prüfen und manuell buchen.' };
+    var abzug = leistung > zugang ? leistung : zugang;
+    var buchungen = [];
+    satz.buchungen.forEach(function (b) {
+      var vorsteuer = b.soll === '1401' || b.soll === '1406';
+      var daten = { leistungsdatum: leistung, rechnungseingang: zugang, rechnungsdatum: r.datum };
+      if (vorsteuer && leistung.slice(0,7) !== abzug.slice(0,7)) {
+        buchungen.push(Object.assign({}, b, daten, {datum: leistung, soll: '1434', text: ('Vorsteuer später abziehbar ' + (r.nummer || '')).slice(0,90)}));
+        buchungen.push(Object.assign({}, b, daten, {datum: abzug, haben: '1434'}));
+      } else buchungen.push(Object.assign({}, b, daten, { datum: vorsteuer ? abzug : leistung }));
+    });
+    return { buchungen: buchungen };
   }
   function satzText(satz) { return String(satz).replace('.', ',') + ' %'; }
 
@@ -586,7 +630,7 @@
            parseERechnung: parseERechnung,
            parseERechnungPdf: parseERechnungPdf,
            bankKontoVorschlag: bankKontoVorschlag,
-           eRechnungBuchungen: eRechnungBuchungen,
+           eingangsZeilen: eingangsZeilen, eRechnungBuchungen: eRechnungBuchungen,
            bankBuchungen: bankBuchungen,
            isoDat: isoDat };
 });

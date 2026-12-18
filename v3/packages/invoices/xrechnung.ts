@@ -80,10 +80,6 @@ const country = (vat?: string) => {
   return !code || code === 'DE' ? 'DE' : code === 'EL' ? 'GR' : code === 'XI' ? 'GB' : code
 }
 const iso = (code: string) => (code === 'EL' ? 'GR' : code)
-export const eu = new Set(
-  'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' ')
-)
-
 export type Options = {
   email?: string
   cancel?: Invoice['cancelled']
@@ -118,12 +114,14 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
   if (!o.cancel) {
     if ((codes.has('K') || codes.has('G')) && !given)
       errors.push('Land des Kunden in der Anschrift angeben (BT-55).')
-    if (codes.has('K') && (!eu.has(buyerCountry) || buyerCountry === 'DE'))
+    if (codes.has('K') && !legacy.ubl.lieferlandEU(buyerCountry))
       errors.push(
         'Innergemeinschaftliche Lieferung braucht eine Kundenanschrift in einem anderen EU-Staat (BT-55, BT-80).'
       )
-    if (codes.has('G') && eu.has(buyerCountry))
-      errors.push('Ausfuhrlieferung braucht eine Kundenanschrift außerhalb der EU (BT-55, BT-80).')
+    if (codes.has('G') && given) {
+      const problem = legacy.ubl.ausfuhrFehler(buyerCountry)
+      if (problem) errors.push(problem)
+    }
   }
   check(!errors.length, 'XRechnung nicht möglich: ' + errors.join(' '))
 
@@ -151,7 +149,8 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
         tag(
           'cac:PartyLegalEntity',
           plain('cbc:RegistrationName', l.company) +
-            (paper.register ? plain('cbc:CompanyID', paper.register) : '')
+            (paper.register ? plain('cbc:CompanyID', paper.register) : '') +
+            (paper.footer.trim() ? plain('cbc:CompanyLegalForm', paper.footer) : '')
         ) +
         tag(
           'cac:Contact',
@@ -177,7 +176,12 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
   for (const r of lines) {
     const code = categoryOf(r, small)
     const key = code + ' ' + r.rate
-    const g = groups.get(key) ?? { code, rate: r.rate, base: 0, reason: reasonOf(r, small) }
+    const g = groups.get(key) ?? {
+      code,
+      rate: r.rate,
+      base: 0,
+      reason: reasonOf(r, small, l.euService),
+    }
     g.base += lineNet(r)
     groups.set(key, g)
   }
@@ -219,7 +223,9 @@ export function xrechnung(i: Invoice, l: Letter, o: Options = {}) {
     .join('')
   const notes = [
     ...(o.cancel ? ['Storno zur Rechnung ' + l.number + '. Grund: ' + o.cancel.reason] : []),
-    ...new Set(lines.filter((r) => categoryOf(r, small) !== 'S').map((r) => reasonOf(r, small))),
+    ...new Set(
+      lines.filter((r) => categoryOf(r, small) !== 'S').map((r) => reasonOf(r, small, l.euService))
+    ),
   ].filter(Boolean)
   // Deliver-to address (BG-15) for intra-community supplies and exports: the buyer address.
   const delivery = tag(

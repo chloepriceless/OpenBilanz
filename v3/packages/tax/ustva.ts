@@ -166,7 +166,15 @@ export function journal(s: State): Entry[] {
   })
 }
 const bookings = (rows: Entry[]) =>
-  rows.map((e) => ({ datum: e.date, soll: e.debit, haben: e.credit, betrag: e.cents / 100 }))
+  rows.map((e) => ({
+    datum: e.date,
+    soll: e.debit,
+    haben: e.credit,
+    betrag: e.cents / 100,
+    id: e.id,
+    stornoVon: e.reversalOf,
+    euNetto: e.fileRow?.euNetto,
+  }))
 // Bemessungsgrundlagen trägt ELSTER in vollen Euro ein (Anleitung USt 1 A), Steuer mit Cent.
 const bases = new Set(['81', '86', '87', '41', '43', '48', '89', '93', '46', '84', '60', '21', '45'])
 const entered = (values: Record<string, number>) =>
@@ -184,13 +192,18 @@ export const sameFiling = (a: Record<string, number>, b: Record<string, number>)
 // Besteuerungszeiträume 2021 bis 2026 nur eingeschränkt; nach Satz 6 entscheidet dann die
 // voraussichtliche bzw. auf ein Jahr hochgerechnete Steuer (Stand gesetze-im-internet.de, 16.12.2026).
 export function frequencyHint(year: number) {
-  return year >= 2021 && year <= 2026
-    ? 'Regelfall ist das Kalendervierteljahr; monatlich bei mehr als 9.000 EUR Steuer im Vorjahr. ' +
+  if (year < 2021)
+    return 'Voranmeldungszeitraum nach dem für das jeweilige Jahr geltenden § 18 UStG prüfen.'
+  const limit = year < 2025 ? '7.500' : '9.000'
+  const rule =
+    'Regelfall ist das Kalendervierteljahr. Monatlich bei mehr als ' + limit + ' EUR Steuer im Vorjahr'
+  return year <= 2026
+    ? rule +
+        '. ' +
         'Bei Gründung im Vorjahr wird die Steuer des Vorjahres auf ein Jahr hochgerechnet, bei Gründung ' +
         'im laufenden Jahr zählt die voraussichtliche Steuer (§ 18 Abs. 2 Satz 6 UStG, 2021 bis 2026). ' +
         'Vorratsgesellschaften und übernommene Firmenmäntel geben monatlich ab (§ 18 Abs. 2 Satz 5 UStG).'
-    : 'Regelfall ist das Kalendervierteljahr; monatlich bei mehr als 9.000 EUR Steuer im Vorjahr ' +
-        'sowie im Jahr der Gründung und im Folgejahr (§ 18 Abs. 2 Satz 2 und 4 UStG).'
+    : rule + ' ' + 'sowie im Jahr der Gründung und im Folgejahr (§ 18 Abs. 2 Satz 2 und 4 UStG).'
 }
 // Konten, deren Steuer auch ein Kleinunternehmer schuldet oder die eine Prüfung verlangen: Ist
 // eines bebucht, ist die Voranmeldung nicht schon wegen § 19 UStG entbehrlich (§ 18 Abs. 4a UStG).
@@ -219,6 +232,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   check(Number.isSafeInteger(drittland), 'Drittlandsanteil prüfen')
   const rows = journal(s)
   const u = engine.berechne(bookings(rows), p.from, p.to, {
+    pruefeBemessungsgrundlagen: true,
     eigeneKonten: ownAccounts(s),
     versteuerungsart: o.cash ? 'ist' : 'soll',
     kleinunternehmer: o.small,

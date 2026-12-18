@@ -66,7 +66,7 @@
   var EUST = ['1433'];
   /* Vorsteuerkonten, die erst aufgeteilt bzw. gesondert gemeldet werden müssen. */
   var VORSTEUER_OHNE_ZUORDNUNG = ['1410', '1411', '1412', '1413', '1416', '1417',
-    '1419', '1431', '1432', '1434', '1436'];
+    '1419', '1431', '1432', '1436'];
   /* Kleinunternehmer (§ 19 Abs. 1 UStG): Erlöse und ihre Schmälerungen. SKR04 2026:
    * 4184 „Steuerfreie Erlöse Kleinunternehmer nach § 19 Abs. 1 UStG“, 4707
    * „Erlösschmälerungen für steuerfreie Umsätze nach § 19 Abs. 1 UStG“; 4185 „Erlöse
@@ -142,6 +142,12 @@
     var s = {};
     var erloesUeberForderung = 0;
     var forderungsAusgleich = 0;
+    var euNetto = 0, euSteuer = 0, schaetzung = false;
+    // Das Original kann außerhalb des gerade betrachteten Monats liegen.
+    var originalNetto = new Map();
+    (buchungen || []).forEach(function (b) {
+      if (b && b.id && Number.isFinite(b.euNetto)) originalNetto.set(b.id, b.euNetto);
+    });
     var erwerbOhneVst = { 7: 0, 19: 0, offen: 0 };
     (buchungen || []).forEach(function (b) {
       if (!b) return;
@@ -153,6 +159,15 @@
       if (VORTRAG.indexOf(soll) >= 0 || VORTRAG.indexOf(haben) >= 0) return;
       if (soll)  { s[soll]  = s[soll]  || { soll: 0, haben: 0 }; s[soll].soll  += betrag; }
       if (haben) { s[haben] = s[haben] || { soll: 0, haben: 0 }; s[haben].haben += betrag; }
+      if ((soll === '3837') !== (haben === '3837')) {
+        var sign = haben === '3837' ? 1 : -1;
+        var basis = b.stornoVon ? originalNetto.get(b.stornoVon) : b.euNetto;
+        if (Number.isFinite(basis) && basis > 0 &&
+            Math.round(Math.round(basis * 100) * 19 / 100) === Math.round(betrag * 100)) {
+          euNetto = cent(euNetto + sign * basis);
+          euSteuer = cent(euSteuer + sign * betrag);
+        } else schaetzung = true;
+      }
       /* Erlös (Haben) gebucht gegen eine Forderung (Soll) = typische Soll-Buchung */
       if (haben && istErloeskonto(haben) && FORDERUNGEN.indexOf(soll) >= 0) {
         erloesUeberForderung = cent(erloesUeberForderung + betrag);
@@ -199,9 +214,8 @@
      *   Kz 67    = die als Vorsteuer abziehbare § 13b-Steuer (getrennt von Kz 66).
      * GEBUCHTE § 13b-Beträge (3837 USt / 1407 VSt, je 19 %) fließen automatisch
      * ein: 3837 nach Kz 47 (EU-Regelfall, z. B. Auslands-SaaS aus dem
-     * Gemeinschaftsgebiet); die Bemessungsgrundlage (Kz 46) wird aus der Steuer
-     * rückgerechnet (kann durch Rundung der Einzelbuchungen um Cents von der
-     * echten BMG abweichen - ELSTER nimmt volle Euro). Der Drittlands-/
+     * Gemeinschaftsgebiet). Bei erfasster Nettobasis diese direkt übernehmen.
+     * Nur den Rest aus der Steuer schätzen. Der Drittlands-/
      * Bauleistungsanteil der gebuchten Beträge wird über gebucht13b.drittlandNetto
      * nach Kz 84/85 umgegliedert; die Zahllast ist gegen die Aufteilung invariant. */
     var ust13bGebucht = hs('3837');           // USt nach § 13b 19 % (gebucht)
@@ -210,7 +224,7 @@
     var drittSteuer = cent(drittNetto * 0.19);
     var manuellSteuer = cent(n(rc.netto19) * 0.19 + n(rc.netto7) * 0.07);
     var kz47 = cent(ust13bGebucht - drittSteuer);
-    var kz46 = cent(kz47 / 0.19);
+    var kz46 = cent(euNetto + cent(kz47 - euSteuer) / 0.19);
     var kz84 = cent(n(rc.netto19) + n(rc.netto7) + drittNetto);
     var kz85 = cent(manuellSteuer + drittSteuer);
     /* § 4 UStG - steuerfreie Umsätze. Aus den Buchungskonten (gebuchte
@@ -262,6 +276,10 @@
     var kz93 = cent(ustErwerb7 / 0.07);
 
     var hinweise = [];
+    if (opt.pruefeBemessungsgrundlagen && (kz89 || kz93))
+      hinweise.push('Die Bemessungsgrundlagen für Kz 89/93 sind aus der Erwerbsteuer geschätzt. Volle Euro anhand der tatsächlichen Nettobeträge prüfen.');
+    if (opt.pruefeBemessungsgrundlagen && (schaetzung || drittSteuer))
+      hinweise.push('Kz 46 enthält eine Schätzung aus der Steuer auf 3837. Nettobeträge und Drittlandanteil anhand der Originalrechnungen prüfen und bei der Übertragung korrigieren.');
     var gesperrt = false, sperrgrund = '';
     var sperrgruende = [];
     var kz66, kz67, kz61, kz62, kz83;
@@ -315,9 +333,10 @@
       }
       hinweise.push('Kleinunternehmer (§ 19 UStG): Es wird keine Umsatzsteuer ' +
         'ausgewiesen und kein Vorsteuerabzug geltend gemacht; eine ' +
-        'Umsatzsteuer-Voranmeldung ist regelmäßig nicht abzugeben. Umsatzgrenze: ' +
-        '25.000 EUR (Vorjahr) bzw. 100.000 EUR (laufendes Jahr). Die Kennzahlen ' +
-        'dienen nur der Übersicht.');
+        'Umsatzsteuer-Voranmeldung ist regelmäßig nicht abzugeben. ' +
+        ((von || bis) && (von || bis) < '2025-01-01' ? 'Historische Umsatzgrenzen und Umsatzprognose nach damaligem Recht prüfen. ' :
+          'Ab 2025 gelten 25.000 EUR (Vorjahr) bzw. 100.000 EUR (laufendes Jahr), im Gründungsjahr 25.000 EUR. ') +
+        'Die Kennzahlen dienen nur der Übersicht.');
       if (kz83 > 0 || vst13bGebucht > 0 || vstErwerbGebucht > 0) {
         hinweise.push('Ausnahme: Die Steuer auf bezogene § 13b-Leistungen und ' +
           'innergemeinschaftliche Erwerbe (' + kz83.toFixed(2).replace('.', ',') +
@@ -436,6 +455,9 @@
         'Beträge sind in den Kennzahlen NICHT enthalten. Auf ein Konto mit Steuersatz ' +
         '(z. B. 4400/4300, 4720/4710) umbuchen oder in ELSTER manuell ergänzen.');
     }
+    if (sh('1434') !== 0) {
+      hinweise.push('Vorsteuer auf 1434 ist bis zum Abzug zurückgestellt. Bei Umbuchung auf 1401/1406 wird sie in Kz 66 automatisch berücksichtigt. Nicht nochmals ergänzen.');
+    }
     var vstOhneZuordnung = VORSTEUER_OHNE_ZUORDNUNG.filter(function (nr) { return sh(nr) !== 0; });
     if (vstOhneZuordnung.length) {
       hinweise.push('Vorsteuerkonten ohne automatische Zuordnung sind bebucht (Konto ' +
@@ -456,7 +478,7 @@
         'Die manuellen Felder sind nur für Leistungen gedacht, die NICHT gebucht ' +
         'wurden - sonst erscheint dieselbe Leistung doppelt in der Voranmeldung.');
     }
-    if (drittSteuer > ust13bGebucht) {
+    if (drittSteuer > 0 && drittSteuer > ust13bGebucht) {
       hinweise.push('Die Drittland-Aufteilung (' + drittNetto.toFixed(2).replace('.', ',') +
         ' EUR netto = ' + drittSteuer.toFixed(2).replace('.', ',') + ' EUR Steuer) ist ' +
         'größer als die auf Konto 3837 gebuchte § 13b-Steuer (' +

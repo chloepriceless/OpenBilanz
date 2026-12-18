@@ -1,3 +1,5 @@
+import { unzipSync, strFromU8 } from 'fflate'
+import { auditZip } from '../packages/reporting/audit.ts'
 import { it, expect, vi } from 'vitest'
 import { change } from '../packages/core/index.ts'
 import { empty, schema, type State } from '../packages/core/schema.ts'
@@ -454,4 +456,26 @@ it('erhält bei numerischen V2-Konten die Bearbeitbarkeit und die Originalzeile'
   const changed = save(s, { ...b, text: 'Korrigiert' })
   expect(changed.entries[0]).toMatchObject({ debit: '6310', credit: '1800', text: 'Korrigiert' })
   expect(changed.original?.closing.buchungen).toEqual([b])
+})
+
+it('erhält Bearbeiter, Anlage, Änderung und Löschung offener Zeilen in OB3', async () => {
+  const first = save(start(), row)
+  const changed = save(first, { ...row, betrag: 23.45 })
+  const last = save(changed)
+  const [copy] = await inspect(await encryptBackup(last, password), password)
+  expect(copy.log).toEqual(last.log)
+  const changes = copy.log.flatMap((x) => x.journal ?? [])
+  expect(changes).toHaveLength(3)
+  expect(changes[0]).toMatchObject({ mandant: 'standard', connected: true, after: row })
+  expect(changes[1]).toMatchObject({ before: row, after: { betrag: 23.45 } })
+  expect(changes[2].before).toMatchObject({ betrag: 23.45 })
+  expect(changes[2].after).toBeUndefined()
+  expect(copy.log.at(-1)?.by).toBe('Nina')
+  const history = copy.log.find((x) => x.journal)?.journal!
+  history.push({ ...changes[0], connected: false, after: { text: 'ANDERER_MANDANT' } })
+  history[0].after!.beleg = { daten: 'PRIVATBELEG' }
+  const audit = unzipSync(await auditZip(copy))
+  const csv = strFromU8(audit['Buchungsverlauf.csv'])
+  expect(csv).toContain('23.45')
+  expect(csv).not.toMatch(/ANDERER_MANDANT|PRIVATBELEG/)
 })

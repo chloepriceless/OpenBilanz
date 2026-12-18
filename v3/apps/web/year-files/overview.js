@@ -59,7 +59,7 @@ function installRahmen() {
 function fristRest(tage) {
   if (tage === 0) return 'Heute';
   if (tage === 1) return 'Morgen';
-  if (tage < 0) return 'Seit ' + -tage + (tage === -1 ? ' Tag' : ' Tagen') + ' überfällig';
+  if (tage < 0) return 'Seit ' + -tage + (tage === -1 ? ' Tag' : ' Tagen') + ' verstrichen';
   return 'In ' + tage + ' Tagen';
 }
 
@@ -117,7 +117,7 @@ function renderStart(m) {
     offen += a.offen || 0;
     anzahl += a.anzahl || 0;
   });
-  var fristen = !neu ? Fristen.naechsteFristen(firma, liste) : [];
+  var fristen = !neu ? Store.deadlines(firma, liste) : [];
   var grenze = new Date();
   grenze.setDate(grenze.getDate() + 30);
   var jahre = liste.filter(function (a) { return a.art === 'JAHRESABSCHLUSS'; });
@@ -178,7 +178,7 @@ function renderStart(m) {
     html += '</div><p id="leer"' + (liste.length ? ' hidden' : '') + '>Noch kein Abschluss angelegt.</p>' +
       '<button class="text-btn" id="alle" hidden>Alle Abschlüsse anzeigen</button></section></div>' +
       '<section class="karte"><div class="karte-kopf"><h2>Fristen</h2><button class="text-btn" data-ziel="fristen">Alle ansehen</button></div>';
-    html += '<p class="karte-hint">Die Zahl oben umfasst auch verstrichene Termine. Erledigungen werden nicht erfasst.</p>';
+    html += '<p class="karte-hint">Die Zahl oben umfasst auch verstrichene Termine. Erfasste UStVA-Abgaben im verbundenen Journal sind berücksichtigt. Andere Erledigungen bitte selbst abgleichen.</p>';
     if (!fristen.length) html += '<p>Keine Termine berechnet.</p>';
     fristen.slice(0, 4).forEach(function (f) {
       html += '<div class="frist-row"><div>' + esc(f.titel) + '</div><small class="' + f.ampel + '">' +
@@ -188,6 +188,15 @@ function renderStart(m) {
       '<button data-ziel="stammdaten" class="text-btn">Stammdaten bearbeiten</button></div><div id="healthListe"></div></section>';
   }
   m.innerHTML = html + '</div>';
+  if (Store.history().length) {
+    var verlauf = document.createElement('button');
+    verlauf.className = 'btn no-print';
+    verlauf.textContent = 'Buchungsverlauf dieses Mandanten herunterladen (JSON)';
+    verlauf.onclick = function () {
+      ladeDatei(JSON.stringify(Store.history(), null, 2), 'Buchungsverlauf.json', 'application/json');
+    };
+    m.appendChild(verlauf);
+  }
   m.querySelector('#weiter').onclick = function () {
     if (neu) setView('stammdaten');
     else if (aktuell) oeffneAbschluss(aktuell.id);
