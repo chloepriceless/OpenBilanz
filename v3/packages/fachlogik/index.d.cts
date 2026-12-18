@@ -13,6 +13,7 @@ type BankResult = {
 type FxValues = { fwBetrag: number; kursStichtag: number; buchwertEur: number }
 type Account = { nr: string; name: string; seite: string; kat?: string; pos?: string }
 type Position = {
+  art?: string
   id: string
   nr: string
   label: string
@@ -22,6 +23,12 @@ type Position = {
 }
 type Output = { xml: string; warnungen: string[] }
 type Options = {
+  valued: Set<string>
+  mandatory: string[]
+  forbidden: string[]
+  detail: Record<string, number>
+  fiscal: ReturnType<typeof import('../accounting/fiscal.ts').fiscal>
+  assets: import('../accounting/fiscal.ts').AssetColumn[]
   taxonomy: '6.9' | '6.10'
   version: string
   legal: string
@@ -106,6 +113,11 @@ declare const legacy: {
     KAPITAL: { gezeichnet: string; nichtEingefordert: string }
     VERSION: string
     bilanzElement: (id: string) => string | null
+    guvFakten(
+      method: string,
+      schema: Position[],
+      values: Record<string, number>
+    ): { el: string; wert: number; summe?: boolean }[]
     guvElement: (id: string) => string | null
   }
   xbrl: {
@@ -120,6 +132,7 @@ declare const legacy: {
       bilanz: {
         aktiva: Record<string, number>
         passiva: Record<string, number>
+        eingefordertesKapitalOffen: number
         summeAktiva: number
         summePassiva: number
         differenz: number
@@ -137,6 +150,10 @@ declare const legacy: {
     alleKonten(): Account[]
   }
   transfer: {
+    anschaffungsJahr(a: unknown, opt: unknown): number
+    abgangsJahr(a: unknown, opt: unknown): number
+    afaImJahr(a: unknown, year: number, opt: unknown): { afa: number; teilwert?: number }
+    afaKumuliert(a: unknown, year: number, opt: unknown): number
     ausweis(
       konto: Account,
       saldo: number,

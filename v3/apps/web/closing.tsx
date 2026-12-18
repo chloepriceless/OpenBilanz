@@ -103,6 +103,11 @@ function Proof({ s, seal }: { s: State; seal: State['seals'][number] }) {
       <b>Festgeschrieben von {seal.by}</b>
       <p>{new Date(seal.at).toLocaleString('de-DE')}</p>
       <small>SHA-256 · {seal.hash}</small>
+      <small>
+        {seal.format === 3
+          ? 'Format 3 · einschließlich Steuerfeldern und bisherigem Protokoll. Nachweis getrennt und schreibgeschützt archivieren.'
+          : 'Älteres Nachweisformat. Steuerfelder und Änderungsverlauf zusätzlich abgleichen.'}
+      </small>
       <p>Prüfnachweis mit Buchungstexten separat aufbewahren.</p>
       <Button
         onClick={() =>

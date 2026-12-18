@@ -226,3 +226,35 @@ it('liest den in der Jahresakte gesetzten Kleinunternehmerstatus auch vor der er
   expect(issued.entries).toMatchObject([{ debit: '1200', credit: '4184', cents: 10000 }])
   expect(run(run(taxed, { type: 'smallBusiness', enabled: false }), issue).letters[0].small).toBeFalsy()
 })
+
+it('exportiert die gespeicherten XML-Originale mit Buchungs- und Stornobezug', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { unzipSync, strFromU8 } = await import('fflate')
+  const { auditZip } = await import('../packages/reporting/audit.ts')
+  const s = ready()
+  Object.assign(s.stationery!, { tax: '22/123/45678', phone: '030 123', register: 'HRB 1' })
+  s.contacts.push({
+    id: 'c',
+    name: 'Kontor',
+    address,
+    email: 'office@example.org',
+    phone: '',
+    kind: 'Kunde',
+    notes: '',
+  })
+  s.invoices[0].contactId = 'c'
+  const issued = run(s, { ...issue, einvoice: true })
+  const sealed = run(issued, { type: 'finalizeMonth', month: 1, confirm: true })
+  const next = run(sealed, cancel)
+  const fonts = ['Regular', 'Bold'].map((n) =>
+    readFileSync('apps/web/fonts/LiberationSans-' + n + '.ttf')
+  )
+  const files = unzipSync(await auditZip(next, new Set(), fonts))
+  expect(strFromU8(files['E-Rechnungen/Rechnung-000001.xml'])).toBe(issued.letters[0].einvoice)
+  expect(strFromU8(files['E-Rechnungen/Storno-000001.xml'])).toBe(next.invoices[0].cancelled!.einvoice)
+  expect(strFromU8(files['Journal.csv'])).toContain('"order"')
+  expect(strFromU8(files['Rechnungen.csv'])).toContain('"ST-1"')
+  expect(strFromU8(files['index.xml'])).toContain('<ForeignKey><Name>RechnungID</Name>')
+  next.letters[0].einvoice += ' '
+  await expect(auditZip(next)).rejects.toThrow('Festschreibung')
+})

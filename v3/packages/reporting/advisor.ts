@@ -40,7 +40,7 @@ export async function advisorZip(
 ) {
   const { scope, entries, documents, seals } = selection(s, month)
   check(entries.length, 'Keine Buchungen im Zeitraum')
-  check(intact(s), 'Journal prüfen')
+  check(intact(s), 'Journal prüfen · Festschreibung oder Prüfsumme eines Belegs ungültig')
   const files: Record<string, Uint8Array> = {}
   const { totals } = balance({ ...s, entries })
   files['Journal.csv'] = table(

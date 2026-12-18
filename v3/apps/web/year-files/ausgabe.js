@@ -434,13 +434,34 @@ function renderEbilanz(m) {
   const taxonomy = edition && Taxonomie.forVersion(edition)
   let report
   try { report = Store.statement(S.unternehmen || {}, a, edition) } catch { /* Report malformed imports below. */ }
+  const opening = a.art === 'EROEFFNUNGSBILANZ'
+  const controls = report ? Store.fiscalFields.map(field => {
+    const key = field.key
+    if (opening && ['previous','correction','distribution','contribution','changes'].includes(key)) return ''
+    if (key === 'accounts' && a.erfassungsmodus === 'BUCHHALTUNG' && !a.ebilanz?.accounts) return ''
+    const v = String(a.ebilanz?.[key] ?? report.tax.form[key])
+    const attr = ' id="eb-' + key + '" data-eb="' + key + '"'
+    const input = field.choices ? '<select' + attr + '>' +
+      Object.entries(field.choices).map(([code,text])=>'<option value="' + code + '"' +
+        (v === code ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select>' :
+      field.example ? '<textarea' + attr + ' placeholder="' + esc(field.example) + '">' + esc(v) + '</textarea>' :
+        '<input' + attr + ' value="' + esc(v) + '">'
+    return '<label>' + esc(field.label) + input + '</label>'
+  }).join('') : ''
   /* 1. Datei erzeugen */
   html += '<div class="karte"><h2>1. E-Bilanz-Datei erzeugen ' +
     '</h2>' + (taxonomy ? '<label>Kerntaxonomie <select id="ebTaxonomie">' +
       editions.map(t=>'<option'+(t===edition?' selected':'')+'>'+t+'</option>').join('') +
       '</select></label> · Stand ' + taxonomy.STAND :
       '<div class="meldung m-fehler">Keine unterstützte Taxonomie für diesen Zeitraum. Unterstützt sind Geschäftsjahresbeginne 2025 bis 2027.</div>') +
-    '<p>HGB-Entwurf zur fachlichen Prüfung. Keine Steuerüberleitung, ERiC-Prüfung oder Übermittlung. ' +
+    (report ? '<details><summary>Steuerliche Angaben zum Einzelabschluss</summary>' +
+      '<p>Vor Ergebnisverwendung. Beträge in Euro ohne Tausendertrennzeichen. Nur laufende Wertänderungen ohne Vorjahreseffekte.</p>' +
+      '<fieldset' + (a.status === 'FESTGESTELLT' ? ' disabled' : '') + '>' + controls +
+      '<button class="btn" id="ebSave">Angaben speichern und prüfen</button></fieldset></details>' +
+      (!opening && !report.xmlErrors.length ? '<p>Steuerliches Jahresergebnis im Entwurf · ' + geld(report.tax.profit) +
+        ' · ' + report.assets.length + ' Spalten im Anlagenspiegel</p>' : '') +
+      report.xmlErrors.map(w=>'<div class="meldung m-fehler">'+esc(w)+'</div>').join('') : '') +
+    '<p>Entwurf zur fachlichen Prüfung. Keine ERiC-Prüfung oder Übermittlung. ' +
     'Die reine XBRL-Instanz dient zur lokalen Validierung.</p>' +
     (report ? report.warnings.map(w=>'<div class="meldung m-warnung">'+esc(w)+'</div>').join('') :
       '<div class="meldung m-fehler">Abschlussdaten, Beträge und Gliederung prüfen.</div>') +
@@ -521,6 +542,27 @@ function renderEbilanz(m) {
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
   bindeVeraltet(m, a);
   const select = m.querySelector('#ebTaxonomie')
+  const save = m.querySelector('#ebSave')
+  if (save && a.status !== 'FESTGESTELLT') {
+    const inputs = [...m.querySelectorAll('[data-eb]')]
+    for (const input of inputs) input.oninput = () => {
+      for (const el of m.querySelectorAll('#dlEbilanz,#dlInstanz,#valBtn,#valArelleBtn,#ebTaxonomie')) el.disabled = true
+      m.querySelector('#valErgebnis').textContent = 'Geänderte Angaben zuerst speichern.'
+    }
+    save.onclick = async () => {
+      const ebilanz = Object.fromEntries(inputs.map(el => [el.dataset.eb, el.value.trim()]))
+      const candidate = { ...a, ebilanz }
+      save.parentElement.disabled = true
+      try {
+        const updated = await Store.speichereAbschluss(candidate)
+        if (S.aktiv !== a || !save.isConnected || updated.mandantId !== Store.getMandant()) return
+        S.aktiv = updated
+        editionsByClosing.set(updated, edition)
+        renderEbilanz(m)
+        hinweisToast('E-Bilanz-Angaben gespeichert.')
+      } catch (e) { save.parentElement.disabled = false; fehlerToast(e) }
+    }
+  }
   if (select) select.onchange=()=>{ editionsByClosing.set(a,select.value); renderEbilanz(m) }
   for(const id of ['dlEbilanz','dlInstanz','valBtn']) m.querySelector('#'+id).disabled = !edition || !report
   function herunterladen(form) {

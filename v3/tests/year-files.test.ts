@@ -479,3 +479,51 @@ it('erhält Bearbeiter, Anlage, Änderung und Löschung offener Zeilen in OB3', 
   expect(csv).toContain('23.45')
   expect(csv).not.toMatch(/ANDERER_MANDANT|PRIVATBELEG/)
 })
+
+it('bindet Steuerbasis, Beleg und Protokoll im Monatsnachweis auch nach Einzelimport', async () => {
+  const { elster } = await import('../packages/tax/ustva.ts')
+  const { sourceRow } = await import('../packages/accounting/seal.ts')
+  const incoming = legacy.files.eingangsZeilen(
+    { nummer: 'ER-1', datum: '2026-02-05', netto: 999.99, ust: 0, brutto: 999.99, reverseCharge: true },
+    { euDienst: true, konto: '6300', leistung: '2026-01-30' }
+  )
+  const rows = incoming.buchungen!.map((r, i) => ({
+    ...r,
+    id: 'row' + i,
+    belegnummer: '00042',
+    beleg: { name: 'one.xml', sha256: 'a'.repeat(64) },
+  }))
+  const [imported] = await inspect(
+    new TextEncoder().encode(
+      JSON.stringify({
+        unternehmen: company(start()),
+        abschluesse: [{ ...closing(start()), buchungen: rows }],
+      })
+    )
+  )
+  for (const before of [save(start(), ...rows), imported]) {
+    const s = schema.parse(change(before, { type: 'finalizeMonth', month: 1, confirm: true }, owner))
+    expect(s.seals[0].format).toBe(3)
+    expect(elster(vatReturn(s, '2026-01')).find((x) => x.kz === '46')?.text).toBe('999')
+    const files = unzipSync(await auditZip(s))
+    expect(strFromU8(files['Journal.csv'])).toContain('"00042"')
+    const old = structuredClone(s)
+    old.seals[0].format = 2
+    old.seals[0].hash = digest(old, old.seals[0])
+    expect(schema.safeParse(old).success).toBe(true)
+    for (const kind of ['euNetto', 'hash', 'log', 'id', 'text']) {
+      const copy = structuredClone(s)
+      const row = sourceRow(copy)(copy.entries.find((e) => e.credit === '3837')!)!
+      if (kind === 'id' || kind === 'text') row[kind] = 'Geändert'
+      if (kind === 'euNetto') row.euNetto = 1000
+      if (kind === 'hash') (row.beleg as V2Record).sha256 = 'b'.repeat(64)
+      if (kind === 'log') {
+        const event = copy.log.find((x) => x.journal)
+        if (!event) continue
+        event.journal![0].after!.betrag = 7
+      }
+      expect(schema.safeParse(copy).success, kind).toBe(false)
+      await expect(auditZip(copy)).rejects.toThrow('Festschreibung')
+    }
+  }
+})

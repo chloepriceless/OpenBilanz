@@ -398,3 +398,22 @@ OB_MCP_PASSWORD_FILE = "/privat/passwort"
 ```
 
 Der lokale Prozess entschlüsselt beim Start eine ausgewählte Kopie bis 256 MiB. Bei gesetztem `OB_MCP_WRITE` verweigert er den Start. Für neue Daten die Datei ersetzen und MCP neu starten. Der Hostingdienst erhält weder das Dateipasswort noch einen Zugang zur MCP-Sitzung. Abfrageergebnisse gehen an den gewählten MCP-Client und gegebenenfalls seinen KI-Dienst. Nur für ausdrücklich freigegebene Daten einsetzen.
+
+## Externe Prüfung und Freigabe
+
+Der E-Bilanz-Export unterstützt ausgewählte Einzelabschlüsse von GmbH, UG und gGmbH in der Kerntaxonomie. Prüfe für jeden Fall, ob zusätzliche Berichtsteile, abweichende steuerliche Werte, besondere Geschäftsbetriebe oder eine Spezialtaxonomie erforderlich sind. Die lokale Vorprüfung erteilt keine Versandfreigabe. Die Anwendung enthält keine direkte ERiC-Anbindung.
+
+### Prüfablauf je Programmstand
+
+1. Halte Programmstand, Abhängigkeiten, Betriebsart, Testfälle, erwartete Ergebnisse und Prüfer fest. Verwende isolierte Testdaten und eine eigene Testdatenbank. Prüfe beide [amtlichen Taxonomiepakete](https://www.esteuer.de/). Im Ordner `v3/` erzeugt `python3 scripts/fiscal-fields.py` aus beiden Paketen die Liste der berücksichtigten Mussfelder und Summenbeziehungen. Prüfe Abweichungen zur ausgelieferten Datei.
+2. Führe `pnpm run test:steuerrecht`, die vollständige Testsuite mit `pnpm test`, `pnpm run bundle`, `ARELLE=1 ARELLE610=1 pnpm run browser` und für den Tresor `pnpm run test:vault` aus. Vergleiche Kontrollsummen, Kontenzuordnung, Ergebnis nach Überleitung, Betriebsvermögensvergleich und Anlagenspiegel mit einer unabhängigen Berechnung. Prüfe auch unzulässige Eingaben und Abbrüche. Ergänze für jeden reproduzierbaren Fehler einen Test und wiederhole den Lauf nach der Korrektur.
+3. Beziehe das Originalpaket über den [ELSTER-Entwicklerzugang](https://www.elster.de/eportal/infoseite/entwickler). Prüfe Hersteller-ID, freigeschaltete Datenarten, Plattform, Version, Testmerker und das zugehörige Handbuch. Halte Pakete, Schlüssel, Zertifikate und vertrauliche Protokolle außerhalb des öffentlichen Repositorys. Prüfe die Instanz samt ELSTER-Header offline mit ERiC. Gleiche die Fehlercodes aus Positiv- und Negativfällen mit Teil B des jeweiligen technischen Leitfadens ab. Dokumentiere anschließend einen ausdrücklich autorisierten Testversand mit synthetischen Daten und Serverantwort. Für eine externe Abgabelösung muss der Import in der konkreten Zielsoftware inklusive Ergänzungen und Prüfprotokoll nachgewiesen sein.
+4. Archiviere für den Anwendungsbereich von [§ 87c AO](https://www.gesetze-im-internet.de/ao_1977/__87c.html) das Protokoll des letzten Testlaufs und die Programmauflistung für fünf Jahre. Prüfe vor produktiver Freigabe und nach jeder für den produktiven Einsatz freigegebenen Änderung. Halte Funktionsgrenzen, Abweichungen und die Entscheidung zur Freigabe fest.
+
+### Prüfung der Buchführung im Betrieb
+
+- Halte die tatsächlichen Abläufe, Verantwortlichen, Berechtigungen und Kontrollen je Betriebsart mit Datum und Versionshistorie fest. Dokumentiere Erfassung, Korrektur, Abstimmung, Umgang mit fehlenden Originalen, Aufbewahrung, Löschsperren, Datensicherung und einen erfolgreichen Wiederherstellungstest.
+- Verfolge Eingangsrechnung, Ausgangsrechnung und Storno in beide Richtungen zwischen Original, Journal, Steuerposition und Abschluss. Prüfe Monatssperren und vergleiche Nachweise mit getrennt aufbewahrten Referenzen. Ergänze Protokollauszüge und fehlende Originale aus den Vorsystemen.
+- Erprobe den unmittelbaren Lesezugriff, die mittelbare Auswertung und die maschinelle Datenüberlassung jeweils mit begrenzten Berechtigungen. Kontrolliere Mandanten- und Zeitraumgrenzen, Import in die Zielsoftware, Zeilenzahlen, Datentypen, Verknüpfungen und Summen. Die lokale Prüfung der DTD und Hashwerte deckt den Fremdimport nicht ab.
+
+Die [GoBD](https://ao.bundesfinanzministerium.de/ao/2026/Anhaenge/BMF-Schreiben-und-gleichlautende-Laendererlasse/Anhang-33/inhalt.html) beziehen sich auf das gesamte Verfahren. Eine technische Prüfung von Beispieldaten allein kann die Ordnungsmäßigkeit des konkreten Betriebs nicht belegen.

@@ -867,7 +867,7 @@ const snapshot = z.strictObject({
   seals: z
     .array(
       z.strictObject({
-        format: z.literal(2).optional(),
+        format: z.literal([2, 3]).optional(),
         id: key,
         month: z.int().min(1).max(12),
         at: z.iso.datetime(),

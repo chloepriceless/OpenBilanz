@@ -1,3 +1,6 @@
+import { requiredFields, requiredTotals } from './required-fields.ts'
+import { missingTotals, details, accounts, fiscalInput, fiscal, grossAssets } from './fiscal.ts'
+import { assetRegister, schedule } from './assets.ts'
 import { z } from 'zod'
 import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
@@ -12,6 +15,21 @@ export function journalSource(s: State) {
     firm: {
       name: s.company,
       eigeneKonten: ownAccounts(s),
+      anlagen: firm?.anlagen,
+      nativeRegister: assetRegister(s).map((asset) => {
+        const prior = schedule({ date: asset.date, cents: asset.cost }, asset.life)
+          .filter((p) => p.year < s.year)
+          .reduce((sum, p) => sum + p.amount, 0)
+        return {
+          account: asset.account,
+          cost: asset.cost,
+          first: !asset.carried,
+          released: false,
+          prior,
+          regular: asset.posted ? asset.booking.cents : 0,
+          impairment: 0,
+        }
+      }),
       kontenNamen: firm?.kontenNamen,
       rechtsform: firm?.rechtsform,
       registergericht: asText(firm?.registergericht),
@@ -93,13 +111,14 @@ export function company(firm: V2Record) {
   }
 }
 
-function ledger(a: Closing, errors: string[], firm: V2Record) {
+function ledger(a: Closing, errors: string[], firm: V2Record, manual?: string) {
   const own = Array.isArray(firm.eigeneKonten) ? firm.eigeneKonten : []
   const lookup = legacy.accounts.kontoFinderMit(own, firm.kontenNamen)
-  const totals = new Map<string, number>()
-  const audit = legacy.audit.pruefe(a.buchungen)
+  const totals = manual ? accounts(manual, errors) : new Map<string, number>()
+  const rows = manual ? [] : a.buchungen
+  const audit = legacy.audit.pruefe(rows)
   if (audit.bruchId) errors.push('Die Prüfkette des Journals ist unterbrochen.')
-  for (const b of a.buchungen) {
+  for (const b of rows) {
     const n = typeof b.betrag === 'number' ? b.betrag * 100 : NaN
     const cents = Math.round(n)
     if (
@@ -212,9 +231,17 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
   )
     errors.push('Firmendaten prüfen.')
   const direct = (a.erfassungsmodus ?? (a.buchungen.length ? 'BUCHHALTUNG' : 'DIREKT')) === 'DIREKT'
-  const journal = direct ? null : ledger(a, errors, firm)
+  const fiscalErrors: string[] = []
+  const form = fiscalInput(raw.ebilanz, fiscalErrors)
+  if (!direct && form.accounts)
+    fiscalErrors.push('Manuelle Kontennachweise sind nur bei Direkteingabe möglich.')
+  const journal = direct
+    ? form.accounts
+      ? ledger(a, fiscalErrors, firm, form.accounts)
+      : null
+    : ledger(a, errors, firm)
   if (journal?.unverified) warnings.push('Festgeschriebene Buchungen ohne Prüfwert vorhanden.')
-  if (journal && !raw.werte && !raw.kapital) Object.assign(a, journal.calculated)
+  if (!direct && journal && !raw.werte && !raw.kapital) Object.assign(a, journal.calculated)
   const closing = { ...a, rechtsform: u.rechtsform, entwurf: true }
   for (const { side, rows } of sections(a)) {
     const known = new Set(rows.map((p) => p.id))
@@ -246,14 +273,72 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
       ) ||
       legacy.calc.num(a.kapital.gezeichnet) !== journal.calculated.kapital.gezeichnet
     )
-      errors.push('Gespeicherte Positionen weichen vom Journal ab. Zuordnung prüfen.')
+      (direct ? fiscalErrors : errors).push(
+        direct
+          ? 'Kontennachweise weichen vom Abschluss ab.'
+          : 'Gespeicherte Positionen weichen vom Journal ab. Zuordnung prüfen.'
+      )
   }
   for (const { text, stufe } of legacy.calc.pruefe(closing).meldungen)
     (stufe === 'fehler' ? errors : warnings).push(text)
   const balances = journal?.balances ?? []
   if (!balances.length)
     warnings.push('Ohne Kontennachweis. Die Datei enthält keine Härtefallerklärung.')
-  const xmlErrors = [...new Set(errors)]
+  const tax = fiscal(form, closing, result, opening, a.guvVerfahren, fiscalErrors, warnings)
+  const assets = opening
+    ? []
+    : grossAssets(firm, a.gjVon ?? '', a.stichtag, bilanz.aktiva, warnings, form.assets === 'none')
+  const commercialOnly = ['A.I.1', 'D', 'E', 'P.E']
+  const forbidden = commercialOnly.map((id) => legacy.taxonomy.bilanzElement(id)!)
+  if (commercialOnly.some((id) => bilanz.aktiva[id] || bilanz.passiva[id])) {
+    const msg =
+      'Steuerlich unzulässige Positionen (selbst geschaffene immaterielle Werte, latente Steuern oder Vermögensverrechnung) auflösen.'
+    if (form.basis !== 'HGBM' || form.status === 'E') fiscalErrors.push(msg)
+    else warnings.push(msg)
+  }
+  if (![u.strasse, u.plz, u.ort].every((v) => v.trim()))
+    warnings.push('Anschrift des Unternehmens ergänzen.')
+  const detail = details(balances, tax, warnings, fiscalErrors)
+  if (!opening && form.assets === 'none' && !assets.length)
+    fiscalErrors.push('Fehlender Anlagenbestand widerspricht dem Verzeichnis oder der Bilanz.')
+  const missing = missingTotals(
+    result,
+    a.guvVerfahren,
+    tax,
+    detail.values,
+    assets,
+    edition ?? editions(a.gjVon ?? '')[0]
+  )
+  for (const name of missing)
+    (form.status === 'E' ? fiscalErrors : warnings).push(
+      'Untergliederung für Summenmussfeld fehlt · ' + name
+    )
+  const mandatory = requiredFields
+    .filter(
+      ([name, method, basis, since, until, ed]) =>
+        (!ed || ed === (edition ?? editions(a.gjVon ?? '')[0])) &&
+        (!since || since <= a.stichtag) &&
+        (!until || until >= a.stichtag) &&
+        (method === 'neutral' || method === a.guvVerfahren) &&
+        (!basis || basis === (form.basis === 'HGBM' ? 'commercial' : 'tax')) &&
+        (name.startsWith('bs.') ||
+          (!opening && name.startsWith(a.guvVerfahren === 'KLEINST' ? 'ismi.' : 'is.')))
+    )
+    .map(([name]) => name)
+  if (form.status === 'E') {
+    if (!form.business || !form.country)
+      fiscalErrors.push('Unternehmensgegenstand und Land für endgültigen Bericht ergänzen.')
+    if (!balances.length) fiscalErrors.push('Endgültiger Bericht benötigt Kontennachweise.')
+    if (!opening && !Object.keys(tax.bvv).length)
+      fiscalErrors.push('Betriebsvermögensvergleich erforderlich.')
+    if (!opening && !assets.length)
+      fiscalErrors.push('Anlagenspiegel vor endgültigem Export abstimmen.')
+    if (form.basis === 'HGBM' && !tax.transfers.length)
+      fiscalErrors.push('Handelsbilanz erfordert eine Überleitung.')
+    if (![u.strasse, u.plz, u.ort].every((v) => v.trim()))
+      fiscalErrors.push('Anschrift für endgültigen Bericht ergänzen.')
+  }
+  const xmlErrors = [...new Set([...errors, ...fiscalErrors])]
   if (!['GmbH', 'UG', 'gGmbH'].includes(u.rechtsform))
     xmlErrors.push('Rechtsform GmbH, gGmbH oder UG auswählen.')
   const structuralErrors = [...xmlErrors]
@@ -268,15 +353,53 @@ export function statement(firm: V2Record, raw: V2Record, edition?: Taxonomy) {
     warnings.push(
       'Der Einzelentwurf enthält keine Vorjahresspalte. Für den Vergleich nach § 265 Abs. 2 HGB in den Jahresakten das Vorjahr verknüpfen.'
     )
-  if (!opening)
+  const valued = new Set([...detail.accounts.map((r) => r.tag), ...Object.keys(detail.values)])
+  for (const [side, fields] of Object.entries(a.werte)) {
+    for (const [id, n] of Object.entries(fields)) {
+      if (n === null || n === '' || (!direct && n === 0)) continue
+      const tag = side === 'guv' ? legacy.taxonomy.guvElement(id) : legacy.taxonomy.bilanzElement(id)
+      if (tag) valued.add(tag)
+    }
+  }
+  for (const name of ['AKTIVA_SUMME', 'PASSIVA_SUMME', 'P.A'])
+    valued.add(legacy.taxonomy.bilanzElement(name)!)
+  // A calculated zero can be supported by offsetting values. Never manufacture
+  // a zero for an unused branch of the statement tree.
+  for (const fact of legacy.taxonomy.guvFakten(
+    a.guvVerfahren,
+    legacy.positions.guvSchema(a.guvVerfahren),
+    guv.werte
+  )) {
+    if (fact.wert !== 0) valued.add(fact.el)
+  }
+  for (const [name, links, ed] of [...requiredTotals].reverse()) {
+    if (ed && ed !== taxonomy) continue
+    if (links.split(' ').some((k) => valued.has(k.startsWith('.') ? name + k : k))) valued.add(name)
+  }
+  const opts = {
+    valued,
+    version,
+    legal: u.rechtsform,
+    balances: detail.accounts,
+    taxonomy,
+    fiscal: tax,
+    assets,
+    mandatory,
+    forbidden,
+    detail: detail.values,
+  }
+  const calculatedAccount = taxonomy === '6.10' && !!balances.length && !opening && !!guv.jahresergebnis
+  if (calculatedAccount)
     warnings.push(
-      'Der Anlagenspiegel ist im XML-Entwurf nicht enthalten. Vor einer Einreichung ergänzen.'
+      'Jahresergebnis ist berechnet. Kontennachweis ohne eigenes Sachkonto nach Taxonomie 6.10 prüfen.'
     )
-  const opts = { version, legal: u.rechtsform, balances, taxonomy }
   return {
     a,
     available,
     taxonomy,
+    tax,
+    calculatedAccount,
+    assets,
     computed,
     bilanz,
     guv,

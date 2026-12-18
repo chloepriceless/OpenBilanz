@@ -1,3 +1,4 @@
+import { fiscalFields } from '../../packages/accounting/fiscal.ts'
 import { useMemo, useState } from 'react'
 import { strToU8, zipSync } from 'fflate'
 import {
@@ -67,6 +68,7 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
   if (!report)
     return <p role="alert">Abschluss nicht lesbar. Bitte Format, Beträge und Gliederung prüfen.</p>
   const { a, bilanz, guv, balances, xmlErrors, warnings, errors } = report
+  const supplement = (extra.ebilanz ?? closing.ebilanz ?? {}) as Record<string, string>
   const opening = a.art === 'EROEFFNUNGSBILANZ'
   const filename = 'Abschluss-' + a.stichtag + '-Entwurf'
   const accountCSV = () =>
@@ -277,9 +279,56 @@ export function Report({ firm, closing, journal = false }: Source & { journal?: 
             ))}
           </div>
         </details>
+        <details>
+          <summary>E-Bilanz · Angaben für diesen Export</summary>
+          <p>
+            Einzelabschluss vor Ergebnisverwendung. Die Angaben gelten für den aktuellen Entwurf.
+            Beträge in Euro ohne Tausendertrennzeichen eingeben.
+          </p>
+          {fiscalFields.map((field) => {
+            const key = field.key
+            if (
+              opening &&
+              ['previous', 'correction', 'distribution', 'contribution', 'changes'].includes(key)
+            )
+              return null
+            if (key === 'accounts' && a.erfassungsmodus === 'BUCHHALTUNG' && !supplement.accounts)
+              return null
+            const value = asText(supplement[key] ?? report.tax.form[key])
+            const update = (text: string) =>
+              setExtra({ ...extra, ebilanz: { ...supplement, [key]: text } })
+            return (
+              <label key={key}>
+                {field.label}
+                {'choices' in field ? (
+                  <select value={value} onChange={(e) => update(e.target.value)}>
+                    {Object.entries(field.choices).map(([v, t]) => (
+                      <option key={v} value={v}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                ) : 'example' in field ? (
+                  <textarea
+                    value={value}
+                    placeholder={field.example}
+                    onChange={(e) => update(e.target.value)}
+                  />
+                ) : (
+                  <input value={value} onChange={(e) => update(e.target.value)} />
+                )}
+              </label>
+            )
+          })}
+        </details>
+        {!opening && !xmlErrors.length && (
+          <p>
+            Steuerliches Jahresergebnis im Entwurf · {format(report.tax.profit)} ·{' '}
+            {report.assets.length} Spalten im Anlagenspiegel
+          </p>
+        )}
         <p className="note">
-          HGB-Entwurf für die fachliche Prüfung. Keine Steuerüberleitung, ERiC-Prüfung oder Übermittlung
-          ans Finanzamt.
+          Entwurf zur fachlichen Prüfung. Keine ERiC-Prüfung oder Übermittlung ans Finanzamt.
         </p>
         {report.taxonomy === '6.10' && (
           <small>Taxonomie 6.10 · Für 2026 optional, für 2027 voreingestellt. Nur Entwurf.</small>

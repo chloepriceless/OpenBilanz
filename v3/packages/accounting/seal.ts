@@ -20,15 +20,58 @@ export function sourceRow(s: State) {
   }
 }
 
+// Database JSON (notably jsonb) may reorder keys. Hash the entire pre-seal
+// history without disclosing unrelated events in the downloadable evidence.
+function history(s: State, id: string) {
+  const end = s.log.findIndex((l) => l.ref === id && l.action.startsWith('Festschreibung '))
+  const prefix = end < 0 ? s.log : s.log.slice(0, end)
+  return legacy.audit.sha256(
+    JSON.stringify(prefix, (_, v) =>
+      v && typeof v === 'object' && !Array.isArray(v)
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((k) => [k, v[k]])
+          )
+        : v
+    )
+  )
+}
+
+const sourceFields = [
+  'euNetto',
+  'leistungsdatum',
+  'rechnungsdatum',
+  'rechnungseingang',
+  'eRechnungHash',
+  'steuersatz',
+  'steuerbetrag',
+  'ustIdNr',
+  'belegnummer',
+  'belegposition',
+]
+
 // Only immutable journal fields. Attachments and payment matches may be added later.
 export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
   const { id, previous, at, by, month, revision } = seal
   // Previously issued proofs must still validate with their original list of fields.
-  const saved = seal.format === 2 ? sourceRow(s) : undefined
+  const saved = seal.format ? sourceRow(s) : undefined
+  const originals = new Map(s.letters.map((l) => [l.invoice, l.einvoice]))
+  const cancellations = new Map(s.invoices.map((i) => [i.id, i.cancelled?.einvoice]))
+  const keys = new Map(
+    s.entries.map((e) => [e.id, String(e.fileRow?.id || e.legacyId || 'V3-' + e.id)])
+  )
+  const documents = new Map(s.documents.map((d) => [d.id, d.hash]))
+  const later = new Set(
+    s.log.flatMap((l) => (l.revision > revision ? (l.links ?? []).map((x) => x.entry) : []))
+  )
   const rows = s.entries
     .filter((e) => monthOf(e.date) === month)
     .map((e) => {
       const row = saved?.(e)
+      const attached = e.document && documents.get(e.document)
+      const embedded = (row?.beleg as { sha256?: unknown } | undefined)?.sha256
+      const independent = embedded ?? null
       return [
         e.id,
         e.date,
@@ -38,20 +81,45 @@ export function evidence(s: State, seal: Omit<Seal, 'hash'>) {
         e.text,
         e.reversalOf ?? null,
         e.legacyId ?? null,
-        ...(seal.format === 2 && e.legacyIndex !== undefined ? ['source', e.legacyIndex] : []),
+        ...(seal.format && e.legacyIndex !== undefined ? ['source', e.legacyIndex] : []),
         ...(e.split ? ['split', e.split.rate, e.split.tax] : []),
         ...(e.invoice ? ['invoice', e.invoice] : []),
         ...(e.taxOf ? ['taxOf', e.taxOf] : []),
         ...(e.legacy ? ['legacy'] : []),
         ...(e.depreciation ? [e.depreciation] : []),
         ...(e.series ? ['series', e.series] : []),
+        ...(seal.format === 3
+          ? [
+              'projection',
+              e.proof ?? null,
+              keys.get(e.id),
+              row?.text ?? e.text,
+              row?.soll ?? e.debit,
+              row?.haben ?? e.credit,
+              row?.betrag ?? e.cents / 100,
+              e.fileRow?.datum ?? e.date,
+              row ? (row.stornoVon ?? null) : ((e.reversalOf && keys.get(e.reversalOf)) ?? null),
+              'sourceFields',
+              sourceFields.map((k) => row?.[k] ?? null),
+              'attachment',
+              independent,
+              later.has(e.id) || !e.document ? null : [e.document, attached ?? null],
+              'invoiceXml',
+              e.invoice
+                ? legacy.audit.sha256(
+                    (e.credit === '1200' ? cancellations : originals).get(e.invoice) ?? ''
+                  )
+                : null,
+            ]
+          : []),
         ...(row?.belegnummer || row?.belegposition
           ? ['receipt', row.belegnummer || '', row.belegposition || '']
           : []),
       ]
     })
   return {
-    format: seal.format === 2 ? 'OpenBilanz-Journal-2' : 'OpenBilanz-Journal-1',
+    format: 'OpenBilanz-Journal-' + (seal.format ?? 1),
+    ...(seal.format === 3 ? { sourceFields, historySHA256: history(s, id) } : {}),
     company: s.company,
     year: s.year,
     month,

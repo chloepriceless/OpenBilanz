@@ -63,6 +63,7 @@ export function AuditExport({ s, archive }: { s: State; archive: () => void }) {
           {s.letters.length} ausgestellte Rechnungen werden als neue PDF-Kopien gekennzeichnet.
         </p>
         <p>
+          Gespeicherte XML-Dateien ausgestellter Rechnungen und Stornos liegen unter E-Rechnungen.
           Verknüpfte Eingangsrechnungen sind auch vor der Zahlung enthalten. Fehlende Originale bitte
           separat ergänzen.
         </p>

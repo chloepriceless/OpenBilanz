@@ -4,6 +4,15 @@
  * Geführter Fragebogen: die unternehmensspezifischen Angaben werden erfasst,
  * der Rest ist vorformuliert. Ergebnis ist ein druckbares Dokument.
  * ========================================================================= */
+const controlFields = [
+  ['versionen','Verfahrensversion und Änderungsverlauf','Gültig ab, Programmversion, Änderungen, Freigabe und Archiv der Vorversionen'],
+  ['rechte','Rollen und Zugriffsprüfung','Vergabe, Entzug, Funktionstrennung und letzter Kontrollnachweis'],
+  ['abgleich','Abstimmung und Festschreibung','Termine, Verantwortliche, Fehlbelege, Storno und getrennter Schutz der Monatsnachweise'],
+  ['originale','Elektronische Originale','Eingang und Ausgang, XML und Stornos, Hashabgleich, Index und Ablageort'],
+  ['restore','Wiederherstellungsprüfung','Datum, getesteter Zeitraum, Ergebnis und Abweichungen'],
+  ['sperren','Aufbewahrung und Löschsperren','Beginn, Verlängerung bei offenen Verfahren und dokumentierte Löschfreigabe'],
+  ['zugriff','Datenzugriff der Außenprüfung','Leserechte, Auswertungen und maschinelle Überlassung samt Importtest, Zeitraum und Mandant']
+]
 function verfahrensDok(u) {
   var v = u.verfahrensdoku || {};
   function f(key, fallback) { return esc(v[key] || fallback || '—'); }
@@ -22,8 +31,7 @@ function verfahrensDok(u) {
     '<p><b>Verantwortlich für Belegerfassung und Buchführung:</b> ' +
     f('verantwortlich') + '</p>' +
     '<p><b>Erfassung und Behandlung der Belege:</b> ' +
-    f('belegerfassung', 'Eingehende und ausgehende Belege werden zeitnah und ' +
-      'vollständig erfasst und mit den Buchungen verknüpft.') + '</p>' +
+    f('belegerfassung', 'Erfassung noch zu dokumentieren.') + '</p>' +
     '<p><b>Ablage der Belege:</b> ' + f('belegablage') + '</p>';
   h += '<h2>3. Buchführung</h2>' +
     '<p><b>Eingesetzte Software:</b> ' + f('software', 'OpenBilanz') + '</p>' +
@@ -44,8 +52,12 @@ function verfahrensDok(u) {
     'Buchungsbelege, 6 Jahre für Handels- und Geschäftsbriefe (§ 257 HGB, ' +
     '§ 147 AO).</p>';
   h += '<h2>6. Internes Kontrollsystem</h2><p>' +
-    f('iks', 'Die erfassten Buchungen werden auf Vollständigkeit und Richtigkeit ' +
-      'geprüft; die Bilanzgleichung wird laufend kontrolliert.') + '</p>';
+    f('iks', 'Kontrollen noch zu dokumentieren.') + '</p>';
+  h += '<h2>7. Nachweise des Betriebs</h2>' + controlFields.map(([key,label]) =>
+    '<p><b>' + esc(label) + '</b><br>' + f(key, 'Offen') + '</p>').join('');
+  if (['verantwortlich','belegerfassung','belegablage','datensicherung','aufbewahrungsort','iks',
+       ...controlFields.map(([key])=>key)].some(key=>!String(v[key]||'').trim()))
+    h = '<p><b>Entwurf · Betriebsangaben fehlen</b></p>' + h;
   h += '<div class="dok-fuss">Erstellt mit OpenBilanz. Die Verfahrens' +
     'dokumentation ist bei Verfahrensänderungen fortzuschreiben.</div>';
   return h;
@@ -81,6 +93,7 @@ function renderVerfahrensdoku(m) {
     '</div><div class="gitter" style="margin-top:12px">' +
     fld('belegerfassung', 'Erfassung und Behandlung der Belege', '', 'area') +
     fld('iks', 'Internes Kontrollsystem', '', 'area') +
+    controlFields.map(([key,label,hint]) => fld(key,label,hint,'area')).join('') +
     '</div><div class="btn-reihe"><button class="btn btn-pri" id="vdSpeichern">' +
     'Speichern &amp; aktualisieren</button></div></div>';
   html += '<div class="btn-reihe no-print"><button class="btn btn-pri" id="vdDruck">' +
@@ -93,7 +106,7 @@ function renderVerfahrensdoku(m) {
       if (g && !g.fehler) S.unternehmen = g;
       hinweisToast('Verfahrensdokumentation gespeichert.');
       renderVerfahrensdoku(m);
-    });
+    }).catch(fehlerToast);
   };
   m.querySelector('#vdDruck').onclick = function () { window.print(); };
 }

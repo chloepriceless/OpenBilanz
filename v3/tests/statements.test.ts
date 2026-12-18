@@ -88,7 +88,7 @@ it('unterscheidet Kontennachweise beider Taxonomien und sperrt abweichende Journ
     const xml = report.xml()
     expect(xml).toContain(edition === '6.9' ? 'de-gaap-ci-2025-04-01' : 'de-gaap-ci-2026-04-01')
     expect(xml.match(/<de-gaap-ci:detailedInformation.accountBalances>/g)?.length).toBe(
-      report.balances.length
+      report.balances.length + Number(report.calculatedAccount)
     )
     expect(report.balances.find((b) => b.nr === '2900')?.amount).toBe(-25000)
     expect(xml.includes('accountbalances.notPossible')).toBe(edition === '6.10')

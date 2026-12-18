@@ -89,6 +89,9 @@
     var u = unternehmen || {};
     var r = Berechnung.berechne(abschluss);
     var istEB = abschluss.art === 'EROEFFNUNGSBILANZ';
+    var reported = Object.create(null);
+    var fiscal = options && options.fiscal;
+    var assets = (options && options.assets) || [];
     var kn = options ? [] : kontennachweis(abschluss, u.eigeneKonten);
 
     var stichtag = abschluss.stichtag || u.gruendungsdatum || '';
@@ -138,16 +141,27 @@
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(Taxonomie.SCHEMA.gcd) + '"/>');
     L.push('    <link:schemaRef xlink:type="simple" xlink:href="' + esc(gaapSchema) + '"/>');
 
-    function kontext(id, periodeXML) {
+    function kontext(id, periodeXML, scenario) {
       L.push('    <xbrli:context id="' + id + '">');
       L.push('      <xbrli:entity><xbrli:identifier scheme="http://www.rzf-nrw.de/Steuernummer">' +
              esc(steuernr) + '</xbrli:identifier></xbrli:entity>');
       L.push('      <xbrli:period>' + periodeXML + '</xbrli:period>');
+      if (scenario) L.push('      <xbrli:scenario>' + scenario + '</xbrli:scenario>');
       L.push('    </xbrli:context>');
     }
     kontext('I', '<xbrli:instant>' + esc(stichtag) + '</xbrli:instant>');
     kontext('D', '<xbrli:startDate>' + esc(gjVon) + '</xbrli:startDate>' +
                  '<xbrli:endDate>' + esc(gjBis) + '</xbrli:endDate>');
+    assets.forEach(function (column, index) {
+      function member(dim, code) {
+        return '<xbrldi:explicitMember xmlns:xbrldi="http://xbrl.org/2006/xbrldi" dimension="de-gaap-ci:' +
+          dim + '">de-gaap-ci:' + esc(code) + '</xbrldi:explicitMember>';
+      }
+      kontext('BAL' + index, '<xbrli:startDate>' + esc(gjVon) + '</xbrli:startDate>' +
+        '<xbrli:endDate>' + esc(gjBis) + '</xbrli:endDate>',
+        member('dim_changes.nt.ass.gross', column.tag) +
+        member('dim_taxTrans', fiscal.form.basis === 'HGBM' ? 'dim_comBal' : 'dim_taxBal'));
+    });
     L.push('    <xbrli:unit id="EUR"><xbrli:measure>iso4217:EUR</xbrli:measure></xbrli:unit>');
 
     /* --- GCD-Modul: Stammdaten --- */
@@ -157,7 +171,10 @@
     }
     L.push('    <!-- GCD-Modul: Stammdaten -->');
     gcd('genInfo.company.id.name', 'D', u.name);
-    gcd('genInfo.company.id.location.street', 'D', u.strasse);
+    var street = u.strasse;
+    if (fiscal && fiscal.form.house && street && street.endsWith(' ' + fiscal.form.house))
+      street = street.slice(0, -fiscal.form.house.length - 1);
+    gcd('genInfo.company.id.location.street', 'D', street);
     gcd('genInfo.company.id.location.zipCode', 'D', u.plz);
     gcd('genInfo.company.id.location.city', 'D', u.ort);
     gcd('genInfo.report.period.balSheetClosingDate', 'D', stichtag);
@@ -168,14 +185,44 @@
       // Only emit codes from the fixed taxonomy, never element names from the input file.
       function choice(parent, child, codes) {
         L.push('    <de-gcd:' + parent + '>');
-        codes.forEach(function (code) { gcd(parent + '.' + child + '.' + code, 'D', code); });
+        codes.forEach(function (code) { gcd(parent + '.' + (child ? child + '.' : '') + code, 'D', code); });
         L.push('    </de-gcd:' + parent + '>');
       }
       var parts = istEB ? ['EB'] : ['B', abschluss.guvVerfahren === 'KLEINST' ? 'GuVMicroBilG' : 'GuV'];
       if (options.balances.length) parts.push('KS');
+      if (assets.length) parts.push('BAL');
+      if (fiscal) {
+        if (fiscal.changes.length) parts.push('STU');
+        if (Object.keys(fiscal.bvv).length) parts.push('BVV');
+        if (/^(?!0{13})[0-9]{13}$/.test(steuernr)) {
+          L.push('    <de-gcd:genInfo.company.id.idNo>');
+          gcd('genInfo.company.id.idNo.type.companyId.ST13', 'D', steuernr);
+          gcd('genInfo.company.id.idNo.type.companyId.BF4', 'D', steuernr.slice(0, 4));
+          L.push('    </de-gcd:genInfo.company.id.idNo>');
+        }
+        gcd('genInfo.company.id.location.houseNo', 'D', fiscal.form.house);
+        gcd('genInfo.company.id.location.country', 'D', fiscal.form.country);
+        if (!fiscal.form.country) L.push('    <de-gcd:genInfo.company.id.location.country contextRef="D" xsi:nil="true"/>');
+        if (!fiscal.form.business) L.push('    <de-gcd:genInfo.company.id.business contextRef="D" xsi:nil="true"/>');
+        gcd('genInfo.company.id.business', 'D', fiscal.form.business);
+        choice('genInfo.report.id.specialAccountingStandard', '', ['K']);
+        choice('genInfo.report.id.reportStatus', 'reportStatus', [fiscal.form.status]);
+        choice('genInfo.report.id.revisionStatus', 'revisionStatus', [fiscal.form.revision]);
+        choice('genInfo.report.id.consolidationRange', 'consolidationRange', ['EA']);
+        // The supported balance sheet always reports annual income separately (P.A.V).
+        gcd('genInfo.report.id.incomeStatementendswithBalProfit', 'D', 'false');
+        choice('genInfo.company.id.incomeClassification', '', ['trade']);
+        if (!fiscal.form.house) L.push('    <de-gcd:genInfo.company.id.location.houseNo contextRef="D" xsi:nil="true"/>');
+        ['domesticBranchOfForeignCompany', 'entityWithTaxablePurposeBusiness'].forEach(function (name) {
+          L.push('    <de-gcd:genInfo.company.id.' + name + ' xsi:nil="true"/>');
+        });
+        ['balSheetClosingDatePreviousYear','fiscalPreviousYearBegin','fiscalPreviousYearEnd'].forEach(function (name) {
+          L.push('    <de-gcd:genInfo.report.period.' + name + ' contextRef="D" xsi:nil="true"/>');
+        });
+      }
       choice('genInfo.report.id.reportElement', 'reportElements', parts);
       choice('genInfo.report.id.statementType', 'statementType', [istEB ? 'EB' : 'E']);
-      choice('genInfo.report.id.accountingStandard', 'accountingStandard', ['HGBM']);
+      choice('genInfo.report.id.accountingStandard', 'accountingStandard', [fiscal ? fiscal.form.basis : 'HGBM']);
       var legal = { UG: 'UG', GmbH: 'GMBH', gGmbH: 'gGMBH' };
       if (Object.hasOwn(legal, options.legal))
         choice('genInfo.company.id.legalStatus', 'legalStatus', [legal[options.legal]]);
@@ -185,18 +232,22 @@
         choice('genInfo.report.id.incomeStatementFormat', 'incomeStatementFormat',
                [abschluss.guvVerfahren === 'UKV' ? 'UKV' : 'GKV']);
       // No automatic hardship declaration. Account balances are real XBRL tuples.
-      options.balances.forEach(function (row) {
+      var accounts = options.balances.slice();
+      if (fiscal && Taxonomie.VERSION === '6.10' && accounts.length && !istEB && r.guv.jahresergebnis)
+        accounts.push({tag: Taxonomie.bilanzElement('P.A.V'), amount: r.guv.jahresergebnis, calculated: true});
+      accounts.forEach(function (row) {
         var prefix = 'detailedInformation.accountbalances.';
         L.push('    <de-gaap-ci:detailedInformation.accountBalances>');
         function field(suffix, value) {
           var name = 'de-gaap-ci:' + prefix + suffix;
+          if (value == null) return L.push('      <' + name + ' contextRef="D" xsi:nil="true"/>');
           L.push('      <' + name + ' contextRef="D">' + esc(value) + '</' + name + '>');
         }
         field('positionName', 'de-gaap-ci:' + row.tag);
         field('accountNumber', row.nr);
         field('accountDescription', row.name);
         fakt(prefix + 'amount', 'D', row.amount);
-        if (Taxonomie.VERSION === '6.10') field('notPossible', 'false');
+        if (Taxonomie.VERSION === '6.10') field('notPossible', row.calculated ? 'true' : 'false');
         L.push('    </de-gaap-ci:detailedInformation.accountBalances>');
       });
     } else {
@@ -220,6 +271,15 @@
 
     /* --- GAAP-Modul: Bilanz (Stichtagswerte, context I) --- */
     function fakt(elem, ctx, wert) {
+      if (fiscal && (ctx === 'I' || ctx === 'D')) {
+        if (fiscal.form.basis !== 'HGBM' && options.forbidden.indexOf(elem) !== -1) return;
+        if (Object.hasOwn(options.detail, elem)) wert = options.detail[elem];
+        // B.14.2.3: zeroes generated by the position tree have no source
+        // amount. Keep real zero balances, calculated totals and explicit inputs.
+        if (wert === 0 && /^(bs|is|ismi)\./.test(elem) && !options.valued.has(elem))
+          wert = null;
+        reported[elem] = true;
+      }
       if (wert == null || isNaN(Number(wert))) {
         // NIL-Fakt ohne decimals/precision (XBRL 2.1 § 4.6.3)
         L.push('    <de-gaap-ci:' + elem + ' contextRef="' + ctx +
@@ -327,6 +387,35 @@
       });
     }
 
+    if (fiscal) {
+      Object.keys(options.detail).forEach(function (key) {
+        if (!reported[key]) fakt(key, key.indexOf('bs.') === 0 ? 'I' : 'D', options.detail[key]);
+      });
+      if (fiscal.form.status === 'E') options.mandatory.forEach(function (key) {
+        if (!reported[key]) fakt(key, key.indexOf('bs.') === 0 ? 'I' : 'D', null);
+      });
+      Object.keys(fiscal.bvv).forEach(function (key) { fakt(key, 'D', fiscal.bvv[key]); });
+      assets.forEach(function (column, index) {
+        Object.keys(column.values).forEach(function (key) {
+          fakt(key, 'BAL' + index, column.values[key]);
+        });
+      });
+      if (fiscal.transfers.length) {
+        var prefix = 'hbst.transfer.';
+        function adjustment(side, tag, amount) {
+          var name = prefix + side;
+          L.push('    <de-gaap-ci:' + name + '>');
+          L.push('      <de-gaap-ci:' + name + '.name contextRef="D">de-gaap-ci:' +
+            esc(tag) + '</de-gaap-ci:' + name + '.name>');
+          fakt(name + '.changeValueActualPeriod', 'D', amount);
+          L.push('    </de-gaap-ci:' + name + '>');
+        }
+        L.push('    <de-gaap-ci:hbst.transfer>');
+        L.push('    <de-gaap-ci:hbst.transfer.kind><de-gaap-ci:hbst.transfer.kind.changeValue contextRef="D">changeValue</de-gaap-ci:hbst.transfer.kind.changeValue></de-gaap-ci:hbst.transfer.kind>');
+        fiscal.transfers.forEach(function (row) { adjustment(row.side, row.tag, row.value); });
+        L.push('    </de-gaap-ci:hbst.transfer>');
+      }
+    }
     L.push('  </xbrli:xbrl>');
     return { zeilen: L, warnungen: warn, stichtag: stichtag, taxonomy: Taxonomie };
   }

@@ -3,7 +3,7 @@ import { check, type State } from '../core/schema.ts'
 import { version } from '../core/version.ts'
 import { balance, finder } from '../accounting/index.ts'
 import { assetRegister } from '../accounting/assets.ts'
-import { evidence, intact, period } from '../accounting/seal.ts'
+import { evidence, intact, period, sourceRow } from '../accounting/seal.ts'
 import { payments, remaining, lineNet, lineUnit, unitEUR } from '../invoices/ledger.ts'
 import { linesFor } from '../invoices/issue.ts'
 import { auditSelection, type AuditSelection } from './audit-selection.ts'
@@ -25,7 +25,8 @@ function register(
   s: State,
   a: AuditSelection,
   paths: Map<string, string>,
-  copies: Map<string, string>
+  copies: Map<string, string>,
+  xmlLinks: string[]
 ) {
   const names = new Map(a.documents.map((d) => [d.id, d.name]))
   const doc = (id?: string) => (id ? link(paths.get(id)!, names.get(id)!) : '–')
@@ -56,6 +57,7 @@ function register(
     )
     .join('')}</ul>
 <h2>Alle Originaldateien</h2><ul>${a.documents.map((d) => '<li>' + doc(d.id) + ' · ' + esc(d.id) + (a.linked.has(d.id) ? '' : ' · ohne Zuordnung') + '</li>').join('')}</ul>
+<h2>Ausgestellte E-Rechnungen und Stornos · gespeicherte XML</h2><ul>${xmlLinks.join('')}</ul>
 <h2>Ausgestellte Rechnungen · neu erzeugte PDF-Kopien</h2><ul>${s.letters.map((l) => '<li>' + link(copies.get(l.invoice)!, l.number + ' · ' + l.date + ' · ' + l.recipient) + '</li>').join('')}</ul></html>`)
 }
 
@@ -97,13 +99,31 @@ export async function auditZip(
     paths.set(d.id, path)
   }
   const copies = await invoiceCopies(s, files, fonts)
+  const source = sourceRow(s)
+  const xmlLinks: string[] = []
+  const letters = new Map(s.letters.map((l) => [l.invoice, l]))
+  const originals = new Map<string, string>()
+  const credits = new Map<string, string>()
+  for (const [index, i] of s.invoices.entries()) {
+    const store = (xml: string, prefix: string, number: string) => {
+      const path = 'E-Rechnungen/' + prefix + '-' + fileNo(index) + '.xml'
+      files[path] = strToU8(xml)
+      xmlLinks.push('<li>' + link(path, prefix + ' ' + number) + '</li>')
+      return path
+    }
+    const l = letters.get(i.id)
+    if (l?.einvoice) originals.set(i.id, store(l.einvoice, 'Rechnung', l.number))
+    if (i.cancelled?.einvoice)
+      credits.set(i.id, store(i.cancelled.einvoice, 'Storno', i.cancelled.number))
+  }
+  const field = (x: unknown) => (typeof x === 'string' || typeof x === 'number' ? x : undefined)
   const lookup = finder(s)
   const entries = new Map(s.entries.map((e) => [e.id, e]))
   const { totals } = balance(s)
   table(
     'Journal',
     'Buchungen einschließlich Stornos. BelegID verweist auf Belege, StornoVon auf BuchungID.',
-    'BuchungID Datum:Datum Text Soll Haben Betrag:EUR Festgeschrieben Gesperrt Herkunft BelegID Datei Hinweis StornoVon AltID AltSHA256 AnlageID',
+    'BuchungID Datum:Datum Text Soll Haben Betrag:EUR Festgeschrieben Gesperrt Herkunft BelegID Datei Hinweis StornoVon AltID AltSHA256 AnlageID RechnungID Belegnummer Belegposition Leistungsdatum Rechnungsdatum Rechnungseingang EUNetto SteuerVon Steuersatz',
     a.rows.map(({ e, document, hash, origin, sealed }) => [
       e.id,
       e.date,
@@ -121,6 +141,15 @@ export async function auditZip(
       e.legacyId ?? (e.fileRow?.id ? String(e.fileRow.id) : undefined),
       hash,
       e.depreciation,
+      e.invoice,
+      field(source(e)?.belegnummer),
+      field(source(e)?.belegposition),
+      field(source(e)?.leistungsdatum),
+      field(source(e)?.rechnungsdatum),
+      field(source(e)?.rechnungseingang),
+      field(source(e)?.euNetto),
+      e.taxOf,
+      e.split?.rate,
     ])
   )
   table(
@@ -204,11 +233,11 @@ export async function auditZip(
       [[a.income.income, a.income.expenses, a.income.net, a.income.open]]
     )
   }
-  const letters = new Map(s.letters.map((l) => [l.invoice, l]))
+
   table(
     'Rechnungen',
     'Rechnungsposten im Arbeitsbereich einschließlich offener Vorträge. Kopie ist ein neu erzeugtes PDF.',
-    'RechnungID Richtung Nummer Partner Beschreibung Datum:Datum Leistung:Datum Faellig:Datum Brutto:EUR VorjahrBezahlt:EUR Offen:EUR Kopie BelegID',
+    'RechnungID Richtung Nummer Partner Beschreibung Datum:Datum Leistung:Datum Faellig:Datum Brutto:EUR VorjahrBezahlt:EUR Offen:EUR Kopie BelegID OriginalXML Stornonummer Stornodatum:Datum Stornogrund StornoXML',
     s.invoices.map((i) => {
       const l = letters.get(i.id)
       return [
@@ -225,6 +254,11 @@ export async function auditZip(
         remaining(s, i),
         copies.get(i.id),
         i.receipt,
+        originals.get(i.id),
+        i.cancelled?.number,
+        i.cancelled?.date,
+        i.cancelled?.reason,
+        credits.get(i.id),
       ]
     })
   )
@@ -260,7 +294,7 @@ export async function auditZip(
   table(
     'Festschreibungen',
     'Monatsnachweise und Verkettung. SHA256 bezieht sich auf die JSON-Datei.',
-    'Monat ZeitpunktUTC Benutzer Revision:0 SHA256 Vorgaenger Datei',
+    'Monat ZeitpunktUTC Benutzer Revision:0 SHA256 Vorgaenger Datei Format:0',
     s.seals.map((x) => [
       period(s.year, x.month),
       x.at,
@@ -269,6 +303,7 @@ export async function auditZip(
       x.hash,
       x.previous,
       'Nachweise/' + period(s.year, x.month) + '.json',
+      x.format ?? 1,
     ])
   )
   const refs = new Set([
@@ -337,10 +372,12 @@ export async function auditZip(
     )
   )
   const counts = finish()
-  files['Belegverzeichnis.html'] = register(s, a, paths, copies)
+  files['Belegverzeichnis.html'] = register(s, a, paths, copies, xmlLinks)
   files['Hinweise.txt'] =
     strToU8(`OpenBilanz ${version} · ${s.company} · Geschäftsjahr ${s.year} · Revision ${s.revision}
 Festgeschrieben bedeutet nachgeprüfter V3-Monatsnachweis. Gesperrt bezeichnet die Bearbeitungssperre des Satzes.
+Nachweisformat 3 umfasst zusätzliche Steuerfelder und die Prüfsumme des Protokolls vor der Festschreibung.
+Bei älteren Formaten Steuerdaten und Verlauf zusätzlich abgleichen. Nachweise mit getrennt gesicherten Referenzen vergleichen.
 Ein Vortrag oder eine importierte Sperre allein belegt keine V3-Festschreibung. Alte Nachweise separat prüfen.
 ZIP vollständig entpacken. Belegverzeichnis.html öffnet die lokalen Beleglinks.
 ${a.rows.length} Buchungen, ${a.unlocked} ohne Festschreibung, ${a.missing.length} ohne eigene Datei (ohne Stornos).
@@ -349,6 +386,8 @@ ${a.income ? 'EÜR-Arbeitsübersicht mit ' + a.income.open + ' ungeklärten Zuor
 Umfang: Daten des Arbeitsbereichs zum Exportzeitpunkt. Enthält nur Tabellen mit Daten.
 Keine Entwürfe, privaten Fahrten, unzugeordneten Bankzeilen oder Rohdaten alter Sicherungen.
 Das Protokoll ist ein Auszug. Fehlende Originale und weitere angeforderte Unterlagen separat bereitstellen.
+Gespeicherte XML-Dateien im Ordner E-Rechnungen · ${originals.size} Rechnungen und ${credits.size} Stornos.
+Rechnungen.csv verbindet RechnungID mit OriginalXML und StornoXML. Die Stornonummer bezieht sich auf dieselbe Rechnung.
 Die Kopien ersetzen keine übermittelten Originalrechnungen. Bei V2-Belegen kann nur ein Dateihinweis vorliegen.
 Prüfungsanforderung, Verfahrensdokumentation und weitere Datenquellen gesondert prüfen.
 

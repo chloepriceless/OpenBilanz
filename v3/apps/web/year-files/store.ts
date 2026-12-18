@@ -1,3 +1,4 @@
+import { fiscalFields } from '../../../packages/accounting/fiscal.ts'
 import { statement, editions } from '../../../packages/accounting/statements.ts'
 import { numberTaken } from '../../../packages/invoices/cancel.ts'
 import {
@@ -52,6 +53,7 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
     },
     fontkit: async () => (await import('@pdf-lib/fontkit')).default,
     statement,
+    fiscalFields,
     editions,
     connected: book.connected,
     modus: 'website',

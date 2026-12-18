@@ -230,6 +230,15 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
     if (!keys.has(key))
       check(!hasLink(e), 'Verknüpfte oder gesperrte Buchung kann nicht gelöscht werden.')
   const pending = new Map<string, string>()
+  const original = sourceRow(s)
+  // Native archive links are projected for the editor. Do not copy a later
+  // attachment back into the immutable source when persisting a chain hash.
+  function chained(e: Entry, b: RecordData) {
+    if (!e.document || original(e)?.beleg || !b.beleg) return { ...e, fileRow: b }
+    const fileRow = { ...b }
+    delete fileRow.beleg
+    return { ...e, fileRow }
+  }
   const entries: Entry[] = next.map((b) => {
     check(typeof b.id === 'string' && b.id, 'Buchungskennung fehlt.')
     const previous = old.get(b.id)
@@ -237,7 +246,7 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
     if (e && same(previous.r, b)) {
       // A new V2 hash may point at this seal. Keep its assigned chain position.
       if (e.locked && b.hash && !e.fileRow?.hash && s.closed.includes(monthOf(e.date)))
-        return { ...e, fileRow: b }
+        return chained(e, b)
       return e
     }
     const postingChanged =
@@ -258,7 +267,7 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
       // a new row checked below, including its amount, date and direction.
       if (same({ ...previous.r, storniert: b.storniert }, b)) {
         if (!e.fileRow && !e.legacyId) return e
-        return { ...e, fileRow: b }
+        return chained(e, b)
       }
     }
     const date = String(b.datum),
@@ -274,7 +283,7 @@ function mergeRows(s: State, before: RecordData, after: RecordData, firm: Record
       b.fest &&
       same({ ...previous.r, hash: b.hash, ketteNr: b.ketteNr }, b)
     )
-      return { ...e, fileRow: b }
+      return chained(e, b)
     check(
       !s.closed.includes(monthOf(date)) && date.startsWith(s.year + '-'),
       'Buchungsmonat gesperrt oder außerhalb des Geschäftsjahres.'

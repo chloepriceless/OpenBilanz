@@ -544,7 +544,7 @@ export function change(state: State, input: Action, actor: Actor) {
         if (final) {
           for (const e of s.entries) if (monthOf(e.date) === a.month) e.locked = true
           const seal = {
-            format: 2 as const,
+            format: 3 as const,
             month: a.month,
             id: ref,
             at,

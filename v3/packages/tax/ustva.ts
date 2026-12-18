@@ -1,6 +1,7 @@
 // Umsatzsteuer-Voranmeldung aus dem V3-Journal. Die Kennzahlen rechnet die gemeinsame
 // Fachlogik (fachlogik/ustva.js); hier stehen Zeitraum, Einstellungen, Frist und die
 // Prüfungen, die das V3-Journal braucht. Kein ELSTER-Versand.
+import { sourceRow } from '../accounting/seal.ts'
 import { isSmallBusiness } from '../accounting/company.ts'
 import { fileFirm, ownAccounts } from '../accounting/index.ts'
 import legacy from '../fachlogik/index.cjs'
@@ -165,7 +166,7 @@ export function journal(s: State): Entry[] {
     ].filter((x) => x.cents)
   })
 }
-const bookings = (rows: Entry[]) =>
+const bookings = (rows: Entry[], source: ReturnType<typeof sourceRow>) =>
   rows.map((e) => ({
     datum: e.date,
     soll: e.debit,
@@ -173,7 +174,7 @@ const bookings = (rows: Entry[]) =>
     betrag: e.cents / 100,
     id: e.id,
     stornoVon: e.reversalOf,
-    euNetto: e.fileRow?.euNetto,
+    euNetto: source(e)?.euNetto,
   }))
 // Bemessungsgrundlagen trägt ELSTER in vollen Euro ein (Anleitung USt 1 A), Steuer mit Cent.
 const bases = new Set(['81', '86', '87', '41', '43', '48', '89', '93', '46', '84', '60', '21', '45'])
@@ -231,7 +232,7 @@ export function vatReturn(s: State, key: string, drittland = 0): VatReturn {
   const o = settings(s)
   check(Number.isSafeInteger(drittland), 'Drittlandsanteil prüfen')
   const rows = journal(s)
-  const u = engine.berechne(bookings(rows), p.from, p.to, {
+  const u = engine.berechne(bookings(rows, sourceRow(s)), p.from, p.to, {
     pruefeBemessungsgrundlagen: true,
     eigeneKonten: ownAccounts(s),
     versteuerungsart: o.cash ? 'ist' : 'soll',
