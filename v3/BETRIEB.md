@@ -26,6 +26,44 @@ pnpm run bundle
 
 Alle weiteren Befehle laufen in `v3/`. Für die Entwicklung der Oberfläche starte `pnpm run dev` und öffne die ausgegebene Adresse. Das Bundle wird auch für den Server, Desktop und Docker benötigt.
 
+### Windows mit PowerShell
+
+Öffne PowerShell im Projektstamm. Die Befehle verwenden den Windows-Starter `pnpm.cmd`. Falls pnpm fehlt, installiere es mit `npm.cmd install --global pnpm@10.34.10`. Für diesen lokalen Test genügt SQLite.
+
+```powershell
+Set-Location v3
+pnpm.cmd install --frozen-lockfile
+if ($LASTEXITCODE) { throw 'Installation fehlgeschlagen' }
+pnpm.cmd run bundle
+if ($LASTEXITCODE) { throw 'Build fehlgeschlagen' }
+```
+
+Für den **Desktop** starte jetzt `pnpm.cmd run desktop` und bestätige die Verbindung mit dem lokalen Dienst. Beim ersten Start kann Electron noch einen Download benötigen.
+
+Für den **lokalen Server** kannst du stattdessen eine neue Testdatenbank anlegen. Führe diesen Block nur für eine neue Installation aus. Erzeugte Zugangsschlüssel gehören weder in Protokolle noch in das Repository.
+
+```powershell
+& {
+  if ($env:DATABASE_URL -or $env:OB_DB -or $env:OB_USERS) { throw 'Bestehende Konfiguration prüfen' }
+  $env:OB_DB = Join-Path $PWD 'openbilanz-test.sqlite'
+  if (Test-Path -LiteralPath $env:OB_DB) { throw 'Testdatenbank bereits vorhanden' }
+  pnpm.cmd run manage demo demo
+  if ($LASTEXITCODE) { throw 'Initialisierung fehlgeschlagen' }
+  $env:OB_USERS = ConvertTo-Json -InputObject @(@{
+    name = 'Inhaber'
+    tenant = 'demo'
+    role = 'owner'
+    token = [guid]::NewGuid().ToString()
+  }) -Compress
+  Set-Clipboard -Value (($env:OB_USERS | ConvertFrom-Json)[0].token)
+  pnpm.cmd start
+}
+```
+
+Öffne [den lokalen Server](http://127.0.0.1:3300/?server) und füge den Schlüssel unter **Eigener Server** ein. Bewahre ihn für spätere Starts geschützt auf und leere die Zwischenablage. Beende den Server mit **Strg+C**. Die Umgebungsvariablen gelten für dieses PowerShell-Fenster. Setze bei jedem Start und bei jeder Sicherung denselben absoluten Datenbankpfad.
+
+In `config/openbilanz.conf` funktionieren Windows-Pfade mit Schrägstrichen, etwa `storage.database = "C:/Daten/openbilanz.sqlite"`. Einzelne Rückstriche führen in Anführungszeichen zu Escape-Sequenzen. Lege das übergeordnete Verzeichnis einer ausdrücklich angegebenen SQLite-Datei vorher an.
+
 ## Lokaler Server
 
 Bei bestehenden Installationen den bisherigen Datenbankpfad in `OB_DB` beibehalten, auch wenn die Datei noch `alpha.sqlite` heißt.
@@ -69,6 +107,8 @@ Die Reihenfolge ist Standardwerte, Datei, Umgebungsvariablen und zuletzt wiederh
 | `features.*` | [Bedienung der Jahresakten](HANDBUCH.md#buchungsoptionen-der-jahresakten). `light-blue-buttons` und `light-pink-buttons` färben gewöhnliche bzw. warnende Schaltflächen. `receipt-position` wirkt nur zusammen mit `receipt-number`. |
 | `features.persistent-context` | Speichert Mandant, Abschluss und Seite getrennt je Zugang und Arbeitsbereich als atomar ersetzte JSON-Datei unter `navigation-context/`. Nach erneutem Anmelden öffnet sich die letzte gültige Ansicht. Der Schlüssel wird dabei nicht gespeichert. Deaktivieren lässt vorhandene Dateien unverändert. |
 
+Bei abweichendem Speicherort in `config/openbilanz.conf` halten `manage` und der lokale MCP-Datenbankzugriff vor dem Öffnen einer Datenbank an, bis du `OB_DB` oder `DATABASE_URL` ausdrücklich setzt. Die reine Dateiprüfung mit `manage inspect` bleibt möglich. Beim Start mit einer anderen Datei über `--config` oder mit `--set` können separate Prozesse den Zielpfad des Servers nicht ermitteln. Setze dort stets den absoluten Pfad oder dieselbe PostgreSQL-Verbindung. Verwende in der Konfigurationsdatei für Windows-Pfade etwa `"C:/Daten/openbilanz.sqlite"`.
+
 Der Server nutzt die bestehende V3-Anmeldung. Die E-Bilanz-Prüfung läuft weiterhin lokal im Browser. V2-Schalter für einen Python-Prozess, Taxonomiepfade und ungeschützten Netzwerkbetrieb gelten hier nicht.
 
 ### Buchungs-API für einen Arbeitsbereich
@@ -92,6 +132,8 @@ Die Antwort enthält `mandant`, `jahr`, `abschlussId` sowie `buchungen` in gespe
 
 Der Schlüssel besteht exakt aus Datum, Sollkonto, Habenkonto und Text. Eine Änderung eines Schlüsselwerts kann eine neue Buchung erzeugen. Ein neuer Satz erhält eine ID und HTTP 201. Eine Aktualisierung behält die ID und liefert HTTP 200. Der Betrag ist positiv mit höchstens zwei Nachkommastellen. Fehlende Belegfelder bleiben unverändert. Leere Zeichenketten löschen aktive Angaben. Inaktive Felder dürfen nur leer sein. Antworten enthalten `aktion`, `buchung` und `warnungen`. Prüfe die Warnungen vor der Festschreibung.
 
+**Mehrere Positionen.** Auch bei verschiedenen Belegnummern oder Positionen aktualisiert ein identischer Schlüssel dieselbe offene Buchung. Wenn Belegangaben geändert wurden, erhältst du nach der Aktualisierung einen Hinweis. Gib für getrennte Positionen bei gleichem Datum und gleichen Konten einen eindeutigen, stabilen Text mit, etwa `Fahrt 0017 Pos. 12`. Sollen ausschließlich neue Buchungen entstehen, verwende `POST /api/buchungen/upsert?mandant=standard&jahr=2025&nurAnlegen=true`. Trifft der Schlüssel auf eine vorhandene Zeile, bleibt sie unverändert und du erhältst HTTP 409. Gleiche Anzahl, Belegpositionen und Summe mit der Quelldatei ab. Werte die zurückgegebenen Warnungen aus. Bei Überlänge können Belegangaben vollständig gespeichert werden, während die DATEV-Ausgabe mit diesen Angaben scheitert.
+
 V3 schreibt über die normale Revisionsprüfung und protokolliert die Änderung. Bei parallelen Änderungen zuerst den aktuellen Stand neu laden. HTTP 400 steht für ungültige Daten, 401 für eine fehlende oder falsche Anmeldung und 404 für eine inaktive API oder fehlende Daten. HTTP 409 meldet unter anderem mehrdeutige Treffer, Festschreibungen, festgestellte Abschlüsse, Stornos, Verknüpfungen und Versionskonflikte. Eine automatische Festschreibung findet nicht statt.
 
 ## Desktop
@@ -111,6 +153,15 @@ OB_DEMO=1 docker compose -p openbilanz-next -f docker/compose.yaml up -d --build
 ## Lokale Taxonomieprüfung
 
 Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyodide.sh` aus. Das Skript richtet Pyodide, Arelle und das Taxonomiepaket 6.9 ein. Für 6.10 zusätzlich im Wurzelverzeichnis `bash tools/setup-taxonomie.sh 6.10` ausführen. Baue anschließend in `v3/` mit `pnpm run bundle`. Der Build übernimmt die lokalen Dateien. Unter **Jahresakten → E-Bilanz** kann der Browser die Struktur damit lokal prüfen. Ohne das Paket bleibt die Konsistenzprüfung verfügbar. Mit installiertem Paket prüft `ARELLE=1 pnpm run browser` zusätzlich den tatsächlichen Validierungslauf für 6.9. Mit `ARELLE=1 ARELLE610=1 pnpm run browser` beide Versionen prüfen. Die lokale Prüfung ersetzt keine ERiC-Prüfung.
+
+**Windows mit Git Bash.** Die beiden optionalen Skripte benötigen Git für Windows, Python 3 mit pip, curl und tar mit bzip2. Öffne Git Bash im Projektstamm. Die Befehle laden mehrere hundert MB und prüfen die hinterlegten Prüfsummen.
+
+```bash
+python -m pip --version
+bash tools/setup-pyodide.sh && bash tools/setup-taxonomie.sh 6.10
+```
+
+Baue nach erfolgreicher Einrichtung in PowerShell im Verzeichnis `v3` erneut mit `pnpm.cmd run bundle` und starte OpenBilanz neu. Der normale SQLite-Betrieb benötigt diese Pakete nur für die zusätzliche Taxonomieprüfung.
 
 ## Sicherung und Migration
 
@@ -132,6 +183,8 @@ Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyod
 Der lokale V2-Server speichert seine Daten in einem Verzeichnis. Verwende eine vollständige Kopie von `data` bei gestopptem V2-Server. Du kannst diesen Ordner im Browser unter **V2-Datei öffnen** auswählen oder den Pfad bei `inspect` und `restore` anstelle der Datei angeben. Beide Verfahren lesen den Ordner ausschließlich. Ist `mandanten.json` vorhanden, zählen die Daten unter `mandanten/<kennung>/`. Die zurückbehaltene Einfirmenkopie im Hauptverzeichnis und alte Sicherungsordner bleiben außen vor. Ohne Index liest V3 das ältere Layout mit `unternehmen.json` und `abschluesse/`. Bei gleichen Abschlusskennungen verschiedener Firmen erhält die weitere Kennung ein Firmenpräfix. Der Vorjahresverweis wird angepasst. Bei einer offenen `rechnung.pending` muss zuerst der Speichervorgang in V2 abgeschlossen oder eine vollständige Sicherung gewählt werden.
 
 `inspect` zeigt die verfügbaren Abschlüsse. Bei einer OBZ steht der Gesamtbestand als **Jahresakten** hinter den einzelnen Abschlüssen. Ersetze die `0` beim Wiederherstellen durch den passenden Index und wähle eine freie Mandantenkennung. `backup` schreibt in eine neue Datei.
+
+**Datenbank abgleichen.** `manage` verwendet `DATABASE_URL`, `OB_DB` oder die Standarddatei `openbilanz.sqlite` im Arbeitsverzeichnis. Die Schutzprüfung berücksichtigt nur die reguläre `config/openbilanz.conf`. Eine abweichende Datei über `--config`, spätere Serveroptionen und einen in einem anderen Terminal gesetzten Datenbankzugang kann sie nicht erkennen. Setze vor dem Aufruf den Datenbankzugang des laufenden Servers. Kontrolliere die Sicherung mit `inspect` auf Firma, Geschäftsjahr und Buchungszahl.
 
 ```sh
 pnpm run manage inspect pruefung /pfad/sicherung.obz

@@ -159,18 +159,26 @@
     return satz !== null && satz !== a.satz ? satz : null;
   }
 
-  /* Zerlegt eine DATEV-CSV-Zeile (Trenner ';', Felder optional in "…"). */
-  function splitCsv(zeile) {
-    var out = [], cur = '', q = false, i, c;
+  /* Für Bank-CSV nur vollständige Felder zitieren. Insbesondere dürfen
+   * einzelne Ziffern nicht über Anführungszeichen hinweg verbunden werden.
+   * Vorhandene DATEV-Dateien behalten die bisherige Lesart. */
+  function splitCsv(zeile, streng) {
+    var out = [], cur = '', q = false, geschlossen = false, i, c;
     for (i = 0; i < zeile.length; i++) {
       c = zeile.charAt(i);
       if (q) {
         if (c === '"' && zeile.charAt(i + 1) === '"') { cur += '"'; i++; }
-        else if (c === '"') q = false;
+        else if (c === '"') { q = false; geschlossen = true; }
         else cur += c;
-      } else if (c === '"') { q = true; }
-      else if (c === ';') { out.push(cur); cur = ''; }
-      else { cur += c; }
+      } else if (c === '"') {
+        if (streng && (geschlossen || cur.trim())) return null;
+        q = true;
+      } else if (c === ';') {
+        out.push(cur); cur = ''; geschlossen = false;
+      } else {
+        if (streng && geschlossen && !/\s/.test(c)) return null;
+        cur += c;
+      }
     }
     if (q) return null;
     out.push(cur);
@@ -245,6 +253,10 @@
     if (iKto < 0) iKto = spalten.findIndex(function (s) { return /^konto\b/.test(s); });
     var iBu = genau(['bu-schlüssel', 'bu-schluessel', 'bu']), iWkz = genau(['wkz umsatz']),
         iKurs = genau(['kurs']), iBasis = genau(['basis-umsatz']), iGu = idx('generalumkehr');
+    if (iSH < 0) iSH = genau(['soll-/haben-kennzeichen']);
+    // A damaged or duplicated BU header must never silently turn BU 40 into automatic tax.
+    if (spalten.some(function (s, i) { return i !== iBu && /^bu(?:$|[^a-z]*schl)/.test(s); }))
+      return { fehler: 'BU-Schlüssel nicht eindeutig lesbar. Zeichensatz und Spaltenüberschriften prüfen. Es wurde nichts übernommen.' };
     if (iUms < 0 || iKto < 0 || iGeg < 0 || iDat < 0 || iSH < 0) {
       return { fehler: 'Umsatz, Soll/Haben, Konto, Gegenkonto oder Belegdatum fehlt — kein gültiger ' +
         'DATEV-Buchungsstapel.' };
@@ -258,6 +270,9 @@
         return { fehler: 'DATEV-Zeile ' + (r+1) + ': ' + grund + ' Es wurde nichts übernommen.' };
       };
       if (!z || z.length < 3) return problem;
+      if (iBu < 0 && iGeg === 7 && iDat === 9 && feld(z, 8) &&
+          [iUms, iSH, iKto, iWkz, iKurs, iBasis, iGu, iTxt, iBeleg].indexOf(8) < 0)
+        return ablehnen('Ein Wert an der Stelle des BU-Schlüssels hat keine erkennbare Überschrift.');
       var betrag = betragNum(z[iUms]);
       if (!(betrag > 0) || !isFinite(betrag)) return problem;
       var sh = String(z[iSH] || '').trim().toUpperCase();
@@ -395,6 +410,20 @@
     return { buchungen: buchungen, jahr: jahr, gruppen: gruppen, hinweise: hinweise };
   }
 
+  /* Längere interne Belegangaben bleiben zulässig. Bereits vor einer
+   * Festschreibung auf die Grenzen der DATEV-Ausgabe hinweisen. */
+  function belegHinweis(b, options) {
+    if (!options || !options.receiptNumber) return '';
+    if (!/^\d{0,36}$/.test(String(b.belegnummer || '')))
+      return 'DATEV-Export mit dieser Belegnummer nicht möglich. Belegfeld 1 unterstützt höchstens 36 Ziffern.';
+    var pos = options.receiptPosition && b.belegposition;
+    if (!pos) return '';
+    var text = String(pos) + '. ' + String(b.text || '');
+    if (!/^\d+$/.test(pos) || text.length > 60 || /[\r\n]/.test(text))
+      return 'DATEV-Export mit dieser Position nicht möglich. Nur Ziffern verwenden. Position und Buchungstext dürfen zusammen höchstens 60 Zeichen in einer Zeile haben.';
+    return '';
+  }
+
   /* Erzeugt einen DATEV-Buchungsstapel im EXTF-Format (CSV, semikolongetrennt):
    * Kopfsatz + Spaltenüberschriften + je Buchung eine Datenzeile (Format
    * Buchungsstapel, Version 13). Spaltenreihenfolge nach DATEV-Format-
@@ -443,10 +472,10 @@
       var buSchluessel = errechnetSteuer(automatik(b.soll)) || errechnetSteuer(automatik(b.haben)) ? '40' : '';
       var beleg = options.receiptNumber ? String(b.belegnummer || '') : '';
       var pos = options.receiptNumber && options.receiptPosition ? String(b.belegposition || '') : '';
-      if (!/^\d{0,36}$/.test(beleg) || !/^\d*$/.test(pos))
-        throw Error('DATEV – Belegfeld 1 (max. 36 Ziffern) oder Position in Buchung ' + (i+1) + ' prüfen.');
+      var hinweis = belegHinweis(b, options);
+      if (hinweis) throw Error('Buchung ' + (i+1) + ' · ' + hinweis);
       var text = (pos ? pos + '. ' : '') + String(b.text || '');
-      if (options.receiptNumber && options.receiptPosition && (text.length > 60 || /[\r\n]/.test(text)))
+      if (!pos && options.receiptNumber && options.receiptPosition && (text.length > 60 || /[\r\n]/.test(text)))
         throw Error('DATEV-Buchungstext inkl. Position ist zu lang oder mehrzeilig in Buchung ' + (i+1));
       zeilen.push([umsatz, '"S"', '"EUR"', '', '', '', b.soll, b.haben, buSchluessel,
         ttmm, beleg ? q(beleg) : '', '', '', q(text.replace(/[\r\n\t]+/g,' ').slice(0, 60))].join(';'));
@@ -465,6 +494,10 @@
     catch (e) { return new TextDecoder('windows-1252').decode(bytes); }
   }
 
-  return { parse: parse, splitCsv: splitCsv, erzeuge: erzeuge, automatik: automatik,
-           dekodiere: dekodiere };
+  // Only ignore the generation timestamp in our own EXTF header. Keep the actual file intact.
+  function vergleichsinhalt(text) {
+    return text.replace(/^(\uFEFF?"EXTF";\d+;21;"Buchungsstapel";\d+;)\d{17};/, '$1;');
+  }
+  return { parse: parse, splitCsv: splitCsv, erzeuge: erzeuge, automatik: automatik, vergleichsinhalt: vergleichsinhalt,
+           dekodiere: dekodiere, belegHinweis: belegHinweis };
 });

@@ -22,10 +22,10 @@
  * lexikalisch = chronologisch, daher String-Vergleich für min/max.
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./berechnung.js') : root.Berechnung);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ImportProtokoll = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Berechnung) {
   'use strict';
 
   var ISO_DATUM = /^\d{4}-\d{2}-\d{2}$/;
@@ -115,28 +115,72 @@
       String((t.partner || '') + ' ' + (t.zweck || '')).toLowerCase().replace(/\s+/g, ' ').trim()]
       .join('|');
   }
+  /* Für Vorschau und Freigabe denselben Bestand je Auszug vergleichen.
+   * Ohne Referenz zählt die Häufigkeit, mit Referenz nur der erste Treffer.
+   * Jeder Entwurf beginnt bei null, auch wenn weitere Entwürfe offen sind. */
+  function bankAbgleich(bestand, merkmal) {
+    var bereits = new Map();
+    bestand.forEach(function (z) {
+      var key = merkmal(z);
+      bereits.set(key, (bereits.get(key) || 0) + 1);
+    });
+    return function (zeilen) {
+      var imAuszug = new Map();
+      return zeilen.map(function (z) {
+        var key = merkmal(z), nr = (imAuszug.get(key) || 0) + 1;
+        imAuszug.set(key, nr);
+        if (z.sourceId && nr > 1) return 'wiederholt';
+        return nr <= (bereits.get(key) || 0) ? 'vorhanden' : 'neu';
+      });
+    };
+  }
   /* Vollständige Buchung (DATEV): Datum, Betrag, Soll und Haben. */
   function buchungsFingerabdruck(b) {
     b = b || {};
-    return [String(b.datum || ''), cent(b.betrag), String(b.soll || ''), String(b.haben || '')].join('|');
+    return [String(b.datum || ''), cent(Berechnung.buchungsbetrag(b.betrag)), String(b.soll || ''), String(b.haben || '')].join('|');
   }
   /* Liefert je Zeile true, wenn sie offenbar schon im Journal steht.
    *   art 'bank'   Zeilen = Bankumsätze, Abgleich über b.importFp
-   *   art 'datev'  Zeilen = Buchungen, Abgleich über Datum/Betrag/Soll/Haben
+   *   art 'datev'  Datum/Betrag/Soll/Haben, bei beidseitiger Angabe zusätzlich Beleg und Position
    * Stornierte Buchungen und ihre Stornos zählen nicht als vorhanden. */
   function dubletten(art, zeilen, buchungen) {
-    var bekannt = new Set();
+    var bekannt = new Set(), unlesbar = new Set(), belege = new Map();
+    function angabe(v) { return v == null ? '' : String(v); }
     (buchungen || []).forEach(function (b) {
       if (!b || b.storniert || b.stornoVon) return;
-      if (art === 'bank') { if (b.importFp) bekannt.add(b.importFp); }
-      else bekannt.add(buchungsFingerabdruck(b));
+      if (art === 'bank') {
+        if (typeof b.importFp === 'string') {
+          bekannt.add(b.importFp);
+          if (b.importFp.includes('\ufffd')) unlesbar.add(b.importFp.split('|', 4).join('|'));
+        }
+      }
+      else {
+        var key = buchungsFingerabdruck(b), nr = angabe(b.belegnummer);
+        if (!belege.has(key)) belege.set(key, new Map());
+        var nummern = belege.get(key);
+        if (!nummern.has(nr)) nummern.set(nr, new Set());
+        nummern.get(nr).add(angabe(b.belegposition));
+      }
     });
     return (zeilen || []).map(function (z) {
-      return bekannt.has(art === 'bank' ? bankFingerabdruck(z) : buchungsFingerabdruck(z));
+      if (art === 'bank') {
+        var fp = bankFingerabdruck(z);
+        return bekannt.has(fp) || unlesbar.has(fp.split('|', 4).join('|')) ||
+          (typeof z.fruehererPartner === 'string' &&
+            bekannt.has(bankFingerabdruck({ ...z, partner: z.fruehererPartner })));
+      }
+      var nummern = belege.get(buchungsFingerabdruck(z));
+      if (!nummern) return false;
+      var nr = angabe(z.belegnummer), pos = angabe(z.belegposition);
+      // Retain the conservative match if either record lacks an identifier.
+      if (!nr || nummern.has('')) return true;
+      var positionen = nummern.get(nr);
+      return !!positionen && (!pos || positionen.has('') || positionen.has(pos));
     });
   }
 
   return {
+    bankAbgleich: bankAbgleich,
     bankFingerabdruck: bankFingerabdruck,
     buchungsFingerabdruck: buchungsFingerabdruck,
     dubletten: dubletten,

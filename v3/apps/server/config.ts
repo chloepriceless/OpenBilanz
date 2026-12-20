@@ -50,7 +50,19 @@ export function parse(src: string) {
       }
       const v = tokens[p++]
       if (v === undefined || /^[{}=:,]$/.test(v)) throw Error('Wert fehlt: ' + k)
-      result[k] = v[0] === '"' || /^(true|false|null|-?\d+(?:\.\d+)?)$/.test(v) ? JSON.parse(v) : v
+      if ((k === 'storage.database' || k === 'storage.data-directory') && v.startsWith('"')) {
+        const hint = 'Pfad für ' + k + ' mit / oder doppelten Rückstrichen angeben.'
+        let value: string
+        try {
+          value = JSON.parse(v)
+        } catch {
+          throw Error(hint)
+        }
+        if (/[\u0000-\u001f]/.test(value)) throw Error(hint)
+        result[k] = value
+      } else {
+        result[k] = v[0] === '"' || /^(true|false|null|-?\d+(?:\.\d+)?)$/.test(v) ? JSON.parse(v) : v
+      }
     }
     if (nested) throw Error('Fehlende }')
   }
@@ -76,6 +88,32 @@ const reference: Record<string, unknown> = {
   'api.workspace': null,
 }
 
+function readConfig(file: string) {
+  return parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)))
+}
+
+function storage(config: Record<string, unknown>, root: string) {
+  const directory = resolve(root, z.string().min(1).parse(config['storage.data-directory']))
+  const database =
+    config['storage.database'] === null
+      ? join(directory, 'openbilanz.sqlite')
+      : z.string().min(1).parse(config['storage.database'])
+  return { directory, database }
+}
+
+// Local clients without an explicit connection must not silently open or create
+// a second workspace when the default server has been moved to another file.
+export function checkDatabaseTarget(env: NodeJS.ProcessEnv, root: string) {
+  if (env.DATABASE_URL || env.OB_DB) return
+  const file = resolve(root, 'config/openbilanz.conf')
+  if (!existsSync(file)) return
+  const target = storage({ ...reference, ...readConfig(file) }, root)
+  if (resolve(root, target.database) !== resolve(root, 'openbilanz.sqlite'))
+    throw Error(
+      'Abweichender Datenbankpfad in config/openbilanz.conf. OB_DB für den gewünschten Bestand ausdrücklich setzen.'
+    )
+}
+
 export function serverConfig(argv: string[] = [], env: NodeJS.ProcessEnv = {}, root?: string) {
   const cli: Record<string, unknown> = Object.create(null)
   let path = ''
@@ -89,9 +127,7 @@ export function serverConfig(argv: string[] = [], env: NodeJS.ProcessEnv = {}, r
   const file = resolve(root || process.cwd(), path || 'config/openbilanz.conf')
   const config = {
     ...reference,
-    ...(path || (root && existsSync(file))
-      ? parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(file)))
-      : {}),
+    ...(path || (root && existsSync(file)) ? readConfig(file) : {}),
   }
   if (env.PORT !== undefined) config['server.port'] = Number(env.PORT)
   if (env.OB_HOST) config['server.host'] = env.OB_HOST
@@ -115,10 +151,6 @@ export function serverConfig(argv: string[] = [], env: NodeJS.ProcessEnv = {}, r
     dateFormat: config['display.date-format'],
     customDates: true,
   })
-  const directory = resolve(
-    root || process.cwd(),
-    z.string().min(1).parse(config['storage.data-directory'])
-  )
   const api = config['api.enabled']
     ? {
         tenant: key.parse(config['api.workspace']),
@@ -133,11 +165,7 @@ export function serverConfig(argv: string[] = [], env: NodeJS.ProcessEnv = {}, r
   return {
     host: z.string().min(1).parse(config['server.host']),
     port: z.int().min(0).max(65535).parse(config['server.port']),
-    database:
-      config['storage.database'] === null
-        ? join(directory, 'openbilanz.sqlite')
-        : z.string().min(1).parse(config['storage.database']),
-    directory,
+    ...storage(config, root || process.cwd()),
     api,
     options,
   }

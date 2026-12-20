@@ -141,6 +141,7 @@ if (typeof global.DOMParser === 'undefined') {
       return out;
     }
     descend(doc, []).forEach(function (node) {
+      node.children = node.nodes.filter(function (c) { return c.el; }).map(function (c) { return c.el; });
       node.textContent = textContent(node);
       node.getAttribute = function (k) { return node.attrs && node.attrs[k] != null ? node.attrs[k] : null; };
       node.getElementsByTagName = function (nm) {
@@ -295,6 +296,38 @@ test('Importe.parseCamt: CAMT.053 Ein-/Ausgang, Betrag, Datum, Partner, Zweck', 
   eq(r.tx[1].eingang, false, 'DBIT -> Ausgang');
   eq(r.tx[1].betrag, 89.90, 'Betrag 89,90');
 });
+test('Importe.parseCamt: Kontowährung und Buchungsbetrag von Transaktionsdetails trennen', function () {
+  var auszug = CAMT_FIXTURE.replace('<Stmt>', '<Stmt><Acct><Ccy>EUR</Ccy></Acct>')
+    .replace('<TxDtls>', '<TxDtls><AmtDtls><TxAmt><Amt Ccy="USD">1600</Amt></TxAmt></AmtDtls>');
+  var r = Importe.parseCamt(auszug);
+  eq(r.tx.length, 2, 'Zwei EUR-Umsätze');
+  eq(r.tx[0].betrag, 1500, 'EUR-Betrag am Umsatz');
+  ok(Importe.parseCamt(auszug.replace('<Ccy>EUR', '<Ccy>USD')).fehler, 'Dollarkonto');
+  ok(Importe.parseCamt(auszug.replace('Ccy="EUR"', 'Ccy="USD"')).fehler, 'Umsatz in USD');
+  ok(Importe.parseCamt(auszug.replace('Ccy="EUR"', '')).fehler, 'Keine eindeutige Währung am Umsatz');
+  ok(Importe.parseCamt(auszug.replace('<Amt Ccy="EUR">1500,00</Amt>', '')).fehler, 'Betrag nur am Einzelposten');
+});
+test('Importe: verschiedene Konten nicht in einer gemeinsamen Vorschau zusammenführen', function () {
+  function statement(id) {
+    return /<Stmt>[\s\S]*?<\/Stmt>/.exec(CAMT_FIXTURE)[0].replace('<Stmt>',
+      '<Stmt><Acct><Id><IBAN>' + id + '</IBAN></Id><Ccy>EUR</Ccy></Acct>');
+  }
+  function camt(second) {
+    return Importe.parseCamt('<Document>' + statement('DE00 0001') + statement(second) + '</Document>');
+  }
+  eq(camt('DE000001').tx.length, 4, 'Dasselbe Konto mit und ohne Leerzeichen');
+  ok(camt('DE000002').fehler, 'Zwei IBAN');
+  ok(camt('').fehler, 'Zweite Kennung fehlt');
+  function flex(second) {
+    return Importe.parseIbkrFlex('<Flex><FlexStatement accountId="U001">' +
+      '<CashTransaction amount="10" dateTime="20260217"/></FlexStatement>' +
+      '<FlexStatement accountId="' + second + '"><Trade tradeDate="20260312" netCash="-12.30"/></FlexStatement></Flex>');
+  }
+  eq(flex('U001').tx.length, 2, 'Zwei Berichte eines Kontos');
+  ok(flex('U002').fehler, 'Zwei Depots');
+  ok(Importe.parseIbkrFlex('<Flex><Trade accountId="U001" tradeDate="20260312" netCash="-12.30"/>' +
+    '<CashTransaction accountId="U002" amount="10" dateTime="20260217"/></Flex>').fehler, 'Zwei Einzelkonten');
+});
 test('Importe.parseCamt: Nicht-XML und fehlende Ntry werden abgewiesen', function () {
   ok(Importe.parseCamt('kein xml hier').fehler, 'kein XML/keine Ntry -> Fehler');
   ok(Importe.parseCamt('<Document></Document>').fehler, 'keine Ntry -> Fehler');
@@ -327,6 +360,35 @@ test('Importe.parseIbkrFlex: Trade + Dividende + Quellensteuer korrekt gemappt',
   ok(tax && !tax.eingang, 'Quellensteuer -> 7639 (anrechenbare ausländische QSt), Ausgang');
   ok(!r.tx.some(function (t) { return t.kontoHint === '7600'; }),
      'keine Buchung auf 7600 (Körperschaftsteuer) durch den Import');
+});
+test('Importe.parseIbkrFlex: Datum, Uhrzeit und Centbeträge vor der Übernahme prüfen', function () {
+  function cash(day, amount) {
+    return '<CashTransaction type="Dividends" currency="EUR" dateTime="' + day + '" amount="' + amount + '"/>';
+  }
+  function parse(row) {
+    return Importe.parseIbkrFlex('<Flex>' + cash('20260101', '120') + row + '</Flex>');
+  }
+  ['20240301;153059', '2024-03-01 15:30:59', '20240301,153059', '20240301153059',
+   '2024-03-01T15:30:59', '20240301'].forEach(function (value) {
+    var r = parse(cash(value, '-12.34000') + cash(value, '0.0000'));
+    eq(r.tx[1].datum, '2024-03-01', value);
+    eq(r.tx[1].betrag, 12.34, value);
+    eq(r.tx[1].eingang, false, value);
+    eq(r.uebersprungen, 1, 'Nullzeile');
+  });
+  ['2026-03-1;13:12:34', '20260229', '20260101;250000', '20260301,12:62:00',
+   '01/02/2026', '20260301abc', ''].forEach(function (value) {
+    var r = parse(cash(value, '12.30'));
+    ok(r.fehler && !r.tx, 'Kein Teilimport bei Datumsfehler ' + value);
+  });
+  ['10.075', '-10.005', '1e3', '11.00.00', ''].forEach(function (value) {
+    var r = parse(cash('20260301', value));
+    ok(r.fehler && !r.tx, 'Kein Teilimport bei fehlerhaftem Betrag ' + value);
+  });
+  ok(parse('<Trade tradeDate="20260229" netCash="-1.23"/>').fehler, 'Handelstag');
+  ok(parse('<Trade tradeDate="20260228" netCash="-1.235"/>').fehler, 'Handelsbetrag');
+  var trades = parse('<Trade dateTime="20260228;075005" netCash="-12.35"/>').tx;
+  eq(trades.find(function (t) { return t.kontoHint === '1510'; }).datum, '2026-02-28', 'Datum mit Zeit');
 });
 test('Importe.parseIbkrFlex: leere Datei wird abgewiesen', function () {
   ok(Importe.parseIbkrFlex('<FlexQueryResponse></FlexQueryResponse>').fehler, 'keine Trades -> Fehler');
@@ -4059,11 +4121,14 @@ test('BuchungsPruefung: EBK 9000 ohne Erlaubnis warnt', function () {
 test('BuchungsPruefung.bearbeite: Umkontieren einer offenen Buchung, Rest bleibt', function () {
   var alt = { id: 'B-CAMT-1-0', datum: '2026-03-15', betrag: 119, text: 'Telekom',
     soll: '6300', haben: '1800', beleg: { name: 'r.pdf', sha256: 'ab' } };
-  var r = BuchungsPruefung.bearbeite(alt, { soll: '6805', betrag: '119.004', text: 'Telekom',
+  var unklar = BuchungsPruefung.bearbeite(alt, { soll: '6805', betrag: '119.004' });
+  eq(unklar.ok, false, 'mehrdeutige Eingabe nicht automatisch runden');
+  eq(alt.betrag, 119, 'vorhandener Betrag bleibt unverändert');
+  var r = BuchungsPruefung.bearbeite(alt, { soll: '6805', betrag: '119,00', text: 'Telekom',
     datum: '2026-03-15', haben: '1800' }, { beginn: '2026-01-01', stichtag: '2026-12-31' });
   eq(r.ok, true, 'ok');
   eq(r.buchung.soll, '6805', 'neues Soll');
-  eq(r.buchung.betrag, 119, 'auf Cent gerundet');
+  eq(r.buchung.betrag, 119, 'centgenaue Eingabe');
   eq(r.buchung.id, 'B-CAMT-1-0', 'id bleibt');
   eq(r.buchung.beleg.sha256, 'ab', 'Beleg bleibt');
   eq(r.aenderungen.length, 1, 'nur das Soll-Konto zählt als Änderung');

@@ -34,6 +34,44 @@ const save = (s: State, ...buchungen: V2Record[]) =>
   run(s, { op: 'save', closing: { ...closing(s), buchungen } })
 const password = 'Bestand-im-Test-2026'
 
+it('speichert Fälligkeit und neue Buchung in einer Revision und akzeptiert keine Scheinbuchung', () => {
+  const firm = {
+    ...company(start()),
+    eigeneVorlagen: [
+      {
+        name: 'Miete',
+        soll: row.soll,
+        haben: row.haben,
+        wiederkehrend: { takt: 'monatlich', letzteAusfuehrung: '2026-01-31' },
+      },
+    ],
+  }
+  const original = run(start(), { op: 'company', firm })
+  const last = (s: State) =>
+    (company(s).eigeneVorlagen as typeof firm.eigeneVorlagen)[0].wiederkehrend.letzteAusfuehrung
+  const use = { entry: row.id, index: 0, name: 'Miete' }
+  const updated = { ...closing(original), buchungen: [{ ...row, datum: '2026-02-28' }] }
+  const action = { op: 'save' as const, closing: updated, templateUses: [use] }
+  expect(() => run(original, { ...action, closing: closing(original) })).toThrow(/Vorlage/i)
+  expect(() => run(original, { ...action, templateUses: [{ ...use, name: 'Anders' }] })).toThrow(
+    /Vorlage/i
+  )
+  expect(() => run(original, { ...action, templateUses: [use, use] })).toThrow(/Vorlage/i)
+  expect(() => run(original, { ...action, op: 'company', firm })).toThrow(/Vorlage/i)
+  const next = run(original, action)
+  expect(last(original)).toBe('2026-01-31')
+  expect(last(next)).toBe('2026-02-28')
+  expect(next.revision).toBe(original.revision + 1)
+  expect(next.entries).toHaveLength(1)
+  expect(() => run(next, action)).toThrow(/Vorlage/i)
+  const past = run(next, {
+    op: 'save',
+    closing: { ...closing(next), buchungen: [...updated.buchungen, { ...row, id: 'frueher' }] },
+    templateUses: [{ ...use, entry: 'frueher' }],
+  })
+  expect(last(past)).toBe('2026-02-28')
+})
+
 it('erhält mehrere Mandanten, abweichende Jahre, Anlagen, Belege und Entwürfe über OBZ und OB3', async () => {
   const alt = {
     ...closing(start()),

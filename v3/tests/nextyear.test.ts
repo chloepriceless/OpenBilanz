@@ -2,7 +2,7 @@ import { post as bookRows, olderSnapshot } from './postings.ts'
 import { receiptBytes } from './receipt.ts'
 import { it, expect } from 'vitest'
 import 'fake-indexeddb/auto'
-import { nextYear, openingPlan } from '../packages/accounting/rollover.ts'
+import { compareOpening, nextYear, openingPlan } from '../packages/accounting/rollover.ts'
 import { assetRegister, acquisitions } from '../packages/accounting/assets.ts'
 import { dashboard, cashflow } from '../packages/reporting/index.ts'
 import { workload } from '../packages/reporting/tasks.ts'
@@ -20,6 +20,73 @@ const start = () => empty('Werft', 2024)
 const apply = (s: State, a: Action) => schema.parse(change(s, a, owner))
 const basic = { date: '2024-01-31', text: 'Fracht', cents: 10000, debit: '6310', credit: '1800' }
 const series = { type: 'series', payload: { ...basic, interval: 1 } } as const
+it('vergleicht geänderte Vorjahressalden ohne Buchung und ohne laufende Umsätze', () => {
+  const source = bookRows(start(), { ...basic, cents: 10100 })
+  const next = nextYear(source, 'Ada')
+  const current = bookRows(next, { ...basic, date: '2025-01-01', cents: 30000 })
+  const changed = bookRows(source, { ...basic, date: '2024-12-30' })
+  const saved = structuredClone([changed, current])
+  expect(compareOpening(current, source).differences).toEqual([])
+  expect(compareOpening(current, changed)).toMatchObject({
+    openingRevision: source.revision,
+    comparedRevision: changed.revision,
+    accounts: 2,
+    differences: [
+      { account: '1800', carried: -10100, calculated: -20100, delta: -10000 },
+      { account: '2978', carried: 10100, calculated: 20100, delta: 10000 },
+    ],
+  })
+  expect([changed, current]).toEqual(saved)
+})
+it('unterscheidet Änderungen ohne Saldowirkung, neue Konten und einen Ergebniswechsel', () => {
+  const source = bookRows(start(), basic)
+  const next = nextYear(source, 'Ada')
+  const meta = apply(source, series)
+  expect(compareOpening(next, meta).differences).toEqual([])
+  const changed = bookRows(source, {
+    ...basic,
+    debit: '1600',
+    credit: '4400',
+    cents: 16000,
+    text: 'Umsatz',
+  })
+  expect(compareOpening(next, changed).differences).toEqual([
+    { account: '1600', carried: 0, calculated: 16000, delta: 16000 },
+    { account: '2970', carried: 0, calculated: -6000, delta: -6000 },
+    { account: '2978', carried: 10000, calculated: 0, delta: -10000 },
+  ])
+})
+it('gleicht nur passende Vorjahre und mindestens den Eröffnungsstand ab', () => {
+  const source = bookRows(start(), basic)
+  const next = nextYear(source, 'Ada')
+  expect(() => compareOpening(next, start())).toThrow(/älter/)
+  expect(() => compareOpening(next, { ...source, year: 2023 })).toThrow(/Vorjahres 2024/)
+  expect(() => compareOpening(next, { ...source, company: 'Anderer Betrieb' })).toThrow(/Firma/)
+  expect(() => compareOpening(next, { ...source, profile: 'solo' })).toThrow(/Profil/)
+  expect(() => compareOpening({ ...next, previous: undefined }, source)).toThrow(/Kein/)
+  expect(() =>
+    compareOpening({ ...next, previous: { ...next.previous!, hash: 'a'.repeat(64) } }, source)
+  ).toThrow(/Monatsabschluss/)
+})
+it('saldiert Eröffnungszeilen je Konto und meldet abweichende Beträge auch bei identischer Bilanzsumme', () => {
+  const source = bookRows(start(), { ...basic, debit: '1800', credit: '4400' })
+  const next = nextYear(source, 'Ada')
+  const split = next.entries.find((r) => r.debit === '1800')!
+  split.cents = 4000
+  next.entries.push({ ...split, id: 'Teil2', cents: 6000 })
+  expect(compareOpening(next, source).differences).toEqual([])
+  const changed = bookRows(source, {
+    ...basic,
+    debit: '1600',
+    credit: '1800',
+    cents: 4000,
+    text: 'Umbuchung',
+  })
+  expect(compareOpening(next, changed).differences).toEqual([
+    { account: '1600', carried: 0, calculated: 4000, delta: 4000 },
+    { account: '1800', carried: 10000, calculated: 6000, delta: -4000 },
+  ])
+})
 it('Monatsende bleibt verankert und einzelne Entwürfe können nicht doppelt gebucht werden', () => {
   const s = apply(start(), series)
   const r = s.series[0],

@@ -18,7 +18,8 @@ import { Button, day, money } from '../../packages/ui/index.tsx'
 import type { State, Action, Row } from '../../packages/core/schema.ts'
 import { months } from './months.ts'
 import { monthOf } from '../../packages/accounting/seal.ts'
-import { pending } from '../../packages/accounting/closing.ts'
+import { pending, validateBank } from '../../packages/accounting/closing.ts'
+import { bankComparison } from '../../packages/banking/index.ts'
 export function Work({
   openJob,
   focus,
@@ -68,7 +69,8 @@ export function Work({
     </select>
   )
   const blank = <p>Keine Einträge vorhanden.</p>
-  if (page === 'Posteingang')
+  if (page === 'Posteingang') {
+    const compare = bankComparison(s.bank)
     return (
       <section>
         <h2>Zur Freigabe · {drafts.length}</h2>
@@ -77,6 +79,16 @@ export function Work({
         {drafts.map((d) => {
           const v = d.value
           let warning = ''
+          const plan = v.type === 'bank' ? compare(v.payload) : []
+          const additions = plan.filter((item) => item === 'neu').length
+          if (v.type === 'bank') {
+            try {
+              validateBank(s, v.payload)
+              if (additions === 0) warning = 'Alle Bankumsätze bereits vorhanden.'
+            } catch (e) {
+              warning = e instanceof Error ? e.message : 'Bankumsätze prüfen.'
+            }
+          }
           if (v.type === 'booking')
             try {
               warning = valid(s, v.payload).join(' · ')
@@ -154,18 +166,36 @@ export function Work({
               )}
               {v.type === 'bank' && (
                 <details>
-                  <summary>{v.payload.length} Bankumsätze anzeigen</summary>
+                  <summary>
+                    {v.payload.length} Bankumsätze anzeigen ·{' '}
+                    {warning
+                      ? 'Freigabe gesperrt'
+                      : additions + ' neu · ' + (plan.length - additions) + ' übersprungen'}
+                  </summary>
                   <p>
                     Gleiche Referenz, Datum, Betrag und Richtung zählen einmal. Ohne Referenz bleibt die
                     Anzahl identischer Zeilen eines Auszugs erhalten. Getrennte Auszüge mit
                     gleichlautenden Zahlungen bitte vor der Freigabe auf Überschneidungen prüfen.
                   </p>
                   {v.payload.map((r, j) => (
-                    <p key={j}>
-                      {day(r.date)} · {r.text} · {money(r.cents * (r.incoming ? 1 : -1))}
+                    <p key={j} style={{ overflowWrap: 'anywhere' }}>
+                      {day(r.date)} · {r.text} · {money(r.cents * (r.incoming ? 1 : -1))} ·{' '}
+                      {r.sourceId ? 'Referenz ' + r.sourceId : 'ohne Referenz'} ·{' '}
+                      <b>
+                        {plan[j] === 'wiederholt'
+                          ? 'gleiche Referenz im Auszug'
+                          : plan[j] === 'vorhanden'
+                            ? 'bereits vorhanden'
+                            : 'neu'}
+                      </b>
                     </p>
                   ))}
                 </details>
+              )}
+              {v.type === 'bank' && month > 0 && v.payload.some((r) => monthOf(r.date) !== month) && (
+                <p className="note">
+                  Die Freigabe gilt für den gesamten Auszug, auch für andere Monate.
+                </p>
               )}
               {warning && <p className="note">{warning}</p>}
               {approve && (
@@ -181,7 +211,7 @@ export function Work({
                     v.payload.taxRate === undefined &&
                     !settings(s).small && <TaxChoice {...v.payload} price={v.payload.cents} />}
                   <div className="tools">
-                    <Button className="primary" type="submit">
+                    <Button className="primary" type="submit" disabled={v.type === 'bank' && !!warning}>
                       Freigeben
                     </Button>
                     <Button onClick={() => doIt({ type: 'reject', id: d.id })}>Ablehnen</Button>
@@ -194,6 +224,7 @@ export function Work({
         {!drafts.length && blank}
       </section>
     )
+  }
   if (page === 'Bank') {
     const results = review(s).bank.filter((r) => !month || +r.date.slice(5, 7) === month)
     const byId = new Map(results.map((r) => [r.id, r]))
@@ -218,6 +249,7 @@ export function Work({
                 <b>{r.text}</b>
                 <b>{money(r.cents * (r.incoming ? 1 : -1))}</b>
               </div>
+              {r.sourceId && <small style={{ overflowWrap: 'anywhere' }}>Referenz {r.sourceId}</small>}
               <small>
                 {day(r.date)} ·{' '}
                 {r.entry

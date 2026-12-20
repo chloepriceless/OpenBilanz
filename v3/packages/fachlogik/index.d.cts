@@ -5,6 +5,7 @@ type BankResult = {
     eingang: boolean
     zweck: string
     partner: string
+    fruehererPartner?: string
     kontoHint?: string
   }[]
   fehler?: string
@@ -37,6 +38,15 @@ type Options = {
 }
 type ReceiptOptions = { receiptNumber: boolean; receiptPosition: boolean }
 declare const legacy: {
+  importLog: {
+    bankAbgleich<T extends { sourceId?: string }>(
+      existing: readonly T[],
+      key: (row: T) => string
+    ): (rows: readonly T[]) => ('neu' | 'vorhanden' | 'wiederholt')[]
+  }
+  booking: {
+    decodeBank(bytes: ArrayBuffer | Uint8Array, format: 'csv' | 'mt940' | 'camt' | 'ibkr'): string
+  }
   receipts: {
     fromFeatures(f: Record<string, boolean>): ReceiptOptions
     project(b: Record<string, unknown>, o: ReceiptOptions): Record<string, unknown>
@@ -82,8 +92,11 @@ declare const legacy: {
     suche(accounts: Account[], query: string, limit?: number): { treffer: Account[]; gesamt: number }
   }
   datev: {
+    splitCsv(line: string, strict?: boolean): string[] | null
     automatik(nr: string): { art: 'USt' | 'VSt' | 'kombi'; satz: number | null } | null
     erzeuge(a: unknown, u: unknown, options?: ReceiptOptions): string
+    vergleichsinhalt(text: string): string
+    belegHinweis(b: Record<string, unknown>, options: ReceiptOptions): string
     parse(
       text: string,
       options?: ReceiptOptions
@@ -142,6 +155,8 @@ declare const legacy: {
   calc: {
     num: (v: unknown) => number
     buchungsbetrag: (v: unknown) => number
+    eingabeCent: (value: string) => number
+    eingabeBetrag: (value: unknown) => number
     pruefe: (a: unknown) => { meldungen: { stufe: string; text: string }[] }
 
     berechne(a: unknown): {
@@ -190,6 +205,7 @@ declare const legacy: {
       kapitalNichtEingefordert: number
     }
   }
+  templates: { verbucht: (template: unknown, date: string) => void }
   validate: {
     pruefe(
       b: unknown,

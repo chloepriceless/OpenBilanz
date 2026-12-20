@@ -17,6 +17,12 @@ PYODIDE_VERSION="0.29.4"
 PYODIDE_SHA256="10a44a5f851396bbd7bce73ebae7168aced12fed004dd9c3f92fa59f8887cfa6"
 ARELLE_VERSION="2.41.0"
 
+# Git for Windows typically exposes the Python 3 interpreter as python.exe.
+PYTHON_BIN=python3
+if [ "${OS:-}" = "Windows_NT" ] && command -v python >/dev/null 2>&1; then
+  PYTHON_BIN=python
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PYODIDE_DIR="$ROOT/public/pyodide"
 TMP_DIR="$(mktemp -d "$ROOT/public/.setup.XXXXXXXX")"
@@ -34,7 +40,7 @@ if [ ! -e "$PYODIDE_DIR" ]; then
   URL="https://github.com/pyodide/pyodide/releases/download/$PYODIDE_VERSION/$TARBALL"
   echo "  Lade Pyodide $PYODIDE_VERSION (mehrere hundert MB) ..."
   curl -L --fail -o "$TMP_DIR/$TARBALL" "$URL"
-  python3 - "$TMP_DIR/$TARBALL" "$PYODIDE_SHA256" <<'PYHASH'
+  "$PYTHON_BIN" - "$TMP_DIR/$TARBALL" "$PYODIDE_SHA256" <<'PYHASH'
 import hashlib, sys
 digest = hashlib.sha256()
 with open(sys.argv[1], 'rb') as archive:
@@ -50,7 +56,7 @@ PYHASH
 fi
 echo ""
 
-python3 - "$PYODIDE_DIR" <<'PYVERIFY'
+"$PYTHON_BIN" - "$PYODIDE_DIR" <<'PYVERIFY'
 import hashlib, pathlib, sys
 expected = {'pyodide.js': '7be9e63eddf6bd8786a5ab71c8689c35731d187e3415fe58d7cb95423b50421a',
             'pyodide.asm.js': 'fe75e97ef2c7a10c41f23b96344c553c7c1c62821bb206080dbb24941c06d5f3',
@@ -76,11 +82,11 @@ jaconv==0.5.0 --hash=sha256:2914114fe761ca49fc7089e25e6ad4a400c26f262ffce84e13b1
 openpyxl==3.1.5 --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
 truststore==0.10.4 --hash=sha256:adaeaecf1cbb5f4de3b1959b42d41f6fab57b2b1666adb59e89cb0b53361d981
 PINS
-python3 -m pip download --require-hashes --no-deps --only-binary=:all: --dest "$WHEELS_DIR" -r "$TMP_DIR/requirements.txt"
+"$PYTHON_BIN" -m pip download --require-hashes --no-deps --only-binary=:all: --dest "$WHEELS_DIR" -r "$TMP_DIR/requirements.txt"
 # Native GUI-Bibliotheken aus dem Arelle-Wheel entfernen (TkTable o. ae.):
 # reine Linux/Mac/Windows-Binaries, die Pyodide nicht laden kann und die fuer
 # die kopflose Validierung nicht gebraucht werden.
-python3 - "$WHEELS_DIR" <<'PY'
+"$PYTHON_BIN" - "$WHEELS_DIR" <<'PY'
 import zipfile, glob, os, sys
 wd = sys.argv[1]
 treffer = glob.glob(os.path.join(wd, 'arelle_release-*.whl'))
@@ -101,7 +107,7 @@ if treffer:
     print('  Arelle-Wheel bereinigt (native GUI-Bibliotheken entfernt)')
 PY
 # Manifest fuer den Web-Worker (Liste der .whl-Dateien)
-python3 - "$WHEELS_DIR" <<'PYLIST'
+"$PYTHON_BIN" - "$WHEELS_DIR" <<'PYLIST'
 import sys, json, pathlib
 root = pathlib.Path(sys.argv[1])
 (root / "wheels.json").write_text(json.dumps(sorted(p.name for p in root.glob("*.whl"))))

@@ -39,7 +39,8 @@ def read_tables(archive, manifest):
     data = {}
     primary = {}
     references = []
-    csv.field_size_limit(sys.maxsize)
+    # CPython versions using C long here cannot accept sys.maxsize on 64-bit Windows.
+    csv.field_size_limit(2**31 - 1)
     for table in xml.findall("./Media/Table"):
         name = table.findtext("Name")
         path = table.findtext("URL")
@@ -588,6 +589,9 @@ def audit(archive, references, require_references=False):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--reference", type=Path, action="append", default=[], help="Separat gesicherter Monatsnachweis")

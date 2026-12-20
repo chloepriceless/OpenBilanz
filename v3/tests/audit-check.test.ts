@@ -151,5 +151,7 @@ it.skipIf(!available)(
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
-  }
+  },
+  // The positive and negative checks start a separate Python process for each ZIP.
+  60_000
 )

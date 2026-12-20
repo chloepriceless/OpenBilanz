@@ -1,4 +1,6 @@
 import { displayEntries } from '../../packages/documents/links.ts'
+import { localOptions } from './year-files/preferences.tsx'
+import legacy from '../../packages/fachlogik/index.cjs'
 import { fileCount } from '../../packages/database/v2.ts'
 import { archiveWorkspace, independent } from '../../packages/accounting/year-files.ts'
 import { ClockLink } from './job-clock.tsx'
@@ -189,11 +191,13 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     [filters, filter] = useState({ month: 0, search: '', onlyMissing: false })
   const scope = JSON.stringify([
     vault ? 'vault' : remote ? 'server' : 'local',
-    actor.name,
+    actor.accessId ?? actor.name,
     actor.tenant,
   ])
-  const config = useLayout(scope)
+  const config = useLayout(scope, !remote && !vault)
   const epoch = useRef(0)
+  // Ein später eintreffender Lesezugriff darf einen neueren Stand nicht ersetzen.
+  const refreshId = useRef(0)
   const [accounts, listAccounts] = useState<string[]>([])
   useEffect(() => {
     if (vault || panel !== 'Arbeitsbereich') return
@@ -265,6 +269,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     const current = key === 'demo' ? demo() : await db.read(key)
     if (request !== epoch.current) return
     if (!current) throw Error('Arbeitsbereich nicht gefunden')
+    refreshId.current++
     remember('active', key)
     tell('')
     toggleAnnual(false)
@@ -309,6 +314,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     const request = ++epoch.current
     const response = await client.load()
     if (request !== epoch.current) return
+    refreshId.current++
     tell('')
     setActor(response.actor)
     set(response.state)
@@ -321,9 +327,14 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     setRemote(client.select(response.actor.tenant))
     go(independent(response.state) || response.files?.context ? 'Jahresakten' : 'Übersicht')
   }
-  async function refresh() {
-    if (isDemo || saving.current) return
+  async function readWorkspace() {
+    if (isDemo) return s
+    if (saving.current) return
     const request = epoch.current
+    const read = ++refreshId.current
+    const current = () => request === epoch.current && read === refreshId.current
+    // Beim Tresor setzt schon load() den Bezugsstand der nächsten Speicherung.
+    if (vault) saving.current = true
     try {
       const response = await remote?.load()
       const result = vault
@@ -331,19 +342,31 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
         : response
           ? response.state
           : await db.read(actor.tenant)
-      if (request === epoch.current && result) {
+      if (current() && result) {
         if (response) {
           setActor(response.actor)
           setModel(response.model)
           enableRouting(!!response.routing)
+          configureFiles(response.files)
         }
         set(result)
         setError('')
         markChanged(false)
         tell('Aktualisiert')
+        return result
       }
+    } finally {
+      if (vault) saving.current = false
+    }
+  }
+  async function refresh() {
+    const request = epoch.current
+    const read = readWorkspace()
+    const id = refreshId.current
+    try {
+      await read
     } catch {
-      if (request === epoch.current)
+      if (request === epoch.current && id === refreshId.current)
         setError('Verbindung prüfen. Der gespeicherte Stand wurde nicht verändert.')
     }
   }
@@ -385,6 +408,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
   async function save(a: Action, onSaved?: (next: State) => void) {
     if (saving.current) throw Error('Eine Änderung wird noch gespeichert. Bitte erneut versuchen.')
     const request = epoch.current
+    refreshId.current++
     saving.current = true
     try {
       const next = vault
@@ -438,6 +462,11 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
     save(a).catch((e) => setError(e.message))
   }
   const available = kinds.filter((k) => approve || !['Position', 'Beleg'].includes(k))
+  const fileFeatures =
+    canOpenFiles && !isDemo && (page === 'Abschluss' || page === 'Kanzlei')
+      ? (remote ? fileConfig?.options : localOptions())?.features
+      : undefined
+  const receipts = fileFeatures && legacy.receipts.fromFeatures(fileFeatures)
   if (fileView && canOpenFiles)
     return (
       <React.Suspense fallback={<p>Jahresakten werden geöffnet …</p>}>
@@ -459,6 +488,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
                   : 'V3 · lokal'
           }
           save={save}
+          reload={readWorkspace}
           exit={() => openFiles('')}
         />
       </React.Suspense>
@@ -771,6 +801,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             />
           ) : page === 'Kanzlei' ? (
             <Advisor
+              receipts={receipts}
               key={JSON.stringify([scope, s.company, s.year])}
               owner={actor.role === 'owner'}
               archive={() => go('Belege')}
@@ -844,6 +875,8 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             <Assets canDraft={actor.role !== 'read'} s={s} approve={approve} doIt={doIt} show={show} />
           ) : page === 'Abschluss' ? (
             <Closing
+              key={scope}
+              receipts={receipts}
               client={remote}
               model={model}
               step={guide}

@@ -30,7 +30,8 @@ app.whenReady().then(() => {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.loadURL(url + '/?server#token=' + token)
-    if (process.env.OB_SMOKE)
+    // Playwright closes its own hidden window after checking the connection.
+    if (process.env.OB_SMOKE && process.env.OB_SMOKE !== 'playwright')
       win.webContents.once('did-finish-load', () =>
         setTimeout(async () => {
           const ok = await win.webContents.executeJavaScript(

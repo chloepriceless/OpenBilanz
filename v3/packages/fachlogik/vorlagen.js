@@ -13,10 +13,10 @@
  * soll, haben, betrag, ustSchluessel }, das in das Erfassungsformular fliesst.
  * ========================================================================= */
 (function (root, factory) {
-  var api = factory();
+  var api = factory(typeof module !== 'undefined' && module.exports ? require('./berechnung.js') : root.Berechnung);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Vorlagen = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (Berechnung) {
   'use strict';
 
   function pruefe(v) {
@@ -27,8 +27,9 @@
     if (!v.haben || !/^\d{3,6}$/.test(String(v.haben))) f.push('Haben-Konto ungueltig');
     if (v.soll === v.haben && v.soll) f.push('Soll und Haben sind identisch');
     if (v.betrag != null && v.betrag !== '') {
-      var n = +v.betrag;
-      if (!isFinite(n) || n <= 0) f.push('Betrag ungueltig');
+      try {
+        if (Berechnung.buchungsbetrag(v.betrag) <= 0) f.push('Betrag ungueltig');
+      } catch (e) { f.push(e.message); }
     }
     return { ok: f.length === 0, fehler: f };
   }
@@ -40,7 +41,7 @@
       text: v.text || v.name || '',
       soll: String(v.soll || ''),
       haben: String(v.haben || ''),
-      betrag: (v.betrag != null && v.betrag !== '') ? +v.betrag : '',
+      betrag: (v.betrag != null && v.betrag !== '') ? Berechnung.buchungsbetrag(v.betrag) : '',
       ustSchluessel: v.ustSchluessel || ''
     };
   }
@@ -127,7 +128,16 @@
     return vorlage;
   }
 
-  return { pruefe: pruefe, anwenden: anwenden, sortiert: sortiert,
+  // Nachträglich gebuchte frühere Monate dürfen die nächste Fälligkeit nicht zurücksetzen.
+  function verbucht(vorlage, datum) {
+    var takt = vorlage && vorlage.wiederkehrend;
+    if (!takt || !Object.hasOwn(MONATE, takt.takt) || !parseDatum(datum))
+      throw Error('Buchungsvorlage und Ausführungsdatum prüfen.');
+    if (!parseDatum(takt.letzteAusfuehrung) || takt.letzteAusfuehrung < datum)
+      markiereAusgefuehrt(vorlage, datum);
+  }
+
+  return { pruefe: pruefe, anwenden: anwenden, sortiert: sortiert, verbucht: verbucht,
            naechsteFaelligkeit: naechsteFaelligkeit, istFaellig: istFaellig,
            faellige: faellige, markiereAusgefuehrt: markiereAusgefuehrt };
 });

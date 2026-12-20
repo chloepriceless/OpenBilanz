@@ -1,4 +1,5 @@
 import { intactFiles } from '../accounting/year-files.ts'
+import legacy from '../fachlogik/index.cjs'
 import { intactInvoices } from '../invoices/postings.ts'
 import { accountsIntact } from '../invoices/time-account.ts'
 import { businessIntact } from '../reporting/business.ts'
@@ -656,6 +657,10 @@ export const action = z.discriminatedUnion('type', [
     type: z.literal('yearFile'),
     mandant: label,
     op: z.enum(['company', 'invoice', 'save', 'create', 'remove', 'clear', 'export']),
+    templateUses: z
+      .array(z.strictObject({ entry: key, index: z.int().nonnegative(), name: z.string() }))
+      .min(1)
+      .optional(),
     firm: source.optional(),
     closing: source.optional(),
     name: label.optional(),
@@ -1163,22 +1168,16 @@ export function decimalInput(value: string) {
   if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(text)) return text.replaceAll('.', '')
   return text
 }
-function decimalCents(value: string) {
-  const s = decimalInput(value.trim().replace(/\s|€/g, ''))
-  check(
-    /^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$/.test(s) || /^\d+\.\d{1,2}$/.test(s),
-    'Betrag mit höchstens zwei Nachkommastellen eingeben.'
-  )
-  const [whole, part = ''] = /\.\d{1,2}$/.test(s) ? s.split('.') : s.replaceAll('.', '').split(',')
-  return Number(whole) * 100 + Number(part.padEnd(2, '0'))
-}
 export function cents(value: string) {
-  return amount.parse(decimalCents(value))
+  return amount.parse(legacy.calc.eingabeCent(value))
 }
 export function vatCents(kz: '83' | '84', value: string) {
   const match = /^(-?)([^-]+)$/.exec(value.trim())
-  check(match, 'Betrag gegebenenfalls mit vorangestelltem Minus eingeben.')
-  const n = decimalCents(match[2]) * (match[1] ? -1 : 1)
+  check(
+    match && !(match[1] && /^\s*\+/.test(match[2])),
+    'Betrag gegebenenfalls mit vorangestelltem Minus eingeben.'
+  )
+  const n = legacy.calc.eingabeCent(match[2]) * (match[1] ? -1 : 1)
   check(fitsVatField(kz, n), 'Kz ' + kz + ' liegt außerhalb des zulässigen ELSTER-Betragsbereichs.')
   return n || 0
 }

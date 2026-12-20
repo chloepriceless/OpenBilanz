@@ -19,7 +19,12 @@ import type { V2Record } from '../../../packages/database/v2.ts'
 
 // This adapter never accesses the old IndexedDB or the V2 server. Every mutation
 // passes through the active V3 store with the expected revision and actor.
-export function fileStore(s: State, label: string, commit: (a: FileAction) => Promise<State>) {
+export function fileStore(
+  s: State,
+  label: string,
+  commit: (a: FileAction) => Promise<State>,
+  reload?: () => Promise<State>
+) {
   const sealablePairs = (state: State) =>
     new Set(state.entries.filter((e) => sealablePair(state, e)).map(rowId))
   let current = s
@@ -36,15 +41,18 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
   const company = () => book.unternehmen.find((u) => u.mandantId === active)
   const closings = () => book.abschluesse.filter((a) => a.mandantId === active)
   const get = (id: unknown) => closings().find((a) => a.id === id)
+  function replace(next: State) {
+    current = next
+    book = fileView(next)
+    locked = protectedRows(current)
+    pairs = sealablePairs(current)
+  }
   async function save(op: FileAction['op'], data: Partial<FileAction> = {}) {
     if (busy) throw Error('Speicherung läuft. Bitte erneut versuchen.')
     busy = true
     try {
       const next = await commit({ type: 'yearFile', op, mandant: active, ...data })
-      current = next
-      book = fileView(next)
-      locked = protectedRows(current)
-      pairs = sealablePairs(current)
+      replace(next)
     } finally {
       busy = false
     }
@@ -138,8 +146,18 @@ export function fileStore(s: State, label: string, commit: (a: FileAction) => Pr
     async ladeAbschluss(id: string) {
       return structuredClone(get(id))
     },
-    async speichereAbschluss(closing: V2Record) {
-      await save('save', { closing })
+    async neuLaden(id: string) {
+      if (busy) throw Error('Speicherung läuft. Bitte erneut versuchen.')
+      busy = true
+      try {
+        if (reload) replace(await reload())
+        return structuredClone(get(id))
+      } finally {
+        busy = false
+      }
+    },
+    async speichereAbschluss(closing: V2Record, templateUses?: FileAction['templateUses']) {
+      await save('save', { closing, ...(templateUses?.length ? { templateUses } : {}) })
       return structuredClone(get(closing.id))
     },
     async speichereUnternehmen(firm: V2Record) {

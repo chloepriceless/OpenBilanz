@@ -60,6 +60,11 @@ function bindeJournal(m, buchungen) {
  * LAZY befüllt: initial nur die vorausgewählte Option, die volle Liste (~1024
  * Konten) wird erst beim Öffnen injiziert — so entsteht kein DOM-Bloat, wenn
  * viele Felder gleichzeitig gerendert werden (z.B. eine Zeile je Bankumsatz). */
+function leseBetrag(id) {
+  var feld = document.getElementById(id);
+  try { return Berechnung.eingabeBetrag(feld.value); }
+  catch (e) { alert(e.message); feld.focus(); return null; }
+}
 function inYear(a,datum){
   const end=a.gjBis || a.stichtag;
   return BookingUtils.validDate(datum) && datum >= (a.gjVon || end.slice(0,4)+'-01-01') && datum<=end;
@@ -283,7 +288,7 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
   var satzOpt = '<option value="0">ohne</option><option value="19">19 %</option><option value="7">7 %</option>';
   var h = wiederholungsBox(a, parsed) +
     (anzahlDoppelt ? '<div class="box box-warn" style="margin-top:10px">' + anzahlDoppelt +
-      ' Umsatz/-sätze stehen bereits im Journal und sind abgewählt.</div>' : '') +
+      ' mögliche Dubletten abgewählt. Bei Zeichenfehlern im früheren Import auch Betrag, Datum und Originalauszug prüfen.</div>' : '') +
     '<div class="karte-hint" style="margin-top:10px">' + tx.length +
     ' Umsatz/-sätze gelesen' + (parsed.uebersprungen ? ', ' + parsed.uebersprungen +
       ' Umsatz/-sätze über 0,00 € übersprungen' : '') + '. Ziel-Bankkonto wählen, Gegenkonto je Zeile prüfen, ' +
@@ -299,9 +304,9 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
     var vor = t.kontoHint || Importe.bankKontoVorschlag(t.zweck + ' ' + t.partner, t.eingang,
       (S.unternehmen && S.unternehmen.kontierungsregeln) || []);
     h += '<tr><td><input type="checkbox" class="camtChk" data-i="' + i + '"' + (doppelt[i] ? '' : ' checked') +
-      (doppelt[i] ? ' title="bereits importiert"' : '') + '></td>' +
+      (doppelt[i] ? ' title="möglicherweise bereits importiert"' : '') + '></td>' +
       '<td class="mono">' + datumDe(t.datum) + '</td>' +
-      '<td>' + esc(t.partner || '') + (doppelt[i] ? ' <span class="bu-tag">bereits importiert</span>' : '') + '</td>' +
+      '<td>' + esc(t.partner || '') + (doppelt[i] ? ' <span class="bu-tag">möglicherweise bereits importiert</span>' : '') + '</td>' +
       '<td>' + esc(String(t.zweck || '').slice(0, 70)) + '</td>' +
       '<td class="rechts mono">' + (t.eingang ? '+' : '−') + geld(t.betrag) + '</td>' +
       '<td>' + kontoDropdown('class="camtKonto" data-i="' + i + '" style="width:170px"', vor) + '</td>' +
@@ -362,7 +367,7 @@ function camtVorschau(m, a, parsed, quelle, boxId) {
       });
     } catch (e) { alert(e.message); return; }
     if (!n) { alert('Keine Zeile ausgewählt.'); return; }
-    if (doppeltGewaehlt && !confirm(doppeltGewaehlt + ' ausgewählte Umsatz/-sätze stehen bereits im Journal. ' +
+    if (doppeltGewaehlt && !confirm(doppeltGewaehlt + ' ausgewählte Umsatz/-sätze könnten bereits im Journal stehen. ' +
       'Trotzdem erneut buchen?')) return;
     if (parsed.dateiHash && ImportProtokoll.istWiederholung(a.importLog, parsed.dateiHash) &&
       !confirm('Diese Datei wurde bereits importiert. Trotzdem übernehmen?')) return;
@@ -395,14 +400,20 @@ function datevVorschau(m, a, parsed, boxId) {
   var gruppeDoppelt = {};
   bu.forEach(function (b, i) { if (doppelt[i]) gruppeDoppelt[gruppe[i]] = true; });
   var anzahlDoppelt = Object.keys(gruppeDoppelt).length;
+  var ausgabe = receiptOptions();
+  var exportHinweise = Array.from(new Set(bu.map(b => Datev.belegHinweis(b, ausgabe)).filter(Boolean)));
   var h = wiederholungsBox(a, parsed) +
     (anzahlDoppelt ? '<div class="box box-warn" style="margin-top:10px">' + anzahlDoppelt +
-      ' DATEV-Zeile(n) stehen mit Datum, Betrag und Konten bereits im Journal und sind abgewählt.</div>' : '') +
+      ' DATEV-Zeile(n) stimmen bei Datum, Betrag und Konten mit Journalbuchungen überein und sind vorsorglich abgewählt.</div>' : '') +
     hinweisListe('Personenkonten abgebildet', parsed.hinweise) +
+    hinweisListe('Vor der Übernahme prüfen', exportHinweise) +
     '<div class="karte-hint" style="margin-top:10px">' + bu.length +
     ' Buchung(en) gelesen' + (parsed.jahr ? ' (Wirtschaftsjahr ' + esc(parsed.jahr) + ')' : '') +
     '. Steuer von Automatikkonten und BU-Schlüsseln ist als eigene Buchung (↳) ausgewiesen. ' +
-    'Zeichensatz ' + esc(parsed.encoding) + '. Vor der Übernahme prüfen.</div>' +
+    'Zeichensatz ' + esc(parsed.encoding) + '. ' +
+    (receiptOptions().receiptNumber ? 'Die Vorauswahl berücksichtigt vorhandene Belegnummern. ' : '') +
+    (receiptOptions().receiptPosition ? 'Textanfänge wie „1. “ werden als Belegposition gelesen und ebenfalls verglichen. ' : '') +
+    'Vor der Übernahme prüfen.</div>' +
     '<table class="liste"><thead><tr><th></th><th>Datum</th><th>Soll</th>' +
     '<th>Haben</th><th class="rechts">Betrag</th><th>Text</th>' + receiptHeader() + '</tr></thead><tbody>';
   bu.forEach(function (b, i) {
@@ -483,7 +494,7 @@ function renderBuchhaltung(m) {
     faelligeListe.forEach(function (f, i) {
       html += '<li>' + esc(f.vorlage.name) + ' · ' + esc(f.vorlage.soll) + ' an ' +
         esc(f.vorlage.haben) +
-        (f.vorlage.betrag ? ' · ' + geld(f.vorlage.betrag) : '') +
+        (f.vorlage.betrag ? ' · ' + journalGeld(f.vorlage.betrag) : '') +
         ' &nbsp;<span class="btn btn-sm" data-faellig="' + i + '">übernehmen</span></li>';
     });
     html += '</ul></div>';
@@ -582,7 +593,7 @@ function renderBuchhaltung(m) {
           '<td>' + kontoDropdown('aria-label="Soll" id="bueSoll"' + sperre, b.soll) + '</td>' +
           '<td>' + kontoDropdown('aria-label="Haben" id="bueHaben"' + sperre, b.haben) + '</td>' +
           '<td class="rechts"><input class="zahl" type="text" inputmode="decimal" aria-label="Betrag" id="bueBetrag" ' +
-          'value="' + esc(eingabeWert(b.betrag)) + '"' + sperre + '></td>' +
+          'value="' + esc(eingabeWert(Berechnung.buchungsbetrag(b.betrag))) + '"' + sperre + '></td>' +
           (receiptOptions().receiptNumber ? '<td>' + (b.stornoVon ? esc(ReceiptFields.value(b,receiptOptions())) : receiptInputs('bue', b)) + '</td>' : '') +
           '<td>' + belegZelle + '</td>' +
           '<td class="rechts"><button class="btn btn-sm btn-pri" id="bueOk">speichern</button> ' +
@@ -592,7 +603,7 @@ function renderBuchhaltung(m) {
       html += '<tr><td class="mono">' + (b.fest ? '<span class="fest-marke">Fest</span> ' : '') + esc(datumDe(b.datum)) + '</td>' +
         '<td>' + esc(b.text || '') + '</td>' +
         '<td class="mono">' + esc(b.soll) + '</td><td class="mono">' + esc(b.haben) + '</td>' +
-        '<td class="rechts mono">' + geld(b.betrag) + '</td>' +
+        '<td class="rechts mono">' + journalGeld(b.betrag) + '</td>' +
         receiptCell(b) + '<td>' + belegZelle + '</td>' +
         '<td class="rechts">' + aktion + '</td></tr>';
     });
@@ -770,7 +781,7 @@ function renderBuchhaltung(m) {
       html += '<tr><td>' + esc(v.name) + '</td><td>' + esc(v.text || '') + '</td>' +
         '<td class="mono">' + esc(v.soll) + '</td>' +
         '<td class="mono">' + esc(v.haben) + '</td>' +
-        '<td class="rechts mono">' + (v.betrag ? geld(v.betrag) : '—') + '</td>' +
+        '<td class="rechts mono">' + (v.betrag ? journalGeld(v.betrag) : '—') + '</td>' +
         '<td>' + wText + '</td>' +
         '<td class="rechts"><span class="btn btn-sm btn-gefahr" data-vorldel="' + i +
         '">löschen</span></td></tr>';
@@ -861,7 +872,12 @@ function renderBuchhaltung(m) {
   Bereiche.binden(m, bereich, function (id) { bereich = id; });
   m.querySelector('[data-z]').onclick = function () { setView('editor'); };
   bindeJournal(m, a.buchungen);
-  bindBookingSearch(m,a,waehleKonto);
+  var buVorl = m.querySelector('#buVorlage'), aktiveVorlage = null;
+  function waehleVorlage(v) {
+    aktiveVorlage = v && v.wiederkehrend ? v : null;
+    if (buVorl) buVorl.value = aktiveVorlage ? String(vorlagen.indexOf(v)) : '';
+  }
+  bindBookingSearch(m,a,waehleKonto,waehleVorlage);
   for (const kind of ['journal','accounts']) {
     const btn = m.querySelector('#'+kind+'Print');
     if (btn) btn.onclick = () => showBookingReportDialog(a,kind,kontoDropdown);
@@ -890,7 +906,8 @@ function renderBuchhaltung(m) {
           }
         } else if (e.key === 'Escape') {
           // Esc im Formular leert die Eingaben (Datum bleibt erhalten)
-          ['buBetrag', 'buText','buBelegNr','buBelegPos'].forEach(function (k) {
+          waehleVorlage(null);
+          ['buBetrag', 'buText','buBelegNr','buBelegPos','buBeleg'].forEach(function (k) {
             var x = document.getElementById(k); if (x) x.value = '';
           });
           var fokus = document.getElementById('buBetrag');
@@ -930,15 +947,18 @@ function renderBuchhaltung(m) {
   if (buText) buText.oninput = renderAutoHint;
 
   m.querySelector('#buAdd').onclick = function () {
+    var betrag = leseBetrag('buBetrag');
+    if (betrag === null) return;
     var b = {
       id: 'B-' + Date.now(),
       datum: document.getElementById('buDatum').value,
-      betrag: Berechnung.num(document.getElementById('buBetrag').value),
+      betrag: betrag,
       text: document.getElementById('buText').value,
       soll: document.getElementById('buSoll').value,
       haben: document.getElementById('buHaben').value
     };
     if (!readReceipt(m, 'bu', b)) return;
+    var vorlage = aktiveVorlage;
     var weiter = function () {
       if (a !== S.aktiv || S.view !== 'buchhaltung' || mandantLaedt || speicherungLaeuft) {
         hinweisToast('Die Ansicht hat sich geändert. Bitte prüfe die Buchung und versuche es erneut.');
@@ -954,6 +974,11 @@ function renderBuchhaltung(m) {
           '\n\nTrotzdem buchen?')) return;
       }
       a.buchungen.push(b);
+      if (vorlage && vorlage.wiederkehrend) {
+        var index = S.unternehmen.eigeneVorlagen.indexOf(vorlage);
+        if (!offeneVorlagen.has(a)) offeneVorlagen.set(a, new Map());
+        offeneVorlagen.get(a).set(b.id, { index: index, name: vorlage.name });
+      }
       a.letztesErfassungsdatum = b.datum;
       speichereStill(function () { renderBuchhaltung(m); });
     };
@@ -985,7 +1010,7 @@ function renderBuchhaltung(m) {
     var r = Umbuchung.buchungen({
       von: document.getElementById('umbVon').value,
       nach: document.getElementById('umbNach').value,
-      betrag: Berechnung.num(document.getElementById('umbBetrag').value),
+      betrag: document.getElementById('umbBetrag').value,
       datum: document.getElementById('umbDatum').value,
       text: document.getElementById('umbText').value,
       ueberTransit: document.getElementById('umbTransit').checked,
@@ -1017,7 +1042,7 @@ function renderBuchhaltung(m) {
     if (!result.removed.length) return;
     const b = result.removed[0];
     const label = bulk ? result.removed.length + ' offene Buchungen' :
-      'Offene Buchung „' + (b.text || b.id) + '“ über ' + geld(b.betrag) + ' € (' + b.soll + ' an ' + b.haben + ')';
+      'Offene Buchung „' + (b.text || b.id) + '“ über ' + journalGeld(b.betrag) + ' € (' + b.soll + ' an ' + b.haben + ')';
     if (!confirm(label + ' löschen?')) return;
     a.buchungen = result.bookings;
     a.protokoll.push({ zeit:new Date().toISOString(), text:label + ' gelöscht' });
@@ -1054,7 +1079,7 @@ function renderBuchhaltung(m) {
         if (!readReceipt(m, 'bue', felder)) return;
         felder.soll = document.getElementById('bueSoll').value;
         felder.haben = document.getElementById('bueHaben').value;
-        felder.betrag = Berechnung.num(document.getElementById('bueBetrag').value);
+        felder.betrag = document.getElementById('bueBetrag').value;
       }
       if (!inYear(a,felder.datum)) return alert('Buchungsdatum außerhalb des Geschäftsjahres.');
       var r = BuchungsPruefung.bearbeite(alt, felder,
@@ -1071,7 +1096,7 @@ function renderBuchhaltung(m) {
         text: 'Buchung „' + (alt.text || alt.id) + '" geändert: ' +
           r.aenderungen.map(function (x) {
             var w = function (v) {
-              if (x.feld === 'betrag') return geld(v);
+              if (x.feld === 'betrag') return journalGeld(v);
               if (x.feld === 'datum') return datumDe(v);
               if (x.feld === 'text') return '„' + (v || '') + '"';
               return v || '–';
@@ -1126,30 +1151,39 @@ function renderBuchhaltung(m) {
     if (!v) return;
     var datumF = document.getElementById('buDatum');
     var datum = (datumF && datumF.value) || a.stichtag || '';
-    var b = Vorlagen.anwenden(v, datum);
+    var b;
+    try { b = Vorlagen.anwenden(v, datum); }
+    catch {
+      waehleVorlage(aktiveVorlage);
+      return alert('Bitte den Betrag in der Buchungsvorlage prüfen.');
+    }
+    var belege = ['buBelegNr', 'buBelegPos', 'buBeleg'];
+    var gefuellt = belege.concat(['buBetrag', 'buText', 'buSoll', 'buHaben'])
+      .some(id => document.getElementById(id)?.value);
+    if (gefuellt && !confirm('Die bisherige Eingabe durch die Vorlage ersetzen? Belegangaben und Dateiauswahl werden geleert.')) {
+      waehleVorlage(aktiveVorlage);
+      return;
+    }
+    belege.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.value = '';
+    });
     document.getElementById('buText').value = b.text || '';
     waehleKonto(document.getElementById('buSoll'), b.soll);
     waehleKonto(document.getElementById('buHaben'), b.haben);
-    if (b.betrag) document.getElementById('buBetrag').value = b.betrag;
+    document.getElementById('buBetrag').value = eingabeWert(b.betrag);
     if (b.datum && datumF) datumF.value = b.datum;
-    // Bei wiederkehrenden Vorlagen merken, wann zuletzt angewendet wurde.
-    if (v.wiederkehrend) {
-      Vorlagen.markiereAusgefuehrt(v, datum);
-      Store.speichereUnternehmen(S.unternehmen).then(function (g) {
-        if (g && !g.fehler) S.unternehmen = g;
-      });
-    }
+    // Auswahl bis zum Speichern sichtbar und abwählbar lassen.
+    waehleVorlage(v);
     m.querySelector('[data-bereich=buchen]').click();
     document.getElementById('buBetrag').focus();
   }
 
   // Vorlage auf das Erfassungsformular anwenden (Dropdown im Formular)
-  var buVorl = m.querySelector('#buVorlage');
   if (buVorl) buVorl.onchange = function () {
     var i = parseInt(buVorl.value, 10);
-    if (!isFinite(i)) return;
+    if (!isFinite(i)) return waehleVorlage(null);
     uebernehmeVorlage(vorlagen[i]);
-    buVorl.selectedIndex = 0;
   };
   // "Übernehmen"-Knopf in der Fälligkeits-Hinweisbox
   m.querySelectorAll('[data-faellig]').forEach(function (el) {
@@ -1168,7 +1202,10 @@ function renderBuchhaltung(m) {
       soll: document.getElementById('vorlSoll').value,
       haben: document.getElementById('vorlHaben').value
     };
-    if (v.betrag) v.betrag = Berechnung.num(v.betrag);
+    if (v.betrag) {
+      v.betrag = leseBetrag('vorlBetrag');
+      if (v.betrag === null) return;
+    }
     var takt = document.getElementById('vorlTakt').value;
     if (takt) v.wiederkehrend = { takt: takt };
     var p = Vorlagen.pruefe(v);
@@ -1199,7 +1236,10 @@ function renderBuchhaltung(m) {
   });
   var buFest = m.querySelector('#buFest');
   if (buFest) buFest.onclick = function () {
-    if (!confirm(festMoeglich + ' offene Buchung(en) festschreiben? ' +
+    var ausgabe = receiptOptions();
+    var konflikt = a.buchungen.find(b => !b.fest && Store.canSeal(a.id,b.id) && Datev.belegHinweis(b, ausgabe));
+    var warnung = konflikt ? Datev.belegHinweis(konflikt, ausgabe) + '\n' : '';
+    if (!confirm(warnung + festMoeglich + ' offene Buchung(en) festschreiben? ' +
       'Danach sind sie unveränderlich — Korrekturen nur noch per Stornobuchung.')) return;
     var n = 0;
     a.buchungen.forEach(function (b) {
@@ -1298,24 +1338,26 @@ function renderBuchhaltung(m) {
     }
     if (a.status === 'FESTGESTELLT') return herunterladen();
     var anzahl = (a.buchungen || []).length;
-    Belege.sha256Hex(txt).then(function (hash) {
+    Promise.all([Belege.sha256Hex(txt), Belege.sha256Hex(Datev.vergleichsinhalt(txt))]).then(function ([hash, inhaltHash]) {
       var letzter = a.letzterDatevExport;
       var diffText = '';
       if (letzter && letzter.hash) {
-        if (letzter.hash === hash) {
+        if (letzter.hash === hash || letzter.inhaltHash === inhaltHash) {
           diffText = 'Inhalt identisch zur letzten Ausgabe (' +
             datumDe((letzter.zeit || '').slice(0, 10)) + ').';
+        } else if (!letzter.inhaltHash) {
+          diffText = 'Kein Inhaltsvergleich mit der früheren Ausgabe möglich. Bitte den letzten Stapel prüfen.';
         } else {
           var dn = anzahl - (letzter.anzahl || 0);
           diffText = 'Geändert seit letztem Export (' +
             datumDe((letzter.zeit || '').slice(0, 10)) + '): ' +
-            (dn === 0 ? 'gleiche Anzahl, andere Buchungen'
+            (dn === 0 ? 'gleiche Anzahl, geänderter Stapel'
               : (dn > 0 ? '+' + dn : dn) + ' Buchung(en) Differenz') + '.';
         }
       } else {
-        diffText = 'Erster DATEV-Export für diesen Abschluss (' + anzahl + ' Buchungen).';
+        diffText = 'Erster DATEV-Export für diesen Abschluss (' + anzahl + (anzahl === 1 ? ' Buchung).' : ' Buchungen).');
       }
-      a.letzterDatevExport = { hash: hash, anzahl: anzahl, zeit: new Date().toISOString() };
+      a.letzterDatevExport = { hash: hash, inhaltHash: inhaltHash, anzahl: anzahl, zeit: new Date().toISOString() };
       speichereStill(function () {
         herunterladen();
         hinweisToast(diffText);
@@ -1372,7 +1414,7 @@ function renderBuchhaltung(m) {
   for (const [id,type,parse] of [['mt940','MT940',Mt940.parse],['camt','CAMT',Importe.parseCamt],['ibkr','IBKR',Importe.parseIbkrFlex]]) {
     importFile(id, async (file,active) => {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (active()) mitDateiHash(parse(new TextDecoder().decode(bytes)), bytes, file, p => {
+      if (active()) mitDateiHash(parse(BookingUtils.decodeBank(bytes, id)), bytes, file, p => {
         if (active()) camtVorschau(m,a,p,type,'#'+id+'Vorschau');
       });
     });

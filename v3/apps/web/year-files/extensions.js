@@ -35,7 +35,7 @@ function loadAllClientBookings(a) {
     return (a.buchungen || []).concat.apply(a.buchungen || [], arr)
   })
 }
-function bindBookingSearch(m, a, waehleKonto) {
+function bindBookingSearch(m, a, waehleKonto, waehleVorlage) {
   var input = m.querySelector('#bookingSearch'),
     box = m.querySelector('#bookingSearchHits')
   if (!input) return
@@ -81,7 +81,7 @@ function bindBookingSearch(m, a, waehleKonto) {
             '</td><td>' +
             esc(b.haben) +
             '</td><td>' +
-            esc(geld(b.betrag)) +
+            esc(journalGeld(b.betrag)) +
             '</td><td><button class="btn btn-sm" data-copy="' +
             i +
             '">Kopieren</button></td></tr>'
@@ -117,11 +117,12 @@ function bindBookingSearch(m, a, waehleKonto) {
         )
           return
         field('buDatum').value = draft.datum
-        field('buBetrag').value = eingabeWert(draft.betrag)
+        field('buBetrag').value = eingabeWert(Berechnung.buchungsbetrag(draft.betrag))
         field('buText').value = draft.text
         waehleKonto(field('buSoll'), draft.soll)
         waehleKonto(field('buHaben'), draft.haben)
-        ;['buBelegNr', 'buBelegPos', 'buBeleg', 'buVorlage'].forEach(function (id) {
+        waehleVorlage(null)
+        ;['buBelegNr', 'buBelegPos', 'buBeleg'].forEach(function (id) {
           var el = field(id)
           if (el) el.value = ''
         })
@@ -284,7 +285,7 @@ function receiptInputs(prefix, b) {
   function input(label, suffix, value) {
     return feldWrap(
       label,
-      'optional, nur Ziffern',
+      suffix === 'BelegNr' ? 'optional, nur Ziffern · DATEV bis 36 Stellen' : 'optional, nur Ziffern · DATEV mit Text bis 60 Zeichen',
       '<input id="' +
         prefix +
         suffix +
@@ -307,7 +308,8 @@ function readReceipt(m, prefix, b) {
       const field = m.querySelector('#' + prefix + suffix)
       if (field && (field.value || prefix === 'bue')) b[prop] = BookingUtils.digits(field.value)
     }
-    return true
+    const warning = Datev.belegHinweis(b, receiptOptions())
+    return !warning || confirm(warning + '\nTrotzdem speichern?')
   } catch (err) {
     alert(err.message)
     return false

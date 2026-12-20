@@ -37,7 +37,7 @@ def fixtures(use_stdin):
     if use_stdin:
         data = sys.stdin.buffer.read(4_000_001)
     else:
-        data = subprocess.run(["pnpm", "exec", "tsx", "tests/eric-cases.ts"],
+        data = subprocess.run(["node", "--import", "tsx", "tests/eric-cases.ts"],
                               cwd=ROOT, check=True, stdout=subprocess.PIPE, timeout=60).stdout
     require(len(data) <= 4_000_000, "Testdaten zu groß.")
     cases = json.loads(data)
@@ -296,6 +296,9 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         main()
     except (OSError, ValueError, TypeError, ET.ParseError, AttributeError, BadZipFile,

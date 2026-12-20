@@ -21,7 +21,7 @@ const presets: Record<string, Layout> = {
     widgets: ['Journal', 'Aufgaben', 'Termine'],
   },
 }
-function read(key: string): Layout {
+function read(key: string, local: boolean): Layout {
   try {
     const layout = JSON.parse(localStorage.getItem(key) ?? 'null')
     if (
@@ -33,7 +33,7 @@ function read(key: string): Layout {
       layout.widgets.every((w: string) => blocks.includes(w))
     )
       return layout
-    const old = JSON.parse(localStorage.getItem('ob3.widgets') ?? 'null')
+    const old = local && JSON.parse(localStorage.getItem('ob3.widgets') ?? 'null')
     if (Array.isArray(old))
       return { ...presets.Standard, widgets: ['Aufgaben', ...old.filter((v) => blocks.includes(v))] }
   } catch {
@@ -41,10 +41,10 @@ function read(key: string): Layout {
   }
   return presets.Standard
 }
-export function useLayout(scope: string) {
+export function useLayout(scope: string, local: boolean) {
   const key = 'ob3.dashboard.' + scope
   const [saved, set] = useState<{ key: string; layout: Layout }>()
-  const layout = saved?.key === key ? saved.layout : read(key)
+  const layout = saved?.key === key ? saved.layout : read(key, local)
   function update(value: Layout) {
     localStorage.setItem(key, JSON.stringify(value))
     set({ key, layout: value })

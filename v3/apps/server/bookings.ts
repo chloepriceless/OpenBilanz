@@ -30,6 +30,7 @@ const row = z.strictObject({
 const query = z.strictObject({
   mandant: z.string().min(1).default('standard'),
   jahr: z.string().regex(/^\d{4}$/),
+  nurAnlegen: z.literal('true').optional(),
 })
 const digest = (token: string) => createHash('sha256').update(token).digest()
 export function bookingAccess(api: Config['api'], header: string | undefined) {
@@ -47,6 +48,8 @@ export function bookingRoutes(app: FastifyInstance, db: Store, config: Config) {
     const parsed = query.safeParse(req.query)
     if (!parsed.success) return fail(400, 'Mandant und vierstelliges Jahr erforderlich')
     const { mandant, jahr } = parsed.data
+    if (parsed.data.nurAnlegen && req.method !== 'POST')
+      return fail(400, 'nurAnlegen gilt nur für die Übernahme von Buchungen.')
     const state = await db.read(api.tenant)
     if (!state || state.profile !== 'capital') return fail(404, 'Arbeitsbereich fehlt')
     const book = fileView(state)
@@ -89,6 +92,8 @@ export function bookingRoutes(app: FastifyInstance, db: Store, config: Config) {
     )
     if (matches.length > 1) return fail(409, 'Buchungsschlüssel nicht eindeutig')
     const old = matches[0]
+    if (old && parsed.data.nurAnlegen)
+      return fail(409, 'Buchungsschlüssel bereits vorhanden. Keine Änderung vorgenommen.')
     if (
       old &&
       (old.fest ||
@@ -107,7 +112,18 @@ export function bookingRoutes(app: FastifyInstance, db: Store, config: Config) {
     if (!lookup(b.soll) || !lookup(b.haben)) return fail(400, 'Unbekanntes Konto')
     const check = legacy.validate.pruefe(b, { kontoFinden: lookup })
     if (check.fehler.length) return fail(400, check.fehler.join(' · '))
+    if (
+      old &&
+      (['belegnummer', 'belegposition'] as const).some(
+        (k) => b[k] !== undefined && String(old[k] ?? '') !== b[k]
+      )
+    )
+      check.warnungen.push(
+        'Belegangabe einer vorhandenen Buchung geändert. Belegnummer und Position gehören nicht zum Schlüssel. Für getrennte Buchungen jeweils einen eindeutigen Text verwenden.'
+      )
     const next: V2Record = { ...(old || { id: 'B-API-' + id() }), ...b }
+    const datevWarning = legacy.datev.belegHinweis(next, opts)
+    if (datevWarning) check.warnungen.push(datevWarning)
     if (old) rows[rows.indexOf(old)] = next
     else rows.push(next)
     closing.buchungen = rows

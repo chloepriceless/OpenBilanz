@@ -30,7 +30,7 @@ import {
 import { action, check, id, proposal, schema, textHash, type State, type Action } from './schema.ts'
 import { valid, finder, matches } from '../accounting/index.ts'
 import { authorize, needed, type Actor } from '../permissions/index.ts'
-import { fingerprint, reconcile } from '../banking/index.ts'
+import { bankComparison, reconcile } from '../banking/index.ts'
 function get<T extends { id: string }>(xs: T[], key: string) {
   const x = xs.find((x) => x.id === key)
   check(x, 'Eintrag fehlt oder wurde bereits verarbeitet')
@@ -148,20 +148,9 @@ export function change(state: State, input: Action, actor: Actor) {
           case 'bank': {
             validateBank(s, v.payload)
             const before = s.bank.length
-            const seen = new Map<string, number>()
-            for (const r of s.bank) {
-              const k = fingerprint(r)
-              seen.set(k, (seen.get(k) ?? 0) + 1)
-            }
-            const counted = new Map<string, number>()
-            for (const row of v.payload) {
-              const hash = fingerprint(row)
-              const n = row.sourceId ? 1 : (counted.get(hash) ?? 0) + 1
-              counted.set(hash, n)
-              if (n > (seen.get(hash) ?? 0)) {
-                s.bank.push({ ...row, id: id() })
-                seen.set(hash, n)
-              }
+            const plan = bankComparison(s.bank)(v.payload)
+            for (const [i, row] of v.payload.entries()) {
+              if (plan[i] === 'neu') s.bank.push({ ...row, id: id() })
             }
             check(s.bank.length > before, 'Alle Bankumsätze bereits vorhanden')
             description += ' ' + (s.bank.length - before) + '/' + v.payload.length

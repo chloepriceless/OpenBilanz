@@ -1,4 +1,5 @@
 import { JournalReport } from './statements.tsx'
+import type { ReceiptOptions } from '../../packages/accounting/datev.ts'
 import type { Client } from '../../packages/sdk/index.ts'
 import { MonthAnalysis } from './month-analysis.tsx'
 import { MonthGuide } from './month-guide.tsx'
@@ -148,7 +149,18 @@ function statusLabel(m: Status) {
   if (!m.canClose) return 'Offen'
   return m.entries ? 'Bereit' : 'Leer'
 }
-function Batch({ s, info, close }: { s: State; info: Status; close: () => void }) {
+function Batch({
+  s,
+  info,
+  close,
+  receipts,
+}: {
+  s: State
+  info: Status
+  close: () => void
+  receipts?: ReceiptOptions
+}) {
+  const [error, fail] = useState('')
   const [advisor, setAdvisor] = useState(''),
     [client, setClient] = useState('')
   return (
@@ -161,6 +173,12 @@ function Batch({ s, info, close }: { s: State; info: Status; close: () => void }
         enthält das Monatsjournal mit Gegenbuchungen, ohne Belegdateien. Buchungstexte werden auf 60
         Zeichen begrenzt.
       </p>
+      {receipts?.receiptPosition && (
+        <p>
+          Die Belegposition zählt zur Textlänge. Beim Einlesen wird auch „1. Rate“ als Position 1 und
+          Text „Rate“ erkannt.
+        </p>
+      )}
       {!info.hash && (
         <p className="note">Vorläufiger Stand. Der Monat ist noch nicht festgeschrieben.</p>
       )}
@@ -176,16 +194,21 @@ function Batch({ s, info, close }: { s: State; info: Status; close: () => void }
         EXTF · CSV in UTF-8. Bitte vor der Übernahme in der Kanzlei prüfen. Der Download übermittelt
         keine Daten.
       </p>
+      {error && <p role="alert">{error}</p>}
       <Button
         className="primary"
         disabled={![client, advisor].every((x) => /^\d+$/.test(x))}
         onClick={() => {
-          download(
-            datevBatch(s, info.month, advisor, client),
-            'EXTF_Buchungsstapel_' + info.period + '.csv',
-            'text/csv;charset=utf-8'
-          )
-          close()
+          try {
+            download(
+              datevBatch(s, info.month, advisor, client, receipts),
+              'EXTF_Buchungsstapel_' + info.period + '.csv',
+              'text/csv;charset=utf-8'
+            )
+            close()
+          } catch (e) {
+            fail(e instanceof Error ? e.message : 'Export fehlgeschlagen')
+          }
         }}
       >
         <FileDown />
@@ -197,6 +220,7 @@ function Batch({ s, info, close }: { s: State; info: Status; close: () => void }
 
 export function Closing({
   client,
+  receipts,
   model,
   step,
   move,
@@ -212,6 +236,7 @@ export function Closing({
   transfer,
 }: {
   client?: Client
+  receipts?: ReceiptOptions
   model?: string
   step: number
   move: (i: number) => void
@@ -450,7 +475,7 @@ export function Closing({
           )}
         </>
       )}
-      {panel === 'batch' && <Batch s={s} info={info} close={close} />}
+      {panel === 'batch' && <Batch s={s} info={info} close={close} receipts={receipts} />}
       {panel === 'seal' && (
         <Panel title="Monat festschreiben" onClose={close}>
           <h3>

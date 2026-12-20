@@ -24,7 +24,8 @@
     if (!/^\d{6}$/.test(yymmdd)) return '';
     var yy = yymmdd.slice(0, 2);
     var jh = parseInt(yy, 10) > 50 ? '19' : '20';
-    return jh + yy + '-' + yymmdd.slice(2, 4) + '-' + yymmdd.slice(4, 6);
+    var datum = jh + yy + '-' + yymmdd.slice(2, 4) + '-' + yymmdd.slice(4, 6);
+    return isFinite(Date.parse(datum)) && new Date(datum).toISOString().slice(0, 10) === datum ? datum : '';
   }
 
   /* Buchungsdatum MMDD zum Valutadatum (YYYY-MM-DD): Das Jahr ist das der
@@ -40,7 +41,8 @@
       var a = Math.abs(t - Date.parse(valutaIso));
       if (a < abstand) { abstand = a; best = d; }
     });
-    return best;
+    // Ein ungültiger 29. Februar darf nicht in ein fernes Schaltjahr ausweichen.
+    return abstand <= 183 * 86400000 ? best : '';
   }
 
   /* :61: Umsatzzeile - Wertstellung, optionales Buchungsdatum, Soll/Haben-
@@ -65,9 +67,11 @@
     rest = rest.slice(mark.length);
     /* optionaler Währungs-/Funds-Code (ein Buchstabe) vor dem Betrag */
     if (/^[A-Za-z]/.test(rest)) rest = rest.slice(1);
-    var am = rest.match(/^(\d+(?:,\d{0,2})?)(?=[A-Za-z]|$)/);
+    // Nach dem Betrag darf kein beliebiger Rest als Geschäftsvorfall gelten.
+    var am = rest.match(/^(\d+(?:,\d{0,2})?)(?=[NF][A-Z0-9]{3}|S\d{3}|$)/);
     if(!am)return null;
-    var betrag = parseFloat(am[1].replace(/\./g, '').replace(',', '.'));
+    var betrag = Number(am[1].replace(',', '.'));
+    if (!Number.isSafeInteger(Math.round(betrag * 100))) return null;
     /* 0,00-Umsatz: keine Buchungswirkung, wird übersprungen und gezählt. */
     if (!(betrag > 0)) return { nullzeile: true };
     return {
@@ -101,6 +105,10 @@
       if (m) { cur = { tag: m[1].replace(/[A-Z]$/, ''), inhalt: m[2] }; bloecke.push(cur); }
       else if (cur && ln !== '-') { cur.inhalt += '\n' + ln; }
     });
+    var accounts = bloecke.filter(function (b) { return b.tag === '25'; })
+      .map(function (b) { return b.inhalt.trim().replace(/\s/g, ''); });
+    if (new Set(accounts).size > 1)
+      return { fehler: 'MT940 – Auszüge je Konto getrennt importieren. Mehrere Kontokennungen in Feld 25.' };
     var tx = [], offen = null, fehler=false, nullzeilen = 0;
     bloecke.forEach(function (b) {
       if((b.tag==='60'||b.tag==='62')&&/^[CD]\d{6}(?!EUR)[A-Z]{3}/i.test(b.inhalt))fehler=true;

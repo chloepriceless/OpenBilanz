@@ -570,6 +570,7 @@ function protectRegister(
 }
 
 export function updateFiles(s: State, a: FileAction, journal: Changes) {
+  check(!a.templateUses || a.op === 'save', 'Vorlage nur zusammen mit einer Buchung speichern.')
   const book = fileView(s)
   check(s.profile === 'capital', 'Jahresakten erfordern das Profil für Kapitalgesellschaften.')
   const m = a.mandant
@@ -720,6 +721,28 @@ export function updateFiles(s: State, a: FileAction, journal: Changes) {
                 typeof row[k] === 'string' && /^\d*$/.test(row[k]),
                 'Belegangaben müssen Ziffernfolgen sein.'
               )
+          }
+        }
+        if (a.templateUses) {
+          const used = new Set<string>()
+          for (const use of a.templateUses) {
+            const posting = current.get(use.entry)
+            const template = rows(firm?.eigeneVorlagen)[use.index]
+            check(
+              old &&
+                posting &&
+                !existing.has(use.entry) &&
+                !used.has(use.entry) &&
+                !posting.stornoVon &&
+                !posting.storniert &&
+                typeof posting.datum === 'string' &&
+                inPeriod(c, posting.datum) &&
+                template &&
+                template.name === use.name,
+              'Buchungsvorlage und neue Buchung prüfen.'
+            )
+            legacy.templates.verbucht(template, posting.datum)
+            used.add(use.entry)
           }
         }
         legacy.audit.pruefeStand(old, c, m)

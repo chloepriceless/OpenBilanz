@@ -1,0 +1,3 @@
+# These V3 setup scripts also run in Git Bash on Windows.
+setup-pyodide.sh text eol=lf
+setup-taxonomie.sh text eol=lf

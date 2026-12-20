@@ -48,29 +48,88 @@
     }
     function first(root, name) { var a = all(root, name); return a.length ? a[0] : null; }
     function txt(el) { return el ? String(el.textContent || '').trim() : ''; }
+    // Beträge von Einzelposten, Gebühren und Wechselkursen sind keine Konto-Umsätze.
+    function direct(el, name) {
+      return Array.from(el.children).filter(function (child) {
+        return child.localName === name;
+      });
+    }
+    function bookingDate(entry) {
+      var dates = direct(entry, 'BookgDt');
+      if (!dates.length) dates = direct(entry, 'ValDt');
+      if (dates.length !== 1) return '';
+      var day = direct(dates[0], 'Dt'), time = direct(dates[0], 'DtTm');
+      if (day.length + time.length !== 1) return '';
+      var raw = txt(day[0] || time[0]);
+      if (time.length) {
+        if (!/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))?$/.test(raw))
+          return '';
+        // Den Kalendertag der Bank erhalten, auch bei einer Uhrzeit nahe Mitternacht.
+        raw = raw.slice(0, 10);
+      }
+      if (!/^\d{4}-\d\d-\d\d$/.test(raw) || !isFinite(Date.parse(raw))) return '';
+      return new Date(raw).toISOString().slice(0, 10) === raw ? raw : '';
+    }
+    function partner(entry, incoming) {
+      var details = all(entry, 'TxDtls');
+      if (details.length > 1) return 'Sammelbuchung (' + details.length + ')';
+      var parties = first(entry, 'RltdPties');
+      if (!parties) return '';
+      var role = first(parties, incoming ? 'Dbtr' : 'Cdtr');
+      return role ? txt(first(role, 'Nm')) : '';
+    }
+    // Ein abweichender Originalbetrag in TxDtls ist bei einem EUR-Umsatz
+    // möglich. Maßgeblich sind Auszugskonto und Betrag direkt an Ntry.
+    var statements = all(doc, 'Stmt');
+    var accounts = statements.flatMap(function (stmt) { return direct(stmt, 'Acct'); });
+    // Die Vorschau hat nur ein Zielkonto. Monatsauszüge desselben Kontos
+    // dürfen in einer Datei stehen, verschiedene Konten müssen getrennt bleiben.
+    if (statements.length > 1 || accounts.length > 1) {
+      var identifiers = accounts.map(function (acct) {
+        var id = direct(acct, 'Id')[0];
+        if (!id) return '';
+        var iban = txt(direct(id, 'IBAN')[0]);
+        if (iban) return 'iban:' + iban.replace(/\s/g, '').toUpperCase();
+        var other = direct(id, 'Othr')[0];
+        if (!other || !txt(direct(other, 'Id')[0])) return '';
+        return 'other:' + JSON.stringify([txt(direct(other, 'Id')[0]), txt(direct(other, 'Issr')[0]),
+          txt(direct(other, 'SchmeNm')[0]), txt(first(acct, 'BICFI') || first(acct, 'BIC'))]);
+      });
+      if (statements.some(function (stmt) { return direct(stmt, 'Acct').length !== 1; }) ||
+          identifiers.includes('') || new Set(identifiers).size !== 1)
+        return { fehler: 'CAMT – Auszüge je Konto getrennt importieren. Kontokennungen prüfen.' };
+    }
+    if (accounts.some(function (acct) {
+      return direct(acct, 'Ccy').some(function (c) { return txt(c) !== 'EUR'; });
+    })) return { fehler: 'CAMT – Kontowährung prüfen. Nur EUR-Konten werden unterstützt.' };
     var ntrys = all(doc, 'Ntry');
     if (!ntrys.length) {
       return { fehler: 'Keine Umsätze (Ntry) gefunden — ist das eine CAMT.053-Datei?' };
     }
-    var problem=false, nullzeilen=0;
-    var tx = ntrys.map(function (n) {
-      var element=first(n,'Amt'), ccy=element&&element.getAttribute&&element.getAttribute('Ccy');
-      if(!/^(?:CRDT|DBIT)$/.test(txt(first(n,'CdtDbtInd'))) ||
-        (ccy&&ccy!=='EUR') || !/^\d+(?:[,.]\d{1,2})?$/.test(txt(element)))problem=true;
-      /* 0,00-Umsätze (z. B. Kontoführungs-Info) haben keine Buchungswirkung:
-       * überspringen und zählen statt den ganzen Auszug abzulehnen. */
-      else if(!(Number(txt(element).replace(',','.'))>0)){ nullzeilen++; return null; }
-      var dtRoot = first(n, 'BookgDt') || first(n, 'ValDt') || n;
-      return {
-        datum: txt(first(dtRoot, 'Dt')).slice(0, 10),
-        betrag: parseFloat(txt(first(n, 'Amt')).replace(',', '.')) || 0,
-        eingang: txt(first(n, 'CdtDbtInd')) === 'CRDT',
-        zweck: all(n, 'Ustrd').map(txt).join(' '),
-        partner: txt(first(n, 'Nm'))
-      };
-    });
-    if(problem)return {fehler:'CAMT – Richtung, EUR und Beträge aller Positionen prüfen.'};
-    tx = tx.filter(Boolean);
+    var tx = [], nullzeilen = 0;
+    for (var i = 0; i < ntrys.length; i++) {
+      var n = ntrys[i], amounts = direct(n, 'Amt'), directions = direct(n, 'CdtDbtInd');
+      var ccy = amounts[0] && amounts[0].getAttribute('Ccy'), money = txt(amounts[0]);
+      var direction = txt(directions[0]), amount = Number(money.replace(',', '.'));
+      var prefix = 'CAMT – Position ' + (i + 1) + '. ';
+      if (amounts.length !== 1 || directions.length !== 1 || !/^(?:CRDT|DBIT)$/.test(direction) ||
+          ccy !== 'EUR' || !/^\d+(?:[,.]\d{1,2})?$/.test(money) ||
+          !Number.isSafeInteger(Math.round(amount * 100)))
+        return { fehler: prefix + 'Richtung, EUR und Betrag des Umsatzes prüfen.' };
+      if (amount === 0) { nullzeilen++; continue; }
+      var status = direct(n, 'Sts');
+      if (status.length > 1 || (status.length && txt(status[0]) !== 'BOOK'))
+        return { fehler: prefix + 'Nur gebuchte Umsätze (BOOK) übernehmen. Keine Zeilen übernommen.' };
+      var date = bookingDate(n);
+      if (!date) return { fehler: prefix + 'Buchungsdatum oder Wertstellung prüfen.' };
+      var incoming = direction === 'CRDT', name = partner(n, incoming);
+      var row = { datum: date, betrag: amount, eingang: incoming,
+        zweck: all(n, 'Ustrd').map(txt).join(' '), partner: name };
+      // Frühere Importe verwendeten unabhängig von der Richtung das erste Nm.
+      var old = txt(first(n, 'Nm'));
+      if (old !== name) row.fruehererPartner = old;
+      tx.push(row);
+    }
     if (!tx.length) return { fehler: 'Der Auszug enthält nur Umsätze über 0,00 € — nichts zu buchen.' };
     return { tx: tx, uebersprungen: nullzeilen };
   }
@@ -90,22 +149,49 @@
       for (i = 0; i < els.length; i++) if (els[i].localName === name) out.push(els[i]);
       return out;
     }
-    var tx = [], error=false;
-    function cash(e,field){
-      var s=attr(e,field);
-      if(!/^[+-]?\d+(?:\.\d+)?$/.test(s)||!isFinite(Number(s))||(attr(e,'currency')&&attr(e,'currency')!=='EUR'))error=true;
-      return Number(s);
+    var trades = tagAll('Trade'), cashRows = tagAll('CashTransaction');
+    var ids = tagAll('FlexStatement').concat(trades, cashRows).map(function (row) {
+      return attr(row, 'accountId').trim();
+    }).filter(Boolean);
+    if (new Set(ids).size > 1)
+      return { fehler: 'IBKR – Berichte je Konto getrennt importieren. Mehrere Kontokennungen gefunden.' };
+    var tx = [], error = '', skipped = 0;
+    function cash(e, field) {
+      var s = attr(e, field).trim(), currency = attr(e, 'currency');
+      if (currency && currency !== 'EUR') {
+        error = 'Fremdwährung erkannt. EUR-Auszug verwenden.';
+        return 0;
+      }
+      // Flex liefert auch nachgestellte Nullen. Echte Centbruchteile nicht
+      // je Umsatz stillschweigend runden und damit die Auszugssumme ändern.
+      if (!/^[+-]?\d+(?:\.\d{1,2}0*)?$/.test(s) || !Number.isSafeInteger(Math.round(Number(s) * 100))) {
+        error = 'Centgenauen EUR-Betrag für ' + field + ' prüfen.';
+        return 0;
+      }
+      var amount = Number(s);
+      if (amount === 0) skipped++;
+      return amount;
     }
-    tagAll('Trade').forEach(function (t) {
+    function flexDate(value) {
+      // Tages- und Monatsfelder nie mit den ersten Ziffern der Uhrzeit ergänzen.
+      var match = /^(\d{4})(-?)(\d\d)\2(\d\d)(?:[;, T]?(?:[01]\d|2[0-3])(:?)[0-5]\d\5[0-5]\d)?$/.exec(value.trim());
+      var date = match && match[1] + '-' + match[3] + '-' + match[4];
+      if (!date || !isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
+        error = 'Datum oder Uhrzeit prüfen. In Flex das Datumsformat yyyyMMdd oder yyyy-MM-dd wählen.';
+        return '';
+      }
+      return date;
+    }
+    trades.forEach(function (t) {
       var netCash = cash(t,'netCash');
       if (!netCash) return;
       var bs = (attr(t, 'buySell') || '').toUpperCase();
-      tx.push({ datum: isoDat(attr(t, 'tradeDate') || attr(t, 'dateTime')),
+      tx.push({ datum: flexDate(attr(t, 'tradeDate') || attr(t, 'dateTime')),
         betrag: Math.abs(netCash), eingang: netCash > 0,
         zweck: (bs || 'Trade') + ' ' + attr(t, 'quantity') + ' ' + attr(t, 'symbol'),
         partner: attr(t, 'symbol'), kontoHint: '1510' });
     });
-    tagAll('CashTransaction').forEach(function (c) {
+    cashRows.forEach(function (c) {
       var amount = cash(c,'amount');
       if (!amount) return;
       var typ = attr(c, 'type');
@@ -116,17 +202,18 @@
         // Quellensteuer = anrechenbare ausländische Quellensteuer (7639), NICHT
         // Körperschaftsteuer-Aufwand (7600).
         : /withhold|tax/i.test(typ) ? '7639' : '6300';
-      tx.push({ datum: isoDat(attr(c, 'dateTime') || attr(c, 'settleDate') || attr(c, 'reportDate')),
+      tx.push({ datum: flexDate(attr(c, 'dateTime') || attr(c, 'settleDate') || attr(c, 'reportDate')),
         betrag: Math.abs(amount), eingang: amount > 0,
         zweck: typ + ' ' + attr(c, 'description'),
         partner: attr(c, 'symbol') || typ, kontoHint: hint });
     });
-    if(error)return {fehler:'IBKR – ungültiger Betrag oder Fremdwährung. Keine Zeilen übernommen.'};
+    if (error) return { fehler: 'IBKR – ' + error + ' Keine Zeilen übernommen.' };
+    if (!tx.length && skipped) return { fehler: 'Der Auszug enthält nur Umsätze über 0,00 € — nichts zu buchen.' };
     if (!tx.length) {
       return { fehler: 'Keine Trades oder Cash-Transaktionen gefunden — ist das ein ' +
         'Interactive-Brokers-Flex-Bericht?' };
     }
-    return { tx: tx };
+    return { tx: tx, uebersprungen: skipped };
   }
 
   /* Mini-XML-Tag-Finder: namespace-toleranter Zugriff auf das erste Vorkommen

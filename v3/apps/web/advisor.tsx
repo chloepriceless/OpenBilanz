@@ -3,16 +3,19 @@ import { useState } from 'react'
 import { Download, FileArchive, ShieldCheck } from 'lucide-react'
 import { Button, download, Jump } from '../../packages/ui/index.tsx'
 import type { State } from '../../packages/core/schema.ts'
+import type { ReceiptOptions } from '../../packages/accounting/datev.ts'
 import { advisorZip, selection } from '../../packages/reporting/advisor.ts'
 
 export function Advisor({
   s,
+  receipts,
   month,
   owner,
   archive,
   close,
 }: {
   s: State
+  receipts?: ReceiptOptions
   month: number
   owner: boolean
   archive: () => void
@@ -32,6 +35,7 @@ export function Advisor({
     try {
       const bytes = await advisorZip(s, selected, {
         attachments,
+        receipts,
         datev: datev ? { advisor, client } : undefined,
       })
       download(bytes.slice(), 'Kanzlei-' + scope + '.zip', 'application/zip')
@@ -93,6 +97,15 @@ export function Advisor({
             Prüfsumme kann ein später abgelegtes Original eindeutig zuordnen. Originale vor dem
             Einschließen prüfen.
           </p>
+          {receipts?.receiptNumber && (
+            <p>
+              Das Journal enthält gespeicherte Belegnummern
+              {receipts.receiptPosition ? ' und Positionen' : ''}.
+              {datev &&
+                receipts.receiptPosition &&
+                ' Beim DATEV-Import wird auch „1. Rate“ als Position 1 und Text „Rate“ erkannt.'}
+            </p>
+          )}
           <Jump text="Abschluss prüfen" onClick={() => close(selected)} />
         </div>
         <label className="check">
