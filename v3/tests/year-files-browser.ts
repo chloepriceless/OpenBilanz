@@ -562,6 +562,16 @@ try {
       console.log('Arelle ' + edition + ' strukturell gültig nach ' + (Date.now() - start) + ' ms')
     }
   }
+  await nav('start')
+  await page.getByLabel('Abschluss für Änderungsnachweis').selectOption('JA-2026')
+  const withTaxData = JSON.parse((await download('abschlussVerlauf')).toString())
+  const savedTaxData = withTaxData.findLast(
+    (c: { area: string; after?: { ebilanz?: unknown } }) =>
+      c.area === 'Abschlussdaten' && c.after?.ebilanz
+  )?.after.ebilanz
+  assert.equal(savedTaxData?.business, 'Test & Beratung')
+  assert.equal(savedTaxData?.basis, 'HAOE')
+  assert.ok(!JSON.stringify(withTaxData).includes('Vertretung'))
   await nav('druck')
   const report = await PDFDocument.load(await download('btnVollPdf'))
   assert.ok(report.getForm().getFields().length >= 2)

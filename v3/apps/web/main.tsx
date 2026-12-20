@@ -792,7 +792,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             />
           ) : page === 'Firmen' ? (
             <Companies
-              user={actor.name}
+              user={actor.accessId ?? actor.name}
               active={actor.tenant}
               remote={!!remote}
               list={loadCompanies}
@@ -926,7 +926,7 @@ function App({ vault }: { vault?: import('./vault/client.ts').Opened }) {
             />
           )}
           {!vault && page === 'Auswertungen' && (
-            <Plugins key={actor.tenant} s={s} space={(remote ? 'server' : 'local') + actor.tenant} />
+            <Plugins key={scope} s={s} space={remote ? scope : 'local' + actor.tenant} />
           )}
         </main>
       </div>

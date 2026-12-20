@@ -23,7 +23,10 @@ export function Companies({
     [year, filter] = useState(''),
     [search, query] = useState(''),
     [busy, wait] = useState(false)
-  const starKey = (id: string) => 'ob3.favorite.' + JSON.stringify([remote, user, id])
+  // The same server login has a separate access reference in each workspace.
+  // A display name is not a unique identifier, even on a single server.
+  const starKey = (row: WorkspaceSummary) =>
+    'ob3.favorite.' + JSON.stringify([remote ? 'server' : false, row.accessId ?? user, row.tenant])
   const [favorites, mark] = useState<string[]>([])
   useEffect(() => {
     let live = true
@@ -31,9 +34,11 @@ export function Companies({
       .then((result) => {
         if (live) {
           set(result)
-          mark(
-            result.filter((x) => localStorage.getItem(starKey(x.tenant)) === '1').map((x) => x.tenant)
-          )
+          try {
+            mark(result.filter((x) => localStorage.getItem(starKey(x)) === '1').map((x) => x.tenant))
+          } catch {
+            fail('Favoriten konnten in diesem Browser nicht geladen werden.')
+          }
         }
       })
       .catch(() => {
@@ -107,8 +112,14 @@ export function Companies({
                   aria-label={'Favorit ' + r.company + ' ' + r.year}
                   aria-pressed={star}
                   onClick={() => {
-                    if (star) localStorage.removeItem(starKey(r.tenant))
-                    else localStorage.setItem(starKey(r.tenant), '1')
+                    try {
+                      if (star) localStorage.removeItem(starKey(r))
+                      else localStorage.setItem(starKey(r), '1')
+                      fail('')
+                    } catch {
+                      fail('Favorit konnte in diesem Browser nicht gespeichert werden.')
+                      return
+                    }
                     mark(star ? favorites.filter((x) => x !== r.tenant) : [...favorites, r.tenant])
                   }}
                 >

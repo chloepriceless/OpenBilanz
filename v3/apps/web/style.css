@@ -1845,6 +1845,19 @@ th:last-child {
 .line-editor .material-helper {
   margin-top: 0;
 }
+.panel .opening-result[role='status'] {
+  position: static;
+  transform: none;
+  background: var(--base);
+  color: inherit;
+}
+.opening-result p {
+  margin: 0;
+  color: inherit;
+}
+.opening-result p + p {
+  margin-top: 8px;
+}
 .panel .note > b {
   display: block;
 }

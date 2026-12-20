@@ -84,12 +84,13 @@ export function csv(rows: Entry[]) {
 
 export function workspaceSummary(
   s: State,
-  actor: Pick<import('../permissions/index.ts').Actor, 'tenant' | 'role'>
+  actor: Pick<import('../permissions/index.ts').Actor, 'tenant' | 'role' | 'accessId'>
 ) {
   const { company, year, cash, unmatched, open } = dashboard(s)
   return {
     tenant: actor.tenant,
     role: actor.role,
+    ...(actor.accessId ? { accessId: actor.accessId } : {}),
     company,
     year,
     cash,

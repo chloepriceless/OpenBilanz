@@ -9,6 +9,7 @@ import { monthOf } from '../accounting/seal.ts'
 import { linesFor } from './issue.ts'
 import { xrechnung } from './xrechnung.ts'
 import { lineNet, payments, reference, type Invoice } from './ledger.ts'
+import legacy from '../fachlogik/index.cjs'
 import { availablePayments, directionFits } from './index.ts'
 
 type Cancel = Extract<Action, { type: 'cancelInvoice' }>
@@ -102,11 +103,9 @@ export function allowanceSplit(s: State, i: Invoice, cents: number, rate?: numbe
       rate,
       gross: net + Math.round((net * rate) / 100),
     }))
-  const total = gross.reduce((n, g) => n + g.gross, 0)
-  let left = cents
+  const shares = legacy.calc.skontoAnteile(cents, gross)
   return gross.map((g, k) => {
-    const share = k === gross.length - 1 ? left : Math.min(left, Math.round((cents * g.gross) / total))
-    left -= share
+    const share = shares[k]
     const net = Math.round((share * 100) / (100 + g.rate))
     return { rate: g.rate, net, tax: share - net }
   })

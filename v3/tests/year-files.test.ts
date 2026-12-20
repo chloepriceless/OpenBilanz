@@ -34,6 +34,50 @@ const save = (s: State, ...buchungen: V2Record[]) =>
   run(s, { op: 'save', closing: { ...closing(s), buchungen } })
 const password = 'Bestand-im-Test-2026'
 
+it('prüft neue Journalzeilen in verbundenen und eigenständigen Jahresakten gleich', () => {
+  for (const s of [start(), archiveWorkspace(fileView(start()))]) {
+    for (const change of [
+      { id: undefined },
+      { id: ' ' },
+      { betrag: 0 },
+      { betrag: -12.34 },
+      { betrag: 12.345 },
+      { haben: row.soll },
+      { soll: 'NNNN' },
+      { haben: '9119' },
+      { belegdatum: '2026-02-29' },
+      { rechnungsdatum: '2025-02-31' },
+      { rechnungseingang: '2025-13-01' },
+      { leistungsdatum: '2026-01-00' },
+    ])
+      expect(() => save(s, { ...row, ...change })).toThrow()
+    const stored = { ...row, betrag: '1.234,56', belegdatum: '2025-12-31' }
+    const saved = save(s, stored)
+    expect(closing(saved).buchungen).toMatchObject([stored])
+    expect(() => save(saved, { ...stored, haben: row.soll })).toThrow(/identisch/)
+    expect(() => save(saved, { ...stored, belegdatum: '2024-02-30' })).toThrow(/Datum/)
+    expect(closing(save(saved, { ...stored, belegdatum: '2024-02-29' })).buchungen).toMatchObject([
+      { belegdatum: '2024-02-29' },
+    ])
+  }
+})
+
+it('erhält ältere Akten ohne Buchungskennung und berücksichtigt den individuellen Kontenrahmen', () => {
+  const book = fileView(start())
+  const { id: _, ...original } = row
+  book.abschluesse[0].buchungen = [original]
+  book.unternehmen[0].eigeneKonten = [
+    { ...lookup('6310'), vorlage: '6310', name: 'Mietkonto', nr: '99001' },
+  ]
+  const s = archiveWorkspace(book)
+  const existing = (closing(s).buchungen as V2Record[])[0]
+  expect(() => save(s, existing, { ...existing, text: 'Neue Zeile' })).toThrow(/Kennung|kennung/)
+  const custom = { ...row, soll: '99001' }
+  const saved = save(s, existing, custom)
+  expect(closing(saved).buchungen).toMatchObject([existing, custom])
+  expect(() => save(saved, existing, { ...custom, soll: '99002' })).toThrow(/Konten|konten/)
+})
+
 it('speichert Fälligkeit und neue Buchung in einer Revision und akzeptiert keine Scheinbuchung', () => {
   const firm = {
     ...company(start()),

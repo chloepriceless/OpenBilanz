@@ -7,6 +7,7 @@ import { balance, finder, fileFirm } from './index.ts'
 import { annualRegister, annualAssets, assetRegister, legacyAssets } from './assets.ts'
 import { check, empty, id, schema, sum, type State, type Booking } from '../core/schema.ts'
 import { remaining } from '../invoices/index.ts'
+import { canonicalHash } from '../invoices/evidence.ts'
 import { accountReport } from '../invoices/time-account.ts'
 import { comparison } from '../database/migration.ts'
 
@@ -142,6 +143,53 @@ function timeCarry(s: State) {
   })
 }
 
+// Compare the amounts actually carried on 1 January. Later payments, issues
+// or cancellations in the new year must not change this baseline.
+function compareItems(current: State, source: State) {
+  const first = current.log[0]
+  if (first?.ref !== '9000' || !first.changes) return null
+  type Item = { id: string; direction: 'in' | 'out'; number?: string; cents: number }
+  const opened = new Map<string, Item>()
+  const expected = new Map<string, Item>()
+  for (const { area, id, after } of first.changes) {
+    if (area !== 'Rechnung') continue
+    if (!after) return null
+    if (after.cancelled || after.paidBy) continue
+    const { direction, number, cents, priorPaid } = after
+    if (
+      (direction !== 'in' && direction !== 'out') ||
+      typeof cents !== 'number' ||
+      typeof priorPaid !== 'number' ||
+      !Number.isSafeInteger(cents - priorPaid) ||
+      priorPaid < 0 ||
+      priorPaid >= cents
+    )
+      return null
+    opened.set(direction + id, {
+      id,
+      direction,
+      number: typeof number === 'string' ? number : undefined,
+      cents: cents - priorPaid,
+    })
+  }
+  for (const i of source.invoices) {
+    if (i.paidBy || i.cancelled) continue
+    const { id, number, direction } = i
+    expected.set(direction + id, { id, number, direction, cents: remaining(source, i) })
+  }
+  const keys = new Set([...opened.keys(), ...expected.keys()])
+  const differences = [...keys].flatMap((key) => {
+    const before = opened.get(key),
+      after = expected.get(key)
+    const carried = before?.cents ?? 0,
+      calculated = after?.cents ?? 0
+    if (carried === calculated) return []
+    const { id, direction, number } = after ?? before!
+    return [{ id, direction, number, carried, calculated, delta: calculated - carried }]
+  })
+  return { count: keys.size, differences }
+}
+
 // Compare the two explicitly selected snapshots. A company name and a year
 // alone are not a workspace identifier. Never look up or change a tenant here.
 export function compareOpening(current: State, source: State) {
@@ -162,6 +210,12 @@ export function compareOpening(current: State, source: State) {
   check(
     !previous.hash || source.seals.some((entry) => entry.hash === previous.hash),
     'Der bei der Eröffnung erfasste Monatsabschluss fehlt in der Sicherung.'
+  )
+  const link = current.log[0]?.changes?.find((c) => c.area === 'Einstellungen' && c.id === 'Eröffnung')
+    ?.after?.logHash
+  check(
+    link === undefined || link === canonicalHash(source.log.slice(0, previous.revision)),
+    'Die Sicherung hat bis zur Eröffnung einen anderen Änderungsverlauf. Prüfe Firma und Vorjahresstand.'
   )
   const expected = openingPlan(source)
   check(!expected.issues.length, 'Vorjahr prüfen. ' + expected.issues.join(' · '))
@@ -195,6 +249,8 @@ export function compareOpening(current: State, source: State) {
     previousYear: previous.year,
     openingRevision: previous.revision,
     comparedRevision: source.revision,
+    historyMatched: link !== undefined,
+    openItems: compareItems(current, source),
     accounts: accounts.length,
     differences,
   }
@@ -330,6 +386,6 @@ export function nextYear(s: State, by: string) {
       !Math.round(b.guv.jahresergebnis * 100),
     'Eröffnungsbilanz weicht ab'
   )
-  recordChanges(n, undefined, n.log[0])
+  recordChanges(n, undefined, n.log[0], s)
   return schema.parse(n)
 }

@@ -12,6 +12,7 @@ import { totals, remaining, type Line } from '../packages/invoices/ledger.ts'
 import { prepareLetter, type Issue } from '../packages/invoices/issue.ts'
 import { previewPosting } from '../packages/invoices/postings.ts'
 import { vatReturn, sources, elster } from '../packages/tax/ustva.ts'
+import legacy from '../packages/fachlogik/index.cjs'
 
 const run = (s: State, a: Action) =>
   schema.parse(change(s, a, { tenant: 'test', name: 'Ada', role: 'owner' }))
@@ -95,6 +96,54 @@ it('Vorschau bleibt folgenlos, Journal und UStVA runden einmal je Satz im Leistu
   expect(() => run({ ...base, closed: [1] }, issue)).toThrow(/abgeschlossen/)
   expect(() => run(base, { ...issue, service: '2025-12-29' })).toThrow(/manuell/)
   expect(() => run(base, { ...issue, service: '2026-03-01' })).toThrow(/manuell/)
+})
+it('verteilt ungerade Skontocents unabhängig von der Reihenfolge der Steuersätze', () => {
+  const regular = { ...line, unitCents: 10137 }
+  const reduced = { ...line, rate: 7, unitCents: 11274 }
+  for (const lines of [
+    [regular, reduced],
+    [reduced, regular],
+  ]) {
+    const issued = run(ready(lines), issue)
+    // Both groups are 120.63 EUR gross. The discount of 4.83 EUR leaves one cent.
+    expect(issued.invoices[0].cents).toBe(24126)
+    const paid = payment(issued, 23643)
+    const result = run(paid, {
+      type: 'settlePayment',
+      id: issue.id,
+      entry: paid.entries.at(-1)!.id,
+      reason: 'Skonto',
+    })
+    expect(result.invoices[0].allowance?.split).toEqual(
+      expect.arrayContaining([
+        { rate: 19, net: 203, tax: 39 },
+        { rate: 7, net: 225, tax: 16 },
+      ])
+    )
+    expect(saldo(result, '1200')).toBe(0)
+    expect(vatReturn(result, '2026-02')).toMatchObject({
+      blocked: [],
+      values: { 81: -203, 86: -225, 83: -55 },
+    })
+  }
+})
+
+it('ordnet Restcents den größten Resten zu und erhält die Summe auch bei hohen Beträgen', () => {
+  const shares = legacy.calc.skontoAnteile
+  const groups = [
+    { rate: 7, gross: 15 },
+    { rate: 19, gross: 20 },
+    { rate: 0, gross: 5 },
+  ]
+  expect(shares(1, groups)).toEqual([0, 1, 0])
+  expect(shares(2, groups)).toEqual([1, 1, 0])
+  expect(
+    shares(9_999_999_999, [
+      { rate: 7, gross: 49_999_999_999 },
+      { rate: 19, gross: 50_000_000_000 },
+    ])
+  ).toEqual([4_999_999_999, 5_000_000_000])
+  expect(() => shares(41, groups)).toThrow()
 })
 it('Zahlung und Teilzahlung mindern nur die Forderung, die Rechnung bleibt einmal versteuert', () => {
   const base = ready()

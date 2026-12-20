@@ -694,6 +694,14 @@ export function updateFiles(s: State, a: FileAction, journal: Changes) {
           )
         }
         const retained = new Set(current.keys())
+        const lookup = legacy.accounts.kontoFinderMit(rows(firm?.eigeneKonten))
+        // Old archives can contain rows without an ID. Do not assign new
+        // identities to them or allow more such rows to enter the journal.
+        const missingId = (b: RecordData) => b.id == null || !String(b.id).trim()
+        check(
+          rows(c.buchungen).filter(missingId).length <= rows(old?.buchungen).filter(missingId).length,
+          'Buchungskennung fehlt.'
+        )
         for (const row of rows(c.buchungen)) {
           if (row.stornoVon && existing.has(row.stornoVon))
             check(retained.has(row.stornoVon), 'Originalbuchung zum Storno muss erhalten bleiben.')
@@ -715,6 +723,18 @@ export function updateFiles(s: State, a: FileAction, journal: Changes) {
           }
           if (previous && same(previous, row) && old && same(period(old), period(c))) continue
           check(inPeriod(c, row.datum), 'Datum außerhalb des Geschäftsjahres oder ungültig.')
+          if (!previous) check(typeof row.id === 'string' && row.id.trim(), 'Buchungskennung fehlt.')
+          if (!previous || ['soll', 'haben', 'betrag'].some((k) => previous[k] !== row[k])) {
+            const result = legacy.validate.pruefe(row, { kontoFinden: lookup })
+            check(!result.fehler.length, result.fehler.join(' · '))
+            check(lookup(String(row.soll)) && lookup(String(row.haben)), 'Buchungskonten prüfen.')
+          }
+          for (const k of ['belegdatum', 'leistungsdatum', 'rechnungsdatum', 'rechnungseingang']) {
+            const value = row[k]
+            // A receipt may legitimately predate the posting period.
+            if (value != null && value !== '' && value !== previous?.[k])
+              check(z.iso.date().safeParse(value).success, 'Ungültiges Datum · ' + k)
+          }
           for (const k of ['belegnummer', 'belegposition']) {
             if (row[k] !== undefined)
               check(

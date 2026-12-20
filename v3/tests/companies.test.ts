@@ -136,6 +136,8 @@ it('trennt REST-Rollen je Firma, MCP und die Monatsfreigabe der Kanzlei', async 
     expect(JSON.stringify(permissions)).not.toContain(advisor.token)
     const list = await client.list()
     expect(list.map((x) => x.company)).toEqual(['Nord GmbH', 'Süd GmbH'])
+    expect(list.map((x) => x.accessId)).toEqual(grants(owner.token, config).map((a) => a.accessId))
+    expect(list[0].accessId).not.toBe(list[1].accessId)
     expect(JSON.stringify(list)).not.toMatch(/Hafenwerk|token|documents|OCR/)
     expect((await client.select('b').load()).actor.role).toBe('read')
     const action = {

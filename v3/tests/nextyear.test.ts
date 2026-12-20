@@ -68,6 +68,93 @@ it('gleicht nur passende Vorjahre und mindestens den Eröffnungsstand ab', () =>
     compareOpening({ ...next, previous: { ...next.previous!, hash: 'a'.repeat(64) } }, source)
   ).toThrow(/Monatsabschluss/)
 })
+it('prüft bei gleichen Firmennamen den Vorjahresverlauf auch ohne Monatsabschluss', () => {
+  const source = bookRows(start(), basic)
+  const next = nextYear(source, 'Ada')
+  const other = bookRows(start(), basic)
+  expect(() => compareOpening(next, other)).toThrow(/Änderungsverlauf/)
+  const later = apply(source, series)
+  expect(compareOpening(next, schema.parse(JSON.parse(JSON.stringify(later))))).toMatchObject({
+    historyMatched: true,
+    differences: [],
+    openItems: { count: 0, differences: [] },
+  })
+  expect(compareOpening(schema.parse(olderSnapshot(next)), source)).toMatchObject({
+    historyMatched: false,
+    differences: [],
+    openItems: null,
+  })
+  expect(compareOpening(nextYear(start(), 'Ada'), source).historyMatched).toBe(false)
+})
+it('meldet umverteilte Teilzahlungen trotz gleicher Kontensalden und ignoriert Zahlungen im Folgejahr', () => {
+  const bank = bookRows(start(), { ...basic, debit: '1800', credit: '1200', cents: 3000 })
+  let state = bank
+  for (const number of ['RE-1', 'RE-2']) {
+    const draft = apply(state, {
+      type: 'invoice',
+      payload: {
+        customer: 'Nicht im Bericht',
+        description: 'Vertraulich',
+        direction: 'out',
+        number,
+        due: basic.date,
+        cents: 11900,
+      },
+    })
+    state = apply(draft, { type: 'approve', id: draft.drafts[0].id })
+  }
+  const [a, b] = state.invoices
+  const entry = bank.entries[0].id
+  const initial = apply(state, { type: 'partialPayment', id: a.id, entry })
+  const next = nextYear(initial, 'Ada')
+  const other = apply(apply(initial, { type: 'undoPayment', id: a.id, entry }), {
+    type: 'partialPayment',
+    id: b.id,
+    entry,
+  })
+  const newer = bookRows(next, {
+    ...basic,
+    date: '2025-01-02',
+    debit: '1800',
+    credit: '1200',
+    cents: 8900,
+  })
+  const paid = apply(newer, { type: 'payment', id: a.id, entry: newer.entries.at(-1)!.id })
+  expect(compareOpening(paid, initial).openItems).toEqual({ count: 2, differences: [] })
+  const report = compareOpening(paid, other)
+  expect(report.differences).toEqual([])
+  expect(report.openItems).toEqual({
+    count: 2,
+    differences: [
+      { id: a.id, number: 'RE-1', direction: 'out', carried: 8900, calculated: 11900, delta: 3000 },
+      { id: b.id, number: 'RE-2', direction: 'out', carried: 11900, calculated: 8900, delta: -3000 },
+    ],
+  })
+  expect(JSON.stringify(report)).not.toMatch(/Nicht im Bericht|Vertraulich/)
+  expect(compareOpening(nextYear(paid, 'Ada'), paid).openItems).toEqual({ count: 1, differences: [] })
+})
+it('erkennt neue und nachträglich ausgeglichene Verbindlichkeiten ohne Saldowirkung', () => {
+  const s = bookRows(start(), basic)
+  const draft = apply(s, {
+    type: 'invoice',
+    payload: {
+      direction: 'in',
+      description: 'Reparatur',
+      customer: 'Werft Nord',
+      due: basic.date,
+      cents: basic.cents,
+    },
+  })
+  const open = apply(draft, { type: 'approve', id: draft.drafts[0].id })
+  const id = open.invoices[0].id
+  const paid = apply(open, { type: 'payment', entry: s.entries[0].id, id })
+  expect(compareOpening(nextYear(s, 'Ada'), open).openItems?.differences).toMatchObject([
+    { id, direction: 'in', carried: 0, calculated: 10000, delta: 10000 },
+  ])
+  expect(compareOpening(nextYear(open, 'Ada'), paid).openItems?.differences).toMatchObject([
+    { id, direction: 'in', carried: 10000, calculated: 0, delta: -10000 },
+  ])
+})
 it('saldiert Eröffnungszeilen je Konto und meldet abweichende Beträge auch bei identischer Bilanzsumme', () => {
   const source = bookRows(start(), { ...basic, debit: '1800', credit: '4400' })
   const next = nextYear(source, 'Ada')
