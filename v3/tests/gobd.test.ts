@@ -560,6 +560,96 @@ it('erhält manuelle Zwischenstände und gelöschte Entwürfe im getrennten Absc
       .join('')
   ).not.toContain('SENSIBEL')
 })
+it('erhält Steuerüberleitungen und DATEV-Exportstände im getrennten Abschlussverlauf', async () => {
+  const firm = 'standard'
+  let state = post(empty('A GmbH', 2024), payment)
+  const revise = (amount: string, version: string) => {
+    const closing = fileView(state).abschluesse[0]
+    return run(state, {
+      type: 'yearFile',
+      op: 'save',
+      mandant: firm,
+      closing: {
+        ...closing,
+        ebilanz: {
+          basis: 'HGBM',
+          business: 'Nur im Abschluss',
+          changes: 'P.B.3;gkv.8;' + amount + ';6310',
+        },
+        letzterDatevExport: { hash: version, anzahl: 1 },
+      },
+    })
+  }
+  state = revise('-150,00', 'Stapel A')
+  state = run(state, seal)
+  const proof = evidence(state, state.seals[0])
+  state = revise('-180,00', 'Stapel A')
+  state = revise('-180,00', 'Stapel B')
+  state = schema.parse(JSON.parse(JSON.stringify(revise('-90,00', 'Stapel B'))))
+  const updates = closingHistory(state, firm).filter((x) => x.area === 'Abschlussdaten')
+  expect(updates).toHaveLength(4)
+  expect(updates[1]).toMatchObject({
+    before: { ebilanz: { changes: 'P.B.3;gkv.8;-150,00;6310' } },
+    after: { ebilanz: { changes: 'P.B.3;gkv.8;-180,00;6310' } },
+  })
+  expect(updates[2]).toMatchObject({
+    before: { letzterDatevExport: { hash: 'Stapel A' } },
+    after: { letzterDatevExport: { hash: 'Stapel B' } },
+  })
+  expect(updates[3].after?.ebilanz).toMatchObject({ changes: 'P.B.3;gkv.8;-90,00;6310' })
+  expect(closingHistory(state, 'fremd')).toHaveLength(0)
+  expect(matchesProof(state, proof)).toBe(true)
+  const files = unzipSync(await auditZip(state))
+  expect(
+    Object.values(files)
+      .map((b) => strFromU8(b))
+      .join('')
+  ).not.toContain('Nur im Abschluss')
+})
+it('dokumentiert veränderte Absender- und Steuerdaten getrennt von Zahlungs- und Kontaktangaben', async () => {
+  const paper = {
+    address: { street: 'Nur alter Absender 12', zip: '12345', city: 'Berlin' },
+    tax: '123',
+    register: 'HRB 1',
+    email: 'privat@example.org',
+    phone: '040 11111',
+    iban: 'DE89370400440532013000',
+    footer: 'Vertraulicher Footer',
+    accent: '#00695c',
+  }
+  let s = run(post(empty('A GmbH', 2024), payment), { type: 'stationery', payload: paper })
+  s = run(s, {
+    type: 'stationery',
+    payload: { ...paper, tax: '456', address: { ...paper.address, street: 'Neuer Absender 7' } },
+  })
+  const stamp = s.log.at(-1)?.changes
+  expect(stamp).toMatchObject([
+    {
+      area: 'Einstellungen',
+      id: 'Briefpapier',
+      before: { tax: '123', address: paper.address },
+      after: { tax: '456', address: { street: 'Neuer Absender 7' } },
+    },
+  ])
+  for (const field of [paper.email, paper.phone, paper.iban, paper.footer])
+    expect(JSON.stringify(stamp)).not.toContain(field)
+  for (const suffix of ['00001', '00002'])
+    s = run(s, {
+      type: 'yearFile',
+      op: 'company',
+      mandant: 'standard',
+      firm: { ...fileView(s).unternehmen[0], wirtschaftsidnr: 'DE123456789-' + suffix },
+    })
+  expect(s.log.at(-1)?.changes).toMatchObject([
+    {
+      area: 'Stammdaten',
+      before: { wirtschaftsidnr: 'DE123456789-00001' },
+      after: { wirtschaftsidnr: 'DE123456789-00002' },
+    },
+  ])
+  const files = unzipSync(await auditZip(s))
+  expect(strFromU8(files['Aenderungen.csv'])).not.toContain('Nur alter Absender')
+})
 it('sperrt erst ab dem Monat der Gründung und erhält frühere Sperren bis zur Wiederöffnung', async () => {
   const { monthStatus } = await import('../packages/accounting/closing.ts')
   const s = empty('Gründung', 2024)

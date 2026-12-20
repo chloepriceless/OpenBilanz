@@ -4,21 +4,32 @@ import { Button, download, money } from '../../packages/ui/index.tsx'
 import { csv } from '../../packages/reporting/index.ts'
 import type { State } from '../../packages/core/schema.ts'
 import { months } from './months.ts'
+function read(key: string) {
+  try {
+    const raw = localStorage.getItem(key)
+    return { widgets: raw === null ? [] : widget.array().parse(JSON.parse(raw)), error: '' }
+  } catch {
+    return { widgets: [], error: 'Gespeicherte Berichtsvorlagen konnten nicht gelesen werden.' }
+  }
+}
 export function Plugins({ s, space }: { s: State; space: string }) {
   const key = 'ob3.widgets.' + space
-  const [widgets, set] = useState<Widget[]>(
-    () => widget.array().safeParse(JSON.parse(localStorage.getItem(key) || '[]')).data || []
-  )
-  const [error, warn] = useState('')
+  const [initial] = useState(() => read(key))
+  const [widgets, set] = useState<Widget[]>(initial.widgets)
+  const [error, warn] = useState(initial.error)
   function update(items: Widget[]) {
-    localStorage.setItem(key, JSON.stringify(items))
-    set(items)
+    try {
+      localStorage.setItem(key, JSON.stringify(items))
+      set(items)
+      warn('')
+    } catch {
+      warn('Berichtsvorlagen konnten in diesem Browser nicht gespeichert werden.')
+    }
   }
   function add(value: unknown) {
     const result = widget.safeParse(value)
     if (result.success) {
       update([...widgets, result.data])
-      warn('')
     } else
       warn(
         'Titel und vierstellige Kontonummer prüfen. Nur JSON-Berichte der Version 1 werden unterstützt.'
@@ -28,7 +39,7 @@ export function Plugins({ s, space }: { s: State; space: string }) {
     <section>
       <h2>Eigene Berichte</h2>
       <p>
-        Berichte für diesen Arbeitsbereich werden in diesem Browser gespeichert. Eine JSON-Vorlage
+        Berichte werden in diesem Browser je Zugang und Arbeitsbereich gespeichert. Eine JSON-Vorlage
         enthält Filter und keine Buchungen.
       </p>
       {widgets.map((w, i) => {

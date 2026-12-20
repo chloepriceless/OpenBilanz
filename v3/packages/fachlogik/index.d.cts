@@ -155,6 +155,7 @@ declare const legacy: {
   calc: {
     num: (v: unknown) => number
     buchungsbetrag: (v: unknown) => number
+    skontoAnteile: (cents: number, groups: { rate: number; gross: number }[]) => number[]
     eingabeCent: (value: string) => number
     eingabeBetrag: (value: unknown) => number
     pruefe: (a: unknown) => { meldungen: { stufe: string; text: string }[] }

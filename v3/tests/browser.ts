@@ -11,11 +11,13 @@ import { createServer } from '../apps/server/server.ts'
 import { sqlite } from '../packages/database/server.ts'
 import { demo } from '../packages/core/demo.ts'
 import { empty } from '../packages/core/schema.ts'
+import { change } from '../packages/core/index.ts'
 import { encryptBackup } from '../packages/database/encrypted-backup.ts'
 import { post } from './postings.ts'
 import { readFile } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 const db = sqlite(':memory:'),
+  namesakeToken = randomBytes(32).toString('hex'),
   token = randomBytes(32).toString('hex')
 const first = demo(2024)
 first.bank.push({
@@ -82,6 +84,7 @@ const app = await createServer(db, [
       { tenant: 'ust', role: 'owner' },
     ],
   },
+  { name: 'Tests', token: namesakeToken, role: 'owner', tenant: 'tests' },
 ])
 const base = await app.listen({ host: '127.0.0.1', port: 0 })
 const browser = await chromium.launch()
@@ -604,13 +607,30 @@ try {
   await click('Abschluss')
   await click('Jahresabschluss')
   await click('Saldenvortrag abgleichen')
-  const previous = post(empty('Testbetrieb GmbH', 2025), {
+  const updated = post(empty('Testbetrieb GmbH', 2025), {
     date: '2025-12-30',
     text: 'Nachtrag',
     debit: '6310',
     credit: '1800',
     cents: 10000,
   })
+  const owner = { tenant: 'test', name: 'Ada', role: 'owner' } as const
+  const draft = change(
+    updated,
+    {
+      type: 'invoice',
+      payload: {
+        customer: 'Nicht im Bericht',
+        direction: 'in',
+        description: 'Vertraulicher Einkauf',
+        due: '2025-12-31',
+        number: 'ER-05',
+        cents: 10000,
+      },
+    },
+    owner
+  )
+  const previous = change(draft, { type: 'approve', id: draft.drafts[0].id }, owner)
   const backupPassword = randomBytes(24).toString('hex')
   await field('Vorjahressicherung (OB3 oder V3-JSON)').setInputFiles({
     name: 'Vorjahr.ob3',
@@ -620,9 +640,32 @@ try {
   await field('Sicherungspasswort für OB3').fill(backupPassword)
   await click('Salden vergleichen')
   await page.getByText('Abweichende Konten', { exact: false }).waitFor()
+  await page.getByText(/Abweichende offene Posten/).waitFor()
+  await page.getByText(/Verbindlichkeit · ER-05/).waitFor()
+  await page.getByText(/fehlt ein Vergleichswert/).waitFor()
+  const comparison = page.getByRole('dialog')
+  assert.equal(await comparison.getByRole('alert').count(), 1)
+  assert.equal(await comparison.getByRole('status').count(), 0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await comparison.evaluate((e) => e.scrollWidth <= e.clientWidth + 1))
+  await page.setViewportSize({ width: 1280, height: 910 })
   assert.equal(await field('Sicherungspasswort für OB3').inputValue(), '')
   const report = await file('Vergleich als JSON herunterladen')
   assert.ok(!report.includes(backupPassword) && !report.includes('Nachtrag'))
+  assert.doesNotMatch(report, /Nicht im Bericht|Vertraulicher Einkauf/)
+  assert.deepEqual(JSON.parse(report).openItems, {
+    count: 1,
+    differences: [
+      {
+        id: previous.invoices[0].id,
+        direction: 'in',
+        number: 'ER-05',
+        carried: 0,
+        calculated: 10000,
+        delta: 10000,
+      },
+    ],
+  })
   assert.deepEqual(JSON.parse(report).differences, [
     { account: '1800', carried: 0, calculated: -10000, delta: -10000 },
     { account: '2978', carried: 0, calculated: 10000, delta: 10000 },
@@ -689,9 +732,44 @@ try {
     await title('Finanzübersicht')
     await page.locator('.firm').filter({ hasText: 'Testbetrieb' }).waitFor()
   } else {
-    page.once('dialog', (d) => d.accept())
-    await page.goto(base + '/?server#token=' + token)
-    await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    async function login(credential: string) {
+      await page.goto('about:blank')
+      page.once('dialog', (d) => d.accept())
+      await page.goto(base + '/?server#token=' + credential)
+      await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
+    }
+    const star = page.getByRole('button', { name: 'Favorit Server GmbH 2024' })
+    const template = page.getByText('Meine Vorlage · 6310', { exact: true })
+    await login(token)
+    await click('Firmen')
+    await star.click()
+    await click('Auswertungen')
+    await field('Berichtsname').fill('Meine Vorlage')
+    await field('Kontonummer').fill('6310')
+    await field('Textfilter').fill('Persönlicher Filter')
+    await field('Berichtsname').press('Enter')
+    await template.waitFor()
+    await login(namesakeToken)
+    await click('Firmen')
+    assert.equal(await star.getAttribute('aria-pressed'), 'false')
+    await click('Auswertungen')
+    await field('Berichtsname').waitFor()
+    assert.equal(await template.count(), 0)
+    await login(token)
+    await click('Firmen')
+    assert.equal(await star.getAttribute('aria-pressed'), 'true')
+    await click('Auswertungen')
+    await template.waitFor()
+    await click('Übersicht')
+    await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(
+        (k) => k.startsWith('ob3.widgets.') && localStorage.getItem(k)?.includes('Persönlicher Filter')
+      )!
+      localStorage.setItem(key, '{')
+    })
+    await click('Auswertungen')
+    await page.getByText(/Berichtsvorlagen konnten nicht gelesen werden/).waitFor()
+    await click('Übersicht')
     await business(page, true)
     await click('Abschluss')
     await page.locator('.periods button').last().click()
@@ -771,6 +849,7 @@ try {
     await click('Bank')
     assert.equal(await page.getByText('Buchung vorschlagen', { exact: true }).count(), 0)
     await click('Firmen')
+    assert.equal(await star.getAttribute('aria-pressed'), 'true')
     await click('Öffnen')
     await page.locator('.firm').filter({ hasText: 'Server GmbH' }).waitFor()
     await click('Bank')

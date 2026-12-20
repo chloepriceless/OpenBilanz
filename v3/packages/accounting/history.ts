@@ -78,11 +78,20 @@ function facts(s: State) {
     add('Kontakt', id, { name, kind, address, vatId, discount })
   for (const x of s.articles) add('Artikel', x.id, x)
   for (const [index, x] of s.rules.entries()) add('Regel', x.id, { ...x, priority: index + 1 })
+  if (s.stationery) {
+    // The journal report also takes its tax number and address from the letterhead.
+    // Keep only identification fields, without payment or communication details.
+    const { address, tax, vatId, register } = s.stationery
+    add('Einstellungen', 'Briefpapier', { address, tax, vatId, register })
+  }
   for (const f of s.yearFiles?.unternehmen ?? (s.original ? [s.original.firm] : [])) {
     const id = String(f.mandantId || 'standard')
     const {
       name,
       steuernummer,
+      wirtschaftsidnr,
+      registergericht,
+      hrNummer,
       ustIdNr,
       strasse,
       plz,
@@ -96,6 +105,9 @@ function facts(s: State) {
     add('Stammdaten', id, {
       name,
       steuernummer,
+      wirtschaftsidnr,
+      registergericht,
+      hrNummer,
       ustIdNr,
       strasse,
       plz,
@@ -151,6 +163,8 @@ function facts(s: State) {
       anhang,
       steuer,
       kapst,
+      ebilanz,
+      letzterDatevExport,
       bwaKommentar,
     } = c
     add('Abschlussdaten', key, {
@@ -165,6 +179,8 @@ function facts(s: State) {
       anhang,
       steuer,
       kapst,
+      ebilanz,
+      letzterDatevExport,
       bwaKommentar,
     })
     // New imports are prepended. Numbering from the oldest keeps old entries stable.
@@ -250,13 +266,21 @@ export function historyHash(s: State) {
   // bytes. Avoid a second copy of all encoded files in the canonical string.
   return canonicalHash({ ...snapshot, documents: documents.map(({ base64, ...metadata }) => metadata) })
 }
-export function recordChanges(s: State, before?: State, event = s.log.at(-1)!) {
+export function recordChanges(s: State, before?: State, event = s.log.at(-1)!, previousYear?: State) {
   const known = new Set(before?.drafts.map((d) => d.id))
   const prepared = s.drafts
     .filter((d) => d.value.type === 'booking' && !known.has(d.id))
     .map((d) => d.id)
   if (prepared.length) event.prepared = prepared
   event.changes = differences(before, s)
+  // Keep the link in the opening event so existing readers can still load
+  // the backup. Empty histories cannot distinguish same-named workspaces.
+  if (previousYear?.log.length)
+    event.changes.push({
+      area: 'Einstellungen',
+      id: 'Eröffnung',
+      after: { logHash: canonicalHash(previousYear.log) },
+    })
   s.historyHash = historyHash(s)
 }
 export function intactHistory(s: State) {

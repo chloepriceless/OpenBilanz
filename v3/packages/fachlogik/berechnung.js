@@ -74,6 +74,30 @@
   }
   function cent(v) { return Math.round(num(v) * 100) / 100; }
 
+  // Bruttoskonto in Cent nach der Methode der größten Reste auf die
+  // Steuersätze verteilen. Bei Gleichstand entscheidet der höhere Satz,
+  // nie die Reihenfolge der Rechnungspositionen. Die Produkte können
+  // auch bei zulässigen Centbeträgen die sichere Number-Grenze übersteigen.
+  function skontoAnteile(betrag, gruppen) {
+    if (!Number.isSafeInteger(betrag) || betrag < 0 ||
+        gruppen.some(function (g) { return !Number.isSafeInteger(g.gross) || g.gross < 0; }))
+      throw Error('Skontobeträge prüfen.');
+    var gesamt = gruppen.reduce(function (summe, g) { return summe + BigInt(g.gross); }, 0n);
+    if (!gesamt || BigInt(betrag) > gesamt) throw Error('Bruttosumme für Skonto prüfen.');
+    var offen = betrag;
+    var anteile = gruppen.map(function (g) {
+      var produkt = BigInt(betrag) * BigInt(g.gross);
+      var wert = Number(produkt / gesamt);
+      offen -= wert;
+      return { wert: wert, rest: produkt % gesamt, satz: g.rate };
+    });
+    var geordnet = anteile.slice().sort(function (a, b) {
+      return a.rest === b.rest ? b.satz - a.satz : a.rest > b.rest ? -1 : 1;
+    });
+    for (var i = 0; i < offen; i++) geordnet[i].wert++;
+    return anteile.map(function (a) { return a.wert; });
+  }
+
   /* ---- Baum-Summen ------------------------------------------------------
    * Ergibt für JEDEN Knoten einen Wert: Blätter aus den erfassten Werten,
    * Elternknoten als Summe ihrer Kinder. Wenn ein Elternknoten Kinder ohne
@@ -483,7 +507,7 @@
 
   return {
     num: num, buchungsbetrag: buchungsbetrag, eingabeCent: eingabeCent, eingabeBetrag: eingabeBetrag,
-    cent: cent,
+    cent: cent, skontoAnteile: skontoAnteile,
     baumSummen: baumSummen,
     kapitalRechnen: kapitalRechnen,
     rechneGuv: rechneGuv,

@@ -69,17 +69,46 @@ function OpeningCheck({ s, close }: { s: State; close: () => void }) {
         <>
           <p>
             Verglichen mit {result.previousYear}, Stand {result.comparedRevision} · {result.accounts}{' '}
-            Konten gegen 9000. Der Vergleich ist auf diese Sicherung und die Eröffnungssalden
-            beschränkt.
+            Konten gegen 9000.
           </p>
-          {result.differences.length ? (
-            <p role="alert">
-              Abweichende Konten · {result.differences.length}. Prüfe die Salden und dokumentiere
-              erforderliche Korrekturen.
-            </p>
-          ) : (
-            <p role="status">Keine Abweichung der Salden gegen 9000 in diesem Vergleich.</p>
-          )}
+          <div
+            className="opening-result"
+            role={
+              !result.historyMatched ||
+              !result.openItems ||
+              result.differences.length ||
+              result.openItems.differences.length
+                ? 'alert'
+                : 'status'
+            }
+          >
+            {!result.historyMatched && (
+              <p>
+                Für diese Eröffnung fehlt ein Vergleichswert für den bisherigen Änderungsverlauf. Prüfe
+                bei gleichnamigen Firmen die Zuordnung der Sicherung.
+              </p>
+            )}
+            {result.differences.length ? (
+              <p>
+                Abweichende Konten · {result.differences.length}. Prüfe die Salden und dokumentiere
+                erforderliche Korrekturen.
+              </p>
+            ) : (
+              <p>Keine Abweichung der Salden gegen 9000 in diesem Vergleich.</p>
+            )}
+            {!result.openItems ? (
+              <p>Der ursprüngliche Postenstand fehlt. Bitte einzeln abgleichen.</p>
+            ) : result.openItems.differences.length ? (
+              <p>
+                Abweichende offene Posten · {result.openItems.differences.length}. Prüfe Zahlungen und
+                Stornos im Vorjahr. Vorgänge des Folgejahres bleiben bei diesem Vergleich außen vor.
+              </p>
+            ) : (
+              <p>
+                Keine Abweichung der offenen Beträge bei Eröffnung · {result.openItems.count} Posten.
+              </p>
+            )}
+          </div>
           {result.differences.map((r) => (
             <div key={r.account} className="note">
               <b>Konto {r.account}</b>
@@ -95,6 +124,28 @@ function OpeningCheck({ s, close }: { s: State; close: () => void }) {
               </div>
             </div>
           ))}
+          {result.openItems && result.openItems.differences.length > 0 && (
+            <>
+              <h3>Offene Posten bei Eröffnung</h3>
+              {result.openItems.differences.map((r) => (
+                <div key={r.direction + r.id} className="note">
+                  <b>
+                    {r.direction === 'in' ? 'Verbindlichkeit' : 'Forderung'} · {r.number || r.id}
+                  </b>
+                  <div className="row">
+                    Vortrag {result.year}
+                    <b>{money(r.carried)}</b>
+                  </div>
+                  <div className="row">
+                    Neu berechnet<b>{money(r.calculated)}</b>
+                  </div>
+                  <div className="row">
+                    Differenz<b>{money(r.delta)}</b>
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
           <Button
             onClick={() =>
               download(
@@ -103,6 +154,7 @@ function OpeningCheck({ s, close }: { s: State; close: () => void }) {
                     ...result,
                     unit: 'Cent',
                     sign: 'Soll positiv, Haben negativ',
+                    openItemSign: 'Offene Beträge je Zahlungsrichtung positiv',
                     delta: 'Neu berechnet abzüglich Vortrag',
                   },
                   null,
@@ -114,7 +166,9 @@ function OpeningCheck({ s, close }: { s: State; close: () => void }) {
           >
             Vergleich als JSON herunterladen
           </Button>
-          <small>Der Bericht enthält die Firma und abweichende Salden im Klartext.</small>
+          <small>
+            Der Bericht enthält Firma, abweichende Salden und betroffene Rechnungskennungen im Klartext.
+          </small>
         </>
       )}
     </Panel>

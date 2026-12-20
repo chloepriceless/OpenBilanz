@@ -109,6 +109,9 @@ export function extendedTables(s: State, a: AuditSelection, table: Table, rules 
         return articles.has(c.id)
       case 'Regel':
         return rules
+      case 'Einstellungen':
+        // Historical letterhead addresses stay with the workspace backup.
+        return c.id !== 'Briefpapier'
       case 'Verfahrensdokumentation':
       case 'Abschlussdaten':
         return false
