@@ -150,6 +150,15 @@ OB_DEMO=1 docker compose -p openbilanz-next -f docker/compose.yaml up -d --build
 
 Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyodide.sh` aus. Das Skript richtet Pyodide, Arelle und das Taxonomiepaket 6.9 ein. Für 6.10 zusätzlich im Wurzelverzeichnis `bash tools/setup-taxonomie.sh 6.10` ausführen. Baue anschließend in `v3/` mit `pnpm run bundle`. Der Build übernimmt die lokalen Dateien. Unter **Jahresakten → E-Bilanz** kann der Browser die Struktur damit lokal prüfen. Ohne das Paket bleibt die Konsistenzprüfung verfügbar. Mit installiertem Paket prüft `ARELLE=1 pnpm run browser` zusätzlich den tatsächlichen Validierungslauf für 6.9. Mit `ARELLE=1 ARELLE610=1 pnpm run browser` beide Versionen prüfen. Die lokale Prüfung ersetzt keine ERiC-Prüfung.
 
+**Windows mit Git Bash.** Die beiden optionalen Skripte benötigen Git für Windows, Python 3 mit pip, curl und tar mit bzip2. Öffne Git Bash im Projektstamm. Die Befehle laden mehrere hundert MB und prüfen die hinterlegten Prüfsummen.
+
+```bash
+python -m pip --version
+bash tools/setup-pyodide.sh && bash tools/setup-taxonomie.sh 6.10
+```
+
+Baue nach erfolgreicher Einrichtung in PowerShell im Verzeichnis `v3` erneut mit `pnpm.cmd run bundle` und starte OpenBilanz neu. Der normale SQLite-Betrieb benötigt diese Pakete nur für die zusätzliche Taxonomieprüfung.
+
 ## Sicherung und Migration
 
 [Direkt öffnen](https://openbilanz.de/app/?open=v2) genügt zum Ansehen, Bearbeiten von Direkteingaben und Exportieren eines V2-Abschlusses. **V2-Daten aus diesem Browser lesen** setzt dasselbe Browserprofil und dieselbe Herkunft voraus. Die ursprüngliche Datenbank bleibt unverändert. Änderungen vor dem Schließen über **Als verschlüsselte OBZ sichern** herunterladen. Die Sicherung enthält alle Mandanten der geöffneten Datei.

@@ -160,3 +160,42 @@ jobs:
           } finally {
             if (!$vault.HasExited) { [void]$vault.CloseMainWindow() }
           }
+      - name: Set up the optional local taxonomy validator with Git Bash
+        if: success() && matrix.node == '24.21.0'
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip --version
+          bash -n tools/setup-pyodide.sh
+          bash -n tools/setup-taxonomie.sh
+          check_setup() {
+            local log
+            log=$(mktemp)
+            if ! bash "$@" >"$log" 2>&1; then
+              tail -n 8 "$log" | tr '\r' '\n' | tail -n 5 | cut -c1-170 | sed 's/^/::error::Setup failed /'
+              return 1
+            fi
+            tail -n 4 "$log"
+          }
+          check_setup tools/setup-pyodide.sh
+          check_setup tools/setup-taxonomie.sh 6.10
+      - name: Run both XSD tests and both local Arelle browser checks
+        if: success() && matrix.node == '24.21.0'
+        env:
+          ARELLE: '1'
+          ARELLE610: '1'
+        run: |
+          foreach ($edition in @('6.9','6.10')) {
+            if (!(Test-Path -LiteralPath "../taxonomie/taxonomy-$edition.zip")) { throw 'Missing taxonomy' }
+          }
+          pnpm.cmd test tests/taxonomy.test.ts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm.cmd run bundle
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in @('taxonomie/taxonomie.zip','taxonomie/taxonomy-6.10.zip','pyodide/pyodide.js','wheels/wheels.json')) {
+            if (!(Test-Path -LiteralPath "dist/web/dist/$name")) { throw "Missing $name in server bundle" }
+          }
+          pnpm.cmd exec tsx tests/year-files-browser.ts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Write-Output '::notice::Windows Chromium validated both synthetic E-Bilanz instances locally.'
