@@ -125,8 +125,13 @@
       var v = felder[feld];
       var gleich;
       if (feld === 'betrag') {
-        v = Math.round(+v * 100) / 100;
-        gleich = Math.abs(v - (+alt.betrag)) < 0.005;
+        try {
+          v = Berechnung.eingabeBetrag(v);
+          gleich = v === Berechnung.buchungsbetrag(alt.betrag);
+        } catch (error) {
+          f.push(error.message);
+          return;
+        }
       } else {
         v = v == null ? '' : String(v);
         gleich = v === String(alt[feld] == null ? '' : alt[feld]);

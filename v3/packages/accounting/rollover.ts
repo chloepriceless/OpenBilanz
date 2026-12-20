@@ -142,6 +142,64 @@ function timeCarry(s: State) {
   })
 }
 
+// Compare the two explicitly selected snapshots. A company name and a year
+// alone are not a workspace identifier. Never look up or change a tenant here.
+export function compareOpening(current: State, source: State) {
+  const previous = current.previous
+  check(previous && !independent(current), 'Kein übernommener Saldenvortrag vorhanden.')
+  check(
+    source.year === previous.year && source.year + 1 === current.year,
+    'Sicherung des Vorjahres ' + previous.year + ' auswählen.'
+  )
+  check(
+    !independent(source) && source.profile === current.profile && source.company === current.company,
+    'Firma und Profil der Sicherung stimmen nicht mit dem Folgejahr überein.'
+  )
+  check(
+    source.revision >= previous.revision,
+    'Die Sicherung ist älter als der zur Eröffnung verwendete Stand.'
+  )
+  check(
+    !previous.hash || source.seals.some((entry) => entry.hash === previous.hash),
+    'Der bei der Eröffnung erfasste Monatsabschluss fehlt in der Sicherung.'
+  )
+  const expected = openingPlan(source)
+  check(!expected.issues.length, 'Vorjahr prüfen. ' + expected.issues.join(' · '))
+  // Net by account. A carried result and an existing equity balance may
+  // produce two lines for the same account. Operating entries are unrelated.
+  function totals(rows: Booking[]) {
+    const result = new Map<string, number>()
+    for (const row of rows) {
+      if (row.debit !== '9000' && row.credit !== '9000') continue
+      check(row.debit !== row.credit, 'Gegenkonto der Eröffnungsbuchung prüfen.')
+      const debit = row.credit === '9000'
+      const account = debit ? row.debit : row.credit
+      result.set(account, sum([result.get(account) ?? 0, debit ? row.cents : -row.cents]))
+    }
+    return result
+  }
+  const actual = totals(current.entries),
+    planned = totals(expected.rows)
+  const accounts = [...new Set([...actual.keys(), ...planned.keys()])].sort()
+  const differences = accounts.flatMap((account) => {
+    const carried = actual.get(account) ?? 0,
+      calculated = planned.get(account) ?? 0
+    return carried === calculated
+      ? []
+      : [{ account, carried, calculated, delta: sum([calculated, -carried]) }]
+  })
+  return {
+    company: current.company,
+    year: current.year,
+    revision: current.revision,
+    previousYear: previous.year,
+    openingRevision: previous.revision,
+    comparedRevision: source.revision,
+    accounts: accounts.length,
+    differences,
+  }
+}
+
 // Always construct a fresh workspace, never append opening balances to an existing one.
 export function nextYear(s: State, by: string) {
   const plan = openingPlan(s)

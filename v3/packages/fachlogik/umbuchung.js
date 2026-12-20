@@ -31,12 +31,15 @@
     p = p || {};
     var von = String(p.von == null ? '' : p.von).trim();
     var nach = String(p.nach == null ? '' : p.nach).trim();
-    var betrag = Berechnung.cent(p.betrag);
+    var betrag;
     var fehler = [];
     if (!von) fehler.push('Quell-Konto (von) fehlt.');
     if (!nach) fehler.push('Ziel-Konto (nach) fehlt.');
     if (von && nach && von === nach) fehler.push('Quell- und Ziel-Konto sind identisch.');
-    if (!(betrag > 0)) fehler.push('Der Betrag muss größer als 0,00 EUR sein.');
+    try {
+      betrag = Berechnung.eingabeBetrag(p.betrag);
+      if (!(betrag > 0)) fehler.push('Der Betrag muss größer als 0,00 EUR sein.');
+    } catch (e) { fehler.push(e.message); }
     if (fehler.length) return { ok: false, fehler: fehler, buchungen: [] };
 
     var transit = String(p.transitKonto || '1460').trim() || '1460';

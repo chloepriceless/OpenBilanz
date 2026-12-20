@@ -33,18 +33,20 @@
     return !isNaN(d) && d.toISOString().slice(0, 10) === s
   }
   function copyDate(a, b) {
-    const year = String(a.stichtag || a.gjBis).slice(0, 4)
-    const last = (a.buchungen || [])
-      .slice()
-      .reverse()
-      .find((x) => validDate(x.datum))
-    const month = (a.letztesErfassungsdatum || (last && last.datum) || '').slice(5, 7) || '01'
-    let day = Number(String(b.datum).slice(8, 10))
-    if (!day || !/^\d{4}$/.test(year)) throw Error('Ungültiges Buchungsdatum')
+    const end = a.gjBis || a.stichtag
+    if (!validDate(end) || !validDate(b.datum)) throw Error('Ungültiges Buchungsdatum')
+    const january = end.slice(0, 4) + '-01-01'
+    const start = a.gjVon || january
+    const inPeriod = (s) => validDate(s) && s >= start && s <= end
+    // Bei abweichendem Geschäftsjahr gehört der Erfassungsmonat eventuell zum Vorjahr.
+    const ref = inPeriod(a.letztesErfassungsdatum)
+      ? a.letztesErfassungsdatum
+      : (a.buchungen || []).findLast((x) => inPeriod(x.datum))?.datum || january
+    const [year, month] = ref.split('-')
+    const day = Number(b.datum.slice(8, 10))
     const max = new Date(Date.UTC(+year, +month, 0)).getUTCDate()
     const datum = year + '-' + month + '-' + String(Math.min(day, max)).padStart(2, '0')
-    if (!validDate(datum) || datum < (a.gjVon || year + '-01-01') || datum > (a.gjBis || a.stichtag))
-      throw Error('Datum liegt außerhalb des Geschäftsjahres.')
+    if (!inPeriod(datum)) throw Error('Datum liegt außerhalb des Geschäftsjahres.')
     return datum
   }
   function copyDraft(a, b) {
@@ -59,26 +61,62 @@
     }
   }
   function decode(bytes, encoding) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+    const bom =
+      b[0] === 255 && b[1] === 254
+        ? 'utf-16le'
+        : b[0] === 254 && b[1] === 255
+          ? 'utf-16be'
+          : b[0] === 239 && b[1] === 187 && b[2] === 191
+            ? 'utf-8'
+            : null
+    // Never reinterpret a marked, malformed file as ANSI. Misreading the BU header changes postings.
+    if (bom) {
+      if (encoding !== 'auto' && encoding !== bom)
+        throw Error('Zeichensatz passt nicht zur Dateikennung. Bitte ' + bom + ' wählen.')
+      try {
+        return { text: new TextDecoder(bom, { fatal: true }).decode(b), encoding: bom }
+      } catch {
+        throw Error('Datei ist als ' + bom + ' gekennzeichnet, enthält aber ungültige Zeichen.')
+      }
+    }
     if (encoding === 'auto') {
-      const b = new Uint8Array(bytes)
-      if (b[0] === 255 && b[1] === 254) encoding = 'utf-16le'
-      else if (b[0] === 254 && b[1] === 255) encoding = 'utf-16be'
-      else {
-        try {
-          return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8' }
-        } catch (e) {
-          encoding = 'windows-1252'
-        }
+      try {
+        return { text: new TextDecoder('utf-8', { fatal: true }).decode(b), encoding: 'utf-8' }
+      } catch {
+        encoding = 'windows-1252'
       }
     }
     if (encoding === 'windows-1252' || encoding === 'iso-8859-1') {
       const ext = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ'
-      const input = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
       let text = ''
-      for (const n of input) text += n >= 128 && n < 160 ? ext[n - 128] : String.fromCharCode(n)
+      for (const n of b) text += n >= 128 && n < 160 ? ext[n - 128] : String.fromCharCode(n)
       return { text, encoding }
     }
     return { text: new TextDecoder(encoding, { fatal: true }).decode(bytes), encoding }
+  }
+  // Kontoauszüge ohne Kennzeichnung kommen auch aus Windows-Programmen.
+  // Bei XML ist die angegebene Kodierung maßgeblich. Eine kaputte Referenz
+  // kann sonst zwei unterschiedliche Umsätze wie eine Dublette aussehen lassen.
+  function decodeBank(bytes, format) {
+    let { text, encoding } = decode(bytes, 'auto')
+    if (format === 'camt' || format === 'ibkr') {
+      const declaration = /^\s*<\?xml\s+[^?]*?\bencoding\s*=\s*(["'])([^"']+)\1/i.exec(text)
+      const value = declaration?.[2].toLowerCase()
+      if (value === 'windows-1252' || value === 'iso-8859-1') {
+        text = decode(bytes, value).text
+      } else if (value) {
+        const utf16 = encoding === 'utf-16le' || encoding === 'utf-16be'
+        if (value !== encoding && !(utf16 && value === 'utf-16') &&
+            !(value === 'utf8' && encoding === 'utf-8'))
+          throw Error('XML-Zeichensatz und Datei passen nicht zusammen. Auszug als UTF-8 exportieren.')
+      } else if (encoding === 'windows-1252') {
+        throw Error('XML ohne Zeichensatzangabe als UTF-8 exportieren.')
+      }
+    }
+    if (/[\u0000\ufffd]/.test(text))
+      throw Error('Unlesbare Zeichen im Kontoauszug. Datei und Zeichensatz prüfen.')
+    return text
   }
   // Shared predicate for journal row actions and bulk deletion.
   function canDelete(b) {
@@ -103,5 +141,5 @@
       ),
     }
   }
-  return { digits, norm, search, validDate, copyDate, copyDraft, decode, canDelete, deleteBookings }
+  return { digits, norm, search, validDate, copyDate, copyDraft, decode, decodeBank, canDelete, deleteBookings }
 })

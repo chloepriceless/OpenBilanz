@@ -12,7 +12,7 @@ try {
   const app = await _electron.launch({
     executablePath,
     args: ['--user-data-dir=' + dir, resolve('apps/desktop/main.cjs')],
-    env: { ...process.env, OB_TENANT: 'demo', OB_SMOKE: '1', OB_DB: db },
+    env: { ...process.env, OB_TENANT: 'demo', OB_SMOKE: 'playwright', OB_DB: db },
     timeout: 30000,
   })
   const child = app.process()
@@ -39,11 +39,11 @@ try {
     await page.locator('.foot').filter({ hasText: 'Server · Desktop' }).waitFor({ timeout: 15000 })
     assert.equal(confirmed, 1)
     assert.ok((await stat(db)).size > 0)
-    assert.equal(await exit, 0)
-    console.log('Desktop OK · lokaler Dienst, Anmeldung und SQLite')
   } finally {
     if (child.exitCode === null && child.signalCode === null) await app.close()
   }
+  assert.equal(await exit, 0)
+  console.log('Desktop OK · lokaler Dienst, Anmeldung und SQLite')
 } finally {
   await rm(dir, { recursive: true, force: true, maxRetries: 5 })
 }

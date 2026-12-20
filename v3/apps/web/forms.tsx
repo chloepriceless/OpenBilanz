@@ -5,7 +5,7 @@ import { accountOptions } from '../../packages/accounting/index.ts'
 import { AccountHelp, chosenRate, TaxChoice } from './booking-tax.tsx'
 import { settings } from '../../packages/tax/ustva.ts'
 import { suggest } from '../../packages/automation/index.ts'
-import { parseBank } from '../../packages/banking/index.ts'
+import { parseBankFile } from '../../packages/banking/index.ts'
 import { scan } from '../../packages/documents/index.ts'
 import { check, cents, today, type State, type Row, type Action } from '../../packages/core/schema.ts'
 import { Button } from '../../packages/ui/index.tsx'
@@ -150,10 +150,24 @@ export function Form({
             },
           })
           break
-        case 'Bankimport':
+        case 'Bankimport': {
           check(file && file.size < 5000000, 'Datei bis 5 MB auswählen')
-          await save({ type: 'bank', payload: parseBank(await file.text(), format) })
+          const { rows, conflict } = parseBankFile(await file.arrayBuffer(), format, s.bank)
+          if (
+            conflict &&
+            !window.confirm(
+              'Möglicher Doppelimport am ' +
+                conflict.date +
+                '. Ein früherer Umsatz hat denselben Betrag, dieselbe Richtung und einen Zeichenfehler. ' +
+                'Kontrolliere die betroffenen Zeilen am Originalauszug. Trotzdem zur Prüfung vorlegen?'
+            )
+          ) {
+            setError('Import abgebrochen. Frühere Bankumsätze mit dem Originalauszug vergleichen.')
+            return
+          }
+          await save({ type: 'bank', payload: rows })
           break
+        }
       }
     } catch (e) {
       setError(
@@ -322,8 +336,10 @@ export function Form({
             </select>
           </label>
           <p>
-            Nur EUR-Dateien verwenden. CSV mit Kopfzeile, z. B. Datum;Text;Betrag;Referenz. Datum im
-            Format JJJJ-MM-TT, Ausgaben negativ.
+            Nur EUR-Dateien verwenden. CSV mit Kopfzeile Datum;Text;Betrag oder
+            Datum;Text;Betrag;Referenz. In jeder Zeile gleich viele Felder verwenden. Texte mit
+            Semikolon in doppelte Anführungszeichen setzen. Datum im Format JJJJ-MM-TT, Ausgaben
+            negativ.
           </p>
         </>
       )}

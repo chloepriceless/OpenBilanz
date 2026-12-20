@@ -83,6 +83,7 @@ type Props = {
   s: State
   label: string
   save: (a: FileAction, cb: (s: State) => void) => Promise<void>
+  reload?: () => Promise<State | undefined>
   exit: () => void
 }
 export function FileLauncher({
@@ -122,6 +123,7 @@ export function Files({
   s,
   label,
   save,
+  reload,
   exit,
   initial,
   vies,
@@ -131,8 +133,8 @@ export function Files({
   remember,
 }: Props & { initial: string }) {
   const host = useRef<HTMLDivElement>(null)
-  const latest = useRef({ s, save, exit })
-  latest.current = { s, save, exit }
+  const latest = useRef({ s, save, exit, reload })
+  latest.current = { s, save, exit, reload }
   const [error, warn] = useState('')
   useEffect(() => {
     const el = host.current!
@@ -155,18 +157,29 @@ export function Files({
       createElement: document.createElement.bind(document),
     }
     let revision = s.revision
-    const store = fileStore(s, label, async (a) => {
-      const live = latest.current
-      if (signal.aborted || live.s.revision !== revision)
-        throw Error('Stand geändert. Jahresakten erneut öffnen.')
-      let result: State | undefined
-      await live.save(a, (next) => {
-        result = next
-      })
-      if (!result) throw Error('Speicherung nicht bestätigt.')
-      revision = result.revision
-      return result
-    })
+    const store = fileStore(
+      s,
+      label,
+      async (a) => {
+        const live = latest.current
+        if (signal.aborted || live.s.revision !== revision)
+          throw Error('Stand geändert. Jahresakten erneut öffnen.')
+        let result: State | undefined
+        await live.save(a, (next) => {
+          result = next
+        })
+        if (!result) throw Error('Speicherung nicht bestätigt.')
+        revision = result.revision
+        return result
+      },
+      async () => {
+        const live = latest.current
+        const result = live.reload ? await live.reload() : live.s
+        if (signal.aborted || !result) throw Error('Stand nicht verfügbar. Bitte erneut laden.')
+        revision = result.revision
+        return result
+      }
+    )
     const stop = () => {
       if (!store.saving() && !signal.aborted) latest.current.exit()
     }

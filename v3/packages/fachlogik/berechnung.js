@@ -48,6 +48,30 @@
       throw Error('Betrag im Buchungsjournal nicht centgenau.');
     return cents / 100;
   }
+  // Neue Eingaben haben keinen gespeicherten Zahlenkontext. Ein einzelner
+  // Punkt vor drei Ziffern ist hier mehrdeutig. Für vorhandene Journalzeilen
+  // gilt weiterhin die dokumentierte Gruppierung in buchungsbetrag().
+  function eingabeCent(value) {
+    var s = value.trim().replace(/^\+(?=\d)/, '');
+    if (/^(?:€|EUR)/i.test(s)) s = s.replace(/^(?:€|EUR)/i, '').trim();
+    else s = s.replace(/(?:€|EUR)$/i, '').trim();
+    if (/^\d+\.\d{3}$/.test(s))
+      throw Error('Mehrdeutige Zahl. Dezimalkomma oder Ziffern ohne Tausenderpunkt verwenden.');
+    if (/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?$/.test(s))
+      s = s.replace(/[ \u00a0\u202f]/g, '');
+    else if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(s))
+      s = s.replace(/\./g, '');
+    if (/^[.,]\d{1,2}$/.test(s)) s = '0' + s;
+    if (!/^\d+(?:[.,]\d{1,2})?$/.test(s))
+      throw Error('Betrag mit höchstens zwei Nachkommastellen eingeben.');
+    var parts = s.split(/[.,]/);
+    var result = Number(parts[0]) * 100 + Number((parts[1] || '').padEnd(2, '0'));
+    if (!Number.isSafeInteger(result)) throw Error('Betrag zu groß.');
+    return result;
+  }
+  function eingabeBetrag(v) {
+    return typeof v === 'string' ? eingabeCent(v) / 100 : buchungsbetrag(v);
+  }
   function cent(v) { return Math.round(num(v) * 100) / 100; }
 
   /* ---- Baum-Summen ------------------------------------------------------
@@ -458,7 +482,7 @@
   }
 
   return {
-    num: num, buchungsbetrag: buchungsbetrag,
+    num: num, buchungsbetrag: buchungsbetrag, eingabeCent: eingabeCent, eingabeBetrag: eingabeBetrag,
     cent: cent,
     baumSummen: baumSummen,
     kapitalRechnen: kapitalRechnen,

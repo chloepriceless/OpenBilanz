@@ -1,47 +1,60 @@
 import { gross } from '../accounting/split.ts'
 import { corrections } from '../accounting/seal.ts'
 import legacy from '../fachlogik/index.cjs'
-import { bankRow, check, cents, type State, type Row } from '../core/schema.ts'
+import { bankRow, check, type State, type Row } from '../core/schema.ts'
 import { matches } from '../accounting/index.ts'
-// Zero-amount rows (e.g. statement notes) carry no booking. They are skipped and counted
-// instead of failing the whole statement on the positive-amount schema.
-const zeroAmount = (money: string) => /^[-+]?0+(?:[.,]0{0,2})?$/.test(money.replace(/\s|€/g, ''))
-export function parseBankStatement(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr') {
+
+export function parseBankStatement(
+  text: string,
+  format: 'mt940' | 'camt' | 'csv' | 'ibkr',
+  existing: readonly Row[] = []
+) {
   if (format === 'csv') {
+    const [first, ...lines] = text.trim().split(/\r\n?|\n/)
+    const header = legacy.datev.splitCsv(first, true)
+    const columns = ['datum', 'text', 'betrag', 'referenz']
     check(
-      /^Datum;Text;Betrag(?:;Referenz)?$/i.test(text.trim().split(/\r?\n/)[0]),
+      header &&
+        (header.length === 3 || header.length === 4) &&
+        header.every((label, i) => label.trim().toLowerCase() === columns[i]),
       'CSV-Kopfzeile Datum;Text;Betrag;Referenz prüfen.'
     )
     let skipped = 0
-    const rows = text
-      .trim()
-      .split(/\r?\n/)
-      .slice(1)
-      .flatMap((line) => {
-        const parts = line.split(';')
-        check(parts.length === 3 || parts.length === 4, 'CSV-Spalten prüfen.')
-        const [date, description, money, sourceId] = parts.map((x) => x.trim())
-        check(money, 'CSV erwartet Datum;Text;Betrag;Referenz')
-        if (zeroAmount(money)) {
-          skipped++
-          return []
-        }
-        return [
-          bankRow.parse({
-            date,
-            text: description,
-            cents: cents(money.replace(/^[-+]/, '')),
-            incoming: !money.startsWith('-'),
-            sourceId: sourceId || undefined,
-          }),
-        ]
-      })
+    const rows = lines.flatMap((line, i) => {
+      const parts = legacy.datev.splitCsv(line, true)
+      const where = 'CSV-Zeile ' + (i + 2)
+      check(parts, where + ' – Anführungszeichen prüfen.')
+      // Keine zusätzliche Spalte als Referenz deuten. Sonst kann ein Teil
+      // des Buchungstexts zum Betrag werden oder den Umsatz verschwinden lassen.
+      check(
+        parts.length === header.length,
+        where + ' – ' + header.length + ' Spalten wie in der Kopfzeile erforderlich.'
+      )
+      const [date, description, money, sourceId] = parts.map((x) => x.trim())
+      check(money, where + ' – Betrag fehlt.')
+      check(!/^[-+]\s*[-+]/.test(money), 'Vorzeichen des Bankumsatzes prüfen.')
+      const value = legacy.calc.eingabeCent(money.replace(/^[-+]/, ''))
+      if (value === 0) {
+        skipped++
+        return []
+      }
+      return [
+        bankRow.parse({
+          date,
+          text: description,
+          cents: value,
+          incoming: !money.startsWith('-'),
+          sourceId: sourceId || undefined,
+        }),
+      ]
+    })
     check(rows.length, 'Der Auszug enthält nur Umsätze über 0,00 € — nichts zu buchen.')
     return { rows, skipped }
   }
   check(!/<!DOCTYPE|<!ENTITY/i.test(text), 'XML mit externen Definitionen nicht unterstützt')
   check(
-    !/(?:Ccy|currency)=["'](?!EUR)[A-Z]{3}["']|:6[02][FM]:[CD]\d{6}(?!EUR)[A-Z]{3}/i.test(text),
+    format === 'camt' ||
+      !/(?:Ccy|currency)=["'](?!EUR)[A-Z]{3}["']|:6[02][FM]:[CD]\d{6}(?!EUR)[A-Z]{3}/i.test(text),
     'Fremdwährung erkannt. Bitte einen EUR-Auszug verwenden.'
   )
   const result =
@@ -51,21 +64,54 @@ export function parseBankStatement(text: string, format: 'mt940' | 'camt' | 'csv
         ? legacy.files.parseIbkrFlex(text)
         : legacy.files.parseCamt(text)
   check(result.tx?.length, result.fehler || 'Keine Umsätze')
-  const rows = result.tx.map((t) =>
-    bankRow.parse({
+  const known = new Set(format === 'camt' ? existing.map(fingerprint) : [])
+  const rows = result.tx.map((t) => {
+    const description = (partner: string) => [partner, t.zweck].filter(Boolean).join(' · ') || 'Umsatz'
+    const row = bankRow.parse({
       date: t.datum,
-      text: [t.partner, t.zweck].filter(Boolean).join(' · ') || 'Umsatz',
+      text: description(t.partner),
       cents: Math.round(t.betrag * 100),
       incoming: t.eingang,
     })
-  )
+    if (t.fruehererPartner !== undefined && !known.has(fingerprint(row))) {
+      // Ein alter Treffer unter dem eigenen Firmennamen kann mehrere Zahlungen
+      // meinen. Vor der Freigabe weder automatisch verwerfen noch erneut anlegen.
+      check(
+        !known.has(fingerprint({ ...row, text: description(t.fruehererPartner) })),
+        'CAMT – möglicher Doppelimport am ' +
+          row.date +
+          '. Bereits mit abweichendem Partnernamen erfasst. Bankumsätze vergleichen und den Zeitraum eingrenzen.'
+      )
+    }
+    return row
+  })
   return { rows, skipped: Number(result.uebersprungen) || 0 }
 }
-export function parseBank(text: string, format: 'mt940' | 'camt' | 'csv' | 'ibkr') {
-  return parseBankStatement(text, format).rows
+export function parseBank(
+  text: string,
+  format: 'mt940' | 'camt' | 'csv' | 'ibkr',
+  existing?: readonly Row[]
+) {
+  return parseBankStatement(text, format, existing).rows
+}
+export function parseBankFile(
+  bytes: ArrayBuffer | Uint8Array,
+  format: 'mt940' | 'camt' | 'csv' | 'ibkr',
+  existing: readonly Row[] = []
+) {
+  const rows = parseBank(legacy.booking.decodeBank(bytes, format), format, existing)
+  // Bei alten Zeichenfehlern ist der Text oder die Referenz als
+  // Dublettenmerkmal unzuverlässig. Nur auf mögliche Treffer hinweisen.
+  const key = (r: Omit<Row, 'id'>) => [r.date, r.cents, r.incoming].join('|')
+  const damaged = new Set(existing.filter((r) => (r.sourceId ?? r.text).includes('\ufffd')).map(key))
+  const conflict = rows.find((r) => damaged.has(key(r)))
+  return { rows, conflict }
 }
 export function fingerprint(r: Omit<Row, 'id'>) {
   return JSON.stringify([r.sourceId ?? null, r.date, r.sourceId ? null : r.text, r.cents, r.incoming])
+}
+export function bankComparison(existing: readonly Row[]) {
+  return legacy.importLog.bankAbgleich<Omit<Row, 'id'>>(existing, fingerprint)
 }
 export function candidates(s: State, r: Row) {
   const ignore = corrections(s)

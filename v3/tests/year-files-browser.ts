@@ -25,6 +25,17 @@ Object.assign(first.yearFiles.unternehmen[0], {
   sitz: 'Berlin',
   registergericht: 'Amtsgericht Charlottenburg',
   geschaeftsfuehrer: ['Ada Beispiel', 'Max Muster'],
+  eigeneVorlagen: [
+    {
+      name: 'Büromiete',
+      text: 'Miete',
+      soll: '6310',
+      haben: '1800',
+      betrag: 125.5,
+      wiederkehrend: { takt: 'monatlich', letzteAusfuehrung: '2026-01-31' },
+    },
+    { name: 'Ohne Betrag', text: 'Manuell', soll: '6310', haben: '1800' },
+  ],
   kunden: [
     {
       id: 'k1',
@@ -56,7 +67,7 @@ const prefsDir = await mkdtemp(join(tmpdir(), 'ob-settings-'))
 const cfg = serverConfig(
   [
     '--set',
-    'features { persistent-context=true booking-search=true receipt-number=true receipt-position=true journal-print=true accounts-print=true } datev.import.encoding=auto',
+    'features { persistent-context=true booking-search=true booking-templates=true receipt-number=true receipt-position=true journal-print=true accounts-print=true } datev.import.encoding=auto',
   ],
   {},
   prefsDir
@@ -80,7 +91,7 @@ page.on('console', (e) => {
 })
 let cancelCopy = false
 page.on('dialog', async (d) => {
-  if (cancelCopy && d.message().includes('kopierte Buchung')) return d.dismiss()
+  if (cancelCopy && /kopierte Buchung|durch die Vorlage/.test(d.message())) return d.dismiss()
   if (d.type() === 'confirm') await d.accept()
   else await d.dismiss()
 })
@@ -133,6 +144,19 @@ try {
   await press('buAdd')
   assert.equal(await field('buDatum-de').getAttribute('aria-invalid'), 'true')
   await field('buDatum-de').fill('30.12.2026')
+  const lastUse = async () =>
+    (
+      fileView(await state()).unternehmen[0].eigeneVorlagen as {
+        wiederkehrend: { letzteAusfuehrung: string }
+      }[]
+    )[0].wiederkehrend.letzteAusfuehrung
+  await field('buVorlage').selectOption({ label: 'Büromiete' })
+  cancelCopy = true
+  await field('buVorlage').selectOption({ label: 'Ohne Betrag' })
+  cancelCopy = false
+  assert.equal(await field('buVorlage').locator('option:checked').innerText(), 'Büromiete')
+  assert.equal(await field('buText').inputValue(), 'Miete')
+  assert.equal(await lastUse(), '2026-01-31')
   await field('buBelegNr').fill('00123')
   await field('buBelegPos').fill('07')
   await field('buBetrag').fill('125,50')
@@ -146,7 +170,31 @@ try {
   }
   await write('buAdd')
   assert.equal((await state()).entries[0].cents, 12550)
+  assert.equal(await lastUse(), '2026-12-30')
+  // Ein zweiter Bearbeiter speichert vor uns. Auch der lokale Adapter muss neu lesen.
+  const concurrent = await state()
+  const liveClosing = fileView(concurrent).abschluesse[0]
+  ;(liveClosing.buchungen as { text: string }[])[0].text = 'Miete extern'
+  await db.save(
+    'files',
+    concurrent.revision,
+    change(
+      concurrent,
+      { type: 'yearFile', op: 'save', mandant: 'standard', closing: liveClosing },
+      { name: 'Anderer Zugang', role: 'owner', tenant: 'files' }
+    )
+  )
   await page.locator('[data-bu-edit]').first().click()
+  await field('bueText').fill('Miete lokal')
+  await press('bueOk')
+  await field('neuLaden').waitFor()
+  assert.deepEqual(errors.splice(0), ['409 /api/actions'])
+  assert.equal((await state()).entries[0].text, 'Miete extern')
+  await press('neuLaden')
+  await page.getByText('Miete extern', { exact: true }).first().waitFor()
+  await page.locator('[data-bu-edit]').first().click()
+  assert.equal(await field('bueText').inputValue(), 'Miete extern')
+  await field('bueText').fill('Miete')
   assert.equal(await field('bueBelegNr').inputValue(), '00123')
   await field('bueBelegPos').fill('09')
   await field('bueBetrag').fill('129,50')
@@ -230,6 +278,50 @@ try {
   await tab('import')
   await field('datevImpDatei').setInputFiles(file)
   await page.getByText('bereits im Journal', { exact: true }).first().waitFor()
+  const statement =
+    '<Document><Ntry><Amt Ccy="EUR">123.45</Amt><CdtDbtInd>DBIT</CdtDbtInd>' +
+    '<Sts><Cd>BOOK</Cd></Sts><BookgDt><DtTm>2026-03-05T00:15:00+01:00</DtTm></BookgDt>' +
+    '<NtryDtls><TxDtls><RltdPties><Dbtr><Pty><Nm>Eigene Firma</Nm></Pty></Dbtr>' +
+    '<Cdtr><Pty><Nm>Stadtwerke Nord</Nm></Pty></Cdtr></RltdPties></TxDtls></NtryDtls></Ntry></Document>'
+  const camt = (xml: string) =>
+    field('camtDatei').setInputFiles({
+      name: 'Konto.xml',
+      mimeType: 'application/xml',
+      buffer: Buffer.from(xml),
+    })
+  await camt(statement)
+  await field('camtVorschau').getByText('Stadtwerke Nord', { exact: true }).waitFor()
+  await field('camtVorschau').getByText('05.03.2026', { exact: true }).waitFor()
+  await camt(statement.replace('BOOK', 'PDNG'))
+  await field('camtVorschau')
+    .getByText(/Nur gebuchte Umsätze/)
+    .waitFor()
+  assert.equal(await field('camtVorschau').locator('input:checked').count(), 0)
+  await page.locator('[data-import-discard=camt]').click()
+  const broker = (date: string, value: string) =>
+    field('ibkrDatei').setInputFiles({
+      name: 'Flex.xml',
+      mimeType: 'application/xml',
+      buffer: Buffer.from(
+        '<Flex><CashTransaction type="Dividends" currency="EUR" dateTime="' +
+          date +
+          '" amount="' +
+          value +
+          '"/></Flex>'
+      ),
+    })
+  await broker('20260301;131235', '1234.5600')
+  await field('ibkrVorschau').getByText('01.03.2026', { exact: true }).waitFor()
+  await broker('2026-03-1;13:12:34', '20.00')
+  await field('ibkrVorschau')
+    .getByText(/Datum oder Uhrzeit/)
+    .waitFor()
+  await broker('20260618', '-10.075')
+  await field('ibkrVorschau')
+    .getByText(/Centgenauen EUR-Betrag/)
+    .waitFor()
+  assert.equal(await field('ibkrVorschau').locator('input:checked').count(), 0)
+  await page.locator('[data-import-discard=ibkr]').click()
   await field('mt940Datei').setInputFiles({
     name: 'bank.sta',
     mimeType: 'text/plain',
@@ -459,12 +551,15 @@ try {
     assert.ok(instance.includes('accountbalances.accountNumber'))
     assert.ok(instance.includes('Raumkosten'))
     if (process.env.ARELLE && (edition === '6.9' || process.env.ARELLE610)) {
+      const start = Date.now()
       await press('valArelleBtn')
       await page
         .locator('#valErgebnis .arelle-log, #valErgebnis .m-fehler')
         .first()
-        .waitFor({ timeout: 90000 })
+        // Arelle starts a fresh Python worker and loads the taxonomy per edition.
+        .waitFor({ timeout: 180_000 })
       assert.match(await field('valErgebnis').innerText(), /Strukturell gültig/)
+      console.log('Arelle ' + edition + ' strukturell gültig nach ' + (Date.now() - start) + ' ms')
     }
   }
   await nav('druck')
@@ -522,6 +617,14 @@ try {
     ausgangsrechnungen: [],
   }
   const current = { ...source.abschluesse[0], gjVon: '2025-07-01', vorjahrId: 'alt' }
+  const grouped = {
+    id: 'muster31',
+    datum: '2024-08-31',
+    soll: '6310',
+    haben: '1800',
+    betrag: '1.234,56',
+    text: 'Musterbetrag',
+  }
   const snapshot = {
     version: 2,
     mandanten: [...source.mandanten, { id: 'zwei', name: 'Zweite GmbH' }],
@@ -532,7 +635,14 @@ try {
     abschluesse: [
       current,
       alt,
-      { ...alt, mandantId: 'zwei', id: 'zweite', status: 'ENTWURF', buchungen: [] },
+      {
+        ...alt,
+        mandantId: 'zwei',
+        id: 'zweite',
+        status: 'ENTWURF',
+        letztesErfassungsdatum: '2024-10-25',
+        buchungen: [grouped],
+      },
       {
         mandantId: 'zwei',
         id: 'eb',
@@ -612,6 +722,21 @@ try {
   await nav('buchhaltung')
   await field('bookingSearch').fill('Miete')
   await field('bookingSearchHits').getByText('Keine Treffer.').waitFor()
+  await field('bookingSearch').fill(grouped.text)
+  await field('bookingSearchHits').getByText('1.234,56', { exact: true }).waitFor()
+  await page.locator('[data-copy]').first().click()
+  assert.equal(await field('buBetrag').inputValue(), '1234,56')
+  assert.equal(await field('buDatum').inputValue(), '2024-10-31')
+  await page.locator('[data-bu-edit]').first().click()
+  assert.equal(await field('bueBetrag').inputValue(), '1234,56')
+  await field('bueBetrag').fill('12,34,56')
+  const [invalid] = await Promise.all([page.waitForEvent('dialog'), press('bueOk')])
+  assert.match(invalid.message(), /Betrag/)
+  await field('bueBetrag').fill('1234,56')
+  await field('bueText').fill('Musterbetrag korrigiert')
+  await press('bueOk')
+  const editedRow = page.locator('tr').filter({ hasText: 'Musterbetrag korrigiert' }).first()
+  await editedRow.getByText('1.234,56', { exact: true }).waitFor()
   await field('buBetrag').fill('55,55')
   await field('buDatum').fill('2025-05-01')
   await field('buText').fill('Im Altbestand ergänzt')
@@ -630,7 +755,9 @@ try {
   await field('bpPw').fill(pass)
   const copy = await openV2(await download('bpOk'), pass)
   assert.deepEqual(copy.abschluesse.slice(0, 2), snapshot.abschluesse.slice(0, 2))
-  assert.equal((copy.abschluesse[2].buchungen as { text: string }[])[0].text, 'Im Altbestand ergänzt')
+  const reopened = copy.abschluesse[2].buchungen as { text: string }[]
+  assert.deepEqual(reopened[0], { ...grouped, text: 'Musterbetrag korrigiert' })
+  assert.equal(reopened[1].text, 'Im Altbestand ergänzt')
   assert.equal((copy.abschluesse[3].ebilanz as { openingEnd: string }).openingEnd, '2025-12-31')
   assert.deepEqual(copy.unternehmen, snapshot.unternehmen)
   // Reopen a complete, already issued document as a V2 file. No V3 letter exists.

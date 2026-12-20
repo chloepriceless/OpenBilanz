@@ -107,6 +107,8 @@ Die Reihenfolge ist Standardwerte, Datei, Umgebungsvariablen und zuletzt wiederh
 | `features.*` | [Bedienung der Jahresakten](HANDBUCH.md#buchungsoptionen-der-jahresakten). `light-blue-buttons` und `light-pink-buttons` färben gewöhnliche bzw. warnende Schaltflächen. `receipt-position` wirkt nur zusammen mit `receipt-number`. |
 | `features.persistent-context` | Speichert Mandant, Abschluss und Seite getrennt je Zugang und Arbeitsbereich als atomar ersetzte JSON-Datei unter `navigation-context/`. Nach erneutem Anmelden öffnet sich die letzte gültige Ansicht. Der Schlüssel wird dabei nicht gespeichert. Deaktivieren lässt vorhandene Dateien unverändert. |
 
+Bei abweichendem Speicherort in `config/openbilanz.conf` halten `manage` und der lokale MCP-Datenbankzugriff vor dem Öffnen einer Datenbank an, bis du `OB_DB` oder `DATABASE_URL` ausdrücklich setzt. Die reine Dateiprüfung mit `manage inspect` bleibt möglich. Beim Start mit einer anderen Datei über `--config` oder mit `--set` können separate Prozesse den Zielpfad des Servers nicht ermitteln. Setze dort stets den absoluten Pfad oder dieselbe PostgreSQL-Verbindung. Verwende in der Konfigurationsdatei für Windows-Pfade etwa `"C:/Daten/openbilanz.sqlite"`.
+
 Der Server nutzt die bestehende V3-Anmeldung. Die E-Bilanz-Prüfung läuft weiterhin lokal im Browser. V2-Schalter für einen Python-Prozess, Taxonomiepfade und ungeschützten Netzwerkbetrieb gelten hier nicht.
 
 ### Buchungs-API für einen Arbeitsbereich
@@ -129,6 +131,8 @@ Die Antwort enthält `mandant`, `jahr`, `abschlussId` sowie `buchungen` in gespe
 ```
 
 Der Schlüssel besteht exakt aus Datum, Sollkonto, Habenkonto und Text. Eine Änderung eines Schlüsselwerts kann eine neue Buchung erzeugen. Ein neuer Satz erhält eine ID und HTTP 201. Eine Aktualisierung behält die ID und liefert HTTP 200. Der Betrag ist positiv mit höchstens zwei Nachkommastellen. Fehlende Belegfelder bleiben unverändert. Leere Zeichenketten löschen aktive Angaben. Inaktive Felder dürfen nur leer sein. Antworten enthalten `aktion`, `buchung` und `warnungen`. Prüfe die Warnungen vor der Festschreibung.
+
+**Mehrere Positionen.** Auch bei verschiedenen Belegnummern oder Positionen aktualisiert ein identischer Schlüssel dieselbe offene Buchung. Wenn Belegangaben geändert wurden, erhältst du nach der Aktualisierung einen Hinweis. Gib für getrennte Positionen bei gleichem Datum und gleichen Konten einen eindeutigen, stabilen Text mit, etwa `Fahrt 0017 Pos. 12`. Sollen ausschließlich neue Buchungen entstehen, verwende `POST /api/buchungen/upsert?mandant=standard&jahr=2025&nurAnlegen=true`. Trifft der Schlüssel auf eine vorhandene Zeile, bleibt sie unverändert und du erhältst HTTP 409. Gleiche Anzahl, Belegpositionen und Summe mit der Quelldatei ab. Werte die zurückgegebenen Warnungen aus. Bei Überlänge können Belegangaben vollständig gespeichert werden, während die DATEV-Ausgabe mit diesen Angaben scheitert.
 
 V3 schreibt über die normale Revisionsprüfung und protokolliert die Änderung. Bei parallelen Änderungen zuerst den aktuellen Stand neu laden. HTTP 400 steht für ungültige Daten, 401 für eine fehlende oder falsche Anmeldung und 404 für eine inaktive API oder fehlende Daten. HTTP 409 meldet unter anderem mehrdeutige Treffer, Festschreibungen, festgestellte Abschlüsse, Stornos, Verknüpfungen und Versionskonflikte. Eine automatische Festschreibung findet nicht statt.
 
@@ -180,7 +184,7 @@ Der lokale V2-Server speichert seine Daten in einem Verzeichnis. Verwende eine v
 
 `inspect` zeigt die verfügbaren Abschlüsse. Bei einer OBZ steht der Gesamtbestand als **Jahresakten** hinter den einzelnen Abschlüssen. Ersetze die `0` beim Wiederherstellen durch den passenden Index und wähle eine freie Mandantenkennung. `backup` schreibt in eine neue Datei.
 
-**Datenbank abgleichen.** `manage` verwendet `DATABASE_URL`, `OB_DB` oder die Standarddatei `openbilanz.sqlite` im Arbeitsverzeichnis. Eine abweichende Serverkonfiguration in `openbilanz.conf` wird dabei nicht übernommen. Existiert dieselbe Mandantenkennung auch in der Standarddatei, kann eine Sicherung unbemerkt den falschen Stand enthalten. Setze vor dem Aufruf den Datenbankzugang des laufenden Servers. Kontrolliere die Sicherung mit `inspect` auf Firma, Geschäftsjahr und Buchungszahl.
+**Datenbank abgleichen.** `manage` verwendet `DATABASE_URL`, `OB_DB` oder die Standarddatei `openbilanz.sqlite` im Arbeitsverzeichnis. Die Schutzprüfung berücksichtigt nur die reguläre `config/openbilanz.conf`. Eine abweichende Datei über `--config`, spätere Serveroptionen und einen in einem anderen Terminal gesetzten Datenbankzugang kann sie nicht erkennen. Setze vor dem Aufruf den Datenbankzugang des laufenden Servers. Kontrolliere die Sicherung mit `inspect` auf Firma, Geschäftsjahr und Buchungszahl.
 
 ```sh
 pnpm run manage inspect pruefung /pfad/sicherung.obz

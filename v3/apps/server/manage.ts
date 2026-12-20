@@ -1,5 +1,6 @@
 import { nextYear, openingPlan } from '../../packages/accounting/rollover.ts'
 import { importSource } from './import-source.ts'
+import { checkDatabaseTarget } from './config.ts'
 import { writeFile } from 'node:fs/promises'
 import { database } from '../../packages/database/server.ts'
 import { preview, comparison } from '../../packages/database/migration.ts'
@@ -7,7 +8,10 @@ import { empty, key, check, profile } from '../../packages/core/schema.ts'
 import { demo } from '../../packages/core/demo.ts'
 process.umask(0o077)
 const [cmd, tenantInput, arg, option, profileInput] = process.argv.slice(2)
+if (process.argv.slice(2).some((value) => /^--(?:config|set)(?:=|$)/.test(value)))
+  throw Error('Serveroptionen gelten nicht für manage. OB_DB oder DATABASE_URL ausdrücklich setzen.')
 const tenant = key.parse(tenantInput)
+if (cmd !== 'inspect') checkDatabaseTarget(process.env, process.cwd())
 if (cmd === 'inspect' || cmd === 'restore') {
   const candidates = await preview(await importSource(arg), process.env.OB_PASSWORD, 'last')
   const states = candidates.map((c, index) => {

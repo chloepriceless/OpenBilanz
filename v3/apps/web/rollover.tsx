@@ -1,12 +1,129 @@
 import { useState } from 'react'
 import { ArrowRight, CalendarRange } from 'lucide-react'
-import { openingPlan } from '../../packages/accounting/rollover.ts'
-import type { State } from '../../packages/core/schema.ts'
-import { Button, Panel, money } from '../../packages/ui/index.tsx'
+import { compareOpening, openingPlan } from '../../packages/accounting/rollover.ts'
+import { schema, type State } from '../../packages/core/schema.ts'
+import { decryptBackup, isEncryptedBackup } from '../../packages/database/encrypted-backup.ts'
+import { Button, Panel, money, download } from '../../packages/ui/index.tsx'
 export type Transfer = { mode: 'local' | 'server' | 'demo' | 'vault'; run: () => Promise<void> }
+
+function OpeningCheck({ s, close }: { s: State; close: () => void }) {
+  const [result, set] = useState<ReturnType<typeof compareOpening>>()
+  const [busy, wait] = useState(false)
+  const [error, warn] = useState('')
+  const amount = (n: number) => money(Math.abs(n)) + (n > 0 ? ' Soll' : n < 0 ? ' Haben' : '')
+  function reset() {
+    set(undefined)
+    warn('')
+  }
+  async function compare(form: HTMLFormElement) {
+    const data = new FormData(form)
+    const file = data.get('source')
+    if (!(file instanceof File) || !file.size) return warn('Vorjahressicherung auswählen.')
+    reset()
+    form.reset()
+    wait(true)
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const previous = isEncryptedBackup(bytes)
+        ? await decryptBackup(bytes, String(data.get('password') ?? ''))
+        : schema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)))
+      try {
+        set(compareOpening(s, previous))
+      } catch (e) {
+        warn(e instanceof Error ? e.message : 'Vorjahresdaten prüfen.')
+      }
+    } catch {
+      warn('V3-Sicherung und Sicherungspasswort prüfen. Kein Vergleich durchgeführt.')
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <Panel title="Saldenvortrag abgleichen" onClose={close}>
+      <p>
+        {s.company} · {s.year} wurde aus {s.previous!.year}, Stand {s.previous!.revision}, eröffnet.
+        Wähle eine aktuelle Sicherung desselben Vorjahres. Prüfe die Zuordnung auch bei gleichnamigen
+        Firmen. Der Vergleich läuft lokal und ändert keine Buchungen.
+      </p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void compare(e.currentTarget)
+        }}
+        onChange={reset}
+      >
+        <label>
+          Vorjahressicherung (OB3 oder V3-JSON)
+          <input type="file" name="source" accept=".ob3,.json" required disabled={busy} />
+        </label>
+        <label>
+          Sicherungspasswort für OB3
+          <input type="password" name="password" autoComplete="off" disabled={busy} />
+        </label>
+        <Button type="submit" className="primary" disabled={busy}>
+          {busy ? 'Vergleich läuft …' : 'Salden vergleichen'}
+        </Button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <>
+          <p>
+            Verglichen mit {result.previousYear}, Stand {result.comparedRevision} · {result.accounts}{' '}
+            Konten gegen 9000. Der Vergleich ist auf diese Sicherung und die Eröffnungssalden
+            beschränkt.
+          </p>
+          {result.differences.length ? (
+            <p role="alert">
+              Abweichende Konten · {result.differences.length}. Prüfe die Salden und dokumentiere
+              erforderliche Korrekturen.
+            </p>
+          ) : (
+            <p role="status">Keine Abweichung der Salden gegen 9000 in diesem Vergleich.</p>
+          )}
+          {result.differences.map((r) => (
+            <div key={r.account} className="note">
+              <b>Konto {r.account}</b>
+              <div className="row">
+                Vortrag {result.year}
+                <b>{amount(r.carried)}</b>
+              </div>
+              <div className="row">
+                Neu berechnet<b>{amount(r.calculated)}</b>
+              </div>
+              <div className="row">
+                Differenz<b>{amount(r.delta)}</b>
+              </div>
+            </div>
+          ))}
+          <Button
+            onClick={() =>
+              download(
+                JSON.stringify(
+                  {
+                    ...result,
+                    unit: 'Cent',
+                    sign: 'Soll positiv, Haben negativ',
+                    delta: 'Neu berechnet abzüglich Vortrag',
+                  },
+                  null,
+                  2
+                ),
+                'Saldenvergleich-' + result.year + '.json'
+              )
+            }
+          >
+            Vergleich als JSON herunterladen
+          </Button>
+          <small>Der Bericht enthält die Firma und abweichende Salden im Klartext.</small>
+        </>
+      )}
+    </Panel>
+  )
+}
 
 export function Rollover({ s, transfer }: { s: State; transfer: Transfer }) {
   const [show, set] = useState(false),
+    [check, showCheck] = useState(false),
     [accepted, accept] = useState(false),
     [error, warn] = useState(''),
     [busy, wait] = useState(false)
@@ -42,6 +159,8 @@ export function Rollover({ s, transfer }: { s: State; transfer: Transfer }) {
         Folgejahr vorbereiten
         <ArrowRight />
       </Button>
+      {s.previous && <Button onClick={() => showCheck(true)}>Saldenvortrag abgleichen</Button>}
+      {s.previous && check && <OpeningCheck key={s.revision} s={s} close={() => showCheck(false)} />}
       {show && (
         <Panel title={'Eröffnung ' + info.year} onClose={close}>
           <h3>

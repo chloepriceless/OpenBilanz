@@ -55,6 +55,10 @@ export function monthStatus(s: State, month: number) {
 
 export function validateBank(s: State, rows: Omit<Row, 'id'>[]) {
   for (const r of rows) {
+    check(
+      !/[\u0000\ufffd]/.test(r.text) && !/[\u0000\ufffd]/.test(r.sourceId ?? ''),
+      'Unlesbare Zeichen in Banktext oder Referenz. Entwurf und Original prüfen und neu importieren.'
+    )
     check(journalDate(s, r.date), 'Bankdatum außerhalb des Geschäftsjahres')
     check(!s.closed.includes(monthOf(r.date)), 'Bankdatum liegt in einem gesperrten Monat')
   }

@@ -22,6 +22,10 @@ function geld(n) {
   n = Math.round((Number(n) || 0) * 100) / 100;
   return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+function journalGeld(betrag) {
+  try { return geld(Berechnung.buchungsbetrag(betrag)); }
+  catch { return 'Betrag prüfen'; }
+}
 function eingabeWert(n) {
   if (n == null || n === '' || Number(n) === 0) return '';
   return String(n).replace('.', ',');
@@ -898,6 +902,9 @@ function renderAssistent(m) {
 }
 
 var speicherungLaeuft = false, abschlussGeaendert = false;
+// Nur für noch nicht bestätigte Buchungen. Der Bezug bleibt beim erneuten
+// Speichern erhalten und wird nie in die Jahresakte oder eine Rettungsdatei kopiert.
+var offeneVorlagen = new WeakMap();
 async function speichereStill(beiErfolg) {
   if (speicherungLaeuft || mandantLaedt) return;
   var a = S.aktiv;
@@ -913,8 +920,13 @@ async function speichereStill(beiErfolg) {
   app.inert = true;
   var g;
   try {
-    g = await Store.speichereAbschluss(a);
+    var pending = offeneVorlagen.get(a);
+    var uses = pending && (a.buchungen || []).filter(b => pending.has(b.id))
+      .map(b => ({ entry: b.id, ...pending.get(b.id) }));
+    g = await Store.speichereAbschluss(a, uses);
     if (!g || g.id !== a.id || g.fehler) throw new Error('Speicherung nicht bestätigt.');
+    if (uses && uses.length) S.unternehmen = (await Store.ladeState()).unternehmen;
+    offeneVorlagen.delete(a);
     abschlussGeaendert = false;
   } catch (e) {
     // Dieselbe Änderung erneut speichern, ohne die auslösende Buchung zu wiederholen.
@@ -929,12 +941,34 @@ async function speichereStill(beiErfolg) {
     document.getElementById('erneut').onclick = function () { dialogZu(); speichereStill(beiErfolg); };
     document.getElementById('neuLaden').onclick = async function(){
       if(!confirm('Nicht gespeicherte Änderungen verwerfen und den gespeicherten Stand öffnen?'))return;
+      var box = document.getElementById('dialog');
+      box.inert = true;
       try {
-        var stand=await Store.ladeAbschluss(a.id);
-        if(!stand||stand.id!==a.id)throw Error('Kein gespeicherter Stand verfügbar.');
-        S.aktiv=stand;abschlussGeaendert=false;document.getElementById('ungespeichert').hidden=true;
-        dialogZu();setView(S.view);
-      } catch(error){fehlerToast(error);}
+        var stand = await Store.neuLaden(a.id);
+        if (signal.aborted) return;
+        if (!stand || stand.id !== a.id) {
+          alert('Der Abschluss ist nicht mehr verfügbar. Bitte die Jahresakten neu öffnen.');
+          abschlussGeaendert = false;
+          dialogZu();
+          leave();
+          return;
+        }
+        var st = await Store.ladeState();
+        S.unternehmen = st.unternehmen;
+        S.abschluesse = st.abschluesse;
+        S.mandanten = st.mandanten;
+        S.vorjahr = S.vorjahrLaedt = null;
+        S.aktiv = stand;
+        abschlussGeaendert = false;
+        document.getElementById('ungespeichert').hidden = true;
+        dialogZu();
+        setView(S.view);
+        aktualisiereBackup();
+      } catch (error) {
+        box.querySelector('[role=alert]').textContent = 'Laden fehlgeschlagen. Die lokale Änderung ist noch vorhanden. ' + error.message;
+      } finally {
+        box.inert = false;
+      }
     };
     document.getElementById('bearbeiten').onclick = function () { dialogZu(); setView(S.view); };
     return;

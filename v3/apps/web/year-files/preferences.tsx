@@ -51,7 +51,8 @@ export function FileOptions() {
         <p>
           Bei aktiver Belegnummer erwartet DATEV im Belegfeld 1 nur Ziffern. Mit Belegposition wird ein
           Präfix wie „12. “ im Buchungstext als Position gelesen. Ausgeblendete Felder bleiben
-          gespeichert und fehlen im Export.
+          gespeichert. Sie fehlen im Buchungsexport, sind aber in Sicherungen und Prüfungsexporten
+          einschließlich GDPdU enthalten.
         </p>
         <label>
           Datumsformat{' '}

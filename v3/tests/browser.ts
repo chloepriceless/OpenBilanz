@@ -10,6 +10,9 @@ import { strict as assert } from 'node:assert'
 import { createServer } from '../apps/server/server.ts'
 import { sqlite } from '../packages/database/server.ts'
 import { demo } from '../packages/core/demo.ts'
+import { empty } from '../packages/core/schema.ts'
+import { encryptBackup } from '../packages/database/encrypted-backup.ts'
+import { post } from './postings.ts'
 import { readFile } from 'node:fs/promises'
 import { createHash, randomBytes } from 'node:crypto'
 const db = sqlite(':memory:'),
@@ -598,6 +601,33 @@ try {
   await page.getByRole('dialog').getByRole('checkbox').check()
   await click('Folgejahr anlegen')
   await page.locator('.firm').filter({ hasText: '2026' }).waitFor()
+  await click('Abschluss')
+  await click('Jahresabschluss')
+  await click('Saldenvortrag abgleichen')
+  const previous = post(empty('Testbetrieb GmbH', 2025), {
+    date: '2025-12-30',
+    text: 'Nachtrag',
+    debit: '6310',
+    credit: '1800',
+    cents: 10000,
+  })
+  const backupPassword = randomBytes(24).toString('hex')
+  await field('Vorjahressicherung (OB3 oder V3-JSON)').setInputFiles({
+    name: 'Vorjahr.ob3',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(await encryptBackup(previous, backupPassword)),
+  })
+  await field('Sicherungspasswort für OB3').fill(backupPassword)
+  await click('Salden vergleichen')
+  await page.getByText('Abweichende Konten', { exact: false }).waitFor()
+  assert.equal(await field('Sicherungspasswort für OB3').inputValue(), '')
+  const report = await file('Vergleich als JSON herunterladen')
+  assert.ok(!report.includes(backupPassword) && !report.includes('Nachtrag'))
+  assert.deepEqual(JSON.parse(report).differences, [
+    { account: '1800', carried: 0, calculated: -10000, delta: -10000 },
+    { account: '2978', carried: 0, calculated: 10000, delta: 10000 },
+  ])
+  await click('Schließen')
   await page.reload()
   await page.locator('.firm').filter({ hasText: '2026' }).waitFor()
   await click('Anpassen')
@@ -674,8 +704,31 @@ try {
     await click('Bank')
     await page.getByText(/Bankentwürfe mit Beleg · 1/).click()
     await page.locator('.review-item input').check()
-    await click('Entwürfe vorbereiten (1)')
-    await title('Posteingang')
+    // Eine vor dem Speichern angeforderte Aktualisierung kommt erst danach zurück.
+    let resume!: () => void
+    const paused = new Promise<void>((resolve) => (resume = resolve))
+    let ready!: () => void
+    const captured = new Promise<void>((resolve) => (ready = resolve))
+    await page.route(
+      '**/api/state',
+      async (route) => {
+        const response = await route.fetch()
+        ready()
+        await paused
+        await route.fulfill({ response })
+      },
+      { times: 1 }
+    )
+    const delayed = page.waitForResponse((response) => response.url().endsWith('/api/state'))
+    try {
+      await click('Aktualisieren')
+      await Promise.race([captured, delayed.then(() => assert.fail('Lesezugriff nicht verzögert'))])
+      await click('Entwürfe vorbereiten (1)')
+      await title('Posteingang')
+    } finally {
+      resume()
+    }
+    await (await delayed).finished()
     await click('Wolke.png')
     await page.locator('.panel .preview-file img').waitFor()
     await click('Schließen')

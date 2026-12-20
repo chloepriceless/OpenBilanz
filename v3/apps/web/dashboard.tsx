@@ -117,7 +117,8 @@ export function Dashboard({
       {s.previous && (
         <p className="note">
           Eröffnet aus {s.previous.year} · Stand {s.previous.revision}. Spätere Änderungen im Vorjahr
-          werden nicht übernommen.
+          werden nicht übernommen. Nach Korrekturen die Salden mit einer aktuellen Vorjahressicherung
+          abgleichen.
         </p>
       )}
       <div className="metrics">

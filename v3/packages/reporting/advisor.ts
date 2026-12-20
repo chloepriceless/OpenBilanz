@@ -3,8 +3,8 @@ import { bookingDocuments } from '../documents/links.ts'
 import { zipSync, strToU8 } from 'fflate'
 import { check, type State } from '../core/schema.ts'
 import { balance, missing } from '../accounting/index.ts'
-import { journalEntries, period, monthOf, evidence, intact } from '../accounting/seal.ts'
-import { datevBatch } from '../accounting/datev.ts'
+import { journalEntries, period, monthOf, evidence, intact, sourceRow } from '../accounting/seal.ts'
+import { datevBatch, type ReceiptOptions } from '../accounting/datev.ts'
 import { cell } from './index.ts'
 
 export function selection(s: State, month: number) {
@@ -56,7 +56,11 @@ export async function originalBytes(doc: State['documents'][number]) {
 export async function advisorZip(
   s: State,
   month: number,
-  options: { attachments?: boolean; datev?: { advisor: string; client: string } } = {}
+  options: {
+    attachments?: boolean
+    datev?: { advisor: string; client: string }
+    receipts?: ReceiptOptions
+  } = {}
 ) {
   const { scope, entries, documents, seals, conflicts } = selection(s, month)
   check(!conflicts.length, 'Verknüpfter Beleg widerspricht dem gespeicherten Prüfwert.')
@@ -65,8 +69,13 @@ export async function advisorZip(
   const files: Record<string, Uint8Array> = {}
   const links = bookingEvents(s)
   const { totals } = balance({ ...s, entries })
+  const source = sourceRow(s)
+  const number = options.receipts?.receiptNumber
+  const position = number && options.receipts?.receiptPosition
   files['Journal.csv'] = table(
-    'ID;Datum;Text;Soll;Haben;Betrag EUR;Beleg-ID;Storno von;Steuer von',
+    'ID;Datum;Text;Soll;Haben;Betrag EUR;Beleg-ID;Storno von;Steuer von' +
+      (number ? ';Belegnummer' : '') +
+      (position ? ';Belegposition' : ''),
     entries.map((e) => [
       e.id,
       e.date,
@@ -77,6 +86,8 @@ export async function advisorZip(
       e.document ?? '',
       e.reversalOf ?? '',
       links(e).partOf ?? '',
+      ...(number ? [String(source(e)?.belegnummer ?? '')] : []),
+      ...(position ? [String(source(e)?.belegposition ?? '')] : []),
     ])
   )
   files['Konten.csv'] = table(
@@ -128,7 +139,7 @@ export async function advisorZip(
     )
     for (const m of new Set(entries.map((e) => monthOf(e.date))))
       files['EXTF_' + period(s.year, m) + '.csv'] = strToU8(
-        datevBatch(s, m, options.datev.advisor, options.datev.client)
+        datevBatch(s, m, options.datev.advisor, options.datev.client, options.receipts)
       )
   }
   const hashes: Record<string, string> = {}
