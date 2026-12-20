@@ -119,3 +119,44 @@ jobs:
       - name: Run the vault tests
         if: always() && steps.smoke.outcome == 'success'
         run: pnpm.cmd run test:vault
+      - name: Build the Windows vault installer without publishing
+        if: success() && matrix.node == '24.21.0'
+        timeout-minutes: 8
+        run: |
+          pnpm.cmd run package:desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = @(Get-ChildItem -File 'dist-desktop/release/*.exe')
+          if ($setup.Count -ne 1) { throw 'Expected a single Windows installer' }
+          Write-Output '::notice::Windows installer built locally. No executable uploaded.'
+      - name: Install and open the packaged vault on this disposable VM
+        if: success() && matrix.node == '24.21.0'
+        timeout-minutes: 4
+        run: |
+          $setup = Get-ChildItem -File 'dist-desktop/release/*.exe'
+          $target = Join-Path $env:RUNNER_TEMP 'Tresor Test München'
+          $installer = Start-Process -FilePath $setup.FullName -ArgumentList "/S /D=$target" -PassThru
+          if (!$installer.WaitForExit(90000) -or $installer.ExitCode) {
+            Write-Output '::error::The local NSIS setup did not finish successfully.'
+            exit 1
+          }
+          $exe = Join-Path $target 'OpenBilanz Tresor.exe'
+          if (!(Test-Path -LiteralPath $exe) -or !(Test-Path -LiteralPath (Join-Path $target 'resources/app.asar'))) {
+            Write-Output '::error::Missing vault or resources in the requested installation directory.'
+            exit 1
+          }
+          $vault = Start-Process -FilePath $exe -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(45)
+            do {
+              Start-Sleep -Milliseconds 250
+              $vault.Refresh()
+              if ($vault.HasExited) { throw 'Packaged vault exited at launch' }
+            } until (($vault.MainWindowHandle -ne 0 -and $vault.MainWindowTitle -like '*OpenBilanz*') -or (Get-Date) -ge $deadline)
+            if (!$vault.MainWindowHandle -or $vault.MainWindowTitle -notlike '*OpenBilanz*') {
+              Write-Output '::error::No visible OpenBilanz window from the installed vault.'
+              exit 1
+            }
+            Write-Output '::notice::Installed Windows vault opened an OpenBilanz window on the VM.'
+          } finally {
+            if (!$vault.HasExited) { [void]$vault.CloseMainWindow() }
+          }
