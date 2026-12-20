@@ -62,7 +62,8 @@ it('restricts IDS callbacks to the chosen shop and accepts a multipart return on
     expect((await post('https://shop.example', '<!DOCTYPE x><Warenkorb/>')).status).toBe(400)
     const res = await post('https://shop.example', fixture('ids-demo.xml'))
     expect(res.headers.get('content-disposition')).toContain('attachment')
-    expect((await res.text()).replaceAll('\r', '')).toEqual(fixture('ids-demo.xml').trim())
+    const normalize = (xml: string) => xml.replaceAll('\r\n', '\n')
+    expect(normalize(await res.text())).toEqual(normalize(fixture('ids-demo.xml').trim()))
     expect(
       await post('https://shop.example', fixture('ids-demo.xml')).then(
         (r) => r.ok,

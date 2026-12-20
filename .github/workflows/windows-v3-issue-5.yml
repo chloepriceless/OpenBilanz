@@ -21,12 +21,13 @@ jobs:
         shell: pwsh
         working-directory: v3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node }}
+          package-manager-cache: false
       - name: Install pnpm as a Windows command shim
         run: |
           node --version
@@ -40,34 +41,14 @@ jobs:
           Get-Command pnpm.cmd | Select-Object Name, Source
           if ((pnpm.cmd --version) -ne '10.34.10') { throw 'Unexpected pnpm version' }
           pnpm.cmd install --frozen-lockfile
-      - name: Check the original bundle command
-        id: baseline
+      - name: Build the checkout without any runner patches
         run: |
-          $PSNativeCommandUseErrorActionPreference = $false
-          $log = Join-Path $env:RUNNER_TEMP 'bundle.log'
-          pnpm.cmd run bundle 2>&1 | Tee-Object -FilePath $log
-          if ($LASTEXITCODE -eq 0) {
-            'retry=false' >> $env:GITHUB_OUTPUT
-            'The original bundle succeeded.' >> $env:GITHUB_STEP_SUMMARY
-          } else {
-            if (!(Select-String -Path $log -SimpleMatch 'spawnSync pnpm ENOENT') -or
-                !(Select-String -Path $log -SimpleMatch 'licenses.mjs')) {
-              throw 'Unexpected build failure'
-            }
-            'retry=true' >> $env:GITHUB_OUTPUT
-            Write-Output '::warning::Issue 5 reproduced. The original bundle failed in licenses.mjs.'
-            'The original bundle failed with spawnSync pnpm ENOENT. Remaining tests use a runner-only change.' >> $env:GITHUB_STEP_SUMMARY
-          }
-          exit 0
-      - name: Test a direct Node invocation of pnpm in the disposable checkout
-        if: steps.baseline.outputs.retry == 'true'
-        run: |
-          $file = 'apps/server/licenses.mjs'
-          $inputText = Get-Content -Raw -Encoding utf8 $file
-          $newText = $inputText.Replace("execFileSync('pnpm', ['licenses'", "execFileSync(process.execPath, [process.env.npm_execpath, 'licenses'")
-          if ($inputText -eq $newText) { throw 'Missing original invocation' }
-          Set-Content -Encoding utf8NoBOM -NoNewline -Path $file -Value $newText
           pnpm.cmd run bundle
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash 'apps/web/dist/notices.txt').Hash
+          node apps/server/licenses.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ($hash -ne (Get-FileHash 'apps/web/dist/notices.txt').Hash) { throw 'License lists differ' }
       - name: Check licenses, local database, start and static files
         id: smoke
         run: |
@@ -76,19 +57,30 @@ jobs:
           pnpm.cmd run manage demo demo
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath $env:OB_DB)) { throw 'Missing demo database' }
+          $backup = Join-Path $env:RUNNER_TEMP 'Sicherung März.json'
+          pnpm.cmd run manage backup demo "$backup"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm.cmd run manage restore kopie "$backup" 0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:OB_USERS = ConvertTo-Json -InputObject @(@{
+            name = 'Test'; tenant = 'demo'; role = 'owner'; token = [guid]::NewGuid().ToString()
+          }) -Compress
           @'
           const { fork } = require('node:child_process')
-          const { randomUUID } = require('node:crypto')
           const { once } = require('node:events')
           const assert = require('node:assert/strict')
-          const token = randomUUID()
+          const [{token}] = JSON.parse(process.env.OB_USERS)
           const server = fork('dist/server/index.mjs', [], {env: {
-            ...process.env, OB_HOST: '127.0.0.1', PORT:'0',
-            OB_USERS: JSON.stringify([{name:'Test',tenant:'demo',role:'owner',token}])
+            ...process.env, OB_HOST: '127.0.0.1', PORT:'0'
           }})
           async function check() {
             try {
               const [{url}] = await once(server, 'message', { signal: AbortSignal.timeout(30000) })
+              const ws = await fetch(new URL('/api/workspaces', url), {
+                headers: {authorization: 'Bearer ' + token}
+              })
+              assert.equal(ws.status, 200)
+              assert.equal((await ws.json()).length, 1)
               const home = await fetch(url)
               assert.equal(home.status, 200)
               const js = (await home.text()).match(/src="(\.\/assets\/index-[^"]+\.js)"/)[1]
@@ -100,8 +92,26 @@ jobs:
           }
           check().catch(err => {console.error(err.message); process.exitCode = 1})
           '@ | node
-      - name: Run the V3 test suite
-        run: pnpm.cmd test
+      - name: Run the V3 test suite with Windows pipe encoding
+        env:
+          PYTHONIOENCODING: cp1252
+        run: |
+          python --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm.cmd test
+      - name: Prepare offline fixtures without the ERiC library or a submission
+        if: always() && steps.smoke.outcome == 'success'
+        run: python scripts/eric-check.py prepare
+      - name: Start the desktop app on a temporary database
+        if: always() && steps.smoke.outcome == 'success'
+        timeout-minutes: 2
+        run: |
+          $env:OB_SMOKE = '1'
+          $env:OB_DB = Join-Path $env:RUNNER_TEMP 'Desktop München.sqlite'
+          $log = Join-Path $env:RUNNER_TEMP 'desktop.log'
+          pnpm.cmd run desktop | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Select-String -Path $log -SimpleMatch 'Desktop OK')) { throw 'Desktop check failed' }
       - name: Run the browser tests
         if: always() && steps.smoke.outcome == 'success'
         run: |
