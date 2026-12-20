@@ -26,6 +26,44 @@ pnpm run bundle
 
 Alle weiteren Befehle laufen in `v3/`. Für die Entwicklung der Oberfläche starte `pnpm run dev` und öffne die ausgegebene Adresse. Das Bundle wird auch für den Server, Desktop und Docker benötigt.
 
+### Windows mit PowerShell
+
+Öffne PowerShell im Projektstamm. Die Befehle verwenden den Windows-Starter `pnpm.cmd`. Falls pnpm fehlt, installiere es mit `npm.cmd install --global pnpm@10.34.10`. Für diesen lokalen Test genügt SQLite.
+
+```powershell
+Set-Location v3
+pnpm.cmd install --frozen-lockfile
+if ($LASTEXITCODE) { throw 'Installation fehlgeschlagen' }
+pnpm.cmd run bundle
+if ($LASTEXITCODE) { throw 'Build fehlgeschlagen' }
+```
+
+Für den **Desktop** starte jetzt `pnpm.cmd run desktop` und bestätige die Verbindung mit dem lokalen Dienst. Beim ersten Start kann Electron noch einen Download benötigen.
+
+Für den **lokalen Server** kannst du stattdessen eine neue Testdatenbank anlegen. Führe diesen Block nur für eine neue Installation aus. Erzeugte Zugangsschlüssel gehören weder in Protokolle noch in das Repository.
+
+```powershell
+& {
+  if ($env:DATABASE_URL -or $env:OB_DB -or $env:OB_USERS) { throw 'Bestehende Konfiguration prüfen' }
+  $env:OB_DB = Join-Path $PWD 'openbilanz-test.sqlite'
+  if (Test-Path -LiteralPath $env:OB_DB) { throw 'Testdatenbank bereits vorhanden' }
+  pnpm.cmd run manage demo demo
+  if ($LASTEXITCODE) { throw 'Initialisierung fehlgeschlagen' }
+  $env:OB_USERS = ConvertTo-Json -InputObject @(@{
+    name = 'Inhaber'
+    tenant = 'demo'
+    role = 'owner'
+    token = [guid]::NewGuid().ToString()
+  }) -Compress
+  Set-Clipboard -Value (($env:OB_USERS | ConvertFrom-Json)[0].token)
+  pnpm.cmd start
+}
+```
+
+Öffne [den lokalen Server](http://127.0.0.1:3300/?server) und füge den Schlüssel unter **Eigener Server** ein. Bewahre ihn für spätere Starts geschützt auf und leere die Zwischenablage. Beende den Server mit **Strg+C**. Die Umgebungsvariablen gelten für dieses PowerShell-Fenster. Setze bei jedem Start und bei jeder Sicherung denselben absoluten Datenbankpfad.
+
+In `config/openbilanz.conf` funktionieren Windows-Pfade mit Schrägstrichen, etwa `storage.database = "C:/Daten/openbilanz.sqlite"`. Einzelne Rückstriche führen in Anführungszeichen zu Escape-Sequenzen. Lege das übergeordnete Verzeichnis einer ausdrücklich angegebenen SQLite-Datei vorher an.
+
 ## Lokaler Server
 
 Bei bestehenden Installationen den bisherigen Datenbankpfad in `OB_DB` beibehalten, auch wenn die Datei noch `alpha.sqlite` heißt.
@@ -132,6 +170,8 @@ Führe vor dem V3-Build im Wurzelverzeichnis des Projekts `bash tools/setup-pyod
 Der lokale V2-Server speichert seine Daten in einem Verzeichnis. Verwende eine vollständige Kopie von `data` bei gestopptem V2-Server. Du kannst diesen Ordner im Browser unter **V2-Datei öffnen** auswählen oder den Pfad bei `inspect` und `restore` anstelle der Datei angeben. Beide Verfahren lesen den Ordner ausschließlich. Ist `mandanten.json` vorhanden, zählen die Daten unter `mandanten/<kennung>/`. Die zurückbehaltene Einfirmenkopie im Hauptverzeichnis und alte Sicherungsordner bleiben außen vor. Ohne Index liest V3 das ältere Layout mit `unternehmen.json` und `abschluesse/`. Bei gleichen Abschlusskennungen verschiedener Firmen erhält die weitere Kennung ein Firmenpräfix. Der Vorjahresverweis wird angepasst. Bei einer offenen `rechnung.pending` muss zuerst der Speichervorgang in V2 abgeschlossen oder eine vollständige Sicherung gewählt werden.
 
 `inspect` zeigt die verfügbaren Abschlüsse. Bei einer OBZ steht der Gesamtbestand als **Jahresakten** hinter den einzelnen Abschlüssen. Ersetze die `0` beim Wiederherstellen durch den passenden Index und wähle eine freie Mandantenkennung. `backup` schreibt in eine neue Datei.
+
+**Datenbank abgleichen.** `manage` verwendet `DATABASE_URL`, `OB_DB` oder die Standarddatei `openbilanz.sqlite` im Arbeitsverzeichnis. Eine abweichende Serverkonfiguration in `openbilanz.conf` wird dabei nicht übernommen. Existiert dieselbe Mandantenkennung auch in der Standarddatei, kann eine Sicherung unbemerkt den falschen Stand enthalten. Setze vor dem Aufruf den Datenbankzugang des laufenden Servers. Kontrolliere die Sicherung mit `inspect` auf Firma, Geschäftsjahr und Buchungszahl.
 
 ```sh
 pnpm run manage inspect pruefung /pfad/sicherung.obz

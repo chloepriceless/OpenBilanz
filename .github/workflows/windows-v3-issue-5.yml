@@ -102,16 +102,14 @@ jobs:
       - name: Prepare offline fixtures without the ERiC library or a submission
         if: always() && steps.smoke.outcome == 'success'
         run: python scripts/eric-check.py prepare
-      - name: Start the desktop app on a temporary database
+      - name: Start Electron, confirm the local connection and check the desktop database
         if: always() && steps.smoke.outcome == 'success'
-        timeout-minutes: 2
-        run: |
-          $env:OB_SMOKE = '1'
-          $env:OB_DB = Join-Path $env:RUNNER_TEMP 'Desktop München.sqlite'
-          $log = Join-Path $env:RUNNER_TEMP 'desktop.log'
-          pnpm.cmd run desktop | Tee-Object -FilePath $log
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (!(Select-String -Path $log -SimpleMatch 'Desktop OK')) { throw 'Desktop check failed' }
+        timeout-minutes: 4
+        run: pnpm.cmd exec tsx tests/desktop.ts
+      - name: Test the local desktop vault, locking and recovery
+        if: always() && steps.smoke.outcome == 'success'
+        timeout-minutes: 4
+        run: pnpm.cmd exec tsx tests/vault-desktop.ts
       - name: Run the browser tests
         if: always() && steps.smoke.outcome == 'success'
         run: |
